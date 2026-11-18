@@ -37,10 +37,11 @@ const UNDECIDED_MESSAGE = "The LangWatchQL analytics SQL API is not available on
 const UNDECIDED_RIGHT_NOW_MESSAGE =
   "LangWatchQL could not check where this organisation's data is right now. Try again shortly.";
 
-/** Whether config names a server to hold the access model, and the probe asking that server. */
+/** Whether config names a server to hold the access model, and the probe the worker asks it. */
 type LangWatchQLAccessModelProbe = Readonly<{
   configured: boolean;
-  probeOwner(): Promise<LwqlAccessModelOwner>;
+  /** Null where the process holds no system credential to read `system.*` with. */
+  probeOwner: (() => Promise<LwqlAccessModelOwner>) | null;
 }>;
 
 /** The server LangWatchQL queries, by origin; unconfigured where it has none. */
@@ -115,6 +116,13 @@ export class LangWatchQLPlacementGateService {
     }
     await this.#refuseConflict({ projectIds, placedOn });
     const answer = await this.#accessModelAnswer({ projectIds, placedOn });
+    if (answer === null) {
+      logger.warn(
+        { projectIds },
+        "LangWatchQL refused: not provisioned yet, as no worker has stored whether an access model is provisioned",
+      );
+      throw new LangWatchQLNotProvisionedError();
+    }
     if (answer === "not_provisioned") {
       logger.warn({ projectIds }, "LangWatchQL refused: no access model is provisioned");
       throw new LangWatchQLNotProvisionedError();
@@ -184,14 +192,31 @@ export class LangWatchQLPlacementGateService {
     throw new LangWatchQLUnavailableError({ message: KEY_MAP_CONFLICT_MESSAGE });
   }
 
-  /** Config decides where it can; otherwise the fleet's answer, probing once it has expired. */
+  /**
+   * The worker's probe, stored for every gate in the fleet; nothing where config names no
+   * server or the process cannot probe. A failed probe or store throws to the caller.
+   */
+  async refreshAccessModelAnswer(): Promise<void> {
+    const { target, accessModel, answers } = this.deps;
+    if (!target.configured || !accessModel.configured || accessModel.probeOwner === null) return;
+    const owner = await accessModel.probeOwner();
+    await answers.recordAnswer({
+      origin: target.origin,
+      answer: owner === "none" ? "not_provisioned" : "provisioned",
+    });
+  }
+
+  /**
+   * Config decides where it can; otherwise the stored answer, probing once it has expired. A
+   * process with no system credential never probes the shared server: null until a worker stores.
+   */
   async #accessModelAnswer({
     projectIds,
     placedOn,
   }: {
     projectIds: readonly string[];
     placedOn: LangWatchQLPlacedOn;
-  }): Promise<LangWatchQLAccessModelAnswer> {
+  }): Promise<LangWatchQLAccessModelAnswer | null> {
     // A private answer is the organisation's own: never the shared server's, nor another
     // organisation's on the same origin, whose reader and database are not this one's.
     // The mode is in the key, so a switch between modes probes afresh rather than reusing the
@@ -200,25 +225,39 @@ export class LangWatchQLPlacementGateService {
       placedOn.kind === "private"
         ? `private:${placedOn.origin}:${placedOn.organizationId}:${this.#modeNameOf(placedOn.organizationId)}`
         : placedOn.origin;
-    const { accessModel, privateAccessModel } = this.deps;
+    const { accessModel } = this.deps;
     if (placedOn.kind === "shared" && !accessModel.configured) return "not_provisioned";
     const held = await this.#decide({
       projectIds,
       read: () => this.deps.answers.findAnswer({ origin }),
     });
     if (held !== null) return held;
-    const answer = await this.#decide({
-      projectIds,
-      read: async () =>
-        placedOn.kind === "private"
-          ? privateAccessModel.probe({ projectIds, organizationId: placedOn.organizationId })
-          : ownerAnswer(await accessModel.probeOwner()),
-    });
+    // With no system credential (ADR-202) the shared answer is the worker's alone to store.
+    const probe = this.#probeOf({ projectIds, placedOn });
+    if (probe === null) return null;
+    const answer = await this.#decide({ projectIds, read: probe });
     await this.#decide({
       projectIds,
       read: () => this.deps.answers.recordAnswer({ origin, answer }),
     });
     return answer;
+  }
+
+  /** The private server's own probe, or the shared one's; null with no system credential. */
+  #probeOf({
+    projectIds,
+    placedOn,
+  }: {
+    projectIds: readonly string[];
+    placedOn: LangWatchQLPlacedOn;
+  }): (() => Promise<LangWatchQLAccessModelAnswer>) | null {
+    if (placedOn.kind === "private") {
+      const { organizationId } = placedOn;
+      return () => this.deps.privateAccessModel.probe({ projectIds, organizationId });
+    }
+    const { probeOwner } = this.deps.accessModel;
+    if (probeOwner === null) return null;
+    return async () => ownerAnswer(await probeOwner());
   }
 
   #modeNameOf(organizationId: string): string {

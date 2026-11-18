@@ -10,6 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { parseConnectionUrl, renderAppReaderUsersD } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 import { privateRouteNameOf } from "@langwatch/process-stores";
 import { Task } from "@langwatch/task";
@@ -35,11 +36,20 @@ import {
 import {
   LangWatchQLAccessModelDefinitionService,
   type LwqlAccessModelDefinition,
+  LWQL_CONFIG_D_RELATIVE_PATH,
+  LWQL_USERS_D_RELATIVE_PATH,
   type RenderedConfigFile,
 } from "../services/langwatch-ql-access-model-definition.service.ts";
 import { LWQL_CONNECTION_DEFAULTS } from "../services/langwatch-ql-connection.service.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 import { privateNamesOf } from "./lwql-private-targets.task.ts";
+import {
+  type AppReaderTarget,
+  appReaderInputOf,
+  appWriterInputOf,
+  planAppReaderWalk,
+  SHARED_APP_READER_TARGET,
+} from "./lwql-provision.task.ts";
 
 const logger = createLogger("langwatch:tasks:lwql-render-access-config");
 const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
@@ -87,7 +97,69 @@ export function lwqlAccessModelDefinitionFromSource(
     },
     namedCollectionAliases: collectionBinding.renderedCollectionAliases({ names }),
     sourceDatabase: names.database,
+    ...appReaderFromSource(source),
   });
+}
+
+/**
+ * The shared server's readers once `CLICKHOUSE_READER_URL` is set, and the writer beside them,
+ * read as the upgrade walk reads them (ADR-202 slice 4, Decided 12). One it cannot render is
+ * refused by name.
+ */
+export function appReaderFromSource(source: Record<string, string | undefined>): {
+  appReader?: ReturnType<typeof appReaderInputOf>;
+  appWriter?: ReturnType<typeof appWriterInputOf>["appWriter"];
+} {
+  const [shared] = findSharedAppReaders(source);
+  return shared ? { appReader: appReaderInputOf(shared), ...appWriterInputOf(shared) } : {};
+}
+
+/** The shared server's entry in the upgrade walk: none until a reader URL is set. */
+function findSharedAppReaders(source: Record<string, string | undefined>): AppReaderTarget[] {
+  const walk = planAppReaderWalk({ source });
+  const refused = walk.unprovisioned.find(({ target }) => target === SHARED_APP_READER_TARGET);
+  if (refused) {
+    throw new Error(`lwql-render-access-config: the app reader needs a valid ${refused.variable}`);
+  }
+  return walk.targets.filter(({ target }) => target === SHARED_APP_READER_TARGET);
+}
+
+/**
+ * The two files a config store merges. While LangWatchQL is off they hold the readers alone and an
+ * empty config.d, so a reader never waits on LangWatchQL's passwords (ADR-202 Decided 6).
+ */
+export function lwqlAccessConfigFilesFromSource(source: Record<string, string | undefined>): {
+  files: RenderedConfigFile[];
+  secretLength: number;
+} {
+  const request = selfProvisioning.request({ source });
+  const [reader] = request.requested && request.complete ? [] : findSharedAppReaders(source);
+  if (!reader) {
+    const definition = lwqlAccessModelDefinitionFromSource(source);
+    return {
+      files: accessModelDefinition.renderUsersConfig(definition),
+      secretLength: definition.user.passwordSha256Hex.length,
+    };
+  }
+  if (request.requested && !request.complete) {
+    logger.warn({ missing: request.missing }, "LangWatchQL is off; rendering the app reader alone");
+  }
+  const appReader = appReaderInputOf(reader);
+  const { database } = parseConnectionUrl({ connectionUrl: reader.adminUrl });
+  return {
+    files: [
+      {
+        relativePath: LWQL_USERS_D_RELATIVE_PATH,
+        contents: renderAppReaderUsersD({
+          sourceDatabase: database,
+          appReader,
+          ...appWriterInputOf(reader),
+        }),
+      },
+      { relativePath: LWQL_CONFIG_D_RELATIVE_PATH, contents: "{}\n" },
+    ],
+    secretLength: appReader.passwordSha256Hex.length,
+  };
 }
 
 /** The private target's source database: `LWQL_RENDER_PRIVATE_DATABASE`, or `langwatch`. */
@@ -178,8 +250,8 @@ export function lwqlPrivateAccessModelDefinitionFromSource({
  * comes from infra.
  */
 function renderedFilesOf(source: Record<string, string | undefined>): {
-  definition: LwqlAccessModelDefinition;
   files: RenderedConfigFile[];
+  secretLength: number;
   privateReader?: LwqlRenderedPrivateReader;
 } {
   const organizationId = source.LWQL_RENDER_PRIVATE_ORGANIZATION_ID?.trim();
@@ -201,16 +273,15 @@ function renderedFilesOf(source: Record<string, string | undefined>): {
   if (organizationId !== undefined) {
     const definition = lwqlPrivateAccessModelDefinitionFromSource({ organizationId, source });
     return {
-      definition,
       files: [
         accessModelDefinition.renderUsersFile(definition),
         accessModelDefinition.renderUnfilteredViewsFile(),
       ],
+      secretLength: definition.user.passwordSha256Hex.length,
       privateReader: { user: definition.user.name, database: privateDatabaseOf(source) },
     };
   }
-  const definition = lwqlAccessModelDefinitionFromSource(source);
-  return { definition, files: accessModelDefinition.renderUsersConfig(definition) };
+  return lwqlAccessConfigFilesFromSource(source);
 }
 
 /** A fresh 0600 file beside the target, renamed over it: never readable at a looser mode. */
@@ -246,17 +317,13 @@ export async function writeLwqlAccessConfig({
   privateReader?: LwqlRenderedPrivateReader;
 }> {
   const source = await withChainedSecrets({ environment, lookup, lookupFamily });
-  const { definition, files, privateReader } = renderedFilesOf(source);
+  const { files, secretLength, privateReader } = renderedFilesOf(source);
   for (const file of files) {
     const absolute = join(outDir, file.relativePath);
     await mkdir(dirname(absolute), { recursive: true });
     await writeOwnerOnly({ path: absolute, contents: file.contents });
   }
-  return {
-    files,
-    secretLength: definition.user.passwordSha256Hex.length,
-    ...(privateReader === undefined ? {} : { privateReader }),
-  };
+  return { files, secretLength, ...(privateReader === undefined ? {} : { privateReader }) };
 }
 
 /** The task-launcher entry; the output directory is `LWQL_RENDER_OUT_DIR`. */

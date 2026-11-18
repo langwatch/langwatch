@@ -1,6 +1,7 @@
 /**
  * The placement gate every LangWatchQL run passes before any SQL runs (ADR-200).
  * Spec: specs/lwql/isolation.feature
+ * Spec: modules/analytics/specs/analytics-lwql-access-model-answer.feature
  * @vitest-environment node
  */
 import {
@@ -8,14 +9,16 @@ import {
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
 import type { TenantRoute } from "@langwatch/clickhouse-client";
+import type * as Observability from "@langwatch/observability";
 import { PrivateDataplaneUnavailableError } from "@langwatch/process-stores";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createLangWatchQLService,
   EVERY_CATALOGUE_PERMISSION,
   RecordingLangWatchQLExecutor,
 } from "../../app/__tests__/analytics.fixture.ts";
+import { LWQL_RECONVERGENCE_INTERVAL_MS } from "../../eventing/analytics-lwql-reconvergence.process.ts";
 import {
   keyMapCheckingExecutor,
   keyMapIncompleteRaised,
@@ -53,6 +56,25 @@ vi.mock("@clickhouse/client", async (importOriginal) => ({
 
 const TEST_READER = ({ organizationId }: { organizationId: string }) =>
   privateReaderOf({ keyPepper: "test-pepper", organizationId });
+
+const { warnings } = vi.hoisted(() => ({ warnings: [] as string[] }));
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  const quiet = () => undefined;
+  return {
+    ...actual,
+    createLogger: () => ({
+      info: quiet,
+      debug: quiet,
+      error: quiet,
+      warn: (...args: unknown[]) => warnings.push(String(args.at(-1))),
+    }),
+  };
+});
+
+beforeEach(() => {
+  warnings.length = 0;
+});
 
 const SHARED = { id: "project-shared", lwqlKey: "lwql-shared" };
 const ROUTED = { id: "project-routed", lwqlKey: "lwql-routed" };
@@ -172,7 +194,10 @@ function routedServiceOver({
   return { everyEntry, routeAsks, built };
 }
 
-/** The real service over a recording executor, its gate over the given route and access model. */
+/**
+ * The real service over a recording executor, its gate over the given route and access model.
+ * `stored` is the answer a worker stored before the first run; `owner: null` cannot probe.
+ */
 function serviceOver({
   owner = () => Promise.resolve("sql_store"),
   configured = true,
@@ -180,6 +205,7 @@ function serviceOver({
   privateAnswer = () => Promise.resolve("provisioned"),
   origin = MEMORY_SHARED_ORIGIN,
   answers = MemoryLangWatchQLAccessModelAnswerRepository.create(),
+  stored = "provisioned",
   placement = MemoryLangWatchQLPlacementRepository.create({
     routedTenants: [ROUTED.id],
     recordedPrivateTenants: [UNROUTED.id],
@@ -188,13 +214,14 @@ function serviceOver({
   mode = POSTGRES,
   sendTo,
 }: {
-  owner?: () => Promise<LwqlAccessModelOwner>;
+  owner?: (() => Promise<LwqlAccessModelOwner>) | null;
   configured?: boolean;
   /** Whether config names a LangWatchQL server at all. */
   targetConfigured?: boolean;
   privateAnswer?: () => Promise<LangWatchQLAccessModelAnswer>;
   origin?: string;
   answers?: LangWatchQLAccessModelAnswerRepository;
+  stored?: LangWatchQLAccessModelAnswer | null;
   placement?: Pick<LangWatchQLPlacementRepository, "placementOf">;
   conflicts?: Pick<LwqlKeyMapConflictRepository, "findMarkedOrganizationIds">;
   mode?: LwqlKeyMapModeResult;
@@ -204,40 +231,49 @@ function serviceOver({
   const executor = new RecordingLangWatchQLExecutor();
   let probes = 0;
   let privateProbes = 0;
+  const gate = LangWatchQLPlacementGateService.create({
+    placement,
+    target: targetConfigured ? { configured: true, origin } : { configured: false },
+    accessModel: {
+      configured,
+      probeOwner:
+        owner === null
+          ? null
+          : () => {
+              probes += 1;
+              return owner();
+            },
+    },
+    privateAccessModel: {
+      probe: () => {
+        privateProbes += 1;
+        return privateAnswer();
+      },
+    },
+    answers,
+    conflicts,
+    keyMapModeOf: () => mode,
+  });
   const service = createLangWatchQLService({
     executor: sendTo ?? executor,
     database: "analytics",
-    placement: LangWatchQLPlacementGateService.create({
-      placement,
-      target: targetConfigured ? { configured: true, origin } : { configured: false },
-      accessModel: {
-        configured,
-        probeOwner: () => {
-          probes += 1;
-          return owner();
-        },
-      },
-      privateAccessModel: {
-        probe: () => {
-          privateProbes += 1;
-          return privateAnswer();
-        },
-      },
-      answers,
-      conflicts,
-      keyMapModeOf: () => mode,
-    }),
+    placement: gate,
   });
-  const run = (project: { id: string; lwqlKey: string }) =>
-    codeOf(
+  const ready =
+    stored === null ? Promise.resolve() : answers.recordAnswer({ origin, answer: stored });
+  const run = async (project: { id: string; lwqlKey: string }) => {
+    await ready;
+    return codeOf(
       service.execute({
         project,
         protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
         sql: "SELECT 1",
       }),
     );
-  const refusal = (project: { id: string; lwqlKey: string }) =>
-    service
+  };
+  const refusal = async (project: { id: string; lwqlKey: string }) => {
+    await ready;
+    return service
       .execute({
         project,
         protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
@@ -247,7 +283,16 @@ function serviceOver({
         () => null,
         (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
       );
-  return { executor, run, refusal, probes: () => probes, privateProbes: () => privateProbes };
+  };
+  return {
+    executor,
+    run,
+    refusal,
+    answers,
+    refresh: () => gate.refreshAccessModelAnswer(),
+    probes: () => probes,
+    privateProbes: () => privateProbes,
+  };
 }
 
 describe("LangWatchQLPlacementGateService", () => {
@@ -473,7 +518,7 @@ describe("LangWatchQLPlacementGateService", () => {
 
     /** @scenario "A gate read that a retry can clear is refused as passing" */
     it("marks a store it cannot reach retryable, saying it could not check right now", async () => {
-      const { refusal } = serviceOver({ answers: REDIS_DOWN });
+      const { refusal } = serviceOver({ answers: REDIS_DOWN, stored: null });
 
       expect(await refusal(SHARED)).toMatchObject({
         code: "lwql_unavailable",
@@ -485,6 +530,7 @@ describe("LangWatchQLPlacementGateService", () => {
     it("refuses lwql_unavailable when the access model cannot be probed", async () => {
       const { executor, run } = serviceOver({
         owner: () => Promise.reject(new Error("connect ECONNREFUSED")),
+        stored: null,
       });
 
       expect(await run(SHARED)).toBe("lwql_unavailable");
@@ -492,10 +538,34 @@ describe("LangWatchQLPlacementGateService", () => {
     });
 
     it("refuses lwql_unavailable when the store holding the answer fails", async () => {
-      const { executor, run, probes } = serviceOver({ answers: REDIS_DOWN });
+      const { executor, run, probes } = serviceOver({ answers: REDIS_DOWN, stored: null });
 
       expect(await run(SHARED)).toBe("lwql_unavailable");
       expect(executor.calls).toEqual([]);
+      expect(probes()).toBe(0);
+    });
+  });
+
+  describe("given config names no server to hold the access model", () => {
+    it("refuses lwql_not_provisioned without probing or reading the stored answer", async () => {
+      const { executor, run, probes } = serviceOver({
+        configured: false,
+        answers: REDIS_DOWN,
+        stored: null,
+      });
+
+      expect(await run(SHARED)).toBe("lwql_not_provisioned");
+      expect(executor.calls).toEqual([]);
+      expect(probes()).toBe(0);
+    });
+
+    /** @scenario "A process that names no LangWatchQL server, or holds no identity to probe with, stores nothing" */
+    it("stores no answer when the worker refreshes", async () => {
+      const { answers, refresh, probes } = serviceOver({ configured: false, stored: null });
+
+      await refresh();
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBeNull();
       expect(probes()).toBe(0);
     });
   });
@@ -509,34 +579,105 @@ describe("LangWatchQLPlacementGateService", () => {
     });
   });
 
-  describe("given config names no server to hold the access model", () => {
-    it("refuses lwql_not_provisioned without probing or reading the stored answer", async () => {
-      const { executor, run, probes } = serviceOver({ configured: false, answers: REDIS_DOWN });
+  describe("given a process holding the LangWatchQL server without the system credential", () => {
+    /** @scenario "A process that names no LangWatchQL server, or holds no identity to probe with, stores nothing" */
+    it("probes nothing and stores nothing when asked to refresh", async () => {
+      const { answers, refresh } = serviceOver({ owner: null, stored: null });
+
+      await refresh();
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBeNull();
+    });
+  });
+
+  describe("given no worker has stored an answer for the LangWatchQL server", () => {
+    /** @scenario "A run before any worker has answered is refused as not provisioned yet, where the process cannot probe" */
+    it("refuses lwql_not_provisioned as not provisioned yet in a process with no system credential", async () => {
+      const { executor, run, probes } = serviceOver({ owner: null, stored: null });
 
       expect(await run(SHARED)).toBe("lwql_not_provisioned");
       expect(executor.calls).toEqual([]);
       expect(probes()).toBe(0);
+      expect(warnings).toContainEqual(expect.stringContaining("not provisioned yet"));
+    });
+
+    /** @scenario "The placement gate probes only in a process holding the system credential" */
+    it("probes once in a process holding the system credential and stores the answer", async () => {
+      const { run, answers, probes } = serviceOver({
+        owner: () => Promise.resolve("sql_store"),
+        stored: null,
+      });
+
+      expect(await run(SHARED)).toBe("answered");
+      expect(await run(SHARED)).toBe("answered");
+
+      expect(probes()).toBe(1);
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBe("provisioned");
+    });
+  });
+
+  describe("given a worker refreshing the answer", () => {
+    /** @scenario "Each reconvergence check stores the access model's answer for its server" */
+    it("stores the probe's answer for the server's origin and the next run reads it", async () => {
+      const { run, refresh, answers, probes } = serviceOver({ stored: null });
+
+      await refresh();
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBe("provisioned");
+      expect(await run(SHARED)).toBe("answered");
+      expect(probes()).toBe(1);
+    });
+
+    /** @scenario "A probe that fails stores nothing and the check still completes" */
+    it("throws to the check and stores nothing when the probe fails", async () => {
+      const { run, refresh, answers } = serviceOver({
+        owner: () => Promise.reject(new Error("connect ECONNREFUSED")),
+        stored: null,
+      });
+
+      await expect(refresh()).rejects.toThrow("connect ECONNREFUSED");
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBeNull();
+      // The gate's own probe fails the same way, so the run is undecided rather than answered.
+      expect(await run(SHARED)).toBe("lwql_unavailable");
+    });
+
+    /** @scenario "A stored answer outlives the gap between two checks" */
+    it("still answers one check interval later, and probes afresh once the answer lapsed", async () => {
+      let now = 1_000_000;
+      const { run, refresh, probes } = serviceOver({
+        stored: null,
+        answers: MemoryLangWatchQLAccessModelAnswerRepository.create({ now: () => now }),
+      });
+
+      await refresh();
+      now += LWQL_RECONVERGENCE_INTERVAL_MS + 60_000;
+      expect(await run(SHARED)).toBe("answered");
+
+      expect(probes()).toBe(1);
+
+      now += LWQL_ACCESS_MODEL_ANSWER_TTL_MS;
+      expect(await run(SHARED)).toBe("answered");
+      expect(probes()).toBe(2);
     });
   });
 
   describe("given a self-hosted install whose ClickHouse has no access model", () => {
     /** @scenario "A self-hosted install answers only once LangWatchQL is enabled and provisioned" */
-    it("refuses lwql_not_provisioned, then answers once provisioned and the answer expired", async () => {
-      let now = 1_000_000;
+    it("refuses lwql_not_provisioned, then answers once provisioned and a worker stored it", async () => {
       let owner: LwqlAccessModelOwner = "none";
-      const { executor, run, probes } = serviceOver({
+      const { executor, run, refresh, probes } = serviceOver({
         owner: () => Promise.resolve(owner),
-        answers: MemoryLangWatchQLAccessModelAnswerRepository.create({ now: () => now }),
+        stored: null,
       });
 
+      await refresh();
       expect(await run(SHARED)).toBe("lwql_not_provisioned");
       owner = "config_store";
-      now += LWQL_ACCESS_MODEL_ANSWER_TTL_MS - 1;
       expect(await run(SHARED)).toBe("lwql_not_provisioned");
       expect(executor.calls).toEqual([]);
-      expect(probes()).toBe(1);
 
-      now += 1;
+      await refresh();
       expect(await run(SHARED)).toBe("answered");
       expect(await run(SHARED)).toBe("answered");
       expect(probes()).toBe(2);

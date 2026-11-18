@@ -856,6 +856,9 @@ describe("given the plan for a private ClickHouse", () => {
       statement.startsWith("CREATE ROW POLICY"),
     );
     const guarded = policies.map((policy) => /ON (\S+)/.exec(policy)?.[1]);
+    // ADR-202: a policy admitting no row hides the reader's own query log.
+    expect(guarded).toContain("system.user_query_log");
+    const sourceGuarded = guarded.filter((table) => !table?.startsWith("system."));
     const expected = [
       ...LangWatchQLSelfProvisioningService.create().policedTables({
         names: PRIVATE_NAMES,
@@ -866,7 +869,9 @@ describe("given the plan for a private ClickHouse", () => {
 
     const byName = (a: string | undefined, b: string | undefined) =>
       (a ?? "").localeCompare(b ?? "");
-    expect([...new Set(guarded)].toSorted(byName)).toEqual([...new Set(expected)].toSorted(byName));
+    expect([...new Set(sourceGuarded)].toSorted(byName)).toEqual(
+      [...new Set(expected)].toSorted(byName),
+    );
     expect(new Set(guarded).size).toBe(guarded.length);
     for (const policy of policies) {
       expect(policy).toMatch(new RegExp(`TO ${PRIVATE_NAMES.restrictedUser}$`));
