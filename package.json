@@ -69,6 +69,7 @@
   },
   "devDependencies": {
     "@nx/js": "23.2.1",
+    "@opentelemetry/api": "catalog:",
     "@testing-library/jest-dom": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
