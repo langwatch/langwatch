@@ -28,6 +28,8 @@ import {
   type ModelProviderCodexDeviceApproval,
   type ModelProviderCodexSignInCompletion,
   type ModelProviderCodexSignInCompletionInput,
+  type LangevalsModelCall,
+  type ModelProviderEvaluatorModelEnv,
   type ModelProviderEvaluatorModelEnvInput,
   type ModelProviderCodexDeviceSignIn,
   type ModelProviderCredentialProbeRequest,
@@ -153,6 +155,7 @@ import { ModelProviderExecutionHandleService } from "../services/model-provider-
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
 import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
+import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
@@ -516,6 +519,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
+  readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #textGeneration: ModelProviderTextGenerationService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
@@ -614,6 +618,12 @@ export class ModelProviderModule implements ModelProviderApi {
       : undefined;
     this.#codexAccounts = infrastructure.codexAccounts;
     this.#spans = infrastructure.spans;
+    this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({
+      modelProviders: this,
+      privateEndpoints: this.#privateEndpoints,
+      executionProxyBaseUrl,
+      nlpInternalSecret,
+    });
     // The same install-wide fallback map `ModelProviderBuildConfig.environment` carries.
     this.#evaluatorModelEnv = ModelProviderEvaluatorModelEnvService.create({
       modelProviders: this,
@@ -697,9 +707,15 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.prepareExecution(input);
   }
 
+  prepareLangevalsExecution(
+    input: ModelProviderExecutionPrepareInput,
+  ): Promise<LangevalsModelCall> {
+    return this.#langevalsExecution.prepare(input);
+  }
+
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
-  ): Promise<Record<string, string>> {
+  ): Promise<ModelProviderEvaluatorModelEnv> {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
