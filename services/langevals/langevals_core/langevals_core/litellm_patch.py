@@ -21,6 +21,7 @@ from langevals_core.egress import (
     install_egress_fence,
     server_egress_policy,
 )
+from langevals_core.engine_proxy import without_redirects_for_engine_credential
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
 from langevals_core.request_env import current_request_env
@@ -964,6 +965,7 @@ def patch_litellm():
     def patched_completion(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence = _patch_litellm_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         while True:
             try:
                 with fence.active():
@@ -986,6 +988,7 @@ def patch_litellm():
         requested_model = kwargs.get("model")
         # Judging a request-chosen endpoint may look its name up: off the event loop.
         kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=True)
         while True:
             try:
                 with fence.active():
@@ -1007,6 +1010,7 @@ def patch_litellm():
     def patched_embedding(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         try:
             with fence.active():
                 response = originals["embedding"](*args, **kwargs)
