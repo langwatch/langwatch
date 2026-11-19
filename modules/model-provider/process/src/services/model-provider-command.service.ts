@@ -32,6 +32,7 @@ import type { ModelProviderConnectionPingService } from "../features/credential-
 import type { ModelProviderConnectionRateLimiter } from "../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
 import type { ModelProviderOnboardingDefaultsService } from "../features/defaults/services/model-provider-onboarding-defaults.service.ts";
 import type { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
 import type {
   ModelProviderLineage,
@@ -69,6 +70,8 @@ type ModelProviderCommandOptions = {
   standing: Pick<AuthzApi, "getStanding">;
   /** The requesting key a new row's person is read from (ADR-210). */
   apiKeys: Pick<ApiKeyApi, "findById">;
+  /** The bound hostnames a save check and Test Connection carry (ADR-203). */
+  privateEndpoints: PrivateModelEndpointService;
 };
 
 export class ModelProviderCommandService {
@@ -214,14 +217,19 @@ export class ModelProviderCommandService {
 
     await this.options.connectionRateLimiter.assertAvailable({ organizationId });
 
+    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
+      organizationId,
+    });
     const credential = await this.options.catalog.testConnection(
       provider.provider,
       provider.customKeys ?? {},
+      privateEndpoints,
     );
     return this.options.connectionPing.verify({
       row: provider,
       projectId: parsed.projectId,
       credential,
+      privateEndpoints,
     });
   }
 
@@ -371,7 +379,7 @@ export class ModelProviderCommandService {
     routingHandle: string | null | undefined;
   }): Promise<ModelProvider> {
     const { parsed, existing, scopes, organizationId, routingHandle } = input;
-    const customKeys = await this.credentialsForWrite(parsed, existing);
+    const customKeys = await this.credentialsForWrite({ input: parsed, existing, organizationId });
     const extraHeaders = this.credentials.headersForWrite({ input: parsed, existing });
     const models = modelsForWrite(parsed, existing);
     const rateLimits = rateLimitsForWrite(parsed, existing);
@@ -402,10 +410,15 @@ export class ModelProviderCommandService {
     });
   }
 
-  private async credentialsForWrite(
-    input: ModelProviderWriteInput,
-    existing: ModelProvider | null,
-  ): Promise<Record<string, unknown> | null> {
+  private async credentialsForWrite({
+    input,
+    existing,
+    organizationId,
+  }: {
+    input: ModelProviderWriteInput;
+    existing: ModelProvider | null;
+    organizationId: string;
+  }): Promise<Record<string, unknown> | null> {
     if (input.customKeys === undefined) {
       return existing?.customKeys ?? null;
     }
@@ -429,7 +442,10 @@ export class ModelProviderCommandService {
       incoming: normalized,
       stored: existing?.customKeys ?? null,
     });
-    await this.options.catalog.assertEndpointAllowed(input.provider, merged);
+    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
+      organizationId,
+    });
+    await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
     return merged;
   }
 

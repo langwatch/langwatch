@@ -60,6 +60,7 @@ import { ModelProviderDefaultsService } from "../features/defaults/services/mode
 import { ModelProviderOnboardingDefaultsService } from "../features/defaults/services/model-provider-onboarding-defaults.service.ts";
 import { ModelProviderCostsService } from "../features/model-cost/services/model-provider-costs.service.ts";
 import type { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import type { ModelCostRepository } from "../repositories/model-cost.repository.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
@@ -106,6 +107,8 @@ interface ModelProviderServiceOptions {
   modelImport?: ModelProviderModelImportService;
   /** The requesting key a new row's person is read from (ADR-210). */
   apiKeys: Pick<ApiKeyApi, "findById">;
+  /** Private endpoints and hostname bindings (ADR-203). */
+  privateEndpoints: PrivateModelEndpointService;
 }
 
 /**
@@ -173,6 +176,7 @@ export class ModelProviderService {
       modelImport: options.modelImport,
       standing: options.authorization,
       apiKeys: options.apiKeys,
+      privateEndpoints: options.privateEndpoints,
     });
     this.costs = ModelProviderCostsService.create({
       costs: options.costs,
@@ -467,6 +471,9 @@ export class ModelProviderService {
         ...parsed,
         model: resolved.model,
         modelProviders: this,
+        privateEndpoints: await this.options.privateEndpoints.bindingsForProject({
+          projectId: parsed.projectId,
+        }),
       }),
     };
   }
