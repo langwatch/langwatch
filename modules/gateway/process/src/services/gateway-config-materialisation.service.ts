@@ -268,7 +268,6 @@ export class GatewayConfigMaterialiserService {
     const { slots, exclusions } = routing;
     const policySides = resolvePolicySideOfBundle(vk, config, this.assembly);
     const { bundle, otlpToken, a2aTargets } = await this.persistedSlices(vk, traceProject, config);
-    const privateEndpoints = await this.privateEndpointsOf(vk.organizationId);
 
     const payload: GatewayConfigPayload = {
       revision: vk.revision.toString(),
@@ -321,7 +320,7 @@ export class GatewayConfigMaterialiserService {
       metadata: config.metadata ?? {},
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
-      ...privateEndpointsField(privateEndpoints),
+      ...privateEndpointsField(await this.privateEndpointsOf(vk.organizationId)),
     };
     return confineToLangwatchModels({ vkId: vk.id, payload });
   }
