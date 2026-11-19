@@ -231,6 +231,7 @@ export class ModelProviderService {
       codexChannel: this.options.codexGatewayPing,
       secrets: this.options.secrets,
       execution: this.execution,
+      privateEndpoints: this.options.privateEndpoints,
     });
   }
 
@@ -471,7 +472,7 @@ export class ModelProviderService {
         ...parsed,
         model: resolved.model,
         modelProviders: this,
-        privateEndpoints: await this.options.privateEndpoints.bindingsForProject({
+        privateEndpointsHeaders: await this.options.privateEndpoints.headersForProject({
           projectId: parsed.projectId,
         }),
       }),

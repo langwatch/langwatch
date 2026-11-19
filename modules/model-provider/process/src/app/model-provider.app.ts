@@ -79,6 +79,7 @@ import {
   type ModelProviderCustomKeys,
   type OrganizationPrivateModelEndpoint,
   type PrivateEndpointBindingWire,
+  type PrivateEndpointsHeaders,
   type PrivateModelEndpointBinding,
   type PrivateModelEndpointBindInput,
   type PrivateModelEndpointRebindInput,
@@ -308,6 +309,10 @@ export class ModelProviderModule implements ModelProviderApi {
     opsFingerprintKey: apiKeyPepper,
     opsFingerprintKeyFallback: credentialsSecret,
     opsFingerprintKeyLastFallback: sessionSecret,
+    /** Signs the private endpoint bindings sent to nlpgo (ADR-203); nlpgo holds the public half. */
+    privateEndpointsSigning: Secret.load("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY", {
+      optional: true,
+    }),
   } as const;
   static readonly secrets = {
     ...ModelProviderModule.platformCredentials,
@@ -320,12 +325,17 @@ export class ModelProviderModule implements ModelProviderApi {
       pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
     );
     return setup.secrets.into(ModelProviderModule.secrets.nlpInternal, (nlpInternalSecret) =>
-      ModelProviderModule.withPlatformChain(setup, {
-        platformChain,
-        nlpInternalSecret,
-        environment: { ...setup.config.providerFallbacks },
-        opsFingerprintKey,
-      }),
+      setup.secrets.into(
+        ModelProviderModule.secrets.privateEndpointsSigning,
+        (privateEndpointsSigningKey) =>
+          ModelProviderModule.withPlatformChain(setup, {
+            platformChain,
+            nlpInternalSecret,
+            privateEndpointsSigningKey,
+            environment: { ...setup.config.providerFallbacks },
+            opsFingerprintKey,
+          }),
+      ),
     );
   }
 
@@ -349,11 +359,13 @@ export class ModelProviderModule implements ModelProviderApi {
     {
       platformChain,
       nlpInternalSecret,
+      privateEndpointsSigningKey,
       environment,
       opsFingerprintKey,
     }: {
       platformChain: PlatformProviderChainService;
       nlpInternalSecret: string | undefined;
+      privateEndpointsSigningKey: string | undefined;
       environment: Readonly<Record<string, string | undefined>>;
       opsFingerprintKey: Buffer | undefined;
     },
@@ -384,6 +396,7 @@ export class ModelProviderModule implements ModelProviderApi {
       infrastructure,
       executionProxyBaseUrl,
       nlpInternalSecret,
+      privateEndpointsSigningKey,
       platformChain,
       environment,
       allowAmbientBedrockCredentials: config.allowAmbientBedrockCredentials,
@@ -457,6 +470,7 @@ export class ModelProviderModule implements ModelProviderApi {
     infrastructure: ModelProviderInfrastructure;
     executionProxyBaseUrl?: string;
     platformChain?: PlatformProviderChainService;
+    privateEndpointsSigningKey?: string;
   }): ModelProviderModule {
     return new ModelProviderModule({
       repositories: setup.repositories,
@@ -465,6 +479,7 @@ export class ModelProviderModule implements ModelProviderApi {
       executionProxyBaseUrl:
         setup.executionProxyBaseUrl ?? "http://nlp-engine-not-configured.invalid",
       nlpInternalSecret: void 0,
+      privateEndpointsSigningKey: setup.privateEndpointsSigningKey,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
       environment: {},
       allowAmbientBedrockCredentials: false,
@@ -520,6 +535,7 @@ export class ModelProviderModule implements ModelProviderApi {
     infrastructure,
     executionProxyBaseUrl,
     nlpInternalSecret,
+    privateEndpointsSigningKey,
     platformChain,
     environment,
     allowAmbientBedrockCredentials,
@@ -530,6 +546,7 @@ export class ModelProviderModule implements ModelProviderApi {
     infrastructure: ModelProviderInfrastructure;
     executionProxyBaseUrl: string;
     nlpInternalSecret: string | undefined;
+    privateEndpointsSigningKey: string | undefined;
     platformChain: PlatformProviderChainService;
     environment: Readonly<Record<string, string | undefined>>;
     allowAmbientBedrockCredentials: boolean;
@@ -545,6 +562,7 @@ export class ModelProviderModule implements ModelProviderApi {
       repository: repositories.privateEndpoints,
       ids: infrastructure.ids,
       projects: dependencies.projects,
+      signingKey: privateEndpointsSigningKey,
     });
     this.#modelProviders = ModelProviderGateway.create({
       repository: repositories.providers,
@@ -979,6 +997,13 @@ export class ModelProviderModule implements ModelProviderApi {
     projectId: string;
   }): Promise<PrivateEndpointBindingWire[]> {
     return this.#privateEndpoints.bindingsForProject(input);
+  }
+
+  privateEndpointsHeadersForProject(input: {
+    projectId: string;
+    ttlSeconds?: number | undefined;
+  }): Promise<PrivateEndpointsHeaders> {
+    return this.#privateEndpoints.headersForProject(input);
   }
 
   listPrivateEndpointsForOrganization(input: {

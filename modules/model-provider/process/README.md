@@ -936,7 +936,7 @@ Contract `../contract/src/private-model-endpoint.trpc.ts:21`, router `src/transp
 
 ```typescript
 // privateModelEndpoint.listForOrganization
-// Input: privateModelEndpointOrganizationInputSchema, ../contract/src/private-model-endpoint.ts:200
+// Input: privateModelEndpointOrganizationInputSchema, ../contract/src/private-model-endpoint.ts:319
 interface Input {
   organizationId: string;
 }
@@ -954,13 +954,13 @@ type Output = {
 }[];
 
 // privateModelEndpoint.bind
-// Input: privateModelEndpointBindInputSchema, ../contract/src/private-model-endpoint.ts:162
+// Input: privateModelEndpointBindInputSchema, ../contract/src/private-model-endpoint.ts:281
 interface Input {
   organizationId: string;
   endpointId: string;
   hostname: string;
 }
-// Output: privateModelEndpointBindingSchema, ../contract/src/private-model-endpoint.ts:110
+// Output: privateModelEndpointBindingSchema, ../contract/src/private-model-endpoint.ts:229
 interface Output {
   id: string;
   endpointId: string;
@@ -968,28 +968,28 @@ interface Output {
 }
 
 // privateModelEndpoint.rebind
-// Input: privateModelEndpointRebindInputSchema, ../contract/src/private-model-endpoint.ts:178
+// Input: privateModelEndpointRebindInputSchema, ../contract/src/private-model-endpoint.ts:297
 interface Input {
   organizationId: string;
   bindingId: string;
   endpointId: string;
   hostname: string;
 }
-type Output = z.infer<typeof privateModelEndpointBindingSchema>; // ../contract/src/private-model-endpoint.ts:110
+type Output = z.infer<typeof privateModelEndpointBindingSchema>; // ../contract/src/private-model-endpoint.ts:229
 
 // privateModelEndpoint.unbind
-// Input: privateModelEndpointUnbindInputSchema, ../contract/src/private-model-endpoint.ts:189
+// Input: privateModelEndpointUnbindInputSchema, ../contract/src/private-model-endpoint.ts:308
 interface Input {
   organizationId: string;
   bindingId: string;
 }
 
 // privateModelEndpoint.listForStaff
-type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:200
+type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:319
 // Output: z.array(staffPrivateModelEndpointSchema) (inline, ../contract/src/private-model-endpoint.trpc.ts:41)
 
 // privateModelEndpoint.register
-// Input: privateModelEndpointRegisterInputSchema, ../contract/src/private-model-endpoint.ts:215
+// Input: privateModelEndpointRegisterInputSchema, ../contract/src/private-model-endpoint.ts:334
 interface Input {
   organizationId: string;
   name: string;
@@ -997,10 +997,10 @@ interface Input {
   addresses: string[];
   port?: number;
 }
-type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:148
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:267
 
 // privateModelEndpoint.update
-// Input: privateModelEndpointUpdateInputSchema, ../contract/src/private-model-endpoint.ts:235
+// Input: privateModelEndpointUpdateInputSchema, ../contract/src/private-model-endpoint.ts:354
 interface Input {
   organizationId: string;
   endpointId: string;
@@ -1009,10 +1009,10 @@ interface Input {
   addresses: string[];
   port: number;
 }
-type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:148
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:267
 
 // privateModelEndpoint.remove
-// Input: privateModelEndpointRemoveInputSchema, ../contract/src/private-model-endpoint.ts:246
+// Input: privateModelEndpointRemoveInputSchema, ../contract/src/private-model-endpoint.ts:365
 interface Input {
   organizationId: string;
   endpointId: string;

@@ -185,18 +185,18 @@ function buildRunCast({
     jobData.target.type === "voice"
       ? buildCallerVoiceSimulatorConfig(jobData.callerVoice ?? DEFAULT_CALLER_VOICE)
       : null;
-  const { privateEndpoints } = jobData;
+  const { privateEndpointsHeaders } = jobData;
   const simulatorModel = models.model({
     litellmParams: roleModelParams.simulator,
     nlpServiceUrl,
     nlpInternalSecret,
-    privateEndpoints,
+    privateEndpointsHeaders,
   });
   const judgeModel = models.judgeModel({
     litellmParams: roleModelParams.judge,
     nlpServiceUrl,
     nlpInternalSecret,
-    privateEndpoints,
+    privateEndpointsHeaders,
   });
   const baseJudge = ScenarioRunner.judgeAgent({ criteria: scenario.criteria, model: judgeModel });
   if (isRedTeamRun(scenario)) {
@@ -509,7 +509,7 @@ async function executeScenarioChildValue({
     logger,
     run: callRunOf(jobData),
     threadId,
-    privateEndpoints: jobData.privateEndpoints,
+    privateEndpointsHeaders: jobData.privateEndpointsHeaders,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
   const readState = runStateReaderOf({ adapter, hookTarget });

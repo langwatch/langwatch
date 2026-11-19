@@ -41,6 +41,7 @@ async function appAt({
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
     deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === nlpInternalSecret ? internalSecret : undefined),
@@ -51,7 +52,7 @@ async function appAt({
         {
           getForProject: async () => ({}),
           getExecutionProviders: async () => ({}),
-          privateEndpointBindingsForProject: async () => [],
+          privateEndpointsHeadersForProject: async () => ({}),
         },
         "ModelProviderApi",
       ),
