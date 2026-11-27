@@ -20,7 +20,8 @@ describe("ClickHouseConfigService", () => {
       url: "http://private:8123",
       cluster: "acme",
     });
-    expect(configuration.poolSizing).toMatchObject({ size: 21, source: "derived" });
+    // floor(300 * 0.7 / 10 - 4): the restricted-read pool is reserved.
+    expect(configuration.poolSizing).toMatchObject({ size: 17, source: "derived" });
   });
 
   it("refuses a duplicate private route rather than selecting an endpoint arbitrarily", () => {

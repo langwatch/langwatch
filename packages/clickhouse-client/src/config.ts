@@ -1,4 +1,9 @@
-import { resolvePoolSize, type PoolSizingDecision, type PoolSizingInput } from "./pool.ts";
+import {
+  RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
+  resolvePoolSize,
+  type PoolSizingDecision,
+  type PoolSizingInput,
+} from "./pool.ts";
 
 export interface ClickHouseSharedConfiguration {
   /** The shared endpoint. Omit it only when this process has no ClickHouse work. */
@@ -85,7 +90,10 @@ export class ClickHouseConfigService {
       shared: shared === undefined ? undefined : { ...shared },
       privateRoutes,
       malformedPrivateRoutes,
-      poolSizing: resolvePoolSize(input.poolSizing),
+      poolSizing: resolvePoolSize({
+        reservedPerProcess: RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
+        ...input.poolSizing,
+      }),
     };
   }
 

@@ -15,6 +15,12 @@ export const DEFAULT_CLIENTS_PER_PROCESS = 1;
 /** Fallback pool size when fleet size is unknown; preserves historical value. */
 export const FALLBACK_POOL_SIZE = 64;
 
+/**
+ * Sockets each process's restricted-identity client (LangWatchQL reads) may hold against the
+ * shared server. It is a second pool beside the main one, so the main pool's share leaves it room.
+ */
+export const RESTRICTED_READ_CONNECTIONS_PER_PROCESS = 4;
+
 /** A typo must not be able to melt the server or re-choke the client. */
 export const MIN_POOL_SIZE = 1;
 export const MAX_POOL_SIZE = 1024;
@@ -34,6 +40,8 @@ export interface PoolSizingInput {
   serverNodes?: number | undefined;
   /** Client instances this process constructs. */
   clientsPerProcess?: number | undefined;
+  /** Connections the process's other pools hold against the same server, taken off its share. */
+  reservedPerProcess?: number | undefined;
 }
 
 export type PoolSizeSource = "override" | "derived" | "fallback";
@@ -95,7 +103,8 @@ function rawFleetPoolCeiling(input: PoolSizingInput): number | null {
 
   // serverMax is per node, so the cluster's budget is the per-node allowance
   // times the nodes the fleet can reach.
-  return Math.floor((serverMax * nodes * FLEET_SAFETY_FACTOR) / (replicas * clients));
+  const perProcess = (serverMax * nodes * FLEET_SAFETY_FACTOR) / replicas;
+  return Math.floor((perProcess - reservedOf(input)) / clients);
 }
 
 /** Single-process budget from stated server max; null when unspecified. */
@@ -108,7 +117,12 @@ function singleProcessBudget(input: PoolSizingInput): number | null {
   const clients = positiveIntegerOr(input.clientsPerProcess, DEFAULT_CLIENTS_PER_PROCESS);
   const nodes = positiveIntegerOr(input.serverNodes, DEFAULT_SERVER_NODES);
 
-  return Math.floor((serverMax * nodes * FLEET_SAFETY_FACTOR) / clients);
+  return Math.floor((serverMax * nodes * FLEET_SAFETY_FACTOR - reservedOf(input)) / clients);
+}
+
+function reservedOf(input: PoolSizingInput): number {
+  const reserved = input.reservedPerProcess;
+  return reserved !== undefined && Number.isInteger(reserved) && reserved > 0 ? reserved : 0;
 }
 
 /**

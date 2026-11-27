@@ -107,6 +107,7 @@ export {
   MAX_POOL_SIZE,
   MIN_POOL_SIZE,
   poolSizingFromEnv,
+  RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
   resolvePoolSize,
 } from "./pool.ts";
 export type { BackoffInput, TransientClassificationInput } from "./resilience.ts";

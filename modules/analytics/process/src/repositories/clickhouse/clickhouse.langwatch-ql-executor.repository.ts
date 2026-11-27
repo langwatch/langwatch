@@ -16,6 +16,7 @@ import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
   LWQL_MAX_RESULT_BYTES,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { RESTRICTED_READ_CONNECTIONS_PER_PROCESS } from "@langwatch/clickhouse-client";
 import { nowInstant } from "@langwatch/time";
 
 import { lwqlAppFunctionNames } from "../../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
@@ -53,10 +54,8 @@ import {
 export const LWQL_REQUEST_TIMEOUT_MS =
   (DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds + 5) * 1000;
 
-/**
- * Sockets this process may hold open against the LangWatchQL endpoint at once.
- */
-const LWQL_MAX_OPEN_CONNECTIONS = 10;
+/** Sockets this process may hold against the LangWatchQL endpoint; the main pool leaves room. */
+const LWQL_MAX_OPEN_CONNECTIONS = RESTRICTED_READ_CONNECTIONS_PER_PROCESS;
 
 /**
  * A copy of the driver's error with the capability taken out of its message, stack and text

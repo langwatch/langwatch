@@ -13,14 +13,16 @@ import {
   type ClickHouseClientCreationInput,
   ClickHouseConnection,
 } from "../connection.ts";
+import { RESTRICTED_READ_CONNECTIONS_PER_PROCESS } from "../pool.ts";
 import { createTenantRouter } from "../tenancy.ts";
 
 const BASE_URL = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const USER = `lw_pool_bound_${RUN}`;
 const PASSWORD = `pw_${RUN}`;
-const SERVER_SLOTS = 2;
-const STATEMENTS = 8;
+// The main pool (floor(10 * 0.7) - 4 = 3) plus the restricted-read pool (4).
+const SERVER_SLOTS = 7;
+const STATEMENTS = 10;
 
 class VendorFactory extends ClickHouseClientFactory<ClickHouseClient> {
   create(input: ClickHouseClientCreationInput): ClickHouseClient {
@@ -45,7 +47,7 @@ async function sleepers(client: ClickHouseClient): Promise<PromiseSettledResult<
   );
 }
 
-describe.skipIf(!BASE_URL)("a process's ClickHouse pool against the server's slots", () => {
+describe.skipIf(!BASE_URL)("a process's ClickHouse pools against the server's slots", () => {
   let root: ClickHouseClient;
 
   beforeAll(async () => {
@@ -61,46 +63,62 @@ describe.skipIf(!BASE_URL)("a process's ClickHouse pool against the server's slo
     await root?.close();
   });
 
-  describe("given a fleet of three processes sharing a budget that leaves each two slots", () => {
+  function connect(): ClickHouseConnection<ClickHouseClient> {
+    const configuration = ClickHouseConfigService.create().resolve({
+      shared: { url: userUrl(), cluster: "test" },
+      privateRoutes: [],
+      poolSizing: { replicas: 1, serverMaxConcurrentQueries: 10 },
+    });
+    return ClickHouseConnection.create({
+      configuration,
+      router: createTenantRouter({
+        table: { routes: new Map(), skipped: [], ambiguous: [] },
+        directory: { organizationForTenant: async () => "org_shared" },
+      }),
+      clientFactory: new VendorFactory(),
+    });
+  }
+
+  describe("given a process whose share of the server is seven slots", () => {
     /** @scenario "the derived pool keeps a process inside its share of the server's slots" */
-    it("sends no more statements at once than the share, so the server refuses none", async () => {
-      const configuration = ClickHouseConfigService.create().resolve({
-        shared: { url: userUrl(), cluster: "test" },
-        privateRoutes: [],
-        // floor(9 * 0.7 / 3) = 2: the server's slots for this user.
-        poolSizing: { replicas: 3, serverMaxConcurrentQueries: 9 },
-      });
-      expect(configuration.poolSizing.size).toBe(SERVER_SLOTS);
-      const connection = ClickHouseConnection.create({
-        configuration,
-        router: createTenantRouter({
-          table: { routes: new Map(), skipped: [], ambiguous: [] },
-          directory: { organizationForTenant: async () => "org_shared" },
-        }),
-        clientFactory: new VendorFactory(),
+    it("leaves the restricted-read pool room, so both pools at full load are never refused", async () => {
+      const connection = connect();
+      const restricted = createClient({
+        url: userUrl(),
+        max_open_connections: RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
       });
 
       try {
-        const results = await sleepers(connection.shared());
+        const results = (
+          await Promise.all([sleepers(connection.shared()), sleepers(restricted)])
+        ).flat();
 
         expect(results.filter((r) => r.status === "rejected")).toEqual([]);
       } finally {
         await connection.closeOnce();
+        await restricted.close();
       }
     });
 
     /** @scenario "the derived pool keeps a process inside its share of the server's slots" */
-    it("is what keeps it there: a client over the share is refused with 202", async () => {
-      const unbounded = createClient({ url: userUrl(), max_open_connections: STATEMENTS });
+    it("is what keeps it there: a restricted-read pool over its share is refused with 202", async () => {
+      const connection = connect();
+      const oversized = createClient({
+        url: userUrl(),
+        max_open_connections: RESTRICTED_READ_CONNECTIONS_PER_PROCESS + 6,
+      });
 
       try {
-        const results = await sleepers(unbounded);
+        const results = (
+          await Promise.all([sleepers(connection.shared()), sleepers(oversized)])
+        ).flat();
         const refused = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
 
         expect(refused.length).toBeGreaterThan(0);
         expect(refused[0]).toMatchObject({ code: "202" });
       } finally {
-        await unbounded.close();
+        await connection.closeOnce();
+        await oversized.close();
       }
     });
   });
