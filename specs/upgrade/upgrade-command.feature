@@ -195,6 +195,14 @@ Feature: The upgrade command
     And a server that stays busy past the retry budget still fails the read
 
   @integration
+  Scenario: The upgrade's ClickHouse reads wait out a real server with every query slot taken
+    Given a ClickHouse that refuses the read with TOO_MANY_SIMULTANEOUS_QUERIES (202) while another statement holds the slot
+    When the upgrade reads from it
+    Then it retries until the slot frees and answers the rows
+    And a server busy past the retry budget fails the read with 202
+    And a read the server refuses for any other reason fails at once, unretried
+
+  @integration
   Scenario: A second run is a no-op
     Given a database the upgrade has already brought to the image's release
     When the upgrade runs again

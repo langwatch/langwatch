@@ -55,6 +55,15 @@ const realSleep = (ms: number): Promise<void> =>
     globalThis.setTimeout(resolve, ms);
   });
 
+/**
+ * A deploy task's budget (upgrade reads, LangWatchQL provisioning): roughly two minutes of backoff,
+ * because the serving fleet keeps a busy server's query slots taken while the task runs.
+ */
+export const DEPLOY_TASK_RETRY = {
+  maxAttempts: 12,
+  maxDelayMs: 15_000,
+} as const satisfies RetryOptions;
+
 /** What {@link runWithRetry} reports on each retry. No request: it is generic. */
 export interface RetryAttemptNotice {
   /** Zero-based. */

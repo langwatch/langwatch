@@ -1,5 +1,5 @@
 import { createClient } from "@clickhouse/client";
-import { runWithRetry } from "@langwatch/clickhouse-client";
+import { DEPLOY_TASK_RETRY, runWithRetry } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -297,6 +297,7 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     /** The retry policy's knobs; a test pins the sleep. */
     retry?: Parameters<typeof runWithRetry>[1];
   }): ClickHouseLangWatchQLProvisioningRepository {
+    const policy = { ...DEPLOY_TASK_RETRY, ...retry };
     const client = createClient({
       url,
       ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
@@ -304,7 +305,7 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return new ClickHouseLangWatchQLProvisioningRepository(
       {
         async command(statement) {
-          await runWithRetry(() => client.command({ query: statement }), retry);
+          await runWithRetry(() => client.command({ query: statement }), policy);
         },
         async rows(sql, params) {
           return runWithRetry(async () => {
@@ -315,7 +316,7 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
               ...(params ? { query_params: { ...params }, use_multipart_params: true } : {}),
             });
             return result.json<Record<string, unknown>>();
-          }, retry);
+          }, policy);
         },
         async insert({ table, rows, settings }) {
           await client.insert({

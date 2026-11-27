@@ -10,7 +10,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { type ClickHouseClient, ClickHouseError, createClient } from "@clickhouse/client";
-import { runWithRetry } from "@langwatch/clickhouse-client";
+import { DEPLOY_TASK_RETRY, runWithRetry } from "@langwatch/clickhouse-client";
 import {
   type GooseOptions,
   parseConnectionUrl,
@@ -100,7 +100,7 @@ export function sqlReader({
       try {
         return await runWithRetry(
           async () => (await client.query({ query: sql, format: "JSONEachRow" })).json<Row>(),
-          retry,
+          { ...DEPLOY_TASK_RETRY, ...retry },
         );
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];

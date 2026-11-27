@@ -783,6 +783,23 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
+{{/* Extra pods a Deployment's rollout runs beside the old ones. The chart's own default
+     strategy surges 0; an explicit RollingUpdate maxSurge (count or percent) adds its pods. */}}
+{{- define "langwatch.surgePods" -}}
+{{- $replicas := int .replicas -}}
+{{- $strategy := .strategy | default dict -}}
+{{- $surge := 0 -}}
+{{- if and (gt $replicas 0) (ne (toString $strategy.type) "Recreate") (hasKey ($strategy.rollingUpdate | default dict) "maxSurge") -}}
+  {{- $raw := toString $strategy.rollingUpdate.maxSurge -}}
+  {{- if hasSuffix "%" $raw -}}
+    {{- $surge = div (add (mul $replicas (int (trimSuffix "%" $raw))) 99) 100 -}}
+  {{- else -}}
+    {{- $surge = int $raw -}}
+  {{- end -}}
+{{- end -}}
+{{- $surge -}}
+{{- end -}}
+
 {{- define "langwatch.sharedEnv" }}
 - name: NODE_ENV
   value: {{ .Values.app.nodeEnv | default .Values.global.env | default "production" }}
@@ -941,7 +958,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- else }}
   {{- $workerReplicas = int .Values.app.replicaCount }}
 {{- end }}
-{{- $clientReplicas := add (int .Values.app.replicaCount) $workerReplicas }}
+{{/* Every process that can hold ClickHouse slots at once: the pods, the surge pods a rollout
+     adds, and the one `pnpm task upgrade` process that runs beside the old pods. */}}
+{{- $appSurge := include "langwatch.surgePods" (dict "replicas" (int .Values.app.replicaCount) "strategy" ((.Values.app).deployment).strategy) | int }}
+{{- $workerSurge := 0 }}
+{{- if .Values.workers.enabled }}
+  {{- $workerSurge = include "langwatch.surgePods" (dict "replicas" $workerReplicas "strategy" ((.Values.workers).deployment).strategy) | int }}
+{{- end }}
+{{- $clientReplicas := add (int .Values.app.replicaCount) $workerReplicas $appSurge $workerSurge 1 }}
 {{- $serverNodes := int .Values.clickhouse.external.serverNodes }}
 {{- $serverMaxConcurrentQueries := int .Values.clickhouse.external.serverMaxConcurrentQueries }}
 {{- if .Values.clickhouse.chartManaged }}

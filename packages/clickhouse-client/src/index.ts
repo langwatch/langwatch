@@ -126,7 +126,7 @@ export type {
   RetryOptions,
   RunWithRetryOptions,
 } from "./retry.ts";
-export { RetryPolicy, runWithRetry } from "./retry.ts";
+export { DEPLOY_TASK_RETRY, RetryPolicy, runWithRetry } from "./retry.ts";
 export type {
   PrivateRouteProblem,
   PrivateRouteRefusal,

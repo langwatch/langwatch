@@ -43,8 +43,9 @@ expect_env() {
 
 default_app=$(render_component app)
 default_worker=$(render_component workers)
-expect_env "default app fleet" "$default_app" CLICKHOUSE_CLIENT_REPLICAS 2
-expect_env "default worker fleet" "$default_worker" CLICKHOUSE_CLIENT_REPLICAS 2
+# One app, one worker and the upgrade task; the chart default rolls with no surge.
+expect_env "default app fleet" "$default_app" CLICKHOUSE_CLIENT_REPLICAS 3
+expect_env "default worker fleet" "$default_worker" CLICKHOUSE_CLIENT_REPLICAS 3
 expect_env "default nodes" "$default_app" CLICKHOUSE_SERVER_NODES 1
 # The bundled image's own cap at the default 2 CPUs: min(2 * 25, 200).
 expect_env "default budget" "$default_app" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES 50
@@ -56,13 +57,27 @@ for cpu_case in "4:100" "1500m:50" "500m:25" "16:200"; do
   expect_env "managed cpu $cpu" "$sized" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES "$want"
 done
 
+surging=$(render_component app \
+  --set app.replicaCount=4 \
+  --set workers.replicaCount=2 \
+  --set app.deployment.strategy.type=RollingUpdate \
+  --set-string app.deployment.strategy.rollingUpdate.maxSurge=25% \
+  --set workers.deployment.strategy.type=RollingUpdate \
+  --set workers.deployment.strategy.rollingUpdate.maxSurge=2)
+# 4 app + 1 surge (25% of 4), 2 workers + 2 surge, and the upgrade task.
+expect_env "surging fleet" "$surging" CLICKHOUSE_CLIENT_REPLICAS 10
+
+recreating=$(render_component app \
+  --set app.deployment.strategy.type=Recreate)
+expect_env "recreate fleet" "$recreating" CLICKHOUSE_CLIENT_REPLICAS 3
+
 managed=$(render_component app \
   --set app.replicaCount=3 \
   --set workers.replicaCount=4 \
   --set clickhouse.replicas=3 \
   --set clickhouse.env.MAX_CONCURRENT_QUERIES=240 \
   --set clickhouse.client.maxOpenConnections=12)
-expect_env "managed fleet" "$managed" CLICKHOUSE_CLIENT_REPLICAS 7
+expect_env "managed fleet" "$managed" CLICKHOUSE_CLIENT_REPLICAS 8
 expect_env "managed nodes" "$managed" CLICKHOUSE_SERVER_NODES 3
 expect_env "managed budget" "$managed" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES 240
 expect_env "managed override" "$managed" CLICKHOUSE_MAX_OPEN_CONNECTIONS 12
@@ -74,7 +89,7 @@ external=$(render_component app \
   --set-string clickhouse.external.url.value=http://clickhouse:8123/langwatch \
   --set clickhouse.external.serverNodes=5 \
   --set clickhouse.external.serverMaxConcurrentQueries=700)
-expect_env "external fleet" "$external" CLICKHOUSE_CLIENT_REPLICAS 2
+expect_env "external fleet" "$external" CLICKHOUSE_CLIENT_REPLICAS 3
 expect_env "external nodes" "$external" CLICKHOUSE_SERVER_NODES 5
 expect_env "external budget" "$external" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES 700
 

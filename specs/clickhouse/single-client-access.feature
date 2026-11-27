@@ -26,6 +26,14 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
     Then both carry the same concurrency bound, retry policy, logging and metrics
     And neither was assembled by hand at its call site
 
+  @integration
+  Scenario: the derived pool keeps a process inside its share of the server's slots
+    Given a fleet whose ClickHouse budget leaves each process two slots
+    And a ClickHouse that refuses a third statement at once with TOO_MANY_SIMULTANEOUS_QUERIES (202)
+    When one process sends eight statements at once
+    Then none is refused, because the pool sends at most two at a time
+    And a client sized over the share is refused
+
   @unit
   Scenario: statements are bounded, and the bound is the one that binds
     Given more statements are issued at once than the bound allows
