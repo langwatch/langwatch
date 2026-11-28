@@ -1,3 +1,4 @@
+import { accountSuspensionPreviewSchema } from "@langwatch/account-suspension-contract";
 /**
  * Staff access (ADR-202): an operator's coding agent asks for one hour of access, the operator
  * approves each request with a passkey, the agent redeems once. These are the shapes the
@@ -69,6 +70,9 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   /** A copy side's other organization: the target of a source, the source of a target. */
   counterpartOrganizationId: z.string().nullable(),
   counterpartOrganizationName: z.string().nullable(),
+  /** The person an `account:suspend` request names (ADR-209), and their email. */
+  subjectUserId: z.string().nullable(),
+  subjectEmail: z.string().nullable(),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),
@@ -101,6 +105,10 @@ const staffAccessApprovalViewSchemaDefinition = z.object({
   spendOffered: z.boolean(),
   /** What a copy target lets the server create there; the passkey signs it. Empty otherwise. */
   copyGrant: z.array(z.string()),
+  /** Whether approving needs the account's email typed: a suspend request only. */
+  typedAccountEmailRequired: z.boolean(),
+  /** What suspending the named person would change; null for every other request. */
+  suspendPreview: accountSuspensionPreviewSchema.nullable(),
 });
 export interface StaffAccessApprovalViewSchema extends Named<
   typeof staffAccessApprovalViewSchemaDefinition
@@ -114,6 +122,8 @@ const staffAccessOverviewSchemaDefinition = z.object({
   requesters: z.array(staffAccessRequesterViewSchema),
   /** Live and recent sessions across every operator, newest first. */
   sessions: z.array(staffAccessSessionViewSchema),
+  /** The signed-in operator's own requests still waiting for their passkey. */
+  awaitingYou: z.array(staffAccessSessionViewSchema),
 });
 export interface StaffAccessOverviewSchema extends Named<
   typeof staffAccessOverviewSchemaDefinition
@@ -165,6 +175,8 @@ const staffAccessApprovalChoiceSchemaDefinition = z.object({
   requestId: z.string().min(1),
   spendApproved: z.boolean(),
   typedOrganizationName: z.string().max(500).optional(),
+  /** The email of the account a suspend request names, typed by the operator. */
+  typedAccountEmail: z.string().max(500).optional(),
 });
 export interface StaffAccessApprovalChoiceSchema extends Named<
   typeof staffAccessApprovalChoiceSchemaDefinition
@@ -203,3 +215,18 @@ export const staffAccessRevokedCountSchema: StaffAccessRevokedCountSchema =
 const staffAccessOkSchemaDefinition = z.object({ ok: z.literal(true) });
 export interface StaffAccessOkSchema extends Named<typeof staffAccessOkSchemaDefinition> {}
 export const staffAccessOkSchema: StaffAccessOkSchema = staffAccessOkSchemaDefinition;
+
+/** A suspend approval needs the account's email typed (ADR-209, decision 6). */
+export function accountEmailMatches({
+  typed,
+  actual,
+}: {
+  typed: string | undefined;
+  actual: string | null;
+}): boolean {
+  return (
+    typed !== undefined &&
+    actual !== null &&
+    typed.trim().toLowerCase() === actual.trim().toLowerCase()
+  );
+}

@@ -73,6 +73,8 @@ export function session(overrides: Partial<StaffAccessSessionView> = {}) {
     ],
     counterpartOrganizationId: null,
     counterpartOrganizationName: null,
+    subjectUserId: null,
+    subjectEmail: null,
     reason: "check why the ACME evaluator fails",
     machine: "olivia-mbp",
     requestIp: "203.0.113.7",
@@ -102,6 +104,8 @@ export function approvalView(overrides: Partial<StaffAccessApprovalView> = {}) {
     typedNameRequired: { withSpend: false, withoutSpend: false },
     spendOffered: false,
     copyGrant: [],
+    typedAccountEmailRequired: false,
+    suspendPreview: null,
     ...overrides,
   } satisfies StaffAccessApprovalView;
 }
@@ -119,7 +123,12 @@ class FakeStaffAccessBackend {
   private readonly listeners = new Set<() => void>();
 
   reset() {
-    this.overview = { hasPasskey: true, requesters: [requester()], sessions: [session()] };
+    this.overview = {
+      hasPasskey: true,
+      requesters: [requester()],
+      sessions: [session()],
+      awaitingYou: [],
+    };
     this.overviewError = null;
     this.approval = approvalView();
     this.approvalError = null;

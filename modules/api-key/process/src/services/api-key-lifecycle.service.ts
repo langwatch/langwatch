@@ -365,26 +365,11 @@ export class ApiKeyLifecycleService {
       grants: existing.grants,
     });
     await this.answers.forget({ lookupId: existing.lookupId, revoked: true });
-
-    await this.options.grants.revokeBindingsWhere({
-      organizationId: input.organizationId,
-      where: { apiKeyId: input.id },
-      actor: actor(input.callerUserId),
-      reason: "api key revoked",
+    await this.releaseGrants({
+      key: existing,
+      callerUserId: input.callerUserId,
+      awaitProjection: input.awaitProjection,
     });
-    const customRoleIds = [
-      ...new Set(
-        existing.grants.flatMap((binding) => (binding.customRoleId ? [binding.customRoleId] : [])),
-      ),
-    ];
-    for (const roleId of customRoleIds) {
-      await this.options.grants.deleteRole({
-        organizationId: input.organizationId,
-        roleId,
-        actor: actor(input.callerUserId),
-        awaitProjection: input.awaitProjection,
-      });
-    }
 
     if (input.cascadeToChildren ?? true) {
       await this.revokeChildrenOf({
@@ -396,6 +381,60 @@ export class ApiKeyLifecycleService {
     }
 
     return revoked;
+  }
+
+  /**
+   * Suspension (ADR-209): one fenced statement revokes the person's keys and every key of the
+   * organizations named, then each key's answer is forgotten and its grants released, as `retire`
+   * does after its row. A grant left behind is logged: the key is already refused.
+   */
+  async revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+  }): Promise<{ revoked: number }> {
+    const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
+    for (const key of revoked) {
+      await this.answers.forget({ lookupId: key.lookupId, revoked: true });
+    }
+    for (const key of await this.bindings.attach(revoked)) {
+      try {
+        await this.releaseGrants({ key, callerUserId: null });
+      } catch (err) {
+        logger.warn({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
+      }
+    }
+    return { revoked: revoked.length };
+  }
+
+  /** A revoked key's grants, then the custom roles only it held. */
+  private async releaseGrants({
+    key,
+    callerUserId,
+    awaitProjection,
+  }: {
+    key: Pick<StoredApiKey, "id" | "organizationId" | "grants">;
+    callerUserId: string | null | undefined;
+    awaitProjection?: boolean | undefined;
+  }): Promise<void> {
+    await this.options.grants.revokeBindingsWhere({
+      organizationId: key.organizationId,
+      where: { apiKeyId: key.id },
+      actor: actor(callerUserId),
+      reason: "api key revoked",
+    });
+    const customRoleIds = [
+      ...new Set(
+        key.grants.flatMap((binding) => (binding.customRoleId ? [binding.customRoleId] : [])),
+      ),
+    ];
+    for (const roleId of customRoleIds) {
+      await this.options.grants.deleteRole({
+        organizationId: key.organizationId,
+        roleId,
+        actor: actor(callerUserId),
+        awaitProjection,
+      });
+    }
   }
 
   /** Retires the live keys minted under one key and answers how many it retired. */

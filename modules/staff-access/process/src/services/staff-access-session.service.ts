@@ -21,6 +21,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import {
+  awaitingApproval,
   isoText,
   later,
   shownStatus,
@@ -161,6 +162,17 @@ export class StaffAccessSessionService {
   }
 
   /** Live and recent sessions across every operator, newest first. */
+  /** Of `sessions`, the operator's own requests still waiting for their passkey. */
+  awaitingApprovalOf({
+    sessions,
+    userId,
+  }: {
+    sessions: readonly StaffAccessSessionView[];
+    userId: string;
+  }): StaffAccessSessionView[] {
+    return awaitingApproval({ sessions, userId, at: this.deps.now() });
+  }
+
   async findRecentSessions(): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const rows = await this.deps.requests.findRecent({
@@ -324,9 +336,11 @@ export class StaffAccessSessionService {
     const requesters = await this.deps.requesters.findByIds({
       ids: rows.map((row) => row.requesterId),
     });
-    const ownerIds = [...new Set(rows.map((row) => row.ownerUserId))];
-    const owners = await Promise.all(ownerIds.map((id) => this.deps.users.findById({ id })));
-    const emailOf = new Map(ownerIds.map((id, index) => [id, owners[index]?.email ?? null]));
+    const userIds = [
+      ...new Set(rows.flatMap((row) => [row.ownerUserId, row.subjectUserId ?? []].flat())),
+    ];
+    const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
+    const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
 
     return rows.map((row) => ({
@@ -338,6 +352,8 @@ export class StaffAccessSessionService {
       functions: row.functions.map((name) => functionViewOf({ name })),
       counterpartOrganizationId: row.counterpartOrganizationId,
       counterpartOrganizationName: row.counterpartOrganizationName,
+      subjectUserId: row.subjectUserId,
+      subjectEmail: row.subjectUserId ? (emailOf.get(row.subjectUserId) ?? null) : null,
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,

@@ -101,6 +101,14 @@ Feature: Canonical user lifecycle
     And an operator is deactivated while another active operator remains
 
   @unit
+  Scenario: A suspended account is reactivated only once its suspension hold is released
+    Given an account deactivated with a suspension hold (ADR-209)
+    When anyone reactivates it while the hold is set
+    Then it is refused with "user_suspended" and the account stays deactivated
+    When the hold is released
+    Then the account can be reactivated
+
+  @unit
   Scenario: An impersonated session cannot reactivate any account
     Given a platform operator impersonating a customer
     When they reactivate a deactivated account

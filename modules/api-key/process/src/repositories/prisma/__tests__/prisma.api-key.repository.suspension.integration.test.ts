@@ -1,0 +1,115 @@
+/**
+ * @vitest-environment node
+ * Suspension's one statement on Postgres (ADR-209): the person's keys in every organization and
+ * every key of the organizations named, nothing else, and nothing the second time.
+ */
+import { randomUUID } from "node:crypto";
+
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+} from "@langwatch/prisma-client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PrismaApiKeyRepository } from "../prisma.api-key.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+
+describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
+  const ns = `apikey-suspend-${randomUUID().slice(0, 8)}`;
+  const connection = PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createLogger("langwatch:api-key:test:suspension"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const prisma = connection.client;
+  const repository = PrismaApiKeyRepository.create({ prisma });
+  const suspended = `user-${ns}`;
+  const other = `other-${ns}`;
+  const organizationIds: string[] = [];
+  const ids: Record<string, string> = {};
+
+  const key = async (name: string, organizationId: string, userId: string | null) => {
+    const row = await prisma.apiKey.create({
+      data: {
+        name: `${name}-${ns}`,
+        lookupId: `lookup-${randomUUID()}`,
+        hashedSecret: `hashed-${randomUUID()}`,
+        organizationId,
+        userId,
+      },
+    });
+    ids[name] = row.id;
+  };
+
+  beforeAll(async () => {
+    for (const slug of ["own", "shared", "elsewhere"]) {
+      const organization = await prisma.organization.create({
+        data: { name: "ACME", slug: `--${ns}-${slug}` },
+      });
+      organizationIds.push(organization.id);
+    }
+    const [own, shared, elsewhere] = organizationIds as [string, string, string];
+    await key("ownInShared", shared, suspended);
+    await key("ownInOwn", own, suspended);
+    await key("serviceInOwn", own, null);
+    await key("otherInShared", shared, other);
+    await key("otherElsewhere", elsewhere, other);
+  });
+
+  afterAll(async () => {
+    await prisma.apiKey.deleteMany({ where: { organizationId: { in: organizationIds } } });
+    await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+    await prisma.$disconnect();
+  });
+
+  describe("given the person's keys, their own organization's keys and someone else's", () => {
+    describe("when the suspension revokes them twice", () => {
+      /** @scenario "A suspension revokes the person's keys and their sole-member organizations' keys" */
+      it("revokes exactly the person's and the named organization's keys once, cause suspended", async () => {
+        const [own] = organizationIds as [string];
+
+        const first = await repository.revokeForSuspension({
+          userId: suspended,
+          organizationIds: [own],
+          cause: "suspended",
+        });
+        const second = await repository.revokeForSuspension({
+          userId: suspended,
+          organizationIds: [own],
+          cause: "suspended",
+        });
+
+        expect(first.map((row) => row.id)).toHaveLength(3);
+        expect(first.map((row) => row.id)).toEqual(
+          expect.arrayContaining([ids.ownInShared, ids.ownInOwn, ids.serviceInOwn]),
+        );
+        expect(second).toEqual([]);
+        const rows = await prisma.apiKey.findMany({
+          where: { organizationId: { in: organizationIds } },
+          select: { id: true, revokedAt: true, revocationCause: true },
+        });
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const name of ["ownInShared", "ownInOwn", "serviceInOwn"]) {
+          expect(byId.get(ids[name]!)?.revocationCause).toBe("suspended");
+          expect(byId.get(ids[name]!)?.revokedAt).not.toBeNull();
+        }
+        for (const name of ["otherInShared", "otherElsewhere"]) {
+          expect(byId.get(ids[name]!)?.revokedAt).toBeNull();
+        }
+      });
+
+      /** @scenario "A suspension revokes the person's keys and their sole-member organizations' keys" */
+      it("revokes only the person's own keys when no organization is named", async () => {
+        const answer = await repository.revokeForSuspension({
+          userId: `nobody-${ns}`,
+          organizationIds: [],
+          cause: "suspended",
+        });
+
+        expect(answer).toEqual([]);
+      });
+    });
+  });
+});

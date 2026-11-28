@@ -1,8 +1,9 @@
 /** The approval page's reading of a request: its phase and what approving asks of the operator. */
 
-import type {
-  StaffAccessApprovalView,
-  StaffAccessSessionView,
+import {
+  accountEmailMatches,
+  type StaffAccessApprovalView,
+  type StaffAccessSessionView,
 } from "@langwatch/staff-access-contract";
 import { toEpochMs } from "@langwatch/time";
 
@@ -60,16 +61,27 @@ export function isTypedNameRequired({
   return spendApproved ? view.typedNameRequired.withSpend : view.typedNameRequired.withoutSpend;
 }
 
-/** Approve is offered once the typed name, when asked for, matches exactly. */
+/** Approve is offered once the typed name and email, when asked for, match what is shown. */
 export function canApprove({
   view,
   spendApproved,
   typedName,
+  typedEmail = "",
 }: {
-  view: Pick<StaffAccessApprovalView, "typedNameRequired" | "organizationName">;
+  view: Pick<
+    StaffAccessApprovalView,
+    "typedNameRequired" | "organizationName" | "typedAccountEmailRequired" | "subjectEmail"
+  >;
   spendApproved: boolean;
   typedName: string;
+  typedEmail?: string;
 }): boolean {
+  if (
+    view.typedAccountEmailRequired &&
+    !accountEmailMatches({ typed: typedEmail, actual: view.subjectEmail })
+  ) {
+    return false;
+  }
   if (!isTypedNameRequired({ view, spendApproved })) return true;
   return typedName.trim() !== "" && typedName.trim() === (view.organizationName ?? "").trim();
 }

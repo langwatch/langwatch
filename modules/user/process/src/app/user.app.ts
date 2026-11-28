@@ -566,6 +566,10 @@ export class UserModule implements UserApi {
     return this.#users.reactivate(input);
   }
 
+  setSuspensionHold(input: { id: string; held: boolean }): Promise<void> {
+    return this.#users.setSuspensionHold(input);
+  }
+
   /** An operator's call alone, never while impersonating: it can restore an operator's grant. */
   async reactivateAccount({
     userId,

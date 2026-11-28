@@ -137,6 +137,69 @@ describe("given a pending content request", () => {
   });
 });
 
+describe("given a pending suspend request", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["account:suspend"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      subjectUserId: "user_sam",
+      subjectEmail: "sam@example.test",
+      reason: "suspend an abusive account",
+      typedAccountEmailRequired: true,
+      suspendPreview: {
+        userId: "user_sam",
+        userEmail: "sam@example.test",
+        userName: "Sam",
+        ownOrganizations: [
+          { organizationId: "org_own", organizationName: "Sam's org", projects: 2 },
+        ],
+        sharedOrganizations: [
+          {
+            organizationId: "org_team",
+            organizationName: "Team org",
+            otherActiveMembers: 3,
+            otherMembers: [],
+            projects: 1,
+          },
+        ],
+        openSuspension: null,
+      },
+    });
+  });
+
+  /** @scenario "The approval page shows the account to suspend" */
+  it("shows the account, what is switched off and what is left alone", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-subject-email")).toHaveTextContent("sam@example.test");
+    expect(screen.getByText("user_sam")).toBeInTheDocument();
+    expect(screen.getByTestId("staff-access-suspend-own")).toHaveTextContent("Sam's org2 projects");
+    expect(screen.getByTestId("staff-access-suspend-shared")).toHaveTextContent(
+      "Team org3 other active members",
+    );
+  });
+
+  /** @scenario "A suspend approval asks for the account's email before the passkey" */
+  it("signs only once the account's email is typed, and sends it", async () => {
+    renderPage();
+
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+    expect(await screen.findByText("Type the account's email exactly as shown.")).toBeVisible();
+    expect(backend.callsTo("approvalOptions")).toEqual([]);
+
+    await userEvent.type(screen.getByTestId("staff-access-typed-email-input"), "SAM@example.test ");
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+
+    await screen.findByTestId("staff-access-phase-approved");
+    expect(backend.callsTo("approvalOptions")).toEqual([
+      { requestId: "sar_1", spendApproved: false, typedAccountEmail: "SAM@example.test" },
+    ]);
+    expect(passkey.startAuthentication).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("given a pending copy target request", () => {
   beforeEach(() => {
     backend.approval = approvalView({

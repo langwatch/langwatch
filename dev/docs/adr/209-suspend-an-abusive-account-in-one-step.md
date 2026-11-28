@@ -1,0 +1,174 @@
+# ADR-209: Suspend an abusive account in one step, undo it in one step
+
+**Date:** 2026-11-28
+
+**Status:** Accepted
+
+> One line: **one operation** (`AccountSuspensionApi.suspend`) switches a person off, ends every
+> credential they hold and stops what runs in organizations only they belong to; a platform
+> operator runs it from Ops with their **passkey**, an operator's **agent** runs it only after
+> that operator approves the request with their passkey (ADR-202), and **unsuspend** gives back
+> sign-in, never the credentials.
+
+## Context
+
+- Staff stop an abusive account today with a hand script against the production stores: raw
+  SQL over keys, virtual keys, the user, memberships, standing, sessions and triggers, Redis
+  deletes for CLI tokens, and an AWS call per workflow runner. It skips every owner's rules,
+  leaves no record of who did it or why, and has no undo.
+- Every piece already has an owner: auth ends sessions and CLI tokens and retires the account
+  (`AuthApi.deactivateUser`, which records user's fact that authz folds into its standing),
+  organization disables a membership (`OrganizationApi.setMemberDisabled`), api-key revokes
+  keys, gateway revokes virtual keys, automation turns triggers off and workflow owns the
+  per-project runners (`modules/workflow/process/src/channels/aws.nlp-lambda-fleet.channel.ts`).
+- ADR-202 already gives an operator's coding agent a passkey-approved, one-hour, IP-pinned way
+  to act, and its module ADR-002 already runs a write (the organization copy) through it.
+- An automatic abuse check is planned. It must call the same operation, not a copy of it.
+
+## Decision
+
+1. **A new module owns the operation.** `account-suspension` (subjects `account-suspension`)
+   owns the `AccountSuspension` table and the one `AccountSuspensionApi`: `previewSuspension`,
+   `suspend`, `unsuspend`, `listSuspensions`. It changes nothing itself: each step calls the
+   owner's `*Api`, and an owner without the operation gets it in its own contract and service.
+2. **Steps, in this order, each idempotent.** Every step runs even when an earlier one failed,
+   and its result is recorded on the row; the ones that stop spending come straight after the
+   account.
+
+   | #   | Step                                                                    | Owner and operation                                 |
+   | --- | ----------------------------------------------------------------------- | --------------------------------------------------- |
+   | 1   | Claim the suspension row (`suspending`), with the reason and who asked  | account-suspension repository                       |
+   | 2   | Hold the account, so no other path reactivates it                       | `UserApi.setSuspensionHold`                         |
+   | 3   | Retire the account: user switched off, every session and CLI token ends | `AuthApi.deactivateUser` (authz standing follows)   |
+   | 4   | Revoke their own keys, and every key of sole-member organizations       | `ApiKeyApi.revokeForSuspension` (cause `suspended`) |
+   | 5   | Revoke the virtual keys of sole-member organizations                    | `GatewayApi.revokeOrganizationVirtualKeys`          |
+   | 6   | Stop those projects' workflow runners (reserved concurrency 0)          | `WorkflowApi.stopProjectRunners`                    |
+   | 7   | Turn off the triggers of those projects                                 | `AutomationApi.deactivateProjectTriggers`           |
+   | 8   | Record, then disable, each membership still enabled                     | repository, `OrganizationApi.setMemberDisabled`     |
+   | 9   | Audit row, then the row is `active` with the counts (compare-and-set)   | `AuditLogApi.record`, the repository                |
+
+3. **Sole-member organizations only.** An organization counts as the person's own when no other
+   enabled membership is in it. Any other organization keeps its keys, virtual keys, triggers and
+   runners; the answer lists it under `needsHuman` with its other members. The person's own
+   membership there is still disabled and their own keys (`ApiKey.userId` is them) are still
+   revoked. An abuser who shares an organization with a second account of theirs is caught by
+   suspending that account too: its membership is then disabled, and a rerun of either
+   suspension finds the organization sole.
+4. **Idempotent by the row, prior state first.** At most one open suspension per person (a
+   partial unique index on `userId` where `liftedAt` is null). The row records what it is about
+   to change before the change: whether the account was already retired, and each membership it
+   disables (a union over runs, never shrunk). A second `suspend` reruns every step on the same
+   row; each owner skips what is already off, so the end state is the same and the rerun counts
+   zero. Failed steps leave the row `suspending` with their names, logged as an error; the next
+   run, from Ops or the agent, finishes it.
+5. **Refusals before any change.** A platform operator cannot be suspended (remove the grant
+   first), nor can the caller suspend themself. An unknown person is refused by name.
+6. **Two doors, one operation.**
+   - **Ops, a person:** `/ops/suspensions` on the `ops:manage` platform permission. The operator
+     previews, types the reason, and signs with their passkey. The server issues the moment, and
+     the WebAuthn challenge is the SHA-256 of the action, the person, the reason, the signed-in
+     operator, the person's newest suspension id whether lifted or not (or none) and that moment.
+     A signature is refused after 5 minutes, and once it ran the newest suspension changed, so it
+     applies once.
+   - **An agent:** a new staff access scope `account:suspend` (ADR-202) names the person
+     (`subjectUserId`); the reason is the request's own. The approval page shows the account and
+     the preview, the operator types the account's email, and the passkey signs the person. It is
+     a platform scope: redeeming answers only an ops token. The `staff_access` door answers the new
+     platform permission `opsSuspend:create` only for that scope.
+     `POST /api/staff-access/ops/suspensions` checks the body names the signed person, **ends the
+     session first** (one approval, one suspension), then calls `suspend` naming the agent, its
+     approver and the request. The agent asks with `langwatch ops suspend <userId> --reason`,
+     and the operator's Agent access page lists their own requests waiting for the passkey.
+   - Both doors use one browser passkey ceremony, moved from staff access into
+     `@langwatch/browser-host/passkey`, and one cancelled-or-refused alert in
+     `@langwatch/error-views/passkey-failure`.
+7. **Unsuspend is a person's decision in Ops**, passkey-signed the same way. It claims the row
+   (`suspending` or `active` to `lifted`, compare-and-set), so a suspension run still going stops
+   at its next step. It releases the hold, reactivates the account unless it was retired before,
+   re-enables exactly the recorded memberships (each one that the organization refuses, such as
+   no free seat, is reported, not thrown), restarts the stopped runners and writes an audit row.
+   Keys, virtual keys, sessions, CLI tokens and triggers stay off; the answer says so. No agent
+   scope unsuspends.
+8. **The record names everyone.** The row and the audit row carry the reason, the operator who
+   ran or approved it, the agent and request when there was one, and the counts per step.
+9. **`suspend` trusts its caller.** The passkey lives at the two doors; a peer that holds the
+   token is trusted code, and its actor is typed (operator or agent; a detector joins later).
+
+## Constants
+
+| Name                 | Value                                    | Purpose                                 |
+| -------------------- | ---------------------------------------- | --------------------------------------- |
+| Staff scope          | `account:suspend`                        | An agent's ask to suspend one person    |
+| Door permission      | `opsSuspend:create`                      | The agent route's declared door ask     |
+| Key revocation cause | `suspended`                              | Why a key died; the CLI does not remint |
+| Audit actions        | `accountSuspension.suspended`, `.lifted` | Rows in the platform audit log          |
+| Reason length        | 1 to 500 characters                      | Same as a staff access reason           |
+
+## Invariants
+
+| Invariant                      | Meaning                                                              | Test anchor                              |
+| ------------------------------ | -------------------------------------------------------------------- | ---------------------------------------- |
+| No unapproved agent run        | An agent reaches `suspend` only through a redeemed, approved session | door + route integration tests           |
+| One approval, one suspension   | A second call on the same session is refused as ended                | staff-access integration test            |
+| Signed subject                 | The route refuses a person other than the one the passkey signed     | `staff_suspend_subject_mismatch` test    |
+| Shared organizations untouched | No key, virtual key, trigger or runner changes in a shared org       | service unit test over peer doubles      |
+| Same end state twice           | A rerun changes nothing and reports zero new changes                 | service unit + Postgres integration test |
+| Undo gives back sign-in only   | Unsuspend re-enables account and recorded memberships, nothing else  | service unit test                        |
+| A signature applies once       | The challenge binds the newest suspension id and a 5 minute moment   | rules unit test                          |
+| Nothing else reactivates       | User refuses `reactivate` while the hold is set                      | user service unit test                   |
+| Operators are never suspended  | Refused before any write                                             | service unit test                        |
+
+## Gates
+
+| Path                                        | Reversible?               | Blast radius             | Required gate                                     |
+| ------------------------------------------- | ------------------------- | ------------------------ | ------------------------------------------------- |
+| `AccountSuspension` table, request column   | Yes (additive migration)  | Small                    | Migration lint; Postgres integration test         |
+| Owner bulk operations (keys, VKs, triggers) | Yes (code)                | Large (credentials)      | Owner unit + integration tests, scoped by org ids |
+| `account:suspend` scope + door permission   | Yes (code)                | Large (agent write path) | Door, route and approval integration tests        |
+| Running a suspension                        | Partly: keys stay revoked | One account              | Preview first, passkey, audit row before `active` |
+| Ops page                                    | Yes                       | Small                    | Component tests, screenshots on a stack           |
+
+## Rejected alternatives
+
+- **In the ops module:** ops already holds many unrelated operations, and the automatic check
+  would depend on all of the back office to reach one operation.
+- **In staff-access:** a person in Ops and the automatic check do not go through agent access.
+- **`AuthzApi.offboard` per organization:** it removes grants and memberships for good; a
+  suspension must come back.
+- **A pending table and approval queue of our own for agents:** ADR-202 already has the request,
+  the passkey over its hash, PKCE, address pinning, expiry and the trail. A second one would be
+  a second place to get it wrong.
+- **Unsuspend gives keys back:** a key an abuser held is burnt; the owner mints new ones.
+
+## Consequences
+
+- An organization with another member keeps running; a person reads `needsHuman` and decides.
+- Disabling a membership frees its seat and starts its seat hold; re-enabling needs a seat, and
+  an organization at its seat limit answers that membership as not restored.
+- A shared organization whose only administrator is suspended has no administrator who can sign
+  in; the account retirement already did that, and the preview shows it under `needsHuman`.
+- A directory sync can add the person back to an organization, but cannot sign them in: the
+  account stays retired and held.
+- A runner created after the suspension starts unstopped. Nothing can create one: the account is
+  retired and its keys are revoked.
+- Approval needs one person, as in ADR-202; a second approver is that ADR's follow-up.
+
+## References
+
+- Specs: `modules/account-suspension/specs/`, `modules/staff-access/specs/staff-access-suspend.feature`
+- ADR-202 (agent access), staff-access module ADR-002 (the copy, the first approved write)
+
+## Challenge, 2026-11-28
+
+| Finding                                               | Taken? | Where                                                     |
+| ----------------------------------------------------- | ------ | --------------------------------------------------------- |
+| Another path (Ops users page) reactivates the account | Yes    | Decision 2, step 2: the user hold                         |
+| A directory sync reactivates the account              | No     | It re-adds a membership only; the account stays retired   |
+| An old Ops signature replays after a lift             | Yes    | Decision 6: newest suspension id and a 5 minute moment    |
+| One failed step stops the rest                        | Yes    | Decision 2: every step runs, spending stops first         |
+| A second own account makes the organization shared    | Partly | Decision 3: suspend both; no operator-picked list         |
+| Unsuspend restores more or less than was taken        | Yes    | Decision 4: prior state recorded before each change       |
+| Suspend and unsuspend race                            | Yes    | Decision 7: compare-and-set claim, run stops at next step |
+| Re-enabling at the seat limit throws                  | Yes    | Decision 7: reported per membership                       |
+| An agent approval is rubber-stamped                   | Yes    | Decision 6: preview on the page, email typed              |
+| Store a runner's prior reserved concurrency           | No     | Runners carry none today; resume clears the reserve       |

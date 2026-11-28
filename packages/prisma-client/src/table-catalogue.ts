@@ -242,7 +242,8 @@ export const prismaTableCatalogue = {
   "DigestUserWeek": "DigestUserWeek",
   "DigestSend": "DigestSend",
   "DigestSettings": "DigestSettings",
-  "StaffAccessCopyLedger": "StaffAccessCopyLedger"
+  "StaffAccessCopyLedger": "StaffAccessCopyLedger",
+  "AccountSuspension": "AccountSuspension"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -329,6 +330,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "suspensionHeldAt",
     "lastHomePath",
     "tracesExplorerTourDismissedAt",
     "langyCodeAccessPreference",
@@ -3662,6 +3664,7 @@ export const prismaModelFieldCatalogue = {
     "counterpartOrganizationId",
     "counterpartOrganizationName",
     "copyGrant",
+    "subjectUserId",
     "reason",
     "codeChallenge",
     "machine",
@@ -3768,6 +3771,24 @@ export const prismaModelFieldCatalogue = {
     "targetProjectId",
     "incomplete",
     "createdAt"
+  ],
+  "AccountSuspension": [
+    "id",
+    "userId",
+    "status",
+    "reason",
+    "actor",
+    "failedSteps",
+    "counts",
+    "needsHuman",
+    "wasDeactivated",
+    "disabledOrganizationIds",
+    "stoppedProjectIds",
+    "suspendedAt",
+    "updatedAt",
+    "liftedAt",
+    "liftedByUserId",
+    "liftReason"
   ]
 } as const;
 
@@ -4428,7 +4449,8 @@ export const prismaRelationCatalogue = {
   "DigestUserWeek": {},
   "DigestSend": {},
   "DigestSettings": {},
-  "StaffAccessCopyLedger": {}
+  "StaffAccessCopyLedger": {},
+  "AccountSuspension": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

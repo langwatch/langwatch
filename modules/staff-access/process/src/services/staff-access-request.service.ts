@@ -1,3 +1,4 @@
+import type { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessIpMismatchError } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
@@ -7,7 +8,7 @@ import type {
   PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
-import { namesOrganization } from "@langwatch/authz-contract";
+import { namesOrganization, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   OrganizationApi,
@@ -15,6 +16,8 @@ import type {
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  accountEmailMatches,
+  StaffAccessAccountEmailMismatchError,
   StaffAccessAlreadyRedeemedError,
   StaffAccessInvalidCodeVerifierError,
   StaffAccessNotFoundError,
@@ -68,6 +71,7 @@ type RequestDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record">;
   users: Pick<UserApi, "findById">;
+  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
   notices: StaffAccessNoticeService;
   sessions: StaffAccessSessionService;
   /** Null when the deployment has none: requests are then refused, since no link can be built. */
@@ -80,6 +84,7 @@ type Choice = Readonly<{
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
+  typedAccountEmail?: string;
 }>;
 
 /**
@@ -139,6 +144,12 @@ export class StaffAccessRequestService {
     if (counterpart && counterpart.id === organization?.id) {
       throw new StaffCopySameOrganizationError();
     }
+    const subject = body.subjectUserId
+      ? await this.deps.accountSuspensions.previewSuspension({
+          actor: { type: "user", id: ownerUserId },
+          userId: body.subjectUserId,
+        })
+      : null;
     const row = pendingRequestRow({
       id: generate("staffrequest").toString(),
       requesterId,
@@ -160,6 +171,9 @@ export class StaffAccessRequestService {
         { label: "Organization", value: organization?.name ?? "None (ops read only)" },
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
+        ...(subject
+          ? [{ label: "Account to suspend", value: subject.userEmail ?? subject.userId }]
+          : []),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },
@@ -383,6 +397,16 @@ export class StaffAccessRequestService {
     ) {
       throw new StaffAccessOrganizationNameMismatchError();
     }
+    if (scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)) {
+      const subject = row.subjectUserId
+        ? await this.deps.users.findById({ id: row.subjectUserId })
+        : null;
+      if (
+        !accountEmailMatches({ typed: choice.typedAccountEmail, actual: subject?.email ?? null })
+      ) {
+        throw new StaffAccessAccountEmailMismatchError();
+      }
+    }
     const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved }));
     return { row, challenge, spendApproved };
   }
@@ -446,6 +470,13 @@ export class StaffAccessRequestService {
       },
       spendOffered: scopes.includes("org:support"),
       copyGrant: row.copyGrant,
+      typedAccountEmailRequired: scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE),
+      suspendPreview: row.subjectUserId
+        ? await this.deps.accountSuspensions.previewSuspension({
+            actor: { type: "user", id: row.ownerUserId },
+            userId: row.subjectUserId,
+          })
+        : null,
     };
   }
 }

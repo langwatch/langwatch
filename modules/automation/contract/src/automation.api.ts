@@ -20,6 +20,7 @@ import type {
   AutomationApiTestFireInput,
   AutomationEmailPreview,
   AutomationApiToggleTriggerInput,
+  AutomationApiDeactivateProjectTriggersInput,
   AutomationApiUpdateTriggerFiltersInput,
   AutomationApiTriggerScope,
   AutomationApiUpsertInput,
@@ -124,6 +125,13 @@ export interface AutomationApi {
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+  /**
+   * Suspension (ADR-209): pauses every active trigger of the projects through
+   * `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
+   */
+  deactivateProjectTriggers(
+    input: AutomationApiDeactivateProjectTriggersInput,
+  ): Promise<{ deactivated: number }>;
   /** Replaces one automation's condition, keeping it from matching everything. */
   replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger>;
   update(input: UpdateTriggerCommand): Promise<Trigger>;

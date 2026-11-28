@@ -199,6 +199,14 @@ export class VirtualKeyService {
     return this.status.revoke(input);
   }
 
+  /** Suspension (ADR-209): every unrevoked key of the organization, counted. */
+  async revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    return this.status.revokeOrganization(input);
+  }
+
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */
   async revokeManagedInternal(input: RevokeVirtualKeyInput): Promise<void> {
     await this.status.revokeManagedInternal(input);

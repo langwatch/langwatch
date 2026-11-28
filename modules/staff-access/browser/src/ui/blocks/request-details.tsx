@@ -36,6 +36,8 @@ export function RequestDetails({
     | "machine"
     | "requestIp"
     | "requesterName"
+    | "subjectUserId"
+    | "subjectEmail"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -53,9 +55,23 @@ export function RequestDetails({
               <InlineCode variant="neutral">{view.organizationId}</InlineCode>
             </HStack>
           ) : (
-            <Text color="fg.muted">None. This request reaches no organization.</Text>
+            <Text color="fg.muted">
+              {view.subjectUserId
+                ? "None directly. See what the suspension changes below."
+                : "None. This request reaches no organization."}
+            </Text>
           )}
         </Fact>
+        {view.subjectUserId && (
+          <Fact label="Account">
+            <HStack gap={2} wrap="wrap">
+              <Text fontWeight="semibold" data-testid="staff-access-subject-email">
+                {view.subjectEmail ?? "No email on record"}
+              </Text>
+              <InlineCode variant="neutral">{view.subjectUserId}</InlineCode>
+            </HStack>
+          </Fact>
+        )}
         <Fact label="Access">
           <ScopeList scopes={view.scopes} />
         </Fact>

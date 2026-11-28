@@ -945,6 +945,8 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
         path: "/ops/agents/approve/:requestId",
         page: "pages/ops/agents/approve/[requestId]",
       },
+      // Suspend an abusive account in one step, and lift it, each signed with a passkey.
+      { path: "/ops/suspensions", page: "pages/ops/suspensions" },
       {
         // Organization steps are the Organizations tab of the Upgrades page.
         path: "/ops/migrations",

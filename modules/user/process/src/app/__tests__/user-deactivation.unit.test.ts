@@ -53,6 +53,28 @@ describe("user.deactivate", () => {
     });
   });
 
+  describe("given an account held by a suspension", () => {
+    /** @scenario "A suspended account is reactivated only once its suspension hold is released" */
+    it("refuses reactivating it while held, and reactivates it once the hold is released", async () => {
+      const app = createUserTestApp();
+      const held = await account(app);
+      await app.setSuspensionHold({ id: held.id, held: true });
+      await app.deactivate({ id: held.id, actor: SYSTEM });
+
+      await expect(app.reactivate({ id: held.id, actor: SYSTEM })).rejects.toMatchObject({
+        code: "user_suspended",
+      });
+      await expect(app.findById({ id: held.id })).resolves.toMatchObject({
+        deactivatedAt: expect.any(Date),
+      });
+
+      await app.setSuspensionHold({ id: held.id, held: false });
+      await app.reactivate({ id: held.id, actor: SYSTEM });
+
+      await expect(app.findById({ id: held.id })).resolves.toMatchObject({ deactivatedAt: null });
+    });
+  });
+
   describe("given a platform operator impersonating a customer", () => {
     /** @scenario "An impersonated session cannot reactivate any account" */
     it("refuses reactivating an account, and leaves it deactivated", async () => {

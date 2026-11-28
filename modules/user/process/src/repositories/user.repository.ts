@@ -131,6 +131,9 @@ export interface UserRepository {
   /** The database's clock: user's facts are stamped from it, never from one server's. */
   readClock(): Promise<Instant>;
   setDeactivatedAt(input: { id: string; deactivatedAt: Instant | null }): Promise<UserProfile>;
+  /** The moment a suspension started holding the account; null releases it (ADR-209). */
+  setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void>;
+  isSuspensionHeld(id: string): Promise<boolean>;
   /** Deactivates `id` only while one of `others` stays active; two racing never both pass. */
   deactivateWhileOthersActive(input: {
     id: string;

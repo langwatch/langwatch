@@ -2640,6 +2640,39 @@ const presentations = {
     title: "That team isn't in this organization",
     describe: () => "Pick a team that belongs to this organization.",
   },
+  account_email_mismatch: {
+    title: "The email does not match",
+    describe: () => "Type the email of the account this request suspends, exactly as shown.",
+  },
+  account_not_suspended: {
+    title: "This account is not suspended",
+    describe: () => "There is no open suspension to lift for this account.",
+  },
+  account_suspension_decision_expired: {
+    title: "The passkey confirmation ran out",
+    describe: () => "A suspension is signed for five minutes. Start again and sign once more.",
+  },
+  account_suspension_operator_refused: {
+    title: "A platform operator cannot be suspended",
+    describe: () => "Remove their platform operator grant first, then suspend the account.",
+  },
+  account_suspension_self_refused: {
+    title: "You cannot suspend yourself",
+    describe: () => "Another platform operator has to suspend your account.",
+  },
+  account_suspension_user_not_found: {
+    title: "No account has this id",
+    describe: () => "Check the user id and try again.",
+  },
+  staff_suspend_subject_mismatch: {
+    title: "This approval suspends someone else",
+    describe: () =>
+      "An approval to suspend an account names one person, and this call names another.",
+  },
+  user_suspended: {
+    title: "This account is suspended",
+    describe: () => "Lift the suspension in Ops to reactivate this account.",
+  },
   user_last_platform_operator: {
     title: "This is the last platform operator",
     describe: () =>

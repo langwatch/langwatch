@@ -93,6 +93,12 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]> {
+    return this.#newestFirst(
+      (key) => key.organizationId === organizationId && key.revokedAt === null,
+    );
+  }
+
   async findLiveWithPrincipal(input: {
     organizationId?: string;
     principalUserId?: string;

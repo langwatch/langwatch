@@ -29,6 +29,7 @@ describe("userFromRecord", () => {
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
       passwordResetRequiredAt: null,
+      suspensionHeldAt: null,
     });
 
     expect(Object.keys(user).toSorted()).toEqual(

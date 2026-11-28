@@ -32,6 +32,10 @@ export const SCOPE_COPY: Readonly<Record<StaffAccessScopeName, ScopeCopy>> = {
     label: "Copy into this organization",
     line: "The server creates the copied projects, evaluators, paused monitors, prompts and datasets here, and nothing else. Never secrets, keys, members or billing.",
   },
+  "account:suspend": {
+    label: "Suspend one account",
+    line: "Signs the person below out everywhere and turns off their keys, gateway keys, triggers and workflow runners in organizations only they belong to. Shared organizations are left alone. Undo it from Ops, Suspensions.",
+  },
 };
 
 export const STATUS_LABEL: Readonly<Record<StaffAccessRequestStatus, string>> = {

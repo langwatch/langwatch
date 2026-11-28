@@ -13,6 +13,7 @@ import type {
   ApiKeyRow,
   ApiKeyUpdateRecord,
   KeyLiveness,
+  SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
 
@@ -130,6 +131,26 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
         ? { ...key, revokedAt: toDate(nowInstant()), revocationCause: input.cause }
         : key,
     );
+  }
+
+  async revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]> {
+    const now = toDate(nowInstant());
+    const live = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt === null &&
+          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of live) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
+    }
+
+    return live.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async rotateSecret(input: {

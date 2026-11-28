@@ -1,0 +1,129 @@
+/**
+ * The Ops suspensions page over an in-memory backend and a stubbed browser passkey.
+ * Spec: modules/account-suspension/specs/account-suspension.feature
+ */
+
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { backend, PASSKEY_ASSERTION, renderSuspensions, suspension } from "../../../testing.tsx";
+import { SuspensionsContent } from "../suspensions.screen.tsx";
+
+const passkey = vi.hoisted(() => ({ startAuthentication: vi.fn() }));
+
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: passkey.startAuthentication }));
+vi.mock("../../../behavior/account-suspension-api.ts", async () => ({
+  accountSuspensionApi: (await import("../../../testing.tsx")).fakeAccountSuspensionApi,
+}));
+
+beforeEach(() => {
+  backend.reset();
+  passkey.startAuthentication.mockReset();
+  passkey.startAuthentication.mockResolvedValue(PASSKEY_ASSERTION);
+});
+
+describe("given an operator with a passkey", () => {
+  /** @scenario "The Ops page suspends an account with a reason and a passkey" */
+  it("looks the person up, shows what changes, asks for a reason, then signs", async () => {
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    expect(await within(dialog).findByTestId("suspension-preview-own")).toHaveTextContent(
+      "Sam's org",
+    );
+    expect(within(dialog).getByTestId("suspension-preview-shared")).toHaveTextContent(
+      "ravi@example.test",
+    );
+
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    expect(await within(dialog).findByText("Give a reason.")).toBeVisible();
+    expect(backend.callsTo("decisionOptions")).toEqual([]);
+
+    await userEvent.type(within(dialog).getByTestId("suspension-reason-input"), "abuse report");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    expect(await screen.findByTestId("suspension-summary")).toHaveTextContent("2 API keys");
+    const decision = { action: "suspend", userId: "user_sam", reason: "abuse report" };
+    expect(backend.callsTo("decisionOptions")).toEqual([decision]);
+    expect(backend.callsTo("decide")).toEqual([
+      { ...decision, issuedAtMs: 1_000, assertion: PASSKEY_ASSERTION },
+    ]);
+  });
+
+  /** @scenario "The Ops page suspends an account with a reason and a passkey" */
+  it("changes nothing when the passkey prompt is closed", async () => {
+    passkey.startAuthentication.mockRejectedValue(
+      Object.assign(new Error("closed"), { name: "NotAllowedError" }),
+    );
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    await userEvent.type(
+      await within(dialog).findByTestId("suspension-reason-input"),
+      "abuse report",
+    );
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    expect(await within(dialog).findByTestId("suspension-failure")).toHaveTextContent(
+      "The passkey check did not finish",
+    );
+    expect(backend.callsTo("decide")).toEqual([]);
+  });
+
+  /** @scenario "The Ops page lifts a suspension with a reason and a passkey" */
+  it("lifts an open suspension and says what stays off", async () => {
+    backend.overview = {
+      hasPasskey: true,
+      suspensions: [
+        suspension(),
+        suspension({ id: "suspension_0", liftedAt: "2026-11-01T00:00:00.000Z", status: "lifted" }),
+      ],
+    };
+    backend.handlers.decide = () => ({
+      action: "unsuspend",
+      result: {
+        suspension: suspension({ status: "lifted", liftedAt: "2026-11-28T11:00:00.000Z" }),
+        accountReactivated: true,
+        membershipsRestored: 1,
+        membershipsNotRestored: [],
+        runnersResumed: 0,
+        failedSteps: [],
+        staysOff: ["api_keys", "cli_logins"],
+      },
+    });
+    renderSuspensions(<SuspensionsContent />);
+
+    const rows = screen.getAllByTestId("suspension-row");
+    expect(within(rows[1] as HTMLElement).queryByRole("button", { name: "Lift" })).toBeNull();
+    await userEvent.click(within(rows[0] as HTMLElement).getByRole("button", { name: "Lift" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByTestId("suspension-lift-submit"));
+    expect(await within(dialog).findByText("Give a reason.")).toBeVisible();
+    await userEvent.type(within(dialog).getByTestId("suspension-lift-reason-input"), "appeal");
+    await userEvent.click(within(dialog).getByTestId("suspension-lift-submit"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("suspension-stays-off")).toHaveTextContent("API keys, CLI logins"),
+    );
+    expect(backend.callsTo("decisionOptions")).toEqual([
+      { action: "unsuspend", userId: "user_sam", reason: "appeal" },
+    ]);
+  });
+});
+
+describe("given an operator without a passkey", () => {
+  /** @scenario "The Ops page suspends an account with a reason and a passkey" */
+  it("offers no suspend and links to where passkeys are added", () => {
+    backend.overview = { hasPasskey: false, suspensions: [] };
+    renderSuspensions(<SuspensionsContent />);
+
+    expect(screen.getByTestId("suspension-passkey-required")).toBeInTheDocument();
+    expect(screen.queryByTestId("suspension-open-button")).toBeNull();
+  });
+});

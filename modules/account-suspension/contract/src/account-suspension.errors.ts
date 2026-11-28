@@ -1,0 +1,69 @@
+/** Every refusal a suspension raises before it changes anything (ADR-209). */
+import { HandledError, remediation } from "@langwatch/handled-error";
+
+/** A platform operator is removed from the operators page first, never suspended. */
+export class AccountSuspensionOperatorRefusedError extends HandledError {
+  declare readonly code: "account_suspension_operator_refused";
+
+  constructor() {
+    super(
+      "account_suspension_operator_refused",
+      "A platform operator cannot be suspended. Remove their operator grant first.",
+      { httpStatus: 403, fault: "customer", ...remediation("account_suspension_operator_refused") },
+    );
+    this.name = "AccountSuspensionOperatorRefusedError";
+  }
+}
+
+export class AccountSuspensionSelfRefusedError extends HandledError {
+  declare readonly code: "account_suspension_self_refused";
+
+  constructor() {
+    super("account_suspension_self_refused", "You cannot suspend your own account.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("account_suspension_self_refused"),
+    });
+    this.name = "AccountSuspensionSelfRefusedError";
+  }
+}
+
+export class AccountSuspensionUserNotFoundError extends HandledError {
+  declare readonly code: "account_suspension_user_not_found";
+
+  constructor() {
+    super("account_suspension_user_not_found", "No account has this user id.", {
+      httpStatus: 404,
+      fault: "customer",
+      ...remediation("account_suspension_user_not_found"),
+    });
+    this.name = "AccountSuspensionUserNotFoundError";
+  }
+}
+
+export class AccountNotSuspendedError extends HandledError {
+  declare readonly code: "account_not_suspended";
+
+  constructor() {
+    super("account_not_suspended", "This account has no open suspension.", {
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("account_not_suspended"),
+    });
+    this.name = "AccountNotSuspendedError";
+  }
+}
+
+/** The passkey signature is older than its five minutes, or names another moment. */
+export class AccountSuspensionDecisionExpiredError extends HandledError {
+  declare readonly code: "account_suspension_decision_expired";
+
+  constructor() {
+    super("account_suspension_decision_expired", "This confirmation ran out. Sign again.", {
+      httpStatus: 400,
+      fault: "customer",
+      ...remediation("account_suspension_decision_expired"),
+    });
+    this.name = "AccountSuspensionDecisionExpiredError";
+  }
+}

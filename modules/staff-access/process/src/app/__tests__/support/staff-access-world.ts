@@ -4,6 +4,11 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 
+import type {
+  AccountSuspensionActor,
+  AccountSuspensionApi,
+  AccountSuspensionResult,
+} from "@langwatch/account-suspension-contract";
 import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import { ClientAddress } from "@langwatch/api/policy";
 import type { AuditLogApi, RecordAuditLogCommand } from "@langwatch/audit-log-contract";
@@ -125,6 +130,8 @@ export function staffAccessWorld({
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
+    /** Every suspension the agent route ran, as the suspension module was asked. */
+    suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -452,6 +459,20 @@ export function staffAccessWorld({
       }),
       prompts: copy.prompts,
       datasets: copy.datasets,
+      accountSuspensions: createApiFixture<AccountSuspensionApi>({
+        previewSuspension: async ({ userId }) => ({
+          userId,
+          userEmail: `${userId}@langwatch.test`,
+          userName: userId,
+          ownOrganizations: [{ organizationId: "org_own", organizationName: "Own", projects: 1 }],
+          sharedOrganizations: [],
+          openSuspension: null,
+        }),
+        suspend: async (input) => {
+          state.suspensions.push(input);
+          return suspensionResultOf(input);
+        },
+      }),
     },
     now: () => state.at,
   });
@@ -508,12 +529,14 @@ export function requestBody({
   counterpartOrganization,
   reason = "fix ACME's broken evaluator",
   functions,
+  subjectUserId,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
   counterpartOrganization?: string;
   reason?: string;
   functions?: string[];
+  subjectUserId?: string;
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -525,6 +548,7 @@ export function requestBody({
     scopes,
     ...(namesOrganization(scopes) ? { organization } : {}),
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
+    ...(subjectUserId ? { subjectUserId } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -791,4 +815,39 @@ export async function redeemedSession({
   ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
   const identified = await Promise.resolve(world.app.staffAccessDoor.identify?.({ request }));
   return identified?.session as StaffAccessOpsSession;
+}
+
+/** What the suspension module answers for a run, as the agent route passes it back. */
+function suspensionResultOf(input: {
+  userId: string;
+  reason: string;
+  actor: AccountSuspensionActor;
+}): AccountSuspensionResult {
+  const counts = {
+    accountRetired: true,
+    memberships: 1,
+    apiKeys: 2,
+    virtualKeys: 1,
+    triggers: 1,
+    runners: 1,
+    runnersConfigured: true,
+  };
+  return {
+    suspension: {
+      id: "suspension_1",
+      userId: input.userId,
+      userEmail: `${input.userId}@langwatch.test`,
+      status: "active",
+      reason: input.reason,
+      actor: input.actor,
+      failedSteps: [],
+      counts,
+      needsHuman: [],
+      suspendedAt: "2026-11-02T10:00:00Z",
+      liftedAt: null,
+      liftedByUserId: null,
+      liftReason: null,
+    },
+    changed: counts,
+  };
 }

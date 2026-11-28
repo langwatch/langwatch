@@ -1,7 +1,7 @@
 /**
  * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A
  * requester key asks, checks, withdraws, redeems and ends; an ops token reads the `ops:read`
- * allowlist, calls its approved functions and copies an organization.
+ * allowlist, calls its approved functions, copies an organization and suspends one account.
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
@@ -27,6 +27,8 @@ import {
   staffAccessRequestCreatedSchema,
   staffAccessRequestParamsSchema,
   staffAccessRequestStatusAnswerSchema,
+  staffAccessSuspendAnswerSchema,
+  staffAccessSuspendBodySchema,
   staffAccessUsageSchema,
 } from "@langwatch/staff-access-contract";
 
@@ -144,4 +146,14 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsCopy:create", OPS_PLATFORM)
   .withOutput(staffAccessCopyReportSchema)
   .handle(({ app, session, input }) => app.copyOrganization({ session, body: input }))
+
+  .post("/api/staff-access/ops/suspensions", "suspendStaffAccessAccount")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs, and the suspension writes its own audit row",
+  )
+  .withInput(staffAccessSuspendBodySchema)
+  .withPermission("opsSuspend:create", OPS_PLATFORM)
+  .withOutput(staffAccessSuspendAnswerSchema)
+  .handle(({ app, session, input }) => app.suspendAccount({ session, body: input }))
   .build();

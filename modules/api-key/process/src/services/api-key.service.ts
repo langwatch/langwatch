@@ -21,7 +21,9 @@ import {
   type OrganizationApiKeyResolution,
   type ResolvedApiKeyCredential,
   type RevokeApiKeyInput,
+  type RevokeForSuspensionInput,
   type RotateApiKeyInput,
+  type SuspensionKeysRevoked,
   type UpdateApiKeyInput,
   type CliSessionKeyRevocation,
   type CliSessionRevocationCause,
@@ -130,6 +132,11 @@ export class ApiKeyService {
     input: Parameters<ApiKeyLifecycleService["revokeSystemManaged"]>[0],
   ): Promise<boolean> {
     return this.lifecycle.revokeSystemManaged(input);
+  }
+
+  /** Suspension (ADR-209): the person's keys and their sole-member organizations' keys. */
+  async revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked> {
+    return this.lifecycle.revokeForSuspension(input);
   }
 
   /** Retires the live keys minted under one key; the docs playground revocation's cascade. */

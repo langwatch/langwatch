@@ -40,6 +40,8 @@ export type StaffAccessRequestRow = Readonly<{
   counterpartOrganizationName: string | null;
   /** What a copy target may create, fixed when the request was made; empty otherwise. */
   copyGrant: string[];
+  /** The person an `account:suspend` request names; null for every other request. */
+  subjectUserId: string | null;
   reason: string;
   codeChallenge: string;
   machine: string;

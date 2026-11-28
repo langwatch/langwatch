@@ -34,9 +34,9 @@ type DoorDeps = Readonly<{
 }>;
 
 /**
- * The `staff_access` door (ADR-202). It reads the bearer itself: an `lwsr_` requester key stands
- * for an enrolled agent, an `lwsa_` ops token for one live redeemed session pinned to its
- * address. It answers `opsRead:view` and `opsCopy:create` from that session's scopes, nothing else.
+ * The `staff_access` door (ADR-202). It reads the bearer itself: an `lwsr_` requester key for an
+ * enrolled agent, an `lwsa_` ops token for one live redeemed session pinned to its address. It
+ * answers only the platform permissions `DOOR_PERMISSION_SCOPES` maps to that session's scopes.
  */
 export class StaffAccessDoorService implements RestIdentity {
   private constructor(private readonly deps: DoorDeps) {}
@@ -140,6 +140,7 @@ export class StaffAccessDoorService implements RestIdentity {
 const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, StaffAccessScope>> = {
   "opsRead:view": "ops:read",
   "opsCopy:create": "copy:target",
+  "opsSuspend:create": "account:suspend",
 };
 
 /** RFC 6750: the Bearer scheme in any case, then the token; anything else presents "". */

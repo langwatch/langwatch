@@ -343,3 +343,31 @@ export class StaffCopyDirectionMismatchError extends HandledError {
     this.name = "StaffCopyDirectionMismatchError";
   }
 }
+
+/** A suspend approval's ops token names another person than the one its passkey signed. */
+export class StaffSuspendSubjectMismatchError extends HandledError {
+  declare readonly code: "staff_suspend_subject_mismatch";
+
+  constructor() {
+    super(
+      "staff_suspend_subject_mismatch",
+      "This approval suspends another account. Request a new approval naming this one.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_suspend_subject_mismatch") },
+    );
+    this.name = "StaffSuspendSubjectMismatchError";
+  }
+}
+
+/** The operator typed another email than the account a suspend request names. */
+export class StaffAccessAccountEmailMismatchError extends HandledError {
+  declare readonly code: "account_email_mismatch";
+
+  constructor() {
+    super("account_email_mismatch", "Type the account's email exactly to approve.", {
+      httpStatus: 400,
+      fault: "customer",
+      ...remediation("account_email_mismatch"),
+    });
+    this.name = "StaffAccessAccountEmailMismatchError";
+  }
+}

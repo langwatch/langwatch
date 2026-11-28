@@ -723,6 +723,21 @@ export class PrismaUserRepository
     );
   }
 
+  async setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: input.id },
+      data: { suspensionHeldAt: input.heldAt ? toDate(input.heldAt) : null },
+    });
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { suspensionHeldAt: true },
+    });
+    return row?.suspensionHeldAt != null;
+  }
+
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {
     await this.prisma.user.update({ where: { id: input.id }, data: { image: input.image } });
   }

@@ -30,6 +30,7 @@ export class TestApiKeyService implements ApiKeyApi {
   revokeDocsSessionKeys = unsupported<ApiKeyApi["revokeDocsSessionKeys"]>();
   mintStaffAccessKey = unsupported<ApiKeyApi["mintStaffAccessKey"]>();
   revokeStaffAccessKey = unsupported<ApiKeyApi["revokeStaffAccessKey"]>();
+  revokeForSuspension = unsupported<ApiKeyApi["revokeForSuspension"]>();
   getDocsSessionAvailability = unsupported<ApiKeyApi["getDocsSessionAvailability"]>();
   getOrgMembers = unsupported<ApiKeyApi["getOrgMembers"]>();
   getOrgProjects = unsupported<ApiKeyApi["getOrgProjects"]>();

@@ -32,6 +32,12 @@
  */
 export const APP_ERROR_CODES = [
   "LAST_WAY_IN",
+  "account_email_mismatch",
+  "account_not_suspended",
+  "account_suspension_decision_expired",
+  "account_suspension_operator_refused",
+  "account_suspension_self_refused",
+  "account_suspension_user_not_found",
   "activation_code_already_redeemed",
   "activation_code_expired",
   "activation_code_malformed",
@@ -926,6 +932,7 @@ export const APP_ERROR_CODES = [
   "staff_function_scope_mismatch",
   "staff_function_unknown",
   "staff_spend_not_approved",
+  "staff_suspend_subject_mismatch",
   "staff_webhook_not_allowed",
   "staff_write_not_allowed",
   "step_after_cycle",
@@ -1011,6 +1018,7 @@ export const APP_ERROR_CODES = [
   "user_last_platform_operator",
   "user_not_in_organization",
   "user_platform_operator_email_locked",
+  "user_suspended",
   "user_to_impersonate_not_found",
   "user_token_required",
   "validation_error",

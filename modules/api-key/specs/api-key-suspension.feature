@@ -1,0 +1,17 @@
+Feature: A suspension revokes a person's API keys
+  Account suspension (ADR-209) asks api-key to revoke the keys a person owns and every key of the
+  organizations only they belong to, with the cause "suspended", so the CLI never remints them.
+
+  @unit @integration
+  Scenario: A suspension revokes the person's keys and their sole-member organizations' keys
+    Given Sam owns keys in two organizations and "org_sam" has only Sam as a member
+    When the suspension revokes keys for Sam naming "org_sam"
+    Then every key Sam owns and every key of "org_sam" is revoked with the cause "suspended"
+    And another person's key in an organization not named stays live
+    And each revoked key's cached answer is forgotten and its grants released
+
+  @unit @integration
+  Scenario: Revoking for a suspension twice changes nothing more
+    Given the suspension already revoked Sam's keys
+    When it revokes them again
+    Then it answers 0 and a key revoked earlier for another cause keeps that cause

@@ -108,6 +108,8 @@ class StubRepository implements UserRepository {
   setLastHomePath = vi.fn(async () => undefined);
   readClock = vi.fn(async () => NOW);
   setDeactivatedAt = vi.fn(async () => user);
+  setSuspensionHeldAt = vi.fn(async () => undefined);
+  isSuspensionHeld = vi.fn(async () => false);
   deactivateWhileOthersActive = vi.fn(async (): Promise<UserDeactivationOutcome> => ({
     outcome: "deactivated",
     user,

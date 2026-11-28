@@ -2,6 +2,12 @@
   "version": 0,
   "features": [
     {
+      "id": "account-suspension",
+      "root": "modules/account-suspension",
+      "classification": "core",
+      "subjects": ["account-suspension"]
+    },
+    {
       "id": "agent",
       "root": "modules/agent",
       "classification": "core",

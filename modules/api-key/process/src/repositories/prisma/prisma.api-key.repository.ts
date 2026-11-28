@@ -15,6 +15,7 @@ import type {
   ApiKeyRow,
   ApiKeyUpdateRecord,
   KeyLiveness,
+  SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 
 /** The key rows, plus the raw SQL the fenced revoke and the fleet-wide sweeps need. */
@@ -133,6 +134,27 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     return this.database.apiKey.findUniqueOrThrow({
       where: { id: input.id },
     });
+  }
+  /** One statement, fenced like `revoke`: a row another revoke took first is not returned. */
+  async revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]> {
+    return this.database.$queryRaw<SuspensionRevokedKey[]>`
+      ${skipTenantCheck({
+        // One person's own keys across their organizations, plus the organizations named.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "ApiKey"
+         SET "revokedAt" = now(),
+             "revocationCause" = ${input.cause},
+             "updatedAt" = now()
+       WHERE "revokedAt" IS NULL
+         AND ("userId" = ${input.userId}
+              OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
+      RETURNING "id", "organizationId", "lookupId"
+    `;
   }
   /** SQL for the same reason as `revoke`: the fence must be re-checked under the row lock. */
   async rotateSecret(input: {

@@ -1,10 +1,12 @@
-/** Asks the browser for a passkey signature over the server's options (user verification on). */
+/**
+ * Asks the browser for a passkey signature over the server's options (user verification on).
+ * Every screen that signs a decision with a passkey uses this one ceremony.
+ */
 
-import type { StaffAccessEnrolInput } from "@langwatch/staff-access-contract";
 import { startAuthentication, type AuthenticatorTransportFuture } from "@simplewebauthn/browser";
 
-/** What the server's `*Options` procedures answer: `PublicKeyCredentialRequestOptionsJSON`. */
-export type StaffAccessAssertionOptions = {
+/** What a server's `*Options` procedure answers: `PublicKeyCredentialRequestOptionsJSON`. */
+export type PasskeyAssertionOptionsInput = {
   challenge: string;
   rpId: string;
   timeout: number;
@@ -25,8 +27,20 @@ const TRANSPORTS: ReadonlySet<string> = new Set<AuthenticatorTransportFuture>([
 function isTransport(value: string): value is AuthenticatorTransportFuture {
   return TRANSPORTS.has(value);
 }
-/** `AuthenticationResponseJSON`, as the contract's assertion schema takes it. */
-export type StaffAccessAssertionInput = StaffAccessEnrolInput["assertion"];
+/** `AuthenticationResponseJSON`, as auth's assertion schema takes it. */
+export type PasskeyAssertionOutput = {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: {
+    clientDataJSON: string;
+    authenticatorData: string;
+    signature: string;
+    userHandle?: string;
+  };
+  authenticatorAttachment?: "platform" | "cross-platform";
+  clientExtensionResults: Record<string, unknown>;
+};
 
 /** The operator closed the passkey prompt or it timed out; nothing reached the server. */
 export class PasskeyCancelledError extends Error {
@@ -37,8 +51,8 @@ export class PasskeyCancelledError extends Error {
 }
 
 export async function signWithPasskey(
-  options: StaffAccessAssertionOptions,
-): Promise<StaffAccessAssertionInput> {
+  options: PasskeyAssertionOptionsInput,
+): Promise<PasskeyAssertionOutput> {
   try {
     const response = await startAuthentication({
       optionsJSON: {

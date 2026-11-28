@@ -242,6 +242,11 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-209. An approved staff agent suspending the one account its operator's passkey signed.
+  opsSuspend: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

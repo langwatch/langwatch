@@ -474,6 +474,14 @@ export class MemoryUserRepository implements UserRepository {
     return userProfileSchema.parse(profileOf(updated));
   }
 
+  async setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void> {
+    this.#database.writeUser({ ...this.#require(input.id), suspensionHeldAt: input.heldAt });
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    return (this.#database.usersById([id])[0]?.suspensionHeldAt ?? null) !== null;
+  }
+
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {
     const row = this.#require(input.id);
     this.#database.writeUser({ ...row, image: input.image });

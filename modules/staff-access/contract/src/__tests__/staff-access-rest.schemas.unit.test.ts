@@ -115,3 +115,32 @@ describe("the organization copy allowlist", () => {
     );
   });
 });
+
+describe("an account:suspend request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const suspend = { ...base, scopes: ["account:suspend"], subjectUserId: "user_sam" };
+
+  /** @scenario "A suspend request names one person and no organization" */
+  it("names one person and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(suspend)).toBe(true);
+    const { subjectUserId: _subject, ...withoutPerson } = suspend;
+    for (const invalid of [
+      withoutPerson,
+      { ...suspend, organization: "acme" },
+      { ...suspend, functions: ["org.snapshot"] },
+      { ...suspend, scopes: ["account:suspend", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A suspend request names one person and no organization" */
+  it("refuses any other scope naming a person", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, subjectUserId: "user_sam" })).toBe(
+      false,
+    );
+    expect(
+      staffAccessRequestBodySchema.validate({ ...base, scopes: ["ops:read"], subjectUserId: "u" }),
+    ).toBe(false);
+  });
+});

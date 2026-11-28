@@ -6503,6 +6503,21 @@ function registerOpsCommands(program: Command): void {
       }) => opsCopyCommand(options);
     }),
   );
+
+  emitsResult(
+    opsCmd
+      .command("suspend <userId>")
+      .description(
+        "Suspend one abusive account in one step after your passkey approval; asks one approval naming the person",
+      )
+      .option("--reason <text>", "Why; shown to the approver and written to the audit log")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsSuspendCommand } = await import("./commands/ops/suspend.js");
+      return (userId: string, options: { reason?: string }) =>
+        opsSuspendCommand({ userId, reason: options.reason });
+    }),
+  );
 }
 
 function registerPromptTags(promptCmd: Command): void {

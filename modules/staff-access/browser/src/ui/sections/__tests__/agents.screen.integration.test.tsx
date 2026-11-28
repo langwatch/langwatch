@@ -46,7 +46,7 @@ describe("given the feature is off", () => {
 
 describe("given an operator with no passkey", () => {
   beforeEach(() => {
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [] };
+    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
   });
 
   /** @scenario "An operator without a passkey is sent to add one before enrolling" */
@@ -172,6 +172,7 @@ describe("given an operator with a passkey", () => {
         hasPasskey: true,
         requesters: [],
         sessions: [session({ status: "expired" })],
+        awaitingYou: [],
       };
       renderStaffAccess(<AgentsContent />);
       const row = screen.getByTestId("staff-access-session-row");
@@ -243,5 +244,40 @@ describe("given an operator with a passkey", () => {
         "1 session did not end cleanly",
       );
     });
+  });
+});
+
+describe("given a request from your agent waiting for your passkey", () => {
+  /** @scenario "The agents page lists the requests waiting for your approval" */
+  it("lists it with a link to its approval page, and shows no list when nothing waits", () => {
+    const waiting = session({
+      requestId: "sar_wait",
+      status: "pending",
+      scopes: ["account:suspend"],
+      organizationId: null,
+      organizationName: null,
+      subjectUserId: "user_sam",
+      subjectEmail: "sam@example.test",
+      reason: "suspend an abusive account",
+    });
+    backend.overview = {
+      hasPasskey: true,
+      requesters: [],
+      sessions: [waiting],
+      awaitingYou: [waiting],
+    };
+    const { unmount } = renderStaffAccess(<AgentsContent />);
+
+    const row = screen.getByTestId("staff-access-awaiting-row");
+    expect(row).toHaveTextContent("sam@example.test");
+    expect(within(row).getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/ops/agents/approve/sar_wait",
+    );
+    unmount();
+
+    backend.overview = { hasPasskey: true, requesters: [], sessions: [], awaitingYou: [] };
+    renderStaffAccess(<AgentsContent />);
+    expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
   });
 });

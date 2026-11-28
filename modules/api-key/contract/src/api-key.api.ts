@@ -19,6 +19,7 @@ import type {
   RevokeStaffAccessKeyInput,
   StaffAccessKeyMinted,
 } from "./api-key.staff-access.ts";
+import type { RevokeForSuspensionInput, SuspensionKeysRevoked } from "./api-key.suspension.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -169,6 +170,11 @@ export interface ApiKeyApi {
   mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
   /** Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys. */
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+  /**
+   * Suspension (ADR-209): revokes the person's live keys in every organization and every live
+   * key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
+   */
+  revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
   /** Resolves organization-only credentials while keeping refusal classes apart. */
   resolveOrganizationToken(
     input: OrganizationApiKeyResolutionInput,

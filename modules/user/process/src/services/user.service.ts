@@ -5,6 +5,7 @@ import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 import {
   UserLastPlatformOperatorError,
   UserNotFoundError,
+  UserSuspendedError,
   createCredentialUserInputSchema,
   createPasskeyUserInputSchema,
   createUserInputSchema,
@@ -443,11 +444,20 @@ export class UserService {
   /** Stamped from the database's clock, like deactivation, so the two order across servers. */
   async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const parsed = userLifecycleChangeInputSchema.parse(input);
+    if (await this.repository.isSuspensionHeld(parsed.id)) throw new UserSuspendedError(parsed.id);
     const at = await this.repository.readClock();
     const user = await this.repository.setDeactivatedAt({ id: parsed.id, deactivatedAt: null });
     await this.lifecycle.reactivated({ userId: parsed.id, actor: parsed.actor, at });
 
     return user;
+  }
+
+  /** Stamped from the database's clock; a release clears it. Idempotent either way. */
+  async setSuspensionHold({ id, held }: { id: string; held: boolean }): Promise<void> {
+    if (!(await this.repository.findById(id))) throw new UserNotFoundError(id);
+    const heldAt = held ? await this.repository.readClock() : null;
+    if (held && (await this.repository.isSuspensionHeld(id))) return;
+    await this.repository.setSuspensionHeldAt({ id, heldAt });
   }
 
   /** Another operator must stay active by user's own flag, since authz's list lags behind it. */

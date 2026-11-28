@@ -79,6 +79,22 @@ export class VirtualKeyStatusService {
   }
 
   /**
+   * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
+   * each through the single revoke's path (budgets, change event, audit, fact). Answers how many
+   * this call revoked, so a rerun answers 0.
+   */
+  async revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    const keys = await this.repository.findUnrevokedInOrganization(input.organizationId);
+    for (const key of keys) {
+      await this.revokeExisting(key, { ...input, id: key.id });
+    }
+    return { revoked: keys.length };
+  }
+
+  /**
    * A product-managed key, read for the feature that owns it. Customer-facing
    * reads report these keys as absent.
    */

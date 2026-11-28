@@ -49,6 +49,9 @@ import {
   type MintStaffAccessKeyInput,
   type RevokeStaffAccessKeyInput,
   type StaffAccessKeyMinted,
+  type RevokeForSuspensionInput,
+  type SuspensionKeysRevoked,
+  revokeForSuspensionInputSchema,
   type RevokeDocsSessionKeysInput,
   type BraidSignatureVerdict,
   type CreateSigningKeyInput,
@@ -380,6 +383,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void> {
     return this.#staffAccessKeys.revoke(input);
+  }
+  revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked> {
+    return this.#service.revokeForSuspension(revokeForSuspensionInputSchema.parse(input));
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {
