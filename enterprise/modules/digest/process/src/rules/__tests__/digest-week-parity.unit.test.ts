@@ -230,6 +230,7 @@ const build = ({ shape, admin }: { shape: Shape; admin: boolean }) =>
     ),
     baseUrl: BASE,
     campaign: "weekly-digest",
+    arm: "feed",
     preferencesUrl: `${BASE}/settings/profile#email-preferences`,
     now: NOW,
   });

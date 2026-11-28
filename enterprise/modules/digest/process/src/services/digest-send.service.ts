@@ -442,6 +442,7 @@ export class DigestSendService {
       projects,
       baseUrl,
       campaign,
+      arm,
       preferencesUrl,
       now: this.deps.now(),
     });
@@ -454,6 +455,7 @@ export class DigestSendService {
             projects,
             baseUrl,
             campaign,
+            arm,
             preferencesUrl,
           })
         : undefined;

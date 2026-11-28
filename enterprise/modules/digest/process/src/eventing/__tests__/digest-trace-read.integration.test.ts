@@ -67,7 +67,7 @@ describe("a member's traces email", () => {
         topModel: { name: "gpt-5", traces: 900 },
         url:
           "https://app.example.test/support-bot/traces?utm_source=langwatch&utm_medium=email" +
-          "&utm_campaign=weekly-digest&utm_content=digest-week",
+          "&utm_campaign=weekly-digest&utm_content=digest-week&utm_term=feed",
       });
     });
   });

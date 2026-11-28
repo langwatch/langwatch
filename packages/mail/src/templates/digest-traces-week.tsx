@@ -134,9 +134,10 @@ export const DigestTracesWeek = (props: DigestTracesWeekProps) => {
 };
 
 const BASE = "https://app.langwatch.ai";
-/** The version tag the digest's rules add to every link into the app (ADR-004). */
+/** The tags the digest's rules add to every link into the app (ADR-004). */
 const TAGS =
-  "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=digest-traces-week";
+  "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest" +
+  "&utm_content=digest-traces-week&utm_term=simple-stats";
 const common = {
   weekLabel: "Nov 16 to 22",
   preferencesUrl: `${BASE}/settings/profile#email-preferences`,

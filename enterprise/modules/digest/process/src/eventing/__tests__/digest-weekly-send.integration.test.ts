@@ -433,7 +433,7 @@ describe("the weekly digest send", () => {
           pullRequests: 1,
           topRepository: { name: "acme/api" },
           totalsAtLeast: false,
-          url: `${BASE_URL}?${TAGS}&utm_content=digest-week`,
+          url: `${BASE_URL}?${TAGS}&utm_content=digest-week&utm_term=feed`,
         },
       ]);
       expect(mail?.props.weekLabel).toBe("Nov 9 to 15");
@@ -565,7 +565,9 @@ describe("the digest's A/B test (ADR-004)", () => {
 
       const [mail] = digest.mail;
       expect(mail?.props).toMatchObject({
-        tracesUrl: `${BASE_URL}/support-bot/traces?${TAGS}&utm_content=digest-traces-week`,
+        tracesUrl:
+          `${BASE_URL}/support-bot/traces?${TAGS}` +
+          "&utm_content=digest-traces-week&utm_term=simple-stats",
         preferencesUrl: `${BASE_URL}/settings/profile#email-preferences`,
       });
       expect(mail?.oneClickUnsubscribeUrl).not.toContain("utm_");
@@ -584,6 +586,20 @@ describe("the digest's A/B test (ADR-004)", () => {
       expect(mail?.templateId).toBe("digest-week");
       expect(feedPropsOf(mail)?.rows.map((row) => row.kind)).toEqual(["plan"]);
       expect(recorded()).toEqual([{ userId: STATS_MEMBER, templateId: "digest-week" }]);
+    });
+
+    /** @scenario "Links into LangWatch carry the email's version and the person's arm" */
+    it("tags the feed's links with their simple-stats arm, so A counts their clicks", async () => {
+      everyoneNearTheLimit();
+
+      await sendFor({ userId: STATS_MEMBER, isoWeek: SENT_WEEK });
+
+      const props = feedPropsOf(digest.mail[0]);
+      const links = [props?.everythingUrl, ...(props?.rows ?? []).map((row) => row.url)];
+      expect(links).toHaveLength(2);
+      for (const link of links) {
+        expect(link).toContain(`${TAGS}&utm_content=digest-week&utm_term=simple-stats`);
+      }
     });
   });
 
@@ -664,7 +680,7 @@ describe("the digest's A/B test (ADR-004)", () => {
       const props = feedPropsOf(digest.mail[0]);
       const testTags =
         "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest-test" +
-        "&utm_content=digest-week";
+        "&utm_content=digest-week&utm_term=feed";
       const links = [props?.everythingUrl, ...(props?.rows ?? []).map((row) => row.url)];
       expect(links.length).toBeGreaterThan(1);
       for (const link of links) expect(link).toContain(testTags);

@@ -10,6 +10,7 @@ import type {
   DigestWeekRow,
 } from "@langwatch/mail";
 
+import type { DigestArm } from "./digest-arm.rules.ts";
 import {
   type DigestFoldedRow,
   type DigestRow,
@@ -61,23 +62,31 @@ export type OrganizationWeek = Readonly<{
   codingAgents: UserWeekState | null;
 }>;
 
-/** What every link into the app carries, beside the campaign and version, for PostHog. */
+/** What every link into the app carries, beside the campaign, version and arm, for PostHog. */
 const DIGEST_LINK_TAGS = { utm_source: "langwatch", utm_medium: "email" } as const;
 
 /** The weekly send's campaign, or a staff test's, whose clicks count for neither version. */
 export type DigestCampaign = "weekly-digest" | "weekly-digest-test";
 
-/** Where a link's tags come from: the send's campaign and the email's version (ADR-004). */
-type DigestLinkSource = Readonly<{ campaign: DigestCampaign; templateId: DigestTemplateId }>;
+/**
+ * Where a link's tags come from (ADR-004): the send's campaign, the email's version, and the
+ * person's arm, which clicks are compared by: an A person with no traced project gets the feed.
+ */
+type DigestLinkSource = Readonly<{
+  campaign: DigestCampaign;
+  templateId: DigestTemplateId;
+  arm: DigestArm;
+}>;
 
 /**
- * A link into the app tagged with its send's campaign and the email's version (ADR-004), its
- * query and #fragment kept. The unsubscribe and email-preferences links never come through here.
+ * A link into the app tagged with its send's campaign, the email's version and the person's arm
+ * (ADR-004), its query and #fragment kept. Opt-out and preferences links never come through here.
  */
 export function withDigestTags({
   url,
   campaign,
   templateId,
+  arm,
 }: DigestLinkSource & { url: string }): string {
   const hashAt = url.indexOf("#");
   const address = hashAt === -1 ? url : url.slice(0, hashAt);
@@ -86,11 +95,12 @@ export function withDigestTags({
     ...DIGEST_LINK_TAGS,
     utm_campaign: campaign,
     utm_content: templateId,
+    utm_term: arm,
   });
   return `${address}${address.includes("?") ? "&" : "?"}${tags.toString()}${fragment}`;
 }
 
-/** A path on the deployment's origin, tagged with its send's campaign and the email's version. */
+/** A path on the deployment's origin, tagged as `withDigestTags` tags it. */
 type AppLink = (path?: string) => string;
 
 const appLinks =
@@ -405,6 +415,7 @@ export function buildDigestWeekProps({
   projects,
   baseUrl,
   campaign,
+  arm,
   preferencesUrl,
   now,
 }: {
@@ -415,6 +426,8 @@ export function buildDigestWeekProps({
   projects: ReadonlyMap<string, DigestProjectName>;
   baseUrl: string;
   campaign: DigestCampaign;
+  /** The reader's arm, tagged on every link whichever version they get. */
+  arm: DigestArm;
   /** The email-preferences page the footer link opens. */
   preferencesUrl: string;
   now: number;
@@ -424,7 +437,7 @@ export function buildDigestWeekProps({
     projects: readWeek.projects.filter(({ projectId }) => projects.has(projectId)),
   };
   const selection = selectDigestRows(digestRowsInput({ week, admin, mode }));
-  const link = appLinks({ baseUrl, campaign, templateId: "digest-week" });
+  const link = appLinks({ baseUrl, campaign, arm, templateId: "digest-week" });
   const context: RowContext = { week, projects, link, now };
   const rows = selection.shown.flatMap((row) => mailRows({ row, context }));
   if (!rows.some((row) => row.kind !== "new")) return undefined;
@@ -483,6 +496,7 @@ export function buildDigestTracesWeekProps({
   projects,
   baseUrl,
   campaign,
+  arm,
   preferencesUrl,
 }: {
   week: OrganizationWeek;
@@ -490,6 +504,7 @@ export function buildDigestTracesWeekProps({
   projects: ReadonlyMap<string, DigestProjectName>;
   baseUrl: string;
   campaign: DigestCampaign;
+  arm: DigestArm;
   /** The email-preferences page the footer link opens. */
   preferencesUrl: string;
 }): DigestTracesWeekProps | undefined {
@@ -502,7 +517,7 @@ export function buildDigestTracesWeekProps({
   if (!busiest || !project) return undefined;
   const { fold } = busiest;
   const previous = week.previousTraces.get(fold.projectId);
-  const link = appLinks({ baseUrl, campaign, templateId: "digest-traces-week" });
+  const link = appLinks({ baseUrl, campaign, arm, templateId: "digest-traces-week" });
   return {
     weekLabel: weekLabel(week.isoWeek),
     preferencesUrl,

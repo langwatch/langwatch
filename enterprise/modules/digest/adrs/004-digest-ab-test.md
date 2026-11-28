@@ -31,15 +31,17 @@ differ between the halves, and clicks that can be counted per version.
 - **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm, and
   tag their links `utm_campaign=weekly-digest-test`, so a staff click counts for neither version.
 - **Clicks via UTM tags.** Every link into the app in both versions of the weekly send carries
-  `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=<templateId>`
-  (`withDigestTags`, `rules/digest-email.rules.ts`), keeping any query and #fragment. The
+  `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest`, then
+  `utm_content=<templateId>` (which email it was) and `utm_term=<arm>` (`simple-stats` or
+  `feed`) (`withDigestTags`, `rules/digest-email.rules.ts`), keeping any query and #fragment. The
   unsubscribe and email-preferences links carry none. PostHog's pageview already records the URL,
   so no tracking code was added.
 
 ## Consequences
 
-- A `simple-stats` person with no traced project gets the feed, so the A half is a little smaller
-  than half of all sends. Compare clicks per send of each `templateId`, not raw counts.
+- A `simple-stats` person with no traced project gets the feed, so fewer than half of all sends
+  are version A. Compare the arms by `utm_term`, clicks per person sent, so that person still
+  counts for A; `utm_content` says which email the click came from.
 - A person's arm never changes; a rerun with fresh halves hashes a salt with the id.
 - The mail studio's Weekly digests tab shows A beside B.
 - Out of scope: tracked redirects (links stay direct) and a metrics view of the split.

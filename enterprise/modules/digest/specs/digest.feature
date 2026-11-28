@@ -514,9 +514,16 @@ Feature: Weekly digest emails
   @unit @integration
   Scenario: Links into LangWatch carry the email's version, and opt-out links do not
     Given a week built as the feed email and as the simple stats email
-    Then every link into LangWatch carries utm_source=langwatch, utm_medium=email, utm_campaign=weekly-digest and utm_content naming the template
+    Then every link into LangWatch carries utm_source=langwatch, utm_medium=email, utm_campaign=weekly-digest, utm_content naming the template and utm_term naming the person's arm
     And a link that had a query or a #fragment keeps both
     And the email-preferences link and the one-click unsubscribe carry no tag
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version and the person's arm
+    Given a member in the simple-stats half none of whose visible projects had traces
+    When their week is sent as the feed email
+    Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
+    And their clicks count for the simple-stats arm, whichever email they got
 
   @integration
   Scenario: A staff test send is always the feed
@@ -529,7 +536,7 @@ Feature: Weekly digest emails
     Given a member whose busiest project had traces
     When staff send themselves a test of that member's email
     Then every link into LangWatch carries utm_campaign=weekly-digest-test
-    And it still carries utm_content naming the template, so staff clicks count for no version
+    And it still carries utm_content and utm_term, but staff clicks count for no version
 
   @unit
   Scenario: The simple stats email shows one project's week and never asks to sample

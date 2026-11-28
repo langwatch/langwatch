@@ -61,9 +61,10 @@ const NAMES = new Map<string, DigestProjectName>([
   ["project-1", { name: "Support bot", slug: "support-bot" }],
 ]);
 const TAGS = "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest";
-/** A link into the app as the feed's rules build it. */
-const feedLink = (path = "") => `${BASE}${path}?${TAGS}&utm_content=digest-week`;
-const statsLink = (path = "") => `${BASE}${path}?${TAGS}&utm_content=digest-traces-week`;
+/** A link into the app as the feed's rules build it, for a feed-arm reader. */
+const feedLink = (path = "") => `${BASE}${path}?${TAGS}&utm_content=digest-week&utm_term=feed`;
+const statsLink = (path = "") =>
+  `${BASE}${path}?${TAGS}&utm_content=digest-traces-week&utm_term=simple-stats`;
 /** Two named projects, so the busier of them is the one picked. */
 const statsProjects = (): ReadonlyMap<string, DigestProjectName> =>
   new Map<string, DigestProjectName>([
@@ -91,6 +92,7 @@ function propsFor({
     projects,
     baseUrl: BASE,
     campaign: "weekly-digest",
+    arm: "feed",
     preferencesUrl: PREFERENCES,
     now: NOW,
   });
@@ -336,9 +338,9 @@ describe("evaluatorOf()", () => {
 });
 
 describe("withDigestTags()", () => {
-  const tags = `${TAGS}&utm_content=digest-week`;
+  const tags = `${TAGS}&utm_content=digest-week&utm_term=feed`;
   const tag = (url: string) =>
-    withDigestTags({ url, campaign: "weekly-digest", templateId: "digest-week" });
+    withDigestTags({ url, campaign: "weekly-digest", templateId: "digest-week", arm: "feed" });
 
   /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
   it("adds the version's tags after any query the link had, and before its #fragment", () => {
@@ -354,12 +356,26 @@ describe("withDigestTags()", () => {
       url: `${BASE}/support-bot/traces`,
       campaign: "weekly-digest-test",
       templateId: "digest-week",
+      arm: "feed",
     });
 
     expect(tagged).toBe(
       `${BASE}/support-bot/traces?utm_source=langwatch&utm_medium=email` +
-        "&utm_campaign=weekly-digest-test&utm_content=digest-week",
+        "&utm_campaign=weekly-digest-test&utm_content=digest-week&utm_term=feed",
     );
+  });
+
+  /** @scenario "Links into LangWatch carry the email's version and the person's arm" */
+  it("tags the person's arm as utm_term, apart from the email it is on", () => {
+    const tagged = withDigestTags({
+      url: `${BASE}/support-bot/traces`,
+      campaign: "weekly-digest",
+      templateId: "digest-week",
+      arm: "simple-stats",
+    });
+
+    expect(new URL(tagged).searchParams.get("utm_term")).toBe("simple-stats");
+    expect(new URL(tagged).searchParams.get("utm_content")).toBe("digest-week");
   });
 });
 
@@ -371,6 +387,7 @@ describe("buildDigestTracesWeekProps()", () => {
       projects: statsProjects(),
       baseUrl: BASE,
       campaign: "weekly-digest",
+      arm: "simple-stats",
       preferencesUrl: PREFERENCES,
     });
     // The template's own schema refuses a wrong shape.
@@ -463,6 +480,7 @@ describe("buildDigestTracesWeekProps()", () => {
         projects: statsProjects(),
         baseUrl: BASE,
         campaign: "weekly-digest",
+        arm: "feed",
         preferencesUrl: PREFERENCES,
         now: NOW,
       });
@@ -470,9 +488,11 @@ describe("buildDigestTracesWeekProps()", () => {
 
       expect(linksOf(feed).length).toBeGreaterThan(3);
       expect(linksOf(stats)).toEqual([statsLink("/support-bot/traces")]);
-      for (const link of linksOf(feed)) expect(link).toContain(`${TAGS}&utm_content=digest-week`);
+      for (const link of linksOf(feed)) {
+        expect(link).toContain(`${TAGS}&utm_content=digest-week&utm_term=feed`);
+      }
       for (const link of linksOf(stats)) {
-        expect(link).toContain(`${TAGS}&utm_content=digest-traces-week`);
+        expect(link).toContain(`${TAGS}&utm_content=digest-traces-week&utm_term=simple-stats`);
       }
       expect(feed?.preferencesUrl).toBe(PREFERENCES);
       expect(stats?.preferencesUrl).toBe(PREFERENCES);
