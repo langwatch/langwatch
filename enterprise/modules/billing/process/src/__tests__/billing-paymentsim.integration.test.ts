@@ -149,6 +149,33 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** Built apart from the start: a cold CI build outlasts the start deadline. */
+function buildPaymentsim(): string {
+  const binary = path.join(mkdtempSync(path.join(tmpdir(), "paymentsim-")), "service");
+  const build = spawnSync("go", ["build", "-tags", "dev", "-o", binary, "./cmd/service"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    timeout: 480_000,
+  });
+  if (build.status !== 0) {
+    throw new Error(`paymentsim did not build: ${build.stderr || build.error?.message}`);
+  }
+  return binary;
+}
+
+async function waitForPaymentsim({ base }: { base: string }): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const up = await fetch(`${base}/healthz`).then(
+      (answer) => answer.ok,
+      () => false,
+    );
+    if (up) return;
+    if (Date.now() > deadline) throw new Error("paymentsim did not answer within 120s");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 describe.skipIf(!goPresent)(
   "billing against paymentsim (skipped where no Go toolchain is on PATH)",
   () => {
@@ -327,17 +354,7 @@ describe.skipIf(!goPresent)(
       await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
       const { port: receiverPort } = receiver.address() as AddressInfo;
 
-      // Built apart from the start: a cold CI build outlasts the start deadline.
-      const binary = path.join(mkdtempSync(path.join(tmpdir(), "paymentsim-")), "service");
-      const build = spawnSync("go", ["build", "-tags", "dev", "-o", binary, "./cmd/service"], {
-        cwd: REPO_ROOT,
-        encoding: "utf8",
-        timeout: 480_000,
-      });
-      if (build.status !== 0) {
-        throw new Error(`paymentsim did not build: ${build.stderr || build.error?.message}`);
-      }
-      sim = spawn(binary, ["paymentsim"], {
+      sim = spawn(buildPaymentsim(), ["paymentsim"], {
         cwd: REPO_ROOT,
         detached: true,
         stdio: "ignore",
@@ -349,16 +366,7 @@ describe.skipIf(!goPresent)(
           PAYMENTSIM_CATALOG: CATALOG,
         },
       });
-      const deadline = Date.now() + 120_000;
-      for (;;) {
-        const up = await fetch(`${simBase}/healthz`).then(
-          (answer) => answer.ok,
-          () => false,
-        );
-        if (up) break;
-        if (Date.now() > deadline) throw new Error("paymentsim did not answer within 120s");
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+      await waitForPaymentsim({ base: simBase });
       // Every delivery is driven by hand, so each case controls its order and signature.
       await control("/webhooks/hold", { body: { held: true } });
     }, 660_000);
