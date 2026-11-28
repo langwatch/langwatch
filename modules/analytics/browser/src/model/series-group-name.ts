@@ -22,6 +22,35 @@ const GROUP_BY_WITH_VERDICT_LABELS = "evaluations.evaluation_passed";
 /** Shown when a row carries no group value at all, rather than "undefined". */
 export const MISSING_GROUP_KEY_LABEL = "unknown";
 
+/** Group-bys whose keys are topic ids, named from the project's topics (#9416). */
+const GROUP_BY_TOPIC_IDS = new Set(["topics.topics", "topics.subtopics"]);
+
+/** The bucket of traces clustering has not put in a topic. */
+export const NO_TOPIC_LABEL = "No topic yet";
+
+/** Every topic and subtopic name by its id, from the topic counts read. */
+export const topicNamesById = ({
+  topicCounts,
+  subtopicCounts,
+}: {
+  topicCounts: readonly { id: string; name: string }[];
+  subtopicCounts: readonly { id: string; name: string }[];
+}): ReadonlyMap<string, string> =>
+  new Map([...topicCounts, ...subtopicCounts].map(({ id, name }) => [id, name]));
+
+/** A topic bucket's name, or `undefined` when its name has not loaded. */
+const topicBucketName = ({
+  groupKey,
+  groupKeyNames,
+}: {
+  groupKey: string;
+  groupKeyNames: ReadonlyMap<string, string> | undefined;
+}): string | undefined => {
+  // A topic id is never "unknown", so that key is the untopicked bucket too.
+  if (groupKey === "" || groupKey === MISSING_GROUP_KEY_LABEL) return NO_TOPIC_LABEL;
+  return groupKeyNames?.get(groupKey) || undefined;
+};
+
 export interface SeriesGroupNameInput {
   /** The group-by field, for example `evaluations.evaluation_passed`. */
   groupBy: string | undefined;
@@ -30,6 +59,8 @@ export interface SeriesGroupNameInput {
   /** The group's registry label, for example `Evaluation Passed`. */
   groupLabel: string | undefined;
   hideGroupLabel: boolean;
+  /** Display names by group key, for a group-by whose keys are ids (topics). */
+  groupKeyNames?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
@@ -42,8 +73,15 @@ export const formatSeriesGroupName = ({
   groupKey,
   groupLabel,
   hideGroupLabel,
+  groupKeyNames,
 }: SeriesGroupNameInput): string => {
   if (groupKey === undefined) return "";
+
+  const topicName =
+    groupBy !== undefined && GROUP_BY_TOPIC_IDS.has(groupBy)
+      ? topicBucketName({ groupKey, groupKeyNames })
+      : undefined;
+  if (topicName) return topicName;
 
   if (groupBy === GROUP_BY_WITH_VERDICT_LABELS) {
     // A row with no verdict at all belongs in the same bucket as one the

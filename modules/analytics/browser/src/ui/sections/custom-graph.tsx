@@ -59,6 +59,7 @@ import type {
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
 import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
+import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
@@ -386,21 +387,23 @@ function useSeriesNaming({
     ]),
   );
 
-  const nameForSeries = useCallback(
-    (aggKey: string) => {
-      const { series, groupKey } = getSeries(seriesByKey, aggKey);
-      const groupName = formatSeriesGroupName({
-        groupBy: input.groupBy,
-        groupKey,
-        groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
-        hideGroupLabel,
-      });
-      const seriesName = series?.name ?? aggKey;
-      if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
-      return groupName ? formatSingleSeriesName(groupName) : seriesName;
-    },
-    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel],
-  );
+  const groupKeyNames = useTopicNames({
+    enabled: input.groupBy === "topics.topics" || input.groupBy === "topics.subtopics",
+  });
+
+  const nameForSeries = (aggKey: string) => {
+    const { series, groupKey } = getSeries(seriesByKey, aggKey);
+    const groupName = formatSeriesGroupName({
+      groupBy: input.groupBy,
+      groupKey,
+      groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
+      hideGroupLabel,
+      groupKeyNames,
+    });
+    const seriesName = series?.name ?? aggKey;
+    if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
+    return groupName ? formatSingleSeriesName(groupName) : seriesName;
+  };
 
   return { seriesByKey, nameForSeries };
 }
