@@ -5,27 +5,12 @@
  */
 import { filterFieldsEnum } from "@langwatch/analytics-contract";
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
-import type { Trigger } from "@langwatch/automation-contract";
-import {
-  DashboardApi,
-  graphTrpc,
-  type Graph,
-  type GraphAlert,
-} from "@langwatch/dashboard-contract";
+import { DashboardApi, graphTrpc, type Graph } from "@langwatch/dashboard-contract";
+
+import { graphAlertOf } from "../rules/graph-alert.rules.ts";
 
 /** Compatibility shape: the old Prisma transport exposed the discriminator. */
 const legacyGraph = <T extends Graph>(graph: T) => ({ ...graph, kind: "builder" as const });
-
-/** Read-side hydration shape for the alert bell on the graph card header. */
-type AlertActionParams = {
-  members?: string[];
-  slackIntegrationId?: string;
-  slackChannelId?: string;
-  seriesName?: string;
-  threshold: number;
-  operator: string;
-  timePeriod: number;
-};
 
 export const graphTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof graphTrpc> =
   defineTrpcRouter(DashboardApi, graphTrpc)
@@ -107,7 +92,7 @@ export const graphTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof grap
       return {
         ...legacyGraph(graph),
         filters: Object.keys(filters).length > 0 ? filters : undefined,
-        alert: trigger === undefined ? undefined : alertOf(trigger),
+        alert: trigger === undefined ? undefined : graphAlertOf(trigger),
       };
     })
 
@@ -162,32 +147,6 @@ export const graphTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof grap
       }),
     )
     .build();
-
-/**
- * The alert bell on a card header. The parameters are the ones the application
- * allowed out: a threshold and a period are shown, the provider's own secrets
- * are already gone.
- */
-function alertOf(trigger: Trigger): GraphAlert {
-  const parameters = trigger.actionParams as AlertActionParams;
-
-  return {
-    enabled: true as const,
-    threshold: parameters.threshold,
-    operator: parameters.operator,
-    timePeriod: parameters.timePeriod,
-    seriesName: parameters.seriesName || "",
-    type: trigger.alertType,
-    action: trigger.action,
-    actionParams: {
-      members: parameters.members,
-      slackIntegrationId: parameters.slackIntegrationId,
-      slackChannelId: parameters.slackChannelId,
-      seriesName: parameters.seriesName,
-    },
-    triggerId: trigger.id,
-  };
-}
 
 /**
  * The filters a stored graph names that this deployment still offers: a graph
