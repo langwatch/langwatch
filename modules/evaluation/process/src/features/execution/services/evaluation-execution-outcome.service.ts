@@ -131,6 +131,8 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorVersion:
+          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
       },
       cost: {

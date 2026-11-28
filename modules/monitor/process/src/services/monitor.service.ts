@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
+import {
+  resolveEvaluatorEffectiveSettings,
+  resolveEvaluatorEngine,
+} from "@langwatch/evaluation-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -122,8 +125,7 @@ export class MonitorService {
     });
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
-      checkType:
-        typeof record?.evaluatorType === "string" ? record.evaluatorType : monitor.checkType,
+      checkType: resolveEvaluatorEngine({ config: record, checkType: monitor.checkType }),
       parameters: settings ?? monitor.parameters,
     });
   }

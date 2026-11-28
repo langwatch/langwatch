@@ -3,7 +3,13 @@
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
 
-import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
+  EvaluatorExecutionError,
+  type EvaluationProcessingEvent,
+} from "@langwatch/evaluation-contract";
+import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
+import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -19,16 +25,26 @@ function reportedOf(events: EvaluationProcessingEvent[]) {
   return event.data;
 }
 
-async function runWith({
+async function settle({
   checkType,
   config,
   evaluatorLabel = "production",
   version = 3,
+  evaluatorRecordType = "evaluator",
+  executionError,
+  attempt,
+  preconditions,
+  occurredAt,
 }: {
   checkType: string;
   config: unknown;
   evaluatorLabel?: string | null;
   version?: number | null;
+  evaluatorRecordType?: string;
+  executionError?: Error;
+  attempt?: number;
+  preconditions?: unknown[];
+  occurredAt?: number;
 }) {
   const deps = buildExecutionDeps({
     monitor: buildMonitor({
@@ -36,8 +52,16 @@ async function runWith({
       projectId: "project_v",
       checkType,
       evaluatorLabel,
-      evaluator: { id: "evaluator_v", projectId: "project_v", config, version },
+      ...(preconditions === undefined ? {} : { preconditions }),
+      evaluator: {
+        id: "evaluator_v",
+        projectId: "project_v",
+        type: evaluatorRecordType,
+        config,
+        version,
+      },
     }),
+    ...(executionError ? { executionError } : {}),
   });
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({
@@ -46,12 +70,24 @@ async function runWith({
       evaluatorType: checkType,
       evaluationId: "eval_v",
       traceId: "trace_v",
+      ...(attempt === undefined ? {} : { attempt }),
+      ...(occurredAt === undefined ? {} : { occurredAt }),
     }),
   );
+  return { deps, events };
+}
+
+async function runWith(input: Parameters<typeof settle>[0]) {
+  const { deps, events } = await settle(input);
   const call = deps.evaluations.executeForTrace.mock.calls[0]?.[0];
   if (!call) throw new Error("executeForTrace was not called");
-  return { call, events };
+  return { call, events, deps };
 }
+
+const LABELLED_EXACT_MATCH = {
+  checkType: "openai/moderation",
+  config: { evaluatorType: "langevals/exact_match", settings: {} },
+} as const;
 
 describe("Feature: An online evaluation runs the evaluator version its monitor resolves", () => {
   describe("given the label points at a version with another engine than the monitor row", () => {
@@ -122,6 +158,127 @@ describe("Feature: An online evaluation runs the evaluator version its monitor r
         });
 
         expect(reportedOf(events).evaluatorVersion).toBeNull();
+      });
+    });
+  });
+
+  describe("given a run whose evaluator call fails", () => {
+    describe("when the failure is one the customer can fix", () => {
+      /** @scenario A run that fails records the engine and version it resolved */
+      it("reports a skip naming the resolved engine and version", async () => {
+        const { events } = await runWith({
+          ...LABELLED_EXACT_MATCH,
+          executionError: new EvaluatorVersionNotFoundError({ evaluatorId: "evaluator_v" }),
+        });
+
+        expect(reportedOf(events)).toMatchObject({
+          status: "skipped",
+          evaluatorType: "langevals/exact_match",
+          evaluatorVersion: 3,
+        });
+      });
+    });
+
+    describe("when the failure is any other error", () => {
+      /** @scenario A run that fails records the engine and version it resolved */
+      it("reports an error naming the resolved engine and version", async () => {
+        const { events } = await runWith({
+          ...LABELLED_EXACT_MATCH,
+          executionError: new Error("judge exploded"),
+        });
+
+        expect(reportedOf(events)).toMatchObject({
+          status: "error",
+          error: "judge exploded",
+          evaluatorType: "langevals/exact_match",
+          evaluatorVersion: 3,
+        });
+      });
+    });
+
+    describe("when the evaluator service is not up yet", () => {
+      /** @scenario A run that fails records the engine and version it resolved */
+      it("sends the retry with the resolved engine and records the failed attempt with it", async () => {
+        const { deps, events } = await runWith({
+          ...LABELLED_EXACT_MATCH,
+          executionError: new EvaluatorExecutionError("Evaluator cannot be reached", {
+            httpStatus: 503,
+            retryable: true,
+          }),
+          occurredAt: nowInstant().epochMilliseconds,
+        });
+
+        const failed = events.find((event) => event.type === EVALUATION_ATTEMPT_FAILED_EVENT_TYPE);
+        expect(failed?.data).toMatchObject({
+          evaluatorType: "langevals/exact_match",
+          attempt: 1,
+        });
+        expect(deps.retries.retryEvaluation.mock.calls[0]?.[0].data).toMatchObject({
+          evaluatorType: "langevals/exact_match",
+          attempt: 2,
+        });
+      });
+    });
+  });
+
+  describe("given a run skipped after its monitor was read", () => {
+    describe("when the resolved engine is Azure and the project has no Azure credentials", () => {
+      /** @scenario A skipped run records the engine and version it resolved */
+      it("reports the skip with the resolved engine and version", async () => {
+        const { deps, events } = await settle({
+          checkType: "langevals/exact_match",
+          config: { evaluatorType: "azure/content_safety", settings: {} },
+        });
+
+        expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+        expect(reportedOf(events)).toMatchObject({
+          status: "skipped",
+          evaluatorType: "azure/content_safety",
+          evaluatorVersion: 3,
+        });
+      });
+    });
+
+    describe("when a retried attempt is dropped by its preconditions", () => {
+      /** @scenario A skipped run records the engine and version it resolved */
+      it("reports the skip with the resolved engine and version", async () => {
+        const { events } = await settle({
+          ...LABELLED_EXACT_MATCH,
+          attempt: 2,
+          preconditions: [{ field: "input", rule: "contains", value: "hello" }],
+        });
+
+        expect(reportedOf(events)).toMatchObject({
+          status: "skipped",
+          evaluatorType: "langevals/exact_match",
+          evaluatorVersion: 3,
+        });
+      });
+    });
+  });
+
+  describe("given a monitor on a code evaluator pinned to version 3", () => {
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario A labelled code evaluator runs the code of the version it records */
+      it("asks the evaluator to run version 3 and records version 3", async () => {
+        const { call, events } = await runWith({
+          checkType: "code/evaluator_v",
+          config: { code: "def run(): ...", inputs: [], outputs: [] },
+          evaluatorRecordType: "code",
+        });
+
+        expect(call).toMatchObject({ evaluatorType: "code/evaluator_v", evaluatorVersion: 3 });
+        expect(reportedOf(events).evaluatorVersion).toBe(3);
+      });
+    });
+  });
+
+  describe("given a monitor on a built-in evaluator", () => {
+    describe("when an evaluation runs for a trace", () => {
+      it("names no version for the engine to read", async () => {
+        const { call } = await runWith(LABELLED_EXACT_MATCH);
+
+        expect(call.evaluatorVersion).toBeUndefined();
       });
     });
   });

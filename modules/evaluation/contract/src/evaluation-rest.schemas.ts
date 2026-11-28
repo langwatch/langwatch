@@ -20,6 +20,8 @@ export type EvaluationMonitorSummary = Readonly<{
   checkType: string;
   parameters: unknown;
   enabled: boolean;
+  /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
+  evaluatorVersion: number | null;
 }>;
 
 /** One saved evaluator, resolved for a run of it. */

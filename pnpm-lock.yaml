@@ -8478,6 +8478,12 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
+      '@langwatch/evaluator-process':
+        specifier: workspace:*
+        version: link:../../evaluator/process
+      '@langwatch/monitor-process':
+        specifier: workspace:*
+        version: link:../../monitor/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
@@ -11898,6 +11904,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
+      '@langwatch/evaluator-process':
+        specifier: workspace:*
+        version: link:../../evaluator/process
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores

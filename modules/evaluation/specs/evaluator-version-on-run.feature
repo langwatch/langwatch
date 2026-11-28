@@ -49,6 +49,41 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     When a monitor that follows it is read to run an evaluation
     Then its evaluator reads with no version
 
+  @unit
+  Scenario: A run that fails records the engine and version it resolved
+    Given a monitor whose label points at version 3, whose engine is "langevals/exact_match"
+    When the evaluator call fails, is skipped as customer-fixable, or waits on a service that is not up
+    Then the reported result or the failed attempt names "langevals/exact_match"
+    And a reported result records evaluator version 3
+
+  @unit
+  Scenario: A skipped run records the engine and version it resolved
+    Given a monitor whose label points at version 3
+    When the run is skipped after the monitor was read, for missing Azure credentials or a dropped retry
+    Then the reported skip names the version's engine and records evaluator version 3
+
+  @unit
+  Scenario: A labelled code evaluator runs the code of the version it records
+    Given a monitor on a code evaluator whose label points at version 3
+    And the evaluator's latest version holds other code
+    When an evaluation runs for a trace
+    Then the code of version 3 runs
+    And the reported result records evaluator version 3
+
+  @integration
+  Scenario: A guardrail called by monitor slug records the evaluator version it ran
+    Given a monitor whose evaluator resolves to version 4
+    When a guardrail call names that monitor by slug
+    Then the reported result records evaluator version 4
+
+  @integration
+  Scenario: The monitor and evaluator modules together run and record the labelled version
+    Given an evaluator with version 1 on "langevals/exact_match" and version 2 on "langevals/toxicity"
+    And a monitor on it, pinned to a label on version 1 or following the latest
+    When an evaluation runs for a trace
+    Then the engine and settings of that version run
+    And the reported result names that engine and records that version
+
   @integration
   Scenario: The evaluator version is stored on the run and read back
     Given a reported evaluation event that names evaluator version 4

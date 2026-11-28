@@ -1,11 +1,15 @@
 import {
   resolveEvaluatorEffectiveSettings,
+  resolveEvaluatorEngine,
   type EvaluationMonitorSummary,
   type EvaluationSlugLookup,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
+
+const logger = createLogger("langwatch:evaluation:monitor-lookup");
 
 type Deps = {
   monitors: Pick<MonitorApi, "findBySlug">;
@@ -16,7 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The monitor an evaluate call names by slug, read from its owner, at its evaluator label. */
+/** The monitor an evaluate call names by slug, read from its owner, as an online run reads it. */
 export class EvaluationMonitorLookupService {
   private constructor(private readonly deps: Deps) {}
 
@@ -34,29 +38,42 @@ export class EvaluationMonitorLookupService {
     return {
       id: monitor.id,
       name: monitor.name,
-      ...(await this.atLabel(monitor)),
+      ...(await this.asResolved(monitor)),
       enabled: monitor.enabled,
+      evaluatorVersion: monitor.evaluator?.version ?? null,
     };
   }
 
-  /** A labelled monitor runs its labelled version's engine and settings; others run as stored. */
-  private async atLabel(
+  /** A monitor with an evaluator runs its resolved version's engine and settings, as runs do. */
+  private async asResolved(
     monitor: MonitorWithEvaluator,
   ): Promise<{ checkType: string; parameters: unknown }> {
     const config = monitor.evaluator?.config;
-    if (!monitor.evaluatorLabel || !monitor.evaluator || !isRecord(config)) {
+    if (!monitor.evaluator || !isRecord(config)) {
       return { checkType: monitor.checkType, parameters: monitor.parameters };
     }
     const { settings } = resolveEvaluatorEffectiveSettings({
       config,
       parameters: isRecord(monitor.parameters) ? monitor.parameters : null,
       evaluatorRecordType: monitor.evaluator.type,
-      recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
+      recoveryDisabled: await this.readSettingsRecoveryFlag(),
     });
-    const engine = config.evaluatorType;
     return {
-      checkType: typeof engine === "string" && engine.length > 0 ? engine : monitor.checkType,
+      checkType: resolveEvaluatorEngine({ config, checkType: monitor.checkType }),
       parameters: settings ?? monitor.parameters,
     };
+  }
+
+  private async readSettingsRecoveryFlag(): Promise<boolean> {
+    try {
+      return await this.deps.settingsRecovery.isDisabled();
+    } catch (error) {
+      logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        "Settings-recovery rollback flag could not be read — leaving recovery active",
+      );
+
+      return false;
+    }
   }
 }

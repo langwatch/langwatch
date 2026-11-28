@@ -657,6 +657,7 @@ async function runAndReport({
     evaluationId,
     evaluatorId,
     evaluatorName: evaluatorName ?? monitor?.name ?? params.name ?? undefined,
+    evaluatorVersion: monitor?.evaluatorVersion ?? null,
     checkType,
     params,
     isGuardrail,
@@ -674,6 +675,7 @@ async function reportVerdict({
   evaluationId,
   evaluatorId,
   evaluatorName,
+  evaluatorVersion,
   checkType,
   params,
   isGuardrail,
@@ -685,6 +687,7 @@ async function reportVerdict({
   evaluationId: string;
   evaluatorId: string;
   evaluatorName: string | undefined;
+  evaluatorVersion: number | null;
   checkType: string;
   params: EvaluationRESTParams;
   isGuardrail: boolean;
@@ -709,6 +712,7 @@ async function reportVerdict({
       ...verdictOf(result),
       details,
       costId: costId ?? null,
+      evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
       error: result.status === "error" ? details : undefined,
     });

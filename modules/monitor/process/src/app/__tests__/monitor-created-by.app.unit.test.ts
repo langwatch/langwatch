@@ -4,6 +4,7 @@
  * Who created and last changed a monitor, and the evaluator label a monitor runs.
  */
 import { evaluatorSchema } from "@langwatch/evaluator-contract";
+import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
@@ -140,11 +141,33 @@ describe("a monitor pinned to an evaluator label", () => {
 
   /** @scenario "A run with no label records the latest evaluator version" */
   it("reads an unlabelled monitor's evaluator at its latest version number", async () => {
-    const { app, evaluators } = harness([monitorRow()]);
-    evaluators.latestVersions["evaluator-1"] = 2;
+    const evaluators = evaluatorOverMemory();
+    const caller = { type: "user", id: "user_ada" } as const;
+    await evaluators.create({
+      id: evaluator.id,
+      projectId,
+      name: evaluator.name,
+      type: "evaluator",
+      config: { evaluatorType: "langevals/toxicity", settings: { threshold: 3 } },
+      caller,
+    });
+    await evaluators.update({
+      id: evaluator.id,
+      projectId,
+      data: { config: { evaluatorType: "langevals/toxicity", settings: { threshold: 5 } } },
+      caller,
+    });
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(
+        MemoryMonitorRepository.create({ seed: [monitorRow()] }),
+      ),
+      evaluatorApi: evaluators,
+      users,
+    });
 
     const read = await app.getById({ id: "monitor-1", projectId });
     expect(read.evaluator?.version).toBe(2);
+    expect(thresholdOf(read)).toBe(5);
   });
 
   /** @scenario "A monitor pinned to a label that was removed keeps running latest" */
