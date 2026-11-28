@@ -509,9 +509,12 @@ export type RouteAccess =
 export function routeScopeOf({
   param,
   input,
+  callerSupplied = false,
 }: {
   param: ScopeTierField;
   input: unknown;
+  /** The scope is read from a place the caller fills (a header, a body), so absent is theirs. */
+  callerSupplied?: boolean;
 }): AuthzDeclaredScopeId {
   const named =
     typeof input === "object" && input !== null
@@ -524,7 +527,7 @@ export function routeScopeOf({
     return { tier: SCOPE_TIER_BY_FIELD[param], id: named };
   }
 
-  if (typeof named === "string") throw new BlankScopeIdError({ field: param });
+  if (typeof named === "string" || callerSupplied) throw new BlankScopeIdError({ field: param });
 
   logger.error({ param }, "a route-scoped permission named an input field the route never parsed");
 
