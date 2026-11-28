@@ -131,14 +131,22 @@ export class EvaluatorVersionService {
     return atLabel ?? this.#atLatest(evaluator);
   }
 
-  /** The row already is the latest version; only its number is read, unless it carries one. */
+  /** The latest version row, read once so its config and number always match. */
   async #atLatest(evaluator: Evaluator): Promise<Evaluator> {
     if (typeof evaluator.version === "number") return evaluator;
-    const numbers = await this.#deps.repository.latestVersionNumbers({
+    const latest = await this.#deps.repository.findVersion({
       projectId: evaluator.projectId,
-      ids: [evaluator.id],
+      evaluatorId: evaluator.id,
     });
-    return { ...evaluator, version: numbers.get(evaluator.id) ?? null };
+    if (!latest) return { ...evaluator, version: null };
+    return evaluatorSchema.parse({
+      ...evaluator,
+      name: latest.name,
+      type: latest.type,
+      config: latest.config,
+      workflowId: latest.workflowId,
+      version: latest.version,
+    });
   }
 
   async #atLabel(input: { evaluator: Evaluator; label: string }): Promise<Evaluator | null> {

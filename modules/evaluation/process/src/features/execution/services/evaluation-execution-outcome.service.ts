@@ -79,7 +79,11 @@ export class EvaluationExecutionOutcomeService {
     try {
       return await this.executePrepared(data, prepared);
     } catch (error) {
-      return this.handleFailure({ data, error, evaluatorVersion: prepared.evaluatorVersion });
+      return this.handleFailure({
+        data: { ...data, evaluatorType: prepared.evaluatorType },
+        error,
+        evaluatorVersion: prepared.evaluatorVersion,
+      });
     }
   }
 
