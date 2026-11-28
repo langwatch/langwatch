@@ -8135,7 +8135,7 @@
                           },
                           "timeoutMs": {
                             "type": "integer",
-                            "exclusiveMinimum": 0,
+                            "minimum": 6000,
                             "maximum": 300000
                           }
                         },
