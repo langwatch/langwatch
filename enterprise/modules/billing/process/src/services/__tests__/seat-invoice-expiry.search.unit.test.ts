@@ -46,6 +46,7 @@ function openInvoice({
 function accountOf({ held }: { held: Stripe.Invoice[] }) {
   const voided: string[] = [];
   const queries: string[] = [];
+  const pages: (string | undefined)[] = [];
   const clause = /^(status|metadata\['([^']+)'\]):'([^']*)'$/;
   const matches = (invoice: Stripe.Invoice, query: string) =>
     query.split(" AND ").every((part) => {
@@ -69,6 +70,7 @@ function accountOf({ held }: { held: Stripe.Invoice[] }) {
       }),
       search: async (params: Stripe.InvoiceSearchParams) => {
         queries.push(params.query);
+        pages.push(params.page);
         const found = newestFirst().filter((invoice) => matches(invoice, params.query));
         return {
           object: "search_result",
@@ -82,7 +84,7 @@ function accountOf({ held }: { held: Stripe.Invoice[] }) {
       },
     },
   });
-  return { channel: HttpStripeInvoicesChannel.create({ stripe }), voided, queries };
+  return { channel: HttpStripeInvoicesChannel.create({ stripe }), voided, queries, pages };
 }
 
 describe("SeatInvoiceExpiryService over Stripe's search", () => {
@@ -113,6 +115,32 @@ describe("SeatInvoiceExpiryService over Stripe's search", () => {
       expect(account.queries).toEqual([
         "status:'open' AND metadata['langwatch_seat_invoice']:'true'",
       ]);
+    });
+  });
+
+  describe("given more stale seat invoices than one search page", () => {
+    it("asks for every page and voids each stale seat invoice across them", async () => {
+      const stale = Array.from({ length: PAGE * 2 + 30 }, (_, index) =>
+        openInvoice({
+          id: `in_stale_${index}`,
+          created: NOW - SEAT_INVOICE_LIFETIME_SECONDS - (index + 1) * 60,
+          metadata: seatInvoiceMetadata({
+            subscriptionId: `sub_${index}`,
+            seats: 2,
+            periodEnd: NOW + 10 * 24 * 60 * 60,
+          }),
+        }),
+      );
+      const account = accountOf({ held: stale });
+
+      const outcome = await SeatInvoiceExpiryService.create({
+        stripeInvoices: account.channel,
+        now: () => NOW,
+      }).voidLapsed();
+
+      expect(outcome).toEqual({ voided: stale.length, failed: 0 });
+      expect(account.voided.toSorted()).toEqual(stale.map(({ id }) => id).toSorted());
+      expect(account.pages).toEqual([undefined, String(PAGE), String(PAGE * 2)]);
     });
   });
 });
