@@ -1,3 +1,4 @@
+import { MAX_TRACE_AGE_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 const TERMINAL_EVALUATION_STATUSES: ReadonlySet<string> = new Set([
@@ -22,9 +23,6 @@ export function isStaleEvaluationEvent(input: {
   return processedAt < input.now - EVALUATION_MATCH_FRESHNESS_MS;
 }
 
-/** The bound trace triggers use too (trace-origin-guards.ts): an older trace fires nothing. */
-const EVALUATION_MATCH_MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
-
 /** Stale by the trace's own start: a re-run or a late SDK report on an old trace fires no alert. */
 export function isStaleEvaluatedTrace(input: {
   trace: { occurredAt: number; storageAnchorMs?: number | undefined };
@@ -32,7 +30,7 @@ export function isStaleEvaluatedTrace(input: {
 }): boolean {
   const { occurredAt, storageAnchorMs } = input.trace;
   const startedAt = occurredAt > 0 ? occurredAt : (storageAnchorMs ?? 0);
-  return startedAt > 0 && startedAt < input.now - EVALUATION_MATCH_MAX_TRACE_AGE_MS;
+  return startedAt > 0 && startedAt < input.now - MAX_TRACE_AGE_MS;
 }
 
 const evaluationMatchFieldsSchema = z.object({

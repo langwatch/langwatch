@@ -10,7 +10,7 @@ const OLD_TRACE_THRESHOLD_MS = 60 * 60 * 1000;
  * older than this, even on a genuine new span — bounds the blast radius of
  * any path re-touching historical traces. Distinct from `OLD_TRACE_THRESHOLD_MS`.
  */
-const MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
+export const MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Trace-processing events that represent genuine new message content and
