@@ -109,6 +109,19 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the batch's redacted texts are returned as usual
       And the failure is logged at error with the organization, the project, the request id and the price
 
+    @unit
+    Scenario: A free call's fact refused at shutdown is a warning, not an error
+      Given shutdown closed queue staging before the priced fact was sent
+      When the model answers a batch routed as free
+      Then the refusal is logged as a warning with the organization, the project and the request id
+      And no error is logged, since nothing billable was lost
+
+    @unit
+    Scenario: A priced call's fact refused at shutdown stays an error
+      Given shutdown closed queue staging before the priced fact was sent
+      When the model answers a priced batch
+      Then the failure is logged at error with the price, since nothing retries it on every path
+
   Rule: A self-hosted install is recorded at no charge
 
     @unit

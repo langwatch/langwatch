@@ -41,6 +41,7 @@ function collect({ refusal }: { refusal: Error }) {
 
 describe("LogRequestCollectionService", () => {
   describe("when shutdown closed queue staging before the batch was sent", () => {
+    /** @scenario "A log batch refused at shutdown answers unavailable with a warning" */
     it("answers unavailable so the sender retries, and warns instead of logging an error", async () => {
       const { result, lines } = collect({
         refusal: new QueueStagingClosedError({
@@ -62,6 +63,7 @@ describe("LogRequestCollectionService", () => {
   });
 
   describe("when the queue refuses the batch for any other reason", () => {
+    /** @scenario "Any other refusal of a log batch stays an error" */
     it("still logs the failure at error", async () => {
       const { result, lines } = collect({ refusal: new Error("redis refused") });
 

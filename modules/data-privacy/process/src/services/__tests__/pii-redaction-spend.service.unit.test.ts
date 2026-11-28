@@ -123,6 +123,7 @@ describe("PiiRedactionSpendService", () => {
   });
 
   describe("when shutdown closed queue staging before a free call's fact was sent", () => {
+    /** @scenario "A free call's fact refused at shutdown is a warning, not an error" */
     it("warns with the request id, and logs no error since nothing billable was lost", async () => {
       const { spend, errors, warnings } = setup({ stagingClosed: true });
 
@@ -140,6 +141,7 @@ describe("PiiRedactionSpendService", () => {
   });
 
   describe("when shutdown closed queue staging before a priced call's fact was sent", () => {
+    /** @scenario "A priced call's fact refused at shutdown stays an error" */
     it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
       const { spend, errors, warnings } = setup({ stagingClosed: true });
 
