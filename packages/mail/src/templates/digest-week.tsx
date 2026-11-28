@@ -37,7 +37,7 @@ const planRow = z.object({
   limit: positive.describe("Traces the plan includes a month"),
   daysLeft: count.describe("Days until the month's count resets"),
   resetsOn: z.string().min(1).describe("When the count resets, e.g. Dec 1"),
-  url: link.describe("Where to choose which traces to keep"),
+  url: link.describe("Where the month's usage shows"),
   upgradeUrl: link,
 });
 

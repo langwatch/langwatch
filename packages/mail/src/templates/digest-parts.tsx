@@ -50,9 +50,7 @@ export const DigestFrame = ({
 /**
  * A row's kind, as a small label; solid means it needs you. No `lw-*` text class (the dark cut
  * would turn it pale on pale). An outlined chip shows the card's ground; `darkClass` gives it a
- * dark-mode colour when its light one is too faint on the dark card. A glowing chip asks to be
- * tried, so it takes ink text, which holds 4.5:1 on the bright fill where white does not; email
- * apps that drop the shadow still show the solid fill.
+ * dark-mode colour when its light one is too faint on the dark card. A dropped glow keeps the fill.
  */
 export const Chip = ({
   label,
@@ -78,7 +76,7 @@ export const Chip = ({
       padding: "3px 6px",
       borderRadius: "4px",
       backgroundColor: solid ? colour : "transparent",
-      color: solid ? (glow ? light.text : "#ffffff") : colour,
+      color: solid ? "#ffffff" : colour,
       border: `1px solid ${colour}`,
       ...(glow ? { boxShadow: `0 0 8px ${colour}80` } : {}),
     }}

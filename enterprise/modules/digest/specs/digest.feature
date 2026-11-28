@@ -39,7 +39,7 @@ Feature: Weekly digest emails
   Scenario: A flooded organization's admin sees the plan first and at most two buttons
     Given an organization at 94% of its plan with failing scenarios, a dropped eval, a quiet project and a heavy coding-agent week
     When an admin's email is built
-    Then it shows five rows, the plan first with "Raise the limit" and, after a plain "or", a "choose which traces to keep" link
+    Then it shows five rows, the plan first with "Upgrade your plan" and no prompt to sample traces
     And no more than two rows carry a button
 
   @unit
@@ -135,7 +135,7 @@ Feature: Weekly digest emails
   Scenario: A New row stands out with a solid orange chip
     Given an email with a New row
     When it is rendered
-    Then the New chip is filled with the brand orange and has a soft glow
+    Then the New chip is filled with the brand orange, with white text and a soft glow
 
   @unit
   Scenario: Every weekly digest says why it arrived, whatever the reader's role

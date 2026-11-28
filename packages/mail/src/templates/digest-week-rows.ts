@@ -88,8 +88,7 @@ function planCopy(row: Extract<DigestWeekRow, { kind: "plan" }>): RowCopy {
     title: `You have used ${used} of this month's traces`,
     href: row.url,
     context: `The count resets on ${row.resetsOn}, in ${days}.`,
-    button: { label: "Raise the limit", href: row.upgradeUrl },
-    link: { before: "or ", label: "choose which traces to keep", href: row.url },
+    button: { label: "Upgrade your plan", href: row.upgradeUrl },
     needsYou: true,
     needsYouPhrase: "the plan",
     previewPhrase: "this month's plan usage",
@@ -306,9 +305,7 @@ export function alsoThisWeek({
 }> {
   const parts = [
     ...(organizationTraces
-      ? [
-          `${formatCount(organizationTraces.traces)} traces across your projects`,
-        ]
+      ? [`${formatCount(organizationTraces.traces)} traces across your projects`]
       : []),
     ...[steadyEvalsPart(steadyEvals)].flatMap((part) => part ?? []),
   ];

@@ -68,15 +68,16 @@ describe("the weekly digest's rows", () => {
 
   describe("given the flooded organisation", () => {
     /** @scenario "A flooded organization's admin sees the plan first and at most two buttons" */
-    it("leads with the plan, a button to raise the limit and a link to choose what to keep", () => {
+    it("leads with the plan and a button to upgrade it, never a prompt to sample", () => {
       const props = fixture("flooded organisation, admin");
       const copies = props.rows.map(rowCopy);
 
       expect(copies[0]).toMatchObject({
         title: "You have used 94% of this month's traces",
-        button: { label: "Raise the limit" },
-        link: { before: "or ", label: "choose which traces to keep" },
+        button: { label: "Upgrade your plan" },
       });
+      expect(copies[0]?.link).toBeUndefined();
+      expect(JSON.stringify(copies)).not.toMatch(/sampl|traces to keep/i);
       expect(props.rows).toHaveLength(5);
       expect(buttonSlots(copies).filter((slot) => slot !== null)).toHaveLength(2);
       expect(digestWeekSubject(props)).toBe("You have used 94% of this month's traces");
@@ -206,13 +207,15 @@ describe("the weekly digest's words", () => {
   });
 
   /** @scenario "A New row stands out with a solid orange chip" */
-  it("gives the New chip a solid brand-orange fill and a soft glow", async () => {
+  it("gives the New chip a solid brand-orange fill, white text and a soft glow", async () => {
     const { html } = await renderMailTemplate(
       digestWeekTemplate,
       fixture("thin organisation, admin"),
     );
 
-    expect(html).toMatch(/background-color:#f56b1a;[^"]*box-shadow:0 0 8px [^"]*">New</);
+    expect(html).toMatch(
+      /background-color:#f56b1a;color:#ffffff;[^"]*box-shadow:0 0 8px [^"]*">New</,
+    );
   });
 });
 
