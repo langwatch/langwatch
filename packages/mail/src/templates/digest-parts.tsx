@@ -48,20 +48,22 @@ export const DigestFrame = ({
 );
 
 /**
- * A row's kind, as a small label; solid means it needs you. No `lw-*` text class (the dark cut
- * would turn it pale on pale). An outlined chip shows the card's ground; `darkClass` gives it a
- * dark-mode colour when its light one is too faint on the dark card.
+ * A row's kind, as a small label; solid when it needs you, and on the New row. No `lw-*` text
+ * class (the dark cut would turn it pale on pale). An outlined chip shows the card's ground;
+ * `darkClass` recolours one too faint on the dark card. A dropped glow keeps the fill.
  */
 export const Chip = ({
   label,
   colour,
   solid,
   darkClass,
+  glow = false,
 }: {
   label: string;
   colour: string;
   solid: boolean;
   darkClass?: string;
+  glow?: boolean;
 }) => (
   <span
     {...(!solid && darkClass ? { className: darkClass } : {})}
@@ -76,6 +78,7 @@ export const Chip = ({
       backgroundColor: solid ? colour : "transparent",
       color: solid ? "#ffffff" : colour,
       border: `1px solid ${colour}`,
+      ...(glow ? { boxShadow: `0 0 8px ${colour}80` } : {}),
     }}
   >
     {label}
@@ -204,9 +207,9 @@ export const formatUsd = (value: number): string =>
 
 export const formatPercent = (value: number): string => `${Math.round(value)}%`;
 
+export const formatLatency = (milliseconds: number): string =>
+  milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(1)} s`;
+
 /** Multiplied before dividing, so 900 of 1,000 reads exactly 90. */
 export const percentOf = ({ part, whole }: { part: number; whole: number }): number =>
   whole > 0 ? (part * 100) / whole : 0;
-
-export const formatLatency = (milliseconds: number): string =>
-  milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(1)} s`;

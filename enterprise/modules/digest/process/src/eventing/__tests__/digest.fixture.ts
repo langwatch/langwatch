@@ -35,7 +35,7 @@ import {
   type IntentContext,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
@@ -56,6 +56,7 @@ import { z } from "zod";
 import { DigestMailChannel, type RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import { MemoryDigestMailChannel } from "../../channels/memory/memory.digest-mail.channel.ts";
 import { MemoryDigestAudienceRepository } from "../../repositories/memory/memory.digest-audience.repository.ts";
+import { MemoryDigestSendRepository } from "../../repositories/memory/memory.digest-send.repository.ts";
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
@@ -82,13 +83,23 @@ export const PROJECT = "project-1";
 /** A second organization, with its own project and members once a test gives it some. */
 export const OTHER_ORGANIZATION = "org-2";
 export const OTHER_PROJECT = "project-2";
-export const ADMIN = "user-admin";
+// The organization's three members are all in the feed's arm (digest-arm.rules.ts, ADR-004), so
+// a test of the feed gets the feed; STATS_MEMBER is in the simple stats arm.
+export const ADMIN = "user-admin-1";
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
 export const OPERATOR = "user-operator";
+export const STATS_MEMBER = "user-stats-reader";
 export const BASE_URL = "https://app.example.test";
 /** Each person's address, as the user module would answer it. */
 export const emailOf = (userId: string) => `${userId}@example.test`;
+
+/** A sent email's feed props; a test of the feed fails by name on the simple stats email. */
+export function feedPropsOf(mail: RenderedDigestMail | undefined): DigestWeekProps | undefined {
+  if (mail === undefined) return undefined;
+  if (mail.templateId !== "digest-week") throw new Error(`not the feed: ${mail.templateId}`);
+  return mail.props;
+}
 /** A wake after Monday 08:00 UTC of 2026-W47: the sendable week is 2026-W46. */
 export const WAKE_AT = Date.parse("2026-11-16T09:00:00Z");
 export const NEXT_WAKE_AT = WAKE_AT + 60 * 60 * 1000;
@@ -224,9 +235,13 @@ export function installDigest(
   world = digestWorld(),
   { secret = DIGEST_SECRET }: { secret?: string } = {},
 ) {
-  // The concrete twin, so a test can read which send an opt-out came from.
+  // The concrete twins, so a test can read which send an opt-out came from, and what was sent.
   const audience = MemoryDigestAudienceRepository.create();
-  const repositories = { ...MemoryDigestRepositories.create(), audience };
+  const repositories = {
+    ...MemoryDigestRepositories.create(),
+    audience,
+    sends: MemoryDigestSendRepository.create(),
+  };
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
