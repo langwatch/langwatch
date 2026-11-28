@@ -5,12 +5,17 @@ import {
   BLOB_BACKSTOP_TTL_SECONDS,
   BLOB_RECLAIM_TTL_THRESHOLD_SECONDS,
   BLOB_RELEASE_GRACE_TTL_SECONDS,
+  BLOB_UNLEASED_REPAIR_TTL_SECONDS,
   LEGACY_HOLDER_LEASE_GUARD,
 } from "../blobConstants.ts";
 import { BlobLeases } from "../blobLeases.ts";
 import { BlobSweeper } from "../blobSweeper.ts";
+import { BLOB_SWEEP_LUA } from "../blobSweepLua.ts";
 import { GROUP_QUEUE_REGISTRY_KEY } from "../scripts.ts";
 import { createTenantId } from "../storage.ts";
+
+/** The reclaim line of every release before #10044: 3600 s grace minus the 600 s margin. */
+const PREVIOUS_RELEASE_RECLAIM_TTL_THRESHOLD_SECONDS = 3000;
 
 const QUEUE_NAME = "{test/sweeper}";
 const PREFIX = `${QUEUE_NAME}:gq:`;
@@ -73,9 +78,9 @@ describe("BlobSweeper", () => {
   const blobTtls = async (hashes: string[]) =>
     Promise.all(hashes.map((hash) => redis.ttl(blobKey(hash))));
 
-  /** A blob the runner has judged sits on the grace window, not the backstop. */
-  const notOnGraceWindow = (ttls: number[]) =>
-    ttls.filter((ttl) => ttl <= 0 || ttl > BLOB_RELEASE_GRACE_TTL_SECONDS);
+  /** A blob the runner has judged sits on the repair window, not the backstop. */
+  const notOnRepairWindow = (ttls: number[]) =>
+    ttls.filter((ttl) => ttl <= 0 || ttl > BLOB_UNLEASED_REPAIR_TTL_SECONDS);
 
   /** Every member and expiry the sweep could touch, for before/after comparison. */
   const keyState = async () => ({
@@ -117,7 +122,7 @@ describe("BlobSweeper", () => {
         const tally = await sweepOnce();
 
         expect(tally.leased).toBe(1);
-        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
         expect((await redis.smembers(holderKey())).toSorted()).toEqual(
           [LEGACY_HOLDER_LEASE_GUARD, "died-mid-flight"].toSorted(),
         );
@@ -133,7 +138,7 @@ describe("BlobSweeper", () => {
         const tally = await sweepOnce();
 
         expect(tally.repaired).toBe(1);
-        expect(await redis.ttl(blobKey())).toBeLessThanOrEqual(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(await redis.ttl(blobKey())).toBeLessThanOrEqual(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
         expect(await redis.ttl(blobKey())).toBeGreaterThan(0);
       });
     });
@@ -149,7 +154,7 @@ describe("BlobSweeper", () => {
         const tally = await sweepOnce();
 
         expect(tally.leased).toBe(1);
-        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
       });
 
       /** @scenario "A blob an old release still holds keeps its backstop" */
@@ -190,7 +195,7 @@ describe("BlobSweeper", () => {
         const tally = await sweepOnce();
 
         expect(tally.repaired).toBe(1);
-        expect(await redis.ttl(blobKey())).toBeLessThanOrEqual(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(await redis.ttl(blobKey())).toBeLessThanOrEqual(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
       });
     });
   });
@@ -231,7 +236,7 @@ describe("BlobSweeper", () => {
 
         expect(tally.leased).toBe(1);
         expect(tally.reclaimed).toBe(0);
-        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(await redis.ttl(blobKey())).toBeGreaterThan(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
       });
     });
   });
@@ -248,6 +253,39 @@ describe("BlobSweeper", () => {
 
         expect(tally.reclaimed).toBe(0);
         expect(await redis.exists(blobKey())).toBe(1);
+      });
+    });
+  });
+
+  describe("given a just-written blob during a rollout from a release before #10044", () => {
+    /** The previous release's sweep: this script, reclaiming at 3000 s and repairing to 3600 s. */
+    const previousReleaseSweepLua = BLOB_SWEEP_LUA.replace(
+      /ttl >= 0 and ttl <= \d+/,
+      `ttl >= 0 and ttl <= ${PREVIOUS_RELEASE_RECLAIM_TTL_THRESHOLD_SECONDS}`,
+    )
+      .replace(/ttl == -1 or ttl > \d+/, "ttl == -1 or ttl > 3600")
+      .replaceAll(/(redis\.call\("EXPIRE", KEYS\[\d\], )\d+\)/g, "$13600)");
+
+    const previousReleaseSweep = () =>
+      redis.eval(previousReleaseSweepLua, 3, leaseKey(), holderKey(), blobKey(), "0");
+
+    describe("when this release sweeps it and the previous release sweeps next", () => {
+      /** @scenario "A payload just written and not yet leased survives a sweep from this release followed by one from the previous release" */
+      it("keeps the payload readable for the producer that stages it", async () => {
+        // The rewrite must land, or both sweeps would run this release's numbers.
+        expect(previousReleaseSweepLua).toContain("ttl <= 3000");
+        expect(previousReleaseSweepLua.match(/, 3600\)/g)).toHaveLength(2);
+        // Exactly what put() leaves: the four-day backstop, no lease, no holder.
+        await redis.set(blobKey(), "body", "EX", BLOB_BACKSTOP_TTL_SECONDS);
+
+        const tally = await sweepOnce();
+        const repairedTtl = await redis.ttl(blobKey());
+        const previousVerdict = await previousReleaseSweep();
+
+        expect(tally.repaired).toBe(1);
+        expect(previousVerdict).toBe("pending");
+        expect(await redis.get(blobKey())).toBe("body");
+        expect(repairedTtl).toBeGreaterThan(PREVIOUS_RELEASE_RECLAIM_TTL_THRESHOLD_SECONDS);
       });
     });
   });
@@ -355,7 +393,7 @@ describe("BlobSweeper", () => {
 
         // Naming the offenders rather than asserting a bare boolean, so a
         // failure says which blob was left behind and on what TTL.
-        expect(notOnGraceWindow(await blobTtls(hashes))).toEqual([]);
+        expect(notOnRepairWindow(await blobTtls(hashes))).toEqual([]);
       });
 
       /** @scenario "Once every blob has been judged the runner begins again" */
@@ -374,7 +412,7 @@ describe("BlobSweeper", () => {
 
         const ttl = await redis.ttl(blobKey("later"));
         expect(ttl).toBeGreaterThan(0);
-        expect(ttl).toBeLessThanOrEqual(BLOB_RELEASE_GRACE_TTL_SECONDS);
+        expect(ttl).toBeLessThanOrEqual(BLOB_UNLEASED_REPAIR_TTL_SECONDS);
       });
     });
   });
