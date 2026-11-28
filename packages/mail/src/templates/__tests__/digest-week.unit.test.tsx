@@ -61,7 +61,7 @@ describe("the weekly digest's rows", () => {
         "new",
       ]);
       expect(alsoThisWeek(props).lead).toBe(
-        "4,330 traces across 2 projects and faithfulness eval held steady at 96% passed.",
+        "4,330 traces across your projects and faithfulness eval held steady at 96% passed.",
       );
     });
   });
@@ -90,7 +90,7 @@ describe("the weekly digest's rows", () => {
       expect(also.folded.map((row) => row.label)).toEqual([
         "Checkout agent sent 412,800 traces, up from 378,700 last week",
       ]);
-      expect(also.lead).toBe("659,750 traces across 5 projects and 2 evals held steady.");
+      expect(also.lead).toBe("659,750 traces across your projects and 2 evals held steady.");
       const { html } = await renderMailTemplate(digestWeekTemplate, props);
       expect(html).not.toContain("Test conversations before you ship");
       expect(html).not.toContain("first scenario");
@@ -174,9 +174,45 @@ describe("the coding-agent row", () => {
       .map(rowCopy);
 
     expect(capped?.context).toBe(
-      "At least 41.2M tokens, 23 commits and 7 pull requests, 38 of the sessions in northwind/storefront.",
+      "At least 23 commits and 7 pull requests. Busiest repository: northwind/storefront.",
     );
     expect(plain?.context).not.toContain("at least");
+  });
+});
+
+describe("the weekly digest's words", () => {
+  const everyFixture = digestWeekTemplate.fixtures.map((each) => digestWeekProps.parse(each.props));
+  const numbersIn = (text: string): number => text.match(/\d[\d,.]*/g)?.length ?? 0;
+
+  /** @scenario "Row lines read like a person wrote them" */
+  it("keeps semicolons and 'N of M' counts out, and at most two numbers in a context line", async () => {
+    for (const props of everyFixture) {
+      const copies = [...props.rows, ...props.folded].map(rowCopy);
+      const also = alsoThisWeek(props);
+      for (const text of [
+        ...copies.flatMap((copy) => [copy.title, copy.context]),
+        also.lead ?? "",
+        digestWeekPreview(props),
+      ]) {
+        expect(text).not.toContain(";");
+      }
+      for (const copy of copies) {
+        expect(copy.context).not.toMatch(/\d of [\d,.]+/);
+        expect(numbersIn(copy.context)).toBeLessThanOrEqual(2);
+      }
+      const { html } = await renderMailTemplate(digestWeekTemplate, props);
+      expect(html).not.toMatch(/<\/a>; /);
+    }
+  });
+
+  /** @scenario "A New row stands out with a solid orange chip" */
+  it("gives the New chip a solid brand-orange fill and a soft glow", async () => {
+    const { html } = await renderMailTemplate(
+      digestWeekTemplate,
+      fixture("thin organisation, admin"),
+    );
+
+    expect(html).toMatch(/background-color:#f56b1a;[^"]*box-shadow:0 0 8px [^"]*">New</);
   });
 });
 

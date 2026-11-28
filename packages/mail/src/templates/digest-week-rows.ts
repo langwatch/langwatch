@@ -6,7 +6,6 @@
 import {
   formatCompact,
   formatCount,
-  formatLatency,
   formatPercent,
   formatUsd,
   percentOf,
@@ -88,7 +87,7 @@ function planCopy(row: Extract<DigestWeekRow, { kind: "plan" }>): RowCopy {
     kind: row.kind,
     title: `You have used ${used} of this month's traces`,
     href: row.url,
-    context: `${formatCount(row.used)} of the ${formatCount(row.limit)} traces your plan includes. The count resets on ${row.resetsOn}, in ${days}.`,
+    context: `The count resets on ${row.resetsOn}, in ${days}.`,
     button: { label: "Raise the limit", href: row.upgradeUrl },
     link: { before: "or ", label: "choose which traces to keep", href: row.url },
     needsYou: true,
@@ -100,13 +99,13 @@ function planCopy(row: Extract<DigestWeekRow, { kind: "plan" }>): RowCopy {
 function scenariosCopy(row: Extract<DigestWeekRow, { kind: "scenarios" }>): RowCopy {
   const rate = formatPercent(percentOf({ part: row.failed, whole: row.runs }));
   const baseline = formatPercent(row.baselineFailurePercent);
-  const failedOfRuns = `${formatCount(row.failed)} of ${formatCount(row.runs)} test conversations failed`;
+  const failedThisWeek = `${plural({ count: row.failed, one: "test conversation", many: "test conversations" })} failed this week.`;
   if (row.direction === "better") {
     return {
       kind: row.kind,
       title: `${row.projectName}'s scenarios failed ${rate} of runs, down from ${baseline}`,
       href: row.url,
-      context: `${failedOfRuns} this week.`,
+      context: failedThisWeek,
       needsYou: false,
       previewPhrase: `${row.projectName}'s scenarios recovering`,
     };
@@ -115,7 +114,7 @@ function scenariosCopy(row: Extract<DigestWeekRow, { kind: "scenarios" }>): RowC
     kind: row.kind,
     title: `${row.projectName}'s scenarios failed ${rate} of runs, up from ${baseline}`,
     href: row.url,
-    context: `${failedOfRuns}. In the four weeks before, ${baseline} failed.`,
+    context: failedThisWeek,
     button: { label: "See the failing runs", href: row.url },
     needsYou: true,
     needsYouPhrase: `${row.projectName}'s failing tests`,
@@ -135,7 +134,7 @@ function evalsCopy(row: Extract<DigestWeekRow, { kind: "evals" }>): RowCopy {
       : `${row.projectName}'s ${name} passed ${passed} of checks, down from ${baseline}`,
     href: row.url,
     // Counts checks, not traces: two evaluators on one trace are two checks.
-    context: `${formatCount(row.failed)} of ${formatCount(row.checks)} checks failed this week.`,
+    context: `${plural({ count: row.failed, one: "check", many: "checks" })} failed this week.`,
     needsYou: false,
     previewPhrase: recovered ? `${row.projectName}'s ${name} recovering` : `a drop in the ${name}`,
   };
@@ -165,29 +164,28 @@ function setupCopy(row: Extract<DigestWeekRow, { kind: "setup" }>): RowCopy {
   };
 }
 
-/** No cost, anywhere in the row: what a person's agents spent is not this email's to say. */
+/**
+ * No cost, anywhere in the row: what a person's agents spent is not this email's to say. Commits
+ * and pull requests read as work done; tokens only stand in when neither was reported.
+ */
 function codingCopy(row: Extract<DigestWeekRow, { kind: "coding" }>): RowCopy {
-  const totals = [
-    `${formatCompact(row.tokens)} tokens`,
+  const work = [
     ...(row.commits === undefined
       ? []
-      : [`${formatCount(row.commits)} ${row.commits === 1 ? "commit" : "commits"}`]),
+      : [plural({ count: row.commits, one: "commit", many: "commits" })]),
     ...(row.pullRequests === undefined
       ? []
-      : [
-          `${formatCount(row.pullRequests)} ${row.pullRequests === 1 ? "pull request" : "pull requests"}`,
-        ]),
+      : [plural({ count: row.pullRequests, one: "pull request", many: "pull requests" })]),
   ];
+  const totals = work.length > 0 ? work : [`${formatCompact(row.tokens)} tokens`];
   // One "at least" covers the whole list: every total was floored by the same series cap.
   const floor = row.totalsAtLeast ? "at least " : "";
-  const repository = row.topRepository
-    ? `, ${formatCount(row.topRepository.sessions)} of the sessions in ${row.topRepository.name}`
-    : "";
+  const repository = row.topRepository ? ` Busiest repository: ${row.topRepository.name}.` : "";
   return {
     kind: row.kind,
     title: `Your coding agents ran ${plural({ count: row.sessions, one: "session", many: "sessions" })}`,
     href: row.url,
-    context: `${capitalise(`${floor}${joinAnd(totals)}`)}${repository}.`,
+    context: `${capitalise(`${floor}${joinAnd(totals)}`)}.${repository}`,
     needsYou: false,
     previewPhrase: "your coding agents' week",
   };
@@ -195,17 +193,11 @@ function codingCopy(row: Extract<DigestWeekRow, { kind: "coding" }>): RowCopy {
 
 function tracesCopy(row: Extract<DigestWeekRow, { kind: "traces" }>): RowCopy {
   const errors = plural({ count: row.errors, one: "error", many: "errors" });
-  const extras = [
-    ...(row.topModel
-      ? [`${row.topModel.name} answered ${formatCount(row.topModel.traces)} of them`]
-      : []),
-    ...(row.p95Milliseconds > 0 ? [`95% took ${formatLatency(row.p95Milliseconds)} or less`] : []),
-  ];
   return {
     kind: row.kind,
     title: `${row.projectName} sent ${plural({ count: row.traces, one: "trace", many: "traces" })}${traceChange(row)}`,
     href: row.url,
-    context: `${errors} and ${formatUsd(row.costUsd)} in model costs.${extras.length > 0 ? ` ${extras.join("; ")}.` : ""}`,
+    context: `${errors} and ${formatUsd(row.costUsd)} in model costs.`,
     needsYou: false,
     previewPhrase: `${row.projectName}'s traces`,
   };
@@ -315,7 +307,7 @@ export function alsoThisWeek({
   const parts = [
     ...(organizationTraces
       ? [
-          `${formatCount(organizationTraces.traces)} traces across ${formatCount(organizationTraces.projects)} projects`,
+          `${formatCount(organizationTraces.traces)} traces across your projects`,
         ]
       : []),
     ...[steadyEvalsPart(steadyEvals)].flatMap((part) => part ?? []),

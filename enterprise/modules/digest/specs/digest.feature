@@ -114,7 +114,7 @@ Feature: Weekly digest emails
   Scenario: A coding-agent row never shows cost
     Given a member with 5 or more coding-agent sessions this week, which cost money
     When their email is built
-    Then their coding-agent row shows sessions, tokens, and commits, pull requests and a top repository when reported
+    Then their coding-agent row shows sessions, commits and pull requests (tokens when neither is reported) and a top repository when reported
     And neither the row, the subject nor the preview shows "$" or a cost
     And 4 sessions show no row
 
@@ -123,6 +123,19 @@ Feature: Weekly digest emails
     Given a member whose coding-agent sessions this week ran in three repositories
     When their coding-agent row is built
     Then its top repository is the one with the most sessions
+
+  @unit
+  Scenario: Row lines read like a person wrote them
+    Given every weekly digest the studio shows
+    When its rows and its Also line are written
+    Then no title, context line, Also line or preview has a semicolon
+    And no context line counts "N of M" or carries more than two numbers
+
+  @unit
+  Scenario: A New row stands out with a solid orange chip
+    Given an email with a New row
+    When it is rendered
+    Then the New chip is filled with the brand orange and has a soft glow
 
   @unit
   Scenario: Every weekly digest says why it arrived, whatever the reader's role

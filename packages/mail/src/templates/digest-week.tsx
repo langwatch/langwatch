@@ -142,7 +142,7 @@ const CHIP_COLOURS: Readonly<Record<DigestWeekRow["kind"], string>> = {
   setup: "#15925a",
   coding: "#7c4dff",
   traces: "#2b5fd9",
-  new: "#7a869a",
+  new: light.detail,
 };
 
 /**
@@ -191,7 +191,7 @@ const AlsoThisWeek = (props: DigestWeekProps) => {
       {also.folded.map((row, index) => (
         <span key={row.href + row.label}>
           <InlineLink href={row.href}>{row.label}</InlineLink>
-          {index === also.folded.length - 1 ? ". " : "; "}
+          {index === also.folded.length - 1 ? ". " : ", "}
         </span>
       ))}
       <InlineLink href={props.everythingUrl}>{also.everything}</InlineLink>
@@ -235,7 +235,8 @@ export const DigestWeek = (props: DigestWeekProps) => {
                   <Chip
                     label={CHIP_LABELS[copy.kind]}
                     colour={CHIP_COLOURS[copy.kind]}
-                    solid={copy.needsYou}
+                    solid={copy.needsYou || copy.kind === "new"}
+                    glow={copy.kind === "new"}
                     {...(CHIP_DARK_COLOURS.has(copy.kind)
                       ? { darkClass: chipDarkClass(copy.kind) }
                       : {})}
