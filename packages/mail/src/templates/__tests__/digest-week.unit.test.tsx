@@ -10,7 +10,12 @@ import {
   rowCopy,
   type RowCopy,
 } from "../digest-week-rows.ts";
-import { type DigestWeekProps, digestWeekProps, digestWeekTemplate } from "../digest-week.tsx";
+import {
+  type DigestWeekProps,
+  digestWeekProps,
+  digestWeekRowSchema,
+  digestWeekTemplate,
+} from "../digest-week.tsx";
 import { renderMailTemplate } from "../registry.ts";
 
 const fixture = (name: string): DigestWeekProps => {
@@ -178,6 +183,39 @@ describe("the coding-agent row", () => {
       "At least 23 commits and 7 pull requests. Busiest repository: northwind/storefront.",
     );
     expect(plain?.context).not.toContain("at least");
+  });
+
+  describe("given a coding row with no commits and no pull requests", () => {
+    const tokensOnly = ({ totalsAtLeast }: { totalsAtLeast: boolean }): RowCopy =>
+      rowCopy(
+        digestWeekRowSchema.parse({
+          kind: "coding",
+          sessions: 12,
+          tokens: 41_200_000,
+          totalsAtLeast,
+          url: "https://app.langwatch.ai",
+        }),
+      );
+
+    /** @scenario "A coding-agent row never shows cost" */
+    it("reads its tokens as the work done, with no cost", () => {
+      const { title, context } = tokensOnly({ totalsAtLeast: false });
+
+      expect(context).toBe("41.2M tokens.");
+      for (const text of [title, context]) {
+        expect(text).not.toContain("$");
+        expect(text).not.toMatch(/cost/i);
+      }
+    });
+
+    /** @scenario "A person's week past its series cap reads its totals as floors" */
+    it("reads its tokens as a floor when the series cap was hit", () => {
+      const { context } = tokensOnly({ totalsAtLeast: true });
+
+      expect(context).toBe("At least 41.2M tokens.");
+      expect(context).not.toContain("$");
+      expect(context).not.toMatch(/cost/i);
+    });
   });
 });
 
