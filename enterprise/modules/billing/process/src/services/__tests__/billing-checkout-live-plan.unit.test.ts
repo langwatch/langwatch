@@ -125,7 +125,7 @@ function world() {
   });
 
   /** Stripe's checkout completion for the pending row `pendingId`, waited out. */
-  const complete = async (pendingId: string) => {
+  const complete = async (pendingId: string, metadata: Record<string, string> = {}) => {
     const done = completion.dispatchCheckoutCompleted({
       event: createApiFixture<Stripe.CheckoutSessionCompletedEvent>({
         id: `evt_${pendingId}`,
@@ -134,7 +134,7 @@ function world() {
           object: createApiFixture<Stripe.Checkout.Session>({
             client_reference_id: `subscription_setup_${pendingId}`,
             created: Math.floor(NOW.epochMilliseconds / 1000),
-            metadata: {},
+            metadata,
           }),
         },
       }),
@@ -152,6 +152,44 @@ function world() {
 
 beforeEach(() => vi.useFakeTimers({ now: NOW.epochMilliseconds, toFake: ["Date", "setTimeout"] }));
 afterEach(() => vi.useRealTimers());
+
+describe("given a seat checkout bought for a change", () => {
+  describe("when the customer pays it", () => {
+    /** @scenario "A paid seat payment hands back the purpose its purchase kept on it" */
+    it("keeps the purpose on the session and hands it back on the paid fact", async () => {
+      const { store, seats, announcer, stripeSubscriptions, complete } = world();
+      store.subscriptions.push(growthRow({ status: SubscriptionStatus.ACTIVE }));
+      const purpose = {
+        for: "role_change",
+        change: "change_1",
+        member: "user_sam",
+        by: "user_ada",
+      };
+
+      const { subscriptionId: pendingId } = await seats.createSeatEventCheckout({
+        organizationId: ORG,
+        customerId: "cus_acme",
+        baseUrl: "https://app.test",
+        currency: "EUR",
+        billingInterval: "monthly",
+        membersToAdd: 5,
+        purpose,
+      });
+      const [session] = stripeSubscriptions.checkoutSessions;
+      await complete(pendingId, session!.request.metadata as Record<string, string>);
+
+      expect(session!.request.metadata).toMatchObject({
+        langwatch_for_for: "role_change",
+        langwatch_for_change: "change_1",
+      });
+      expect(announcer.seatCheckoutPaid).toHaveBeenCalledWith({
+        subscriptionId: pendingId,
+        organizationId: ORG,
+        purpose,
+      });
+    });
+  });
+});
 
 describe("given an operator activated an older PENDING Growth row in Ops", () => {
   describe("when the customer opens a new seat checkout and pays it", () => {

@@ -1,4 +1,7 @@
-import { type SeatPurchase } from "@langwatch/enterprise-billing-contract";
+import {
+  type SeatPurchase,
+  type SeatPurchasePurpose,
+} from "@langwatch/enterprise-billing-contract";
 import { HandledError, ValidationError } from "@langwatch/handled-error";
 import type { Logger } from "@langwatch/observability";
 import {
@@ -13,6 +16,11 @@ import type {
   SeatApprovalPaymentRepository,
 } from "../repositories/seat-approval-payment.repository.ts";
 import type { SeatRequestRepository } from "../repositories/seat-request.repository.ts";
+import {
+  paidSeatPayment,
+  readSeatApprovalPurpose,
+  seatApprovalPurpose,
+} from "../rules/seat-purchase-purpose.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
 import type { OrganizationPlanUser } from "./organization-seat-license.service.ts";
 import type { SeatRequestPeers } from "./seat-request.service.ts";
@@ -70,11 +78,14 @@ export class SeatApprovalPaymentService {
       id: input.seatRequestId,
     });
     const bought: { purchase?: SeatPurchase } = {};
+    const approvedBy = { id: by.id, name: by.name ?? null, email: by.email ?? null };
     const buySeat = async () => {
       if (!(await this.dependencies.paysPerSeat({ organizationId }))) return false;
       bought.purchase = await this.dependencies.peers.addFullSeat({
         organizationId,
         customerEmail: by.email ?? null,
+        // Rides on the payment, so its paid fact approves after every record here expired.
+        purpose: seatApprovalPurpose({ seatRequestId: input.seatRequestId, openedAt, approvedBy }),
       });
       return bought.purchase.status === "added";
     };
@@ -91,7 +102,7 @@ export class SeatApprovalPaymentService {
           seatRequestId: input.seatRequestId,
           openedAt,
           payment: purchase.payment,
-          approvedBy: { id: by.id, name: by.name ?? null, email: by.email ?? null },
+          approvedBy,
         });
         return {
           status: "payment_required",
@@ -133,18 +144,23 @@ export class SeatApprovalPaymentService {
   }
 
   /**
-   * Billing's paid fact for a seat payment: the approval waiting on it completes in its
-   * approver's name, with no browser tab open. A request answered meanwhile, or whose seat
-   * another change took, keeps the seat bought and approves nothing.
+   * Billing's paid fact: the approval waiting on it completes in its approver's name with no tab
+   * open, from the purpose the payment kept once the record here expired. A request answered
+   * meanwhile, or whose seat another change took, keeps the seat and approves nothing.
    */
   async paymentPaid({
     organizationId,
     payment,
+    seats,
+    purpose,
   }: {
     organizationId: string;
     payment: SeatPaymentRef;
+    seats?: number;
+    purpose?: SeatPurchasePurpose;
   }): Promise<void> {
-    const [record] = await this.dependencies.payments.findByPayment({ organizationId, payment });
+    const [kept] = await this.dependencies.payments.findByPayment({ organizationId, payment });
+    const record = kept ?? (await this.restore({ organizationId, payment, seats, purpose }));
     if (!record || record.approved) return;
     try {
       const request = await this.dependencies.requests.getOpen({
@@ -163,6 +179,33 @@ export class SeatApprovalPaymentService {
         "paid seat approval not applied; the seat stays bought",
       );
     }
+  }
+
+  /**
+   * The approval a paid fact's purpose names, kept again for its opening so the browser's return
+   * and a redelivered fact read it; the opening's own record wins when it still has one.
+   */
+  private async restore({
+    organizationId,
+    payment,
+    seats,
+    purpose,
+  }: {
+    organizationId: string;
+    payment: SeatPaymentRef;
+    seats: number | undefined;
+    purpose: SeatPurchasePurpose | undefined;
+  }): Promise<SeatApprovalPaymentRecord | undefined> {
+    const approval = readSeatApprovalPurpose(purpose);
+    const paid = paidSeatPayment({ payment, seats });
+    if (!approval.named || !paid.named) return undefined;
+    const { seatRequestId, openedAt, approvedBy } = approval.value;
+    const opening = { organizationId, seatRequestId, openedAt };
+    const [current] = await this.dependencies.payments.find(opening);
+    if (current) return current;
+    const restored = { ...opening, payment: paid.value, approvedBy };
+    await this.dependencies.payments.save(restored);
+    return { ...restored, approved: null };
   }
 
   /** Approves once the payment is paid; the claim names the opening, so it approves once. */

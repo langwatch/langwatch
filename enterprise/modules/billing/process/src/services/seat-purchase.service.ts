@@ -8,6 +8,7 @@ import {
   type SeatPayment,
   type SeatPaymentStatus,
   type SeatPurchase,
+  type SeatPurchasePurpose,
 } from "@langwatch/enterprise-billing-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
@@ -42,6 +43,7 @@ export type SeatCheckoutOpener = (input: {
   successPath: string;
   membersToAdd: number;
   customerEmail: string | null;
+  purpose?: SeatPurchasePurpose;
 }) => Promise<{ url: string | null; subscriptionId: string }>;
 
 type SeatPurchaseDependencies = {
@@ -130,8 +132,9 @@ export class SeatPurchaseService {
     baseUrl: string;
     successPath: string;
     customerEmail: string | null;
+    purpose?: SeatPurchasePurpose;
   }): Promise<SeatPurchase> {
-    const { organizationId, quotedAt } = input;
+    const { organizationId, quotedAt, purpose } = input;
     if ((await this.dependencies.pricingModel(organizationId)) !== "SEAT_EVENT") {
       throw new SeatBillingUnavailableError();
     }
@@ -157,7 +160,7 @@ export class SeatPurchaseService {
       });
       return { status: "added" };
     }
-    return this.charge({ organizationId, leased: target.subscription.id, quotedAt });
+    return this.charge({ organizationId, leased: target.subscription.id, quotedAt, purpose });
   }
 
   /**
@@ -169,16 +172,18 @@ export class SeatPurchaseService {
     organizationId,
     leased,
     quotedAt,
+    purpose,
   }: {
     organizationId: string;
     leased: string;
     quotedAt: number | undefined;
+    purpose: SeatPurchasePurpose | undefined;
   }): Promise<SeatPurchase> {
     const prorationDate = resolveProrationDate(quotedAt);
     const held = await this.lease.hold({
       id: leased,
       waitMs: SEAT_PURCHASE_WAIT_MS,
-      work: (guard) => this.chargeHeld({ organizationId, leased, prorationDate, guard }),
+      work: (guard) => this.chargeHeld({ organizationId, leased, prorationDate, guard, purpose }),
     });
     if (!held.held) throw new SeatChangeBusyError();
     return held.value;
@@ -189,11 +194,13 @@ export class SeatPurchaseService {
     leased,
     prorationDate,
     guard,
+    purpose,
   }: {
     organizationId: string;
     leased: string;
     prorationDate: number;
     guard: SeatLineGuard;
+    purpose: SeatPurchasePurpose | undefined;
   }): Promise<SeatPurchase> {
     const target = await this.dependencies.seats.seatChangeTarget(organizationId, { heal: true });
     if (target.subscription.id !== leased) throw new SeatChangeBusyError();
@@ -220,7 +227,11 @@ export class SeatPurchaseService {
     }
     const invoice = await this.dependencies.stripeInvoices.chargeSeatInvoice({
       customerId,
-      purpose: { subscriptionId: stripeSubscription.id, seats: requested },
+      purpose: {
+        subscriptionId: stripeSubscription.id,
+        seats: requested,
+        ...(purpose ? { for: purpose } : {}),
+      },
       amountCents,
       currency: preview.currency ?? stripeSubscription.currency ?? "usd",
       description: `One more full seat, ${requested} in total, for the rest of this period`,
@@ -326,6 +337,7 @@ export class SeatPurchaseService {
     baseUrl: string;
     successPath: string;
     customerEmail: string | null;
+    purpose?: SeatPurchasePurpose;
   }): Promise<SeatPurchase> {
     const membersToAdd = (await this.localSeats(input.organizationId)) + 1;
     const { url, subscriptionId } = await this.dependencies.openCheckout({

@@ -5,7 +5,7 @@
  */
 import { HandledError } from "@langwatch/handled-error";
 import { OrganizationUserRole } from "@langwatch/organization-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADA,
@@ -220,6 +220,57 @@ describe("given an approval waiting on its Stripe checkout page", () => {
       expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
       expect(await openRequests()).toEqual([]);
       expect(seatBilling.purchases).toBe(1);
+    });
+  });
+});
+describe("given an approval waiting on its seat invoice past every record's week", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  afterEach(() => vi.useRealTimers());
+
+  /** The approval waiting, its payment kept on the invoice, then every record here expired. */
+  async function recordsExpired() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const context = await approvalWaiting();
+    const [purpose] = context.seatBilling.purposes;
+    if (!purpose) throw new Error("the purchase kept no purpose on its payment");
+    vi.setSystemTime(Date.now() + 8 * DAY_MS);
+    return { ...context, paidFact: { ...scope, payment: PAID_INVOICE, seats: 3, purpose } };
+  }
+
+  describe("when the seat invoice is paid after every record expired", () => {
+    /** @scenario "An approval paid after every record expired still approves the request" */
+    it("approves the request in the approver's name from the purpose the invoice kept", async () => {
+      const { app, lena, membershipOf, openRequests, seatBilling, mail, paidFact } =
+        await recordsExpired();
+
+      await app.approvePaidSeatRequest(paidFact);
+
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
+      expect(await openRequests()).toEqual([]);
+      expect(seatBilling.settled).toEqual([{ kind: "invoice", invoiceId: "in_seat", seats: 3 }]);
+      expect(mail.answers.map((each) => each.outcome)).toEqual(["approved"]);
+    });
+
+    /** @scenario "An approval paid after every record expired still approves the request" */
+    it("approves once when the fact comes again, and the return then answers approved", async () => {
+      const { app, seatRequestId, paymentRef, seatBilling, paidFact } = await recordsExpired();
+
+      await app.approvePaidSeatRequest(paidFact);
+      await app.approvePaidSeatRequest(paidFact);
+      const done = await app.completeSeatApproval({ ...scope, seatRequestId, paymentRef }, ADA);
+
+      expect(done).toEqual({ status: "approved", outcome: "promoted" });
+      expect(seatBilling.settled).toHaveLength(1);
+      expect(seatBilling.purchases).toBe(1);
+    });
+
+    /** @scenario "An approval paid after every record expired still approves the request" */
+    it("approves nothing for a paid fact with no purpose", async () => {
+      const { app, openRequests } = await recordsExpired();
+
+      await app.approvePaidSeatRequest({ ...scope, payment: PAID_INVOICE, seats: 3 });
+
+      expect(await openRequests()).toHaveLength(1);
     });
   });
 });

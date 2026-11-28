@@ -26,7 +26,12 @@ import type { RenewalCompletion } from "./connected-billing.ts";
 import type { RetentionStorageOutcome, RetentionStorageReport } from "./growth-seat-event.ts";
 import type { SubscriptionWrite } from "./one-live-plan.ts";
 import type { Currency } from "./pricing.ts";
-import type { SeatPayment, SeatPaymentStatus, SeatPurchase } from "./seat-purchase.ts";
+import type {
+  SeatPayment,
+  SeatPaymentStatus,
+  SeatPurchase,
+  SeatPurchasePurpose,
+} from "./seat-purchase.ts";
 import type { SubscriptionBillingInterval } from "./subscription.trpc.ts";
 
 /**
@@ -137,7 +142,8 @@ export interface BillingApi {
   /**
    * Adds one full seat for a role change: charged to the subscription's payment method, or a
    * payment page (the seat invoice, or a seat checkout) when the customer must act first.
-   * `successPath` is where a checkout returns. Refuses `subscription_ambiguous` untouched.
+   * `successPath` is where a checkout returns; `purpose` rides on the payment and comes back on
+   * its paid fact. Refuses `subscription_ambiguous` untouched.
    */
   addFullSeat(input: {
     organizationId: string;
@@ -145,6 +151,7 @@ export interface BillingApi {
     baseUrl: string;
     successPath: string;
     customerEmail: string | null;
+    purpose?: SeatPurchasePurpose;
   }): Promise<SeatPurchase>;
   /**
    * Refuses, with subscription_already_active naming the organization and its live rows, writes

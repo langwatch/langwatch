@@ -11,6 +11,8 @@ const NOTICE_ROW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export interface BillingFixedNoticeDeps {
   /** Emails each waiting admin whose organization is no longer blocked. */
   notice: () => Promise<{ sent: number; waiting: number }>;
+  /** Voids each open seat invoice past its lifetime, so a late payment buys no seat. */
+  voidLapsedSeatInvoices: () => Promise<{ voided: number; failed: number }>;
   deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
   now?: () => number;
 }
@@ -18,6 +20,9 @@ export interface BillingFixedNoticeDeps {
 export function runBillingFixedNotice(deps: BillingFixedNoticeDeps): () => Promise<void> {
   return async (): Promise<void> => {
     const startedAt = (deps.now ?? Date.now)();
+    // First: a retry after a failed void must not email an admin twice.
+    const { voided, failed } = await deps.voidLapsedSeatInvoices();
+    if (voided + failed > 0) logger.info({ voided, failed }, "Lapsed seat invoices voided");
     const { sent, waiting } = await deps.notice();
     if (sent > 0) logger.info({ sent, waiting }, "Billing-fixed emails sent");
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * The billing-fixed notice every 15 minutes (specs/licensing/proration-preview.feature): an
- * admin whose seat change was refused for two live subscriptions hears once it can be finished.
+ * The billing-fixed pass every 15 minutes (specs/licensing/proration-preview.feature): an admin
+ * whose seat change was refused for two live subscriptions hears once it can be finished, and
+ * open seat invoices past their lifetime are voided (specs/licensing/role-change-seat.feature).
  */
 import {
   defineAggregate,
@@ -32,6 +33,7 @@ export const billingFixedNoticeEventing = defineEventingModule({
   build: ({ app, processStore }: EventingSetup<BillingRepositories, BillingModule>) =>
     buildBillingFixedNoticePipeline({
       notice: () => app.noticeFixedBilling(),
+      voidLapsedSeatInvoices: () => app.voidLapsedSeatInvoices(),
       deleteDispatchedBefore: (params) => processStore.deleteDispatchedBefore(params),
     }),
 });

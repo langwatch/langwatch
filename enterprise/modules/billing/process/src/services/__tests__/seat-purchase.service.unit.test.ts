@@ -263,6 +263,19 @@ describe("SeatPurchaseService", () => {
       );
     });
 
+    /** @scenario "A paid seat payment hands back the purpose its purchase kept on it" */
+    it("keeps the buyer's purpose on the seat invoice it bills", async () => {
+      const purpose = { for: "seat_request", request: "seatrequest_1", by: "user_ada" };
+
+      await service.addFullSeat({ organizationId: ORG, ...START, purpose });
+
+      expect(stripeInvoices.seatCharges).toEqual([
+        expect.objectContaining({
+          purpose: { subscriptionId: "sub_stripe_1", seats: 3, for: purpose },
+        }),
+      ]);
+    });
+
     /** @scenario "A charge needing the customer opens the seat invoice and changes nothing yet" */
     it("answers the invoice's payment page and leaves the seat line alone", async () => {
       stripeInvoices.chargeNextSeatInvoice({
@@ -390,9 +403,13 @@ describe("SeatPurchaseService", () => {
 
       const result = await service.addFullSeat({ organizationId: ORG, ...START });
 
+      const purpose = { for: "role_change", change: "change_1" };
+      await service.addFullSeat({ organizationId: ORG, ...START, purpose });
+
       expect(openCheckout).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: ORG, successPath: "/back", membersToAdd: 3 }),
       );
+      expect(openCheckout).toHaveBeenLastCalledWith(expect.objectContaining({ purpose }));
       expect(result).toEqual({
         status: "payment_required",
         payment: { kind: "checkout", subscriptionId: "sub_db_checkout" },

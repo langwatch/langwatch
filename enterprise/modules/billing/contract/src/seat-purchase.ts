@@ -23,6 +23,21 @@ export interface SeatPaymentSchema extends Named<typeof seatPaymentSchemaDefinit
 export const seatPaymentSchema: SeatPaymentSchema = seatPaymentSchemaDefinition;
 export type SeatPayment = z.infer<typeof seatPaymentSchema>;
 
+/**
+ * What the buyer needs to finish the change a seat was bought for, kept on the Stripe payment
+ * and handed back on its paid fact, so the change completes from the fact alone. Opaque to
+ * billing: short lowercase keys, values within Stripe's metadata limit.
+ */
+const seatPurchasePurposeSchemaDefinition = z
+  .record(z.string().regex(/^[a-z][a-z_]{0,19}$/), z.string().max(500))
+  .refine((purpose) => Object.keys(purpose).length <= 12, "at most 12 purpose fields");
+export interface SeatPurchasePurposeSchema extends Named<
+  typeof seatPurchasePurposeSchemaDefinition
+> {}
+export const seatPurchasePurposeSchema: SeatPurchasePurposeSchema =
+  seatPurchasePurposeSchemaDefinition;
+export type SeatPurchasePurpose = z.infer<typeof seatPurchasePurposeSchema>;
+
 /** Added and paid at once, or a payment page the customer finishes first. */
 export type SeatPurchase =
   | Readonly<{ status: "added" }>

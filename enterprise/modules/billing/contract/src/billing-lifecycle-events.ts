@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { billingPricingModelSchema } from "./billing-types.ts";
 import { currencySchema } from "./pricing.ts";
+import { seatPurchasePurposeSchema } from "./seat-purchase.ts";
 
 /** Billing's lifecycle facts, which peers react to from their own side (§9). */
 export const BILLING_LIFECYCLE_PIPELINE_NAME = "billing_lifecycle" as const;
@@ -175,6 +176,8 @@ export type PricingModelChangedEventData = z.infer<typeof pricingModelChangedEve
 const seatCheckoutPaidEventDataSchemaDefinition = z.object({
   ...organizationRowFactSchema.shape,
   subscriptionId: z.string().min(1),
+  /** The purpose the purchase kept on its checkout; absent on facts stored before it. */
+  purpose: seatPurchasePurposeSchema.optional(),
 });
 export interface SeatCheckoutPaidEventDataSchema extends Named<
   typeof seatCheckoutPaidEventDataSchemaDefinition
@@ -187,6 +190,10 @@ export type SeatCheckoutPaidEventData = z.infer<typeof seatCheckoutPaidEventData
 const seatInvoicePaidEventDataSchemaDefinition = z.object({
   ...organizationRowFactSchema.shape,
   invoiceId: z.string().min(1),
+  /** The full seats the seat invoice bought; absent for a change invoice Stripe held. */
+  seats: z.number().int().positive().optional(),
+  /** The purpose the purchase kept on its invoice; absent on facts stored before it. */
+  purpose: seatPurchasePurposeSchema.optional(),
 });
 export interface SeatInvoicePaidEventDataSchema extends Named<
   typeof seatInvoicePaidEventDataSchemaDefinition

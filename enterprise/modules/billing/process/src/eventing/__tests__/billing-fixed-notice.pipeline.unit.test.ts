@@ -1,9 +1,7 @@
 /**
  * @vitest-environment node
- *
- * billing_fixed_notice: a scheduled process every 15 minutes whose one intent emails each admin
- * whose refused seat change can be finished now, then prunes its own outbox rows.
- * @see specs/licensing/proration-preview.feature
+ * billing_fixed_notice every 15 minutes: voids lapsed seat invoices, emails each admin whose
+ * refused seat change can be finished, prunes its outbox (proration-preview, role-change-seat).
  */
 import { intentAccessorOf } from "@langwatch/eventing/testing";
 import { describe, expect, it, vi } from "vitest";
@@ -27,6 +25,10 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 function built(overrides: Partial<BillingFixedNoticeDeps> = {}) {
   const deps = {
     notice: vi.fn<BillingFixedNoticeDeps["notice"]>(async () => ({ sent: 0, waiting: 0 })),
+    voidLapsedSeatInvoices: vi.fn<BillingFixedNoticeDeps["voidLapsedSeatInvoices"]>(async () => ({
+      voided: 0,
+      failed: 0,
+    })),
     deleteDispatchedBefore: vi.fn<BillingFixedNoticeDeps["deleteDispatchedBefore"]>(async () => 0),
     now: () => NOW,
     ...overrides,
@@ -114,6 +116,37 @@ describe("given billing's billing-fixed notice declaration", () => {
         processName: BILLING_FIXED_NOTICE_PROCESS_NAME,
         before: NOW - WEEK_MS,
       });
+    });
+
+    /** @scenario "The billing-fixed pass voids lapsed seat invoices every 15 minutes" */
+    it("voids the lapsed seat invoices before it emails anyone", async () => {
+      const order: string[] = [];
+      const { process } = built({
+        voidLapsedSeatInvoices: vi.fn(async () => {
+          order.push("void");
+          return { voided: 2, failed: 0 };
+        }),
+        notice: vi.fn(async () => {
+          order.push("notice");
+          return { sent: 0, waiting: 0 };
+        }),
+      });
+
+      await deliver(process, NOW);
+
+      expect(order).toEqual(["void", "notice"]);
+    });
+
+    /** @scenario "The billing-fixed pass voids lapsed seat invoices every 15 minutes" */
+    it("emails nobody when the void pass fails, so its retry sends each email once", async () => {
+      const { deps, process } = built({
+        voidLapsedSeatInvoices: vi.fn(async () => {
+          throw new Error("stripe unavailable");
+        }),
+      });
+
+      await expect(deliver(process, NOW)).rejects.toThrow("stripe unavailable");
+      expect(deps.notice).not.toHaveBeenCalled();
     });
 
     it("swallows a failed outbox retention", async () => {

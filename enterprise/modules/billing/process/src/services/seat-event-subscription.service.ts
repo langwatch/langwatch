@@ -6,6 +6,7 @@ import {
   resolveGrowthSeatPlanType,
   SeatChangeBusyError,
   SeatChangeNeedsSupportError,
+  type SeatPurchasePurpose,
   type StripePriceMap,
   SubscriptionItemNotFoundError,
   SubscriptionAlreadyActiveError,
@@ -109,6 +110,7 @@ export class SeatEventSubscriptionService {
     startedByUserId,
     retentionDays,
     successPath,
+    purpose,
   }: {
     organizationId: string;
     customerId: string;
@@ -122,6 +124,8 @@ export class SeatEventSubscriptionService {
     successPath?: string;
     /** Kept on the pending row; data-retention sets it on the organization once it is paid. */
     retentionDays?: number;
+    /** The buyer's purpose, handed back on the checkout's paid fact. */
+    purpose?: SeatPurchasePurpose;
   }): Promise<{ url: string | null; subscriptionId: string }> => {
     await this.refuseBesideLivePlan(organizationId);
 
@@ -166,6 +170,7 @@ export class SeatEventSubscriptionService {
       subscriptionId: subscription.id,
       ...(startedByUserId ? { startedByUserId } : {}),
       ...(successPath ? { successPath } : {}),
+      ...(purpose ? { purpose } : {}),
     });
     return { url, subscriptionId: subscription.id };
   };

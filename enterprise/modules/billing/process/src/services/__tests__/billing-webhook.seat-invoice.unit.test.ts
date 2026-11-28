@@ -112,8 +112,28 @@ describe("given the Stripe callback with the lifecycle announcer composed", () =
       expect(announced).toHaveBeenCalledWith({
         organizationId: "org_acme",
         invoiceId: "in_seat_1",
+        seats: 3,
       });
       expect(steps).toEqual(["settled", "announced"]);
+    });
+
+    /** @scenario "A paid seat payment hands back the purpose its purchase kept on it" */
+    it("hands the purpose the invoice kept back on the paid fact", async () => {
+      const purpose = { for: "seat_request", request: "seatrequest_1", by: "user_ada" };
+      const event = paidEvent({
+        id: "in_seat_2",
+        billing_reason: "manual",
+        metadata: seatInvoiceMetadata({ subscriptionId: "sub_stripe_1", seats: 3, for: purpose }),
+      });
+
+      expect(await webhookWith().handleEvent(event)).toEqual({ status: "ok" });
+
+      expect(announced).toHaveBeenCalledWith({
+        organizationId: "org_acme",
+        invoiceId: "in_seat_2",
+        seats: 3,
+        purpose,
+      });
     });
 
     /** @scenario "The paid invoice applies the change, then the return changes nothing" */

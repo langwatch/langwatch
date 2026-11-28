@@ -14,7 +14,9 @@ import {
   seatCheckoutPaidEventDataSchema,
   seatCheckoutsAbandonedEventDataSchema,
   SEAT_INVOICE_PAID_EVENT_TYPE,
+  type SeatCheckoutPaidEventData,
   seatInvoicePaidEventDataSchema,
+  type SeatInvoicePaidEventData,
 } from "@langwatch/enterprise-billing-contract";
 import {
   CONNECT_SERVICE_SWITCHED_EVENT_TYPE,
@@ -125,6 +127,25 @@ async function onLiveOrganization(apply: () => Promise<void>): Promise<void> {
   } catch (error) {
     if (!(error instanceof OrganizationNotFoundError)) throw error;
   }
+}
+
+/** A paid seat invoice as organization reads it: the invoice, its seats and the purpose it kept. */
+function paidInvoice({ organizationId, invoiceId, seats, purpose }: SeatInvoicePaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "invoice", invoiceId } as const,
+    ...(seats === undefined ? {} : { seats }),
+    ...(purpose ? { purpose } : {}),
+  };
+}
+
+/** A paid seat checkout as organization reads it: the checkout and the purpose it kept. */
+function paidCheckout({ organizationId, subscriptionId, purpose }: SeatCheckoutPaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "checkout", subscriptionId } as const,
+    ...(purpose ? { purpose } : {}),
+  };
 }
 
 function lifecycleCommands() {
@@ -278,38 +299,22 @@ export function buildOrganizationLifecyclePipeline({
     .withPeerSubscriber("organizationBillingSeatCheckoutPaidRoleChange", {
       eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
       data: seatCheckoutPaidEventDataSchema,
-      handle: ({ organizationId, subscriptionId }) =>
-        billingFacts.applySeatPaymentPaid({
-          organizationId,
-          payment: { kind: "checkout", subscriptionId },
-        }),
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidCheckout(fact)),
     })
     .withPeerSubscriber("organizationBillingSeatInvoicePaid", {
       eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
       data: seatInvoicePaidEventDataSchema,
-      handle: ({ organizationId, invoiceId }) =>
-        billingFacts.applySeatPaymentPaid({
-          organizationId,
-          payment: { kind: "invoice", invoiceId },
-        }),
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidInvoice(fact)),
     })
     .withPeerSubscriber("organizationBillingSeatInvoicePaidApproval", {
       eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
       data: seatInvoicePaidEventDataSchema,
-      handle: ({ organizationId, invoiceId }) =>
-        billingFacts.approvePaidSeatRequest({
-          organizationId,
-          payment: { kind: "invoice", invoiceId },
-        }),
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidInvoice(fact)),
     })
     .withPeerSubscriber("organizationBillingSeatCheckoutPaidApproval", {
       eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
       data: seatCheckoutPaidEventDataSchema,
-      handle: ({ organizationId, subscriptionId }) =>
-        billingFacts.approvePaidSeatRequest({
-          organizationId,
-          payment: { kind: "checkout", subscriptionId },
-        }),
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidCheckout(fact)),
     })
     .withPeerSubscriber("organizationBillingSeatCheckoutsAbandoned", {
       eventType: SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,

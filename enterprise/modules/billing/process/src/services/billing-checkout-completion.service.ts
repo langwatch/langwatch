@@ -4,7 +4,7 @@ import {
   SubscriptionRecordNotFoundError,
   SubscriptionStatus,
 } from "@langwatch/enterprise-billing-contract";
-import type { StripePriceMap } from "@langwatch/enterprise-billing-contract";
+import type { SeatPurchasePurpose, StripePriceMap } from "@langwatch/enterprise-billing-contract";
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * What a completed Stripe checkout does to our records: linking the subscription, persisting
@@ -20,6 +20,7 @@ import type { StripeSubscriptionsChannel } from "../channels/stripe-subscription
 import type { BillingWebhookOrganizationRepository } from "../repositories/billing-webhook-organization.repository.ts";
 import type { BillingWebhookSubscriptionRepository } from "../repositories/billing-webhook-subscription.repository.ts";
 import { isCustomDeal } from "../rules/seat-checkout-guard.rules.ts";
+import { purposeField, readSeatPurpose } from "../rules/seat-invoice.rules.ts";
 import { AnnualEventsBillingThresholdService } from "./annual-events-billing-threshold.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import {
@@ -139,6 +140,7 @@ export class BillingCheckoutCompletionService {
       subscriptionId,
       clientReferenceId: checkoutSession.client_reference_id ?? null,
       selectedCurrency,
+      ...purposeField(readSeatPurpose(checkoutSession.metadata)),
     });
 
     if (result.duplicate) return;
@@ -191,10 +193,13 @@ export class BillingCheckoutCompletionService {
     subscriptionId,
     clientReferenceId,
     selectedCurrency,
+    purpose,
   }: {
     subscriptionId: string;
     clientReferenceId: string | null;
     selectedCurrency?: string | null;
+    /** The buyer's purpose a seat checkout kept, handed back on its paid fact. */
+    purpose?: SeatPurchasePurpose;
   }): Promise<{ earlyReturn: boolean; duplicate?: boolean }> {
     const subscriptionClientReferenceId = clientReferenceId?.replace("subscription_setup_", "");
 
@@ -243,6 +248,7 @@ export class BillingCheckoutCompletionService {
         pendingId: subscriptionClientReferenceId,
         organizationId: subscriptionRecord?.organizationId ?? null,
         selectedCurrency,
+        purpose,
       })),
     );
 
@@ -314,11 +320,13 @@ export class BillingCheckoutCompletionService {
     pendingId,
     organizationId,
     selectedCurrency,
+    purpose,
   }: {
     subscriptionId: string;
     pendingId: string;
     organizationId: string | null;
     selectedCurrency?: string | null;
+    purpose: SeatPurchasePurpose | undefined;
   }): Promise<unknown[]> {
     const failures: unknown[] = [];
     const normalizedCurrency = this.normalizeSelectedCurrency(selectedCurrency);
@@ -344,6 +352,7 @@ export class BillingCheckoutCompletionService {
         await this.announcer.seatCheckoutPaid({
           subscriptionId: pendingId,
           organizationId,
+          ...(purpose ? { purpose } : {}),
         });
       } catch (err) {
         logger.error(

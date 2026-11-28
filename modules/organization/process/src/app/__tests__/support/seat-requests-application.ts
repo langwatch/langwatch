@@ -3,7 +3,11 @@
  * organization (Ada admin, Bill member and Billing) every seat request suite starts from.
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { BillingApi, SeatPayment } from "@langwatch/enterprise-billing-contract";
+import type {
+  BillingApi,
+  SeatPayment,
+  SeatPurchasePurpose,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationUserRole, type OrganizationCaller } from "@langwatch/organization-contract";
@@ -72,6 +76,8 @@ export type SeatBilling = {
   purchases: number;
   /** Every payment billing was asked to settle, in order. */
   settled: SeatPayment[];
+  /** The purpose each purchase kept on its payment, in order. */
+  purposes: SeatPurchasePurpose[];
   /** Runs while a purchase is under way, before billing answers. */
   duringPurchase?: () => Promise<void>;
   /** Runs while billing reads whether the seat payment landed, before it answers. */
@@ -104,6 +110,7 @@ export async function application(
     payment: "paid",
     purchases: 0,
     settled: [],
+    purposes: [],
   };
   const addSeat = () => {
     state.plan = { ...state.plan, maxMembers: state.plan.maxMembers + 1 };
@@ -130,8 +137,9 @@ export async function application(
           salesNotices.push(input);
           return { sent: true };
         },
-        addFullSeat: async () => {
+        addFullSeat: async ({ purpose }) => {
           seatBilling.purchases += 1;
+          if (purpose) seatBilling.purposes.push(purpose);
           const during = seatBilling.duringPurchase;
           seatBilling.duringPurchase = undefined;
           await during?.();

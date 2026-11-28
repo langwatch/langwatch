@@ -5,7 +5,7 @@ import { createLogger } from "@langwatch/observability";
 import type Stripe from "stripe";
 
 import type { BillingWebhookOrganizationRepository } from "../repositories/billing-webhook-organization.repository.ts";
-import { readSeatInvoice } from "../rules/seat-invoice.rules.ts";
+import { purposeField, readSeatInvoice, readSeatPurpose } from "../rules/seat-invoice.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { SeatPurchaseService } from "./seat-purchase.service.ts";
 
@@ -62,7 +62,13 @@ export class BillingSeatInvoicePaidService {
         seatPurchases,
       });
     }
-    await announcer?.seatInvoicePaid({ organizationId, invoiceId: invoice.id });
+    // The purpose kept on the invoice lets organization finish its change from this fact alone.
+    await announcer?.seatInvoicePaid({
+      organizationId,
+      invoiceId: invoice.id,
+      ...(seat.seatInvoice ? { seats: seat.purpose.seats } : {}),
+      ...purposeField(readSeatPurpose(invoice.metadata)),
+    });
   }
 
   /** A refusal is logged and the fact still announced; a busy line asks Stripe to come again. */

@@ -177,8 +177,24 @@ Feature: Adding a seat with a role change
       And seat invoices still within their day, paid ones and other invoices are left alone
 
     @unit
-    Scenario: The seat invoice expiry runs every 15 minutes
-      Then billing's worker runs the seat invoice expiry pass every 15 minutes
+    Scenario: A paid seat payment hands back the purpose its purchase kept on it
+      Given a seat purchase kept what its change needs on the seat invoice or the seat checkout
+      When Stripe reports the payment paid
+      Then billing's paid fact carries that purpose and the seats the invoice bought
+      And organization completes the change from the fact alone
+
+    @unit
+    Scenario: A role change paid after its 7-day hold expired still applies
+      Given a role change waits on its seat invoice
+      And the change organization kept expired after 7 days
+      When billing's paid fact arrives with the purpose the invoice kept
+      Then the role is written once, in the name of the admin who asked
+      But a newer role write that landed meanwhile wins and the change is superseded
+
+    @unit
+    Scenario: The billing-fixed pass voids lapsed seat invoices every 15 minutes
+      Then billing's worker voids lapsed seat invoices inside its billing-fixed pass, every 15 minutes
+      And the void runs before the pass emails anyone, so a retry emails each admin once
 
     @unit @integration
     Scenario: A seat invoice voided by the schedule answers over and adds no seat

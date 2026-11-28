@@ -178,6 +178,13 @@ describe("MemberRoleSeatPurchaseService", () => {
         baseUrl: "https://app.example",
         successPath: seatRoleChangeReturnPath(SAM),
         customerEmail: ADMIN.email,
+        purpose: expect.objectContaining({
+          for: "role_change",
+          member: SAM,
+          role: "ADMIN",
+          version: "0",
+          by: ADMIN.id,
+        }),
       });
     });
 
@@ -880,6 +887,86 @@ describe("MemberRoleSeatPurchaseService", () => {
       await expect(
         service.complete({ organizationId: "org_other", changeId: "change_1" }),
       ).rejects.toMatchObject({ code: "not_found" });
+    });
+  });
+});
+
+describe("given a role change waiting on its seat invoice past the 7-day hold", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** Sam's change to Admin waiting on the seat invoice, its record then expired. */
+  async function expiredHold() {
+    const clock = { at: Date.parse("2026-11-28T12:00:00Z") };
+    const context = world({ now: () => clock.at });
+    context.state.purchase = {
+      status: "payment_required",
+      payment: INVOICE,
+      url: "https://pay.example",
+    };
+    const asked = await context.service.changeWithSeat(MAKE_ADMIN, ADMIN);
+    if (asked.status !== "payment_required") throw new Error("expected a payment page");
+    const purpose = context.addFullSeat.mock.calls[0]?.[0].purpose;
+    clock.at += 8 * DAY_MS;
+    expect(await context.service.pendingFor({ organizationId: ORG, userId: SAM })).toBeNull();
+    const paidFact = {
+      organizationId: ORG,
+      payment: { kind: "invoice", invoiceId: "in_seat" } as const,
+      seats: 3,
+      ...(purpose ? { purpose } : {}),
+    };
+    return { ...context, paidFact };
+  }
+
+  describe("when the invoice is paid after the hold expired", () => {
+    /** @scenario "A role change paid after its 7-day hold expired still applies" */
+    it("applies the role from the purpose the invoice kept, once", async () => {
+      const { state, service, pay, paidFact, changeMemberRole } = await expiredHold();
+      pay("in_seat");
+
+      await service.paymentPaid(paidFact);
+      await service.paymentPaid(paidFact);
+
+      expect(state.roles.get(SAM)).toBe("ADMIN");
+      expect(state.lastRoleChangeId).toBe("change_1");
+      expect(changeMemberRole).toHaveBeenLastCalledWith(
+        expect.objectContaining({ expectedRoleVersion: 0, roleChangeId: "change_1" }),
+        expect.objectContaining({ id: ADMIN.id }),
+      );
+      expect(state.roleWrites).toBe(1);
+    });
+  });
+
+  describe("when a newer role write landed before the late payment", () => {
+    /** @scenario "A role change paid after its 7-day hold expired still applies" */
+    it("keeps the newer role and buys nothing more", async () => {
+      const { state, service, pay, paidFact, changeMemberRole } = await expiredHold();
+      state.paid += 1;
+      await changeMemberRole({ userId: SAM, role: "MEMBER" }, ADMIN);
+      pay("in_seat");
+
+      await service.paymentPaid(paidFact);
+
+      expect(state.roles.get(SAM)).toBe("MEMBER");
+      expect(await service.pendingFor({ organizationId: ORG, userId: SAM })).toMatchObject({
+        changeId: "change_1",
+        status: "superseded",
+      });
+    });
+  });
+
+  describe("when the paid fact carries no purpose", () => {
+    /** @scenario "A role change paid after its 7-day hold expired still applies" */
+    it("applies nothing", async () => {
+      const { state, service, pay, paidFact } = await expiredHold();
+      pay("in_seat");
+
+      await service.paymentPaid({
+        organizationId: ORG,
+        payment: paidFact.payment,
+        seats: paidFact.seats,
+      });
+
+      expect(state.roles.get(SAM)).toBe("EXTERNAL");
     });
   });
 });

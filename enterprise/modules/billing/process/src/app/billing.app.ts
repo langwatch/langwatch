@@ -42,6 +42,7 @@ import {
   type SeatPayment,
   type SeatPaymentStatus,
   type SeatPurchase,
+  type SeatPurchasePurpose,
   type SubscriptionPlanInput,
   type SubscriptionWrite,
   type BillingPricingModel,
@@ -951,6 +952,7 @@ export class BillingModule
     baseUrl: string;
     successPath: string;
     customerEmail: string | null;
+    purpose?: SeatPurchasePurpose;
   }): Promise<SeatPurchase> {
     await this.#paymentRecovery?.assertSeatsNotHeld({
       organizationId: input.organizationId,

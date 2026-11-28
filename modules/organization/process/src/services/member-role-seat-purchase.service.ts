@@ -1,4 +1,8 @@
-import type { BillingApi, SeatPurchase } from "@langwatch/enterprise-billing-contract";
+import type {
+  BillingApi,
+  SeatPurchase,
+  SeatPurchasePurpose,
+} from "@langwatch/enterprise-billing-contract";
 import { HandledError, NotFoundError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -21,12 +25,14 @@ import type {
   PendingSeatRoleChangeRepository,
 } from "../repositories/pending-seat-role-change.repository.ts";
 import { readSeatRefusal } from "../rules/seat-limit-refusal.rules.ts";
+import { seatRoleChangePurpose } from "../rules/seat-purchase-purpose.rules.ts";
 import {
   roleLabel,
   type SeatPaymentRef,
   seatRoleChangeReturnPath,
 } from "../rules/seat-role-change.rules.ts";
 import { REPLACED, SeatRoleChangeClaimService } from "./seat-role-change-claim.service.ts";
+import { SeatRoleChangeRestoreService } from "./seat-role-change-restore.service.ts";
 
 const logger = createLogger("langwatch:organization:memberRoleSeatPurchase");
 
@@ -91,9 +97,11 @@ export class MemberRoleSeatPurchaseService {
 
   private constructor(private readonly dependencies: Dependencies) {
     this.claims = SeatRoleChangeClaimService.create(dependencies);
+    this.restores = SeatRoleChangeRestoreService.create(dependencies);
   }
 
   private readonly claims: SeatRoleChangeClaimService;
+  private readonly restores: SeatRoleChangeRestoreService;
 
   async changeWithSeat(
     input: ChangeInput,
@@ -124,7 +132,11 @@ export class MemberRoleSeatPurchaseService {
       organizationId,
       userId,
     });
-    const purchase = await this.buySeat({ input, by });
+    const changeId = this.dependencies.newId();
+    const requestedBy = { id: by.id, name: by.name ?? null, email: by.email ?? null };
+    // Rides on the payment, so its paid fact applies the change after the record here expired.
+    const purpose = seatRoleChangePurpose({ changeId, userId, role, roleVersion, requestedBy });
+    const purchase = await this.buySeat({ input, by, purpose });
     if (purchase.status === "added") {
       try {
         const { teamsLeftWithoutAdmin } = await this.dependencies.changeMemberRole(change, by);
@@ -142,13 +154,12 @@ export class MemberRoleSeatPurchaseService {
     });
     if (sharing?.status === "waiting") return this.resumeWaiting({ waiting: sharing, input });
 
-    const changeId = this.dependencies.newId();
     const saved = await this.dependencies.pending.save({
       id: changeId,
       organizationId,
       userId,
       role,
-      requestedBy: { id: by.id, name: by.name ?? null, email: by.email ?? null },
+      requestedBy,
       payment: purchase.payment,
       url: purchase.url,
       status: "waiting",
@@ -228,9 +239,11 @@ export class MemberRoleSeatPurchaseService {
   private async buySeat({
     input,
     by,
+    purpose,
   }: {
     input: ChangeInput;
     by: OrganizationCaller;
+    purpose: SeatPurchasePurpose;
   }): Promise<SeatPurchase> {
     const { organizationId, userId } = input;
     try {
@@ -240,6 +253,7 @@ export class MemberRoleSeatPurchaseService {
         baseUrl: this.dependencies.baseUrl,
         successPath: seatRoleChangeReturnPath(userId),
         customerEmail: by.email ?? null,
+        purpose,
       });
     } catch (error) {
       if (!HandledError.isHandled(error) || error.code !== "subscription_ambiguous") throw error;
@@ -285,17 +299,26 @@ export class MemberRoleSeatPurchaseService {
   }
 
   /**
-   * Billing's paid fact for a payment: the change waiting on it applies, if there is one. The
-   * fact itself proves a seat checkout was paid. Thrown while it cannot apply, so it comes again.
+   * Billing's paid fact: the change waiting on it applies, also from the purpose the payment kept
+   * once the record here expired; a newer role write still wins. The fact proves a seat checkout
+   * paid. Thrown while it cannot apply, so it comes again.
    */
   async paymentPaid({
     organizationId,
     payment,
+    seats,
+    purpose,
   }: {
     organizationId: string;
     payment: SeatPaymentRef;
+    seats?: number;
+    purpose?: SeatPurchasePurpose;
   }): Promise<void> {
-    const [record] = await this.dependencies.pending.findByPayment({ organizationId, payment });
+    const kept = await this.dependencies.pending.findByPayment({ organizationId, payment });
+    const [record] =
+      kept.length > 0
+        ? kept
+        : await this.restores.findRestored({ organizationId, payment, seats, purpose });
     if (!record) return;
     const outcome = await this.apply({ record, paid: payment.kind === "checkout" });
     if (outcome?.status === "waiting") throw new SeatRoleChangeNotAppliedYetError(record.id);

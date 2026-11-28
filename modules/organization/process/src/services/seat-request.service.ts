@@ -3,6 +3,7 @@ import {
   type SeatPayment,
   type SeatPaymentStatus,
   type SeatPurchase,
+  type SeatPurchasePurpose,
 } from "@langwatch/enterprise-billing-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { SignInIdpKind } from "@langwatch/identity-contract";
@@ -85,6 +86,8 @@ export interface SeatRequestPeers {
   addFullSeat(input: {
     organizationId: string;
     customerEmail: string | null;
+    /** Rides on the payment and comes back on its paid fact. */
+    purpose: SeatPurchasePurpose;
   }): Promise<SeatPurchase>;
   /** Whether a seat payment is paid, still open, or over; scoped to the organization's customer. */
   settleSeatPayment(input: {
@@ -311,7 +314,12 @@ export class SeatRequestService {
   }
 
   /** Billing's paid fact for a seat payment: the approval waiting on it completes. */
-  async paymentPaid(input: { organizationId: string; payment: SeatPaymentRef }): Promise<void> {
+  async paymentPaid(input: {
+    organizationId: string;
+    payment: SeatPaymentRef;
+    seats?: number;
+    purpose?: SeatPurchasePurpose;
+  }): Promise<void> {
     return this.payment.paymentPaid(input);
   }
 

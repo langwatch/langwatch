@@ -6,7 +6,7 @@ import {
   type AuthzAccessBreakdownOutput,
   type AuthzGrantCaller,
 } from "@langwatch/authz-contract";
-import { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { BillingApi, type SeatPurchasePurpose } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommandSender, ProcessStore } from "@langwatch/eventing";
 import { IdentityApi } from "@langwatch/identity-contract";
@@ -246,6 +246,14 @@ import type { TeamIdentity } from "../services/team-identity.service.ts";
 import type { TeamManagementApi } from "../transport/team.rest.ts";
 
 type OrganizationMemberWithUser = OrganizationWithMembersAndTheirTeams["members"][number];
+
+/** Billing's paid fact for a seat payment, with the purpose the purchase kept on it. */
+type PaidSeatFact = {
+  organizationId: string;
+  payment: SeatPaymentRef;
+  seats?: number;
+  purpose?: SeatPurchasePurpose;
+};
 
 // ---------------------------------------------------------------------------
 // What the process composes this feature's application from
@@ -679,12 +687,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           );
         },
         notifySales: (input) => dependencies.billing.notifySalesOfSeatRequest(input),
-        addFullSeat: ({ organizationId, customerEmail }) =>
+        addFullSeat: ({ organizationId, customerEmail, purpose }) =>
           dependencies.billing.addFullSeat({
             organizationId,
             baseUrl: setup.config.publicBaseUrl ?? "",
             successPath: "/settings/directory?tab=people",
             customerEmail,
+            purpose,
           }),
         settleSeatPayment: (input) => dependencies.billing.settleSeatPayment(input),
       },
@@ -1555,16 +1564,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   /** Billing's paid fact for a seat payment: the role change waiting on it applies once (§9). */
-  applySeatPaymentPaid(
-    input: Readonly<{ organizationId: string; payment: SeatPaymentRef }>,
-  ): Promise<void> {
+  applySeatPaymentPaid(input: Readonly<PaidSeatFact>): Promise<void> {
     return this.#seatRoleChanges.paymentPaid(input);
   }
 
   /** Billing's paid fact for a seat payment: the seat request approval waiting on it completes. */
-  approvePaidSeatRequest(
-    input: Readonly<{ organizationId: string; payment: SeatPaymentRef }>,
-  ): Promise<void> {
+  approvePaidSeatRequest(input: Readonly<PaidSeatFact>): Promise<void> {
     return this.#seatRequests.paymentPaid(input);
   }
 

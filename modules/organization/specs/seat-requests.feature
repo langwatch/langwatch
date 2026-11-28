@@ -704,6 +704,15 @@ Feature: Seat requests when an organization is over its seat limit
       And a paid fact after the administrator's return changes nothing
 
     @unit
+    Scenario: An approval paid after every record expired still approves the request
+      Given an approval is waiting on its seat invoice
+      And the purchase kept the request, its opening and the approving administrator on the invoice
+      And every record organization kept for the approval expired after a week
+      When billing announces that the seat invoice was paid, with that purpose
+      Then "lena@acme.example" is a full member and the seat request is approved in the approver's name
+      And a second delivery of the fact and the administrator's return approve nothing twice
+
+    @unit
     Scenario: The administrator's return after the paid fact answers approved and buys nothing
       Given billing's paid fact approved the request
       When the administrator comes back to the window

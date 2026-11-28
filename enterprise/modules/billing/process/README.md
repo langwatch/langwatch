@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(seatInvoiceExpiryEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:48`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:47`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 What the billing module answers other modules: invoice billing for a connected self-hosted customer (ADR-156 section 7). Every operation refuses off LangWatch Cloud, and where no payment provider is configured. The admin console operations trust the platform door (Q43): staff only, writes need ops:manage.
 
-Peers call these through the token, declared at `../contract/src/billing.api.ts:44`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/billing.api.ts:49`; nothing else in this package is public.
 
 #### `getConnectedBillingOverview`
 
@@ -134,10 +134,10 @@ recordRetentionStorage(input: RetentionStorageReport): Promise<RetentionStorageO
 
 #### `addFullSeat`
 
-Adds one full seat for a role change: charged to the subscription's payment method, or a payment page (the seat invoice, or a seat checkout) when the customer must act first. `successPath` is where a checkout returns. Refuses `subscription_ambiguous` untouched.
+Adds one full seat for a role change: charged to the subscription's payment method, or a payment page (the seat invoice, or a seat checkout) when the customer must act first. `successPath` is where a checkout returns; `purpose` rides on the payment and comes back on its paid fact. Refuses `subscription_ambiguous` untouched.
 
 ```typescript
-addFullSeat(input: { organizationId: string; quotedAt?: number; baseUrl: string; successPath: string; customerEmail: string | null; }): Promise<SeatPurchase>;
+addFullSeat(input: { organizationId: string; quotedAt?: number; baseUrl: string; successPath: string; customerEmail: string | null; purpose?: SeatPurchasePurpose; }): Promise<SeatPurchase>;
 ```
 
 #### `assertSubscriptionWriteAllowed`
@@ -402,7 +402,7 @@ type Output = z.infer<typeof subscriptionItemsUpdatedSchema>; // ../contract/src
 
 // subscription.seatOffer
 type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/subscription.trpc.ts:28
-type Output = z.infer<typeof seatOfferSchema>; // ../contract/src/seat-purchase.ts:61
+type Output = z.infer<typeof seatOfferSchema>; // ../contract/src/seat-purchase.ts:76
 
 // subscription.recordBlockedSeatPurchase
 // Input: inline, ../contract/src/subscription.trpc.ts:132
@@ -469,11 +469,11 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `billing_fixed_notice` (aggregate `global`)
 
-Declared at `src/eventing/billing-fixed-notice.pipeline.ts:43`.
+Declared at `src/eventing/billing-fixed-notice.pipeline.ts:45`.
 
 | Kind            | Name                 | Handles                                                                                       | Declared at                                        |
 | --------------- | -------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| process manager | `billingFixedNotice` | every 15 min (`BILLING_FIXED_NOTICE_INTERVAL_MS = 15 * 60 * 1000`); intents `notice` (outbox) | `src/eventing/billing-fixed-notice.pipeline.ts:49` |
+| process manager | `billingFixedNotice` | every 15 min (`BILLING_FIXED_NOTICE_INTERVAL_MS = 15 * 60 * 1000`); intents `notice` (outbox) | `src/eventing/billing-fixed-notice.pipeline.ts:51` |
 
 ### Pipeline `billing_lifecycle` (aggregate `billing_lifecycle`)
 
@@ -526,14 +526,6 @@ Declared at `src/eventing/payment-recovery.pipeline.ts:43`.
 | --------------- | ----------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | process manager | `paymentRecovery` | every 1 h (`PAYMENT_RECOVERY_INTERVAL_MS = 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/payment-recovery.pipeline.ts:49` |
 
-### Pipeline `billing_seat_invoice_expiry` (aggregate `global`)
-
-Declared at `src/eventing/seat-invoice-expiry.pipeline.ts:40`.
-
-| Kind            | Name                | Handles                                                                                      | Declared at                                       |
-| --------------- | ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| process manager | `seatInvoiceExpiry` | every 15 min (`SEAT_INVOICE_EXPIRY_INTERVAL_MS = 15 * 60 * 1000`); intents `expire` (outbox) | `src/eventing/seat-invoice-expiry.pipeline.ts:46` |
-
 ### Pipeline `billing_seat_line_repair` (aggregate `global`)
 
 Declared at `src/eventing/seat-line-repair.pipeline.ts:40`.
@@ -556,12 +548,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:281`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:282`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:283`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:284`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:285`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:286`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:282`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:283`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:284`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:285`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:286`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:287`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

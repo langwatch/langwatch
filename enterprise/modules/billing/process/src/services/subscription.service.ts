@@ -8,6 +8,7 @@ import {
   type PlanTypes as PlanType,
   PlanTypes,
   SeatBillingUnavailableError,
+  type SeatPurchasePurpose,
   stripePricesFile,
   type StripePriceName,
   SubscriptionAlreadyActiveError,
@@ -318,6 +319,7 @@ export class BillingSubscriptionService {
     billingInterval,
     retentionDays,
     successPath,
+    purpose,
   }: {
     organizationId: string;
     baseUrl: string;
@@ -327,6 +329,7 @@ export class BillingSubscriptionService {
     billingInterval?: BillingInterval;
     retentionDays?: number;
     successPath?: string;
+    purpose?: SeatPurchasePurpose;
   }): Promise<{ url: string | null; subscriptionId: string }> {
     if (!this.seatEventService) {
       throw new SeatBillingUnavailableError();
@@ -344,6 +347,7 @@ export class BillingSubscriptionService {
       isUpgradeFromTiered: pricingModel === "TIERED",
       ...(retentionDays === undefined ? {} : { retentionDays }),
       ...(successPath ? { successPath } : {}),
+      ...(purpose ? { purpose } : {}),
     });
   }
 
