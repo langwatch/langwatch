@@ -11,7 +11,7 @@ inputs:
     description: The status name main requires, such as typecheck or build.
     required: true
   status:
-    description: The job's status so far, `${{ job.status }}`.
+    description: The job's status so far, the job.status expression at the calling step.
     required: true
 
 outputs:
