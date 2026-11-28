@@ -136,6 +136,13 @@ Feature: Evaluation service boundary
     And a slug the project does not hold answers no monitor rather than an error
 
   @unit
+  Scenario: An evaluate call by monitor slug runs the version at the monitor's label
+    Given a monitor pinned to the label "production"
+    And the label points at a version whose engine and settings differ from the monitor row
+    When an evaluate call names that monitor by slug
+    Then the engine and settings of the labelled version come back, not the monitor row's
+
+  @unit
   Scenario: An evaluate call resolves a saved evaluator through the evaluator module
     Given a process that installs the evaluation feature beside an evaluator owner
     When an evaluate call names a saved evaluator by slug or id

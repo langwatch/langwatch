@@ -54,12 +54,14 @@ async function boot({
   modelProviders = createApiFixture<ModelProviderApi>(),
   workflows = createApiFixture<WorkflowApi>(),
   datasets = createApiFixture<DatasetApi>(),
+  featureFlags = createApiFixture<FeatureFlagApi>(),
 }: {
   monitors?: MonitorApi;
   evaluators?: EvaluatorApi;
   modelProviders?: ModelProviderApi;
   workflows?: WorkflowApi;
   datasets?: DatasetApi;
+  featureFlags?: FeatureFlagApi;
 } = {}) {
   const runtime = await bootInstalledProcess({
     role: "api",
@@ -71,7 +73,7 @@ async function boot({
       testPeer({ token: WorkflowApi, instance: workflows }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: ModelProviderApi, instance: modelProviders }),
-      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({ token: FeatureFlagApi, instance: featureFlags }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
       testPeer({ token: MonitorApi, instance: monitors }),
       testPeer({ token: DatasetApi, instance: datasets }),
@@ -126,6 +128,53 @@ describe("given an evaluate call names a monitor by slug", () => {
         await expect(
           evaluation.findMonitorBySlug({ projectId: PROJECT_ID, slug: "langevals/exact_match" }),
         ).resolves.toBeNull();
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+});
+
+describe("given an evaluate call names a monitor pinned to an evaluator label", () => {
+  const labelled: MonitorWithEvaluator = {
+    ...TOXICITY_MONITOR,
+    slug: "pinned",
+    checkType: "openai/moderation",
+    parameters: { severity: 3 },
+    evaluatorId: "evaluator-1",
+    evaluatorLabel: "production",
+    evaluator: {
+      id: "evaluator-1",
+      projectId: PROJECT_ID,
+      name: "Pinned",
+      slug: "pinned-evaluator",
+      type: "evaluator",
+      config: { evaluatorType: "langevals/exact_match", settings: { case_sensitive: true } },
+      workflowId: null,
+      copiedFromEvaluatorId: null,
+      archivedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      version: 2,
+    },
+  };
+  const monitors = createApiFixture<MonitorApi>({
+    findBySlug: async ({ slug }) => (slug === "pinned" ? [labelled] : []),
+  });
+  const featureFlags = createApiFixture<FeatureFlagApi>({ isEnabled: async () => false });
+
+  describe("when the label points at a version with another engine and settings", () => {
+    /** @scenario "An evaluate call by monitor slug runs the version at the monitor's label" */
+    it("answers the labelled version's engine and settings", async () => {
+      const { runtime, evaluation } = await boot({ monitors, featureFlags });
+
+      try {
+        await expect(
+          evaluation.findMonitorBySlug({ projectId: PROJECT_ID, slug: "pinned" }),
+        ).resolves.toMatchObject({
+          checkType: "langevals/exact_match",
+          parameters: { case_sensitive: true },
+        });
       } finally {
         await runtime.stop();
       }
