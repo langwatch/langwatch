@@ -4,6 +4,8 @@ import type Stripe from "stripe";
 
 import type { BillingInvoice } from "../../rules/billing-stripe-shapes.rules.ts";
 import {
+  SEAT_INVOICE_MARKER_KEY,
+  SEAT_INVOICE_MARKER_VALUE,
   SEAT_INVOICE_SUBSCRIPTION_KEY,
   type SeatInvoicePurpose,
   seatInvoiceMetadata,
@@ -109,16 +111,20 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
       .map(detailOf);
   }
 
+  /** A search, not a listing: other customers' open invoices never crowd out a seat invoice. */
   async findAllOpenSeatInvoices(): Promise<BillingInvoiceDetail[]> {
-    const open = await this.stripe.invoices
-      .list({ status: "open", limit: 100 })
+    const found = await this.stripe.invoices
+      .search({ query: OPEN_SEAT_INVOICES_QUERY, limit: 100 })
       .autoPagingToArray({ limit: OPEN_SEAT_INVOICE_SCAN_LIMIT });
-    return open.filter((invoice) => readSeatInvoice(invoice.metadata).seatInvoice).map(detailOf);
+    return found.filter((invoice) => readSeatInvoice(invoice.metadata).seatInvoice).map(detailOf);
   }
 }
 
-/** Seat invoices void within a day, so a pass never meets more than a few open ones. */
-const OPEN_SEAT_INVOICE_SCAN_LIMIT = 1000;
+/** Search lags writes by about a minute, which a 15-minute pass over day-old invoices never feels. */
+/** Only open seat invoices match, and each voids within a day, so the cap is never near. */
+const OPEN_SEAT_INVOICE_SCAN_LIMIT = 10_000;
+
+const OPEN_SEAT_INVOICES_QUERY = `status:'open' AND metadata['${SEAT_INVOICE_MARKER_KEY}']:'${SEAT_INVOICE_MARKER_VALUE}'`;
 
 /** A decline or a payment waiting on the customer: the invoice stays open for them to pay. */
 function isCardRefusal(error: unknown): boolean {
