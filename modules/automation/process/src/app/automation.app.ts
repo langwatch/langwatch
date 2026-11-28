@@ -864,8 +864,13 @@ export class AutomationModule implements AutomationApi {
 
   /** The `automations` pipeline, over the settlement {@link create} composed. */
   eventingPipeline({ processStore }: { processStore: ProcessStore }): AutomationsPipeline {
-    if (!this.#settlement || !this.#reportDispatcher || !this.#triggerSentRetention) {
+    if (!this.#settlement || !this.#reportDispatcher) {
       throw new Error("Automation was asked for its pipeline, but no settlement was composed");
+    }
+    if (!this.#triggerSentRetention) {
+      throw new Error(
+        "Automation was asked for its pipeline, but no triggerSentRetention repository was composed",
+      );
     }
     this.#reportInstances = processStore;
     // A built pipeline means an outbox: audit writes ride it from here on (Alex, Q72).

@@ -9,6 +9,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -161,14 +162,18 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
   });
 
   afterAll(async () => {
-    await cleanupTestRows(database(), [
-      ["triggerSent", { projectId }],
-      ["trigger", { projectId }],
-      ["customGraph", { projectId }],
-      ["project", { id: projectId }],
-      ["team", { organizationId }],
-      ["organization", { id: organizationId }],
-    ]);
+    try {
+      await cleanupTestRows(database(), [
+        ["triggerSent", { projectId }],
+        ["trigger", { projectId }],
+        ["customGraph", { projectId }],
+        ["project", { id: projectId }],
+        ["team", { organizationId }],
+        ["organization", { id: organizationId }],
+      ]);
+    } finally {
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
+    }
   });
 
   /** @scenario "A trace fire older than ninety days is pruned and a younger one is kept" */

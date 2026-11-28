@@ -13,6 +13,9 @@ export const TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const TRIGGER_SENT_PRUNE_BATCH_SIZE = 5_000;
 /** A run stops here; the next day's wake carries on with the rest. */
 export const TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN = 200_000;
+export const TRIGGER_SENT_PRUNE_MAX_ATTEMPTS = 8;
+/** A full run of batches fits inside one lease. */
+export const TRIGGER_SENT_PRUNE_LEASE_MS = 300_000;
 /** The prune's own delivered outbox rows are kept a week for diagnosis. */
 export const TRIGGER_SENT_PRUNE_ROW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 

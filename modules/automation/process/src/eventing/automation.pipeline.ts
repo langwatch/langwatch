@@ -108,6 +108,8 @@ import { pruneTriggerSent } from "./trigger-sent-retention.intent.ts";
 import {
   TRIGGER_SENT_PRUNE_INTENT,
   TRIGGER_SENT_PRUNE_INTERVAL_MS,
+  TRIGGER_SENT_PRUNE_LEASE_MS,
+  TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
   TRIGGER_SENT_RETENTION_INITIAL_STATE,
   TRIGGER_SENT_RETENTION_PROCESS_NAME,
   triggerSentPruneSchema,
@@ -403,7 +405,10 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         )
         .schedule({ everyMs: TRIGGER_SENT_PRUNE_INTERVAL_MS })
         .onWake(triggerSentRetentionWake)
-        .outbox({ maxAttempts: 8, leaseDurationMs: 300_000 }),
+        .outbox({
+          maxAttempts: TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
+          leaseDurationMs: TRIGGER_SENT_PRUNE_LEASE_MS,
+        }),
     )
     .withProcessManager("graphAlertSweep", (pm) =>
       pm
