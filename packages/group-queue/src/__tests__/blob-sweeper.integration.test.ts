@@ -129,7 +129,7 @@ describe("BlobSweeper", () => {
       });
 
       /** @scenario "A holder token outliving its expired lease withholds the sweep until it is released" */
-      it("puts the blob on the grace window once the token is released", async () => {
+      it("puts the blob on the unleased repair window once the token is released", async () => {
         await redis.set(blobKey(), "body", "EX", BLOB_BACKSTOP_TTL_SECONDS);
         await redis.sadd(holderKey(), LEGACY_HOLDER_LEASE_GUARD, "died-mid-flight");
         await sweepOnce();
@@ -188,7 +188,7 @@ describe("BlobSweeper", () => {
   describe("given a holder set holding only the migration sentinel", () => {
     describe("when the runner sweeps", () => {
       /** @scenario "The migration sentinel alone does not hold a blob" */
-      it("puts the blob on the grace window", async () => {
+      it("puts the blob on the unleased repair window", async () => {
         await redis.set(blobKey(), "body", "EX", BLOB_BACKSTOP_TTL_SECONDS);
         await redis.sadd(holderKey(), LEGACY_HOLDER_LEASE_GUARD);
 
