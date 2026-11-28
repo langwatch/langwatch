@@ -52,6 +52,11 @@ export async function handleEvaluationAlertTriggerMatch(
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;
+  // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
+  const triggers = (
+    await deps.automation.findActiveTraceTriggersForProject(context.tenantId)
+  ).filter((candidate) => deps.evaluationFilters.readsEvaluations(candidate));
+  if (triggers.length === 0) return;
   const traceSummary = await deps.traces.findSummary({
     projectId: context.tenantId,
     traceId,
@@ -63,11 +68,8 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
-  const triggers = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
   let recorded = 0;
-  for (const trigger of triggers.filter((candidate) =>
-    deps.evaluationFilters.readsEvaluations(candidate),
-  )) {
+  for (const trigger of triggers) {
     // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
     // idempotency-key inputs (triggerId, traceId, occurredAt) derive from
     // the committed event or trigger config — never wall-clock at handling
