@@ -22,6 +22,13 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
           createdAt: fire.createdAt.getTime(),
           isTrace: fire.customGraphId === null,
           resolvedAt: fire.resolvedAt?.getTime() ?? null,
+          hasNewer: this.memory.fires.some(
+            (other) =>
+              other.triggerId === fire.triggerId &&
+              other.customGraphId === fire.customGraphId &&
+              (other.createdAt.getTime() > fire.createdAt.getTime() ||
+                (other.createdAt.getTime() === fire.createdAt.getTime() && other.id > fire.id)),
+          ),
           cutoff,
         }),
       ) +
@@ -30,14 +37,24 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
           createdAt: send.createdAt.epochMilliseconds,
           isTrace: true,
           resolvedAt: null,
+          hasNewer: false,
           cutoff,
         }),
       ) +
-      prune(this.memory.graphTriggerSent, budget, (incident) =>
+      prune(this.memory.graphTriggerSent, budget, (incident, index) =>
         expired({
           createdAt: incident.createdAt.epochMilliseconds,
           isTrace: false,
           resolvedAt: incident.resolvedAt?.epochMilliseconds ?? null,
+          // The latest incident is the last one stored, as findLatestForGraphAlert reads it.
+          hasNewer: this.memory.graphTriggerSent
+            .slice(index + 1)
+            .some(
+              (other) =>
+                other.triggerId === incident.triggerId &&
+                other.customGraphId === incident.customGraphId &&
+                other.projectId === incident.projectId,
+            ),
           cutoff,
         }),
       );
@@ -45,21 +62,30 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
   }
 }
 
-/** The Prisma delete's rule: a trace row by its fire time, a graph row once resolved before it. */
+/**
+ * The Prisma delete's rule: a trace row by its fire time; a graph row once resolved before it and
+ * only while a newer row of its trigger and graph exists, which the next fire digest chains from.
+ */
 function expired(row: {
   createdAt: number;
   isTrace: boolean;
   resolvedAt: number | null;
+  hasNewer: boolean;
   cutoff: number;
 }): boolean {
   if (row.createdAt >= row.cutoff) return false;
-  return row.isTrace || (row.resolvedAt !== null && row.resolvedAt < row.cutoff);
+  if (row.isTrace) return true;
+  return row.resolvedAt !== null && row.resolvedAt < row.cutoff && row.hasNewer;
 }
 
-function prune<T>(rows: T[], budget: { left: number }, isExpired: (row: T) => boolean): number {
+function prune<T>(
+  rows: T[],
+  budget: { left: number },
+  isExpired: (row: T, index: number) => boolean,
+): number {
   let deleted = 0;
   for (let index = rows.length - 1; index >= 0 && budget.left > 0; index--) {
-    if (!isExpired(rows[index]!)) continue;
+    if (!isExpired(rows[index]!, index)) continue;
     rows.splice(index, 1);
     budget.left--;
     deleted++;

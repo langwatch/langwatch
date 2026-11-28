@@ -51,13 +51,15 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       createdAt: Date;
       resolvedAt: Date | null;
       openIncidentKey: string | null;
+      trigger?: string;
+      graph?: string;
     },
   ) => {
     await database().$executeRaw`
       INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
         "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
-      VALUES (${rowId(name)}, ${triggerId}, ${row.traceId},
-        ${row.traceId === null ? customGraphId : null}, ${projectId}, ${row.resolvedAt},
+      VALUES (${rowId(name)}, ${row.trigger ?? triggerId}, ${row.traceId},
+        ${row.traceId === null ? (row.graph ?? customGraphId) : null}, ${projectId}, ${row.resolvedAt},
         ${row.openIncidentKey}, ${row.createdAt}, ${row.createdAt})
     `;
   };
@@ -120,6 +122,37 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       select: { id: true },
     });
     triggerId = trigger.id;
+    await database().customGraph.create({
+      data: { id: rowId("quiet-graph"), projectId, name: namespace, graph: {}, filters: {} },
+      select: { id: true },
+    });
+    await database().trigger.create({
+      data: {
+        id: rowId("quiet-trigger"),
+        projectId,
+        name: `${namespace}-quiet`,
+        action: "SEND_EMAIL",
+        actionParams: {},
+        filters: {},
+        lastRunAt: 0,
+        customGraphId: rowId("quiet-graph"),
+      },
+      select: { id: true },
+    });
+    for (const [name, created, resolved] of [
+      ["quiet-oldest", 150, 140],
+      ["quiet-older", 130, 125],
+      ["quiet-latest", 110, 100],
+    ] as const) {
+      await seed(name, {
+        traceId: null,
+        createdAt: daysAgo(created),
+        resolvedAt: daysAgo(resolved),
+        openIncidentKey: null,
+        trigger: rowId("quiet-trigger"),
+        graph: rowId("quiet-graph"),
+      });
+    }
 
     await seed("trace-old", {
       traceId: "trace-old",
@@ -198,5 +231,14 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
 
     expect(left).not.toContain("graph-resolved-old");
     expect(left).toContain("graph-resolved-recently");
+  });
+
+  /** @scenario "A trigger whose incidents are all past retention keeps its latest one" */
+  it("keeps the latest incident of a trigger whose incidents all resolved long ago", async () => {
+    const left = await remaining();
+
+    expect(left).toContain("quiet-latest");
+    expect(left).not.toContain("quiet-older");
+    expect(left).not.toContain("quiet-oldest");
   });
 });

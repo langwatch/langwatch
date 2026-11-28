@@ -15,15 +15,30 @@ export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRe
     return new PrismaTriggerSentRetentionRepository(database);
   }
 
-  /** A trace row goes by its fire time; a graph row only once resolved before the cutoff. */
+  /**
+   * A trace row goes by its fire time; a graph row only once resolved before the cutoff, and never
+   * the latest one of its trigger and graph: the next incident's fire digest chains from it.
+   */
   async deleteExpiredBatch({ before, limit }: { before: Instant; limit: number }): Promise<number> {
     const cutoff = toDate(before);
     return this.database.$executeRaw`
       DELETE FROM "TriggerSent"
       WHERE "id" IN (
-        SELECT "id" FROM "TriggerSent"
-        WHERE "createdAt" < ${cutoff}
-          AND ("traceId" IS NOT NULL OR "resolvedAt" < ${cutoff})
+        SELECT "id" FROM "TriggerSent" AS "expired"
+        WHERE "expired"."createdAt" < ${cutoff}
+          AND (
+            "expired"."traceId" IS NOT NULL
+            OR (
+              "expired"."resolvedAt" < ${cutoff}
+              AND EXISTS (
+                SELECT 1 FROM "TriggerSent" AS "newer"
+                WHERE "newer"."triggerId" = "expired"."triggerId"
+                  AND "newer"."customGraphId" IS NOT DISTINCT FROM "expired"."customGraphId"
+                  AND "newer"."traceId" IS NULL
+                  AND ("newer"."createdAt", "newer"."id") > ("expired"."createdAt", "expired"."id")
+              )
+            )
+          )
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )

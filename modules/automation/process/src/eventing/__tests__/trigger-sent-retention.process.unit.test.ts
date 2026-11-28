@@ -214,6 +214,38 @@ describe("the TriggerSent retention process manager", () => {
   });
 
   describe("given rows of every age and state, fewer than one batch", () => {
+    /** @scenario "The memory twin keeps a trigger's latest graph-alert row however old" */
+    it("keeps the latest incident of a trigger whose incidents all resolved long ago", async () => {
+      const memory = MemoryAutomationStore.create();
+      for (const [id, created, resolved] of [
+        ["quiet-oldest", 150, 140],
+        ["quiet-older", 130, 125],
+        ["quiet-latest", 110, 100],
+      ] as const) {
+        memory.graphTriggerSent.push({
+          id,
+          triggerId: "trigger-quiet",
+          projectId: "project-1",
+          customGraphId: "graph-1",
+          source: undefined,
+          createdAt: daysAgo(created),
+          resolvedAt: daysAgo(resolved),
+        });
+        memory.fires.push({
+          id: `fire-${id}`,
+          triggerId: "trigger-quiet",
+          projectId: "project-1",
+          customGraphId: "graph-1",
+          createdAt: new Date(daysAgo(created).epochMilliseconds),
+          resolvedAt: new Date(daysAgo(resolved).epochMilliseconds),
+        });
+      }
+
+      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+
+      expect(remaining(memory)).toEqual(["fire-quiet-latest", "quiet-latest"]);
+    });
+
     /** @scenario "The trigger-sent prune stops at the first short batch" */
     it("deletes the expired fires, claims and resolved incidents, never an open incident", async () => {
       const memory = seededStore();

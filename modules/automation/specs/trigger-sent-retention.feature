@@ -7,7 +7,9 @@ Feature: Trigger-sent retention
 
   An open graph-alert incident is never pruned, however old: its row is the
   claim that keeps a second evaluator from notifying again. A resolved
-  incident goes once both its fire and its resolution are past retention.
+  incident goes once both its fire and its resolution are past retention, except
+  the latest row of its trigger and graph: the next incident's fire digest
+  chains from it, so pruning it would repeat an earlier digest and its claims.
 
   @unit
   Scenario: The trigger-sent prune wakes once a day and asks for one prune
@@ -49,3 +51,15 @@ Feature: Trigger-sent retention
     And one opened a hundred days ago but resolved ten days ago
     When the prune runs
     Then the first is gone and the recently resolved one remains
+
+  @integration
+  Scenario: A trigger whose incidents are all past retention keeps its latest one
+    Given a graph alert whose three incidents were all opened and resolved over ninety days ago
+    When the prune runs
+    Then the two older incidents are gone and the latest one remains
+
+  @unit
+  Scenario: The memory twin keeps a trigger's latest graph-alert row however old
+    Given a memory store whose graph alert has three incidents all past retention
+    When the prune intent runs
+    Then only the latest incident and its fire row remain
