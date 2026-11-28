@@ -24,6 +24,7 @@ import type { ApiKeyRepository, StoredApiKey } from "../repositories/api-key.rep
 import { createRecord } from "../rules/api-key-record.rules.ts";
 import { ApiKeyBindingValidationService } from "./api-key-binding-validation.service.ts";
 import type { ApiKeyGrantPolicyService } from "./api-key-grant-policy.service.ts";
+import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 import type { ApiKeyTokenResolutionService } from "./api-key-token-resolution.service.ts";
 import type { ApiKeyDependencies } from "./api-key.service.ts";
@@ -117,6 +118,7 @@ export class ApiKeyLifecycleService {
   private readonly options: ApiKeyDependencies;
   private readonly grants: ApiKeyGrantPolicyService;
   private readonly answers: Pick<ApiKeyTokenResolutionService, "forget">;
+  private readonly released: ApiKeyGrantReleaseService;
 
   private constructor({
     repository,
@@ -134,6 +136,7 @@ export class ApiKeyLifecycleService {
     this.grants = grants;
     this.answers = answers;
     this.bindings = ApiKeyGrantsService.create({ authz: options.authz });
+    this.released = ApiKeyGrantReleaseService.create({ grants: options.grants });
     this.validation = ApiKeyBindingValidationService.create({ grants });
   }
 
@@ -365,7 +368,7 @@ export class ApiKeyLifecycleService {
       grants: existing.grants,
     });
     await this.answers.forget({ lookupId: existing.lookupId, revoked: true });
-    await this.releaseGrants({
+    await this.released.release({
       key: existing,
       callerUserId: input.callerUserId,
       awaitProjection: input.awaitProjection,
@@ -398,43 +401,12 @@ export class ApiKeyLifecycleService {
     }
     for (const key of await this.bindings.attach(revoked)) {
       try {
-        await this.releaseGrants({ key, callerUserId: null });
+        await this.released.release({ key, callerUserId: null });
       } catch (err) {
         logger.warn({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
       }
     }
     return { revoked: revoked.length };
-  }
-
-  /** A revoked key's grants, then the custom roles only it held. */
-  private async releaseGrants({
-    key,
-    callerUserId,
-    awaitProjection,
-  }: {
-    key: Pick<StoredApiKey, "id" | "organizationId" | "grants">;
-    callerUserId: string | null | undefined;
-    awaitProjection?: boolean | undefined;
-  }): Promise<void> {
-    await this.options.grants.revokeBindingsWhere({
-      organizationId: key.organizationId,
-      where: { apiKeyId: key.id },
-      actor: actor(callerUserId),
-      reason: "api key revoked",
-    });
-    const customRoleIds = [
-      ...new Set(
-        key.grants.flatMap((binding) => (binding.customRoleId ? [binding.customRoleId] : [])),
-      ),
-    ];
-    for (const roleId of customRoleIds) {
-      await this.options.grants.deleteRole({
-        organizationId: key.organizationId,
-        roleId,
-        actor: actor(callerUserId),
-        awaitProjection,
-      });
-    }
   }
 
   /** Retires the live keys minted under one key and answers how many it retired. */

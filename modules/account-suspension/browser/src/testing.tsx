@@ -152,8 +152,10 @@ function mutation(procedure: Mutation) {
   };
 }
 
-/** Stands in for `accountSuspensionApi`: `vi.mock` the binding module to answer with it. */
-export const fakeAccountSuspensionApi = {
+/** Stands in for `createModuleApi`: `vi.mock("@langwatch/api/web")` to answer with it. */
+export const createFakeAccountSuspensionApi = () => fakeAccountSuspensionApi;
+
+const fakeAccountSuspensionApi = {
   accountSuspension: {
     overview: {
       useQuery: () => {

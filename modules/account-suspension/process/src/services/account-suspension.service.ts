@@ -17,7 +17,6 @@ import {
   type AccountSuspensionResult,
   type AccountSuspensionStep,
   type AccountUnsuspensionResult,
-  type SharedOrganization,
 } from "@langwatch/account-suspension-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
@@ -36,11 +35,10 @@ import type {
   AccountSuspensionRow,
 } from "../repositories/account-suspension.repository.ts";
 import { sumCounts, viewOf, ZERO_COUNTS } from "../rules/account-suspension.rules.ts";
-
-/** How many other members a shared organization names in the answer. */
-const OTHER_MEMBERS_SHOWN = 5;
-/** Enough for any real organization; a larger one is reported shared, never sole. */
-const MEMBERS_READ = 500;
+import {
+  AccountSuspensionStandingService,
+  type Standing,
+} from "./account-suspension-standing.service.ts";
 
 export type AccountSuspensionPeers = Readonly<{
   auth: Pick<AuthApi, "deactivateUser">;
@@ -65,15 +63,12 @@ type Deps = AccountSuspensionPeers &
     logger?: Pick<Logger, "error">;
   }>;
 
-/** Where the person stands in each organization they belong to. */
-type Standing = Readonly<{
-  own: readonly { organizationId: string; organizationName: string; projectIds: string[] }[];
-  shared: readonly SharedOrganization[];
-  enabledMemberships: readonly string[];
-}>;
-
 export class AccountSuspensionService {
-  private constructor(private readonly deps: Deps) {}
+  private readonly standing: AccountSuspensionStandingService;
+
+  private constructor(private readonly deps: Deps) {
+    this.standing = AccountSuspensionStandingService.create(deps);
+  }
 
   static create(deps: Deps): AccountSuspensionService {
     return new AccountSuspensionService(deps);
@@ -82,7 +77,7 @@ export class AccountSuspensionService {
   /** What a suspension would change; reads only. */
   async preview({ userId }: { userId: string }): Promise<AccountSuspensionPreview> {
     const user = await this.userOf({ userId });
-    const standing = await this.standingOf({ userId });
+    const standing = await this.standing.of({ userId });
     const [open] = await this.deps.suspensions.findOpen({ userId });
     return {
       userId,
@@ -120,90 +115,14 @@ export class AccountSuspensionService {
       throw new AccountSuspensionOperatorRefusedError();
     }
     const row = await this.openRow({ user, reason, actor });
-    const standing = await this.standingOf({ userId });
-    const ownIds = standing.own.map((org) => org.organizationId);
-    const projectIds = standing.own.flatMap((org) => org.projectIds);
+    const standing = await this.standing.of({ userId });
     const changed: { counts: AccountSuspensionCounts } = { counts: { ...ZERO_COUNTS } };
     const failedSteps: AccountSuspensionStep[] = [];
-    const ledgerActor = { type: "user" as const, id: actor.operatorUserId };
 
-    const steps: [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>][] = [
-      [
-        "hold",
-        async () => {
-          await this.deps.users.setSuspensionHold({ id: userId, held: true });
-          return {};
-        },
-      ],
-      [
-        "account",
-        async () => {
-          await this.deps.auth.deactivateUser({ id: userId, actor: ledgerActor });
-          return { accountRetired: user.deactivatedAt === null };
-        },
-      ],
-      [
-        "api_keys",
-        async () => ({
-          apiKeys: (
-            await this.deps.apiKeys.revokeForSuspension({ userId, organizationIds: ownIds })
-          ).revoked,
-        }),
-      ],
-      [
-        "virtual_keys",
-        async () => {
-          let virtualKeys = 0;
-          for (const organizationId of ownIds) {
-            virtualKeys += (
-              await this.deps.gateway.revokeOrganizationVirtualKeys({
-                organizationId,
-                actorUserId: actor.operatorUserId,
-              })
-            ).revoked;
-          }
-          return { virtualKeys };
-        },
-      ],
-      [
-        "runners",
-        async () => {
-          await this.deps.suspensions.recordPrior({ id: row.id, stoppedProjectIds: projectIds });
-          const { stopped, configured } = await this.deps.workflows.stopProjectRunners({
-            projectIds,
-          });
-          return { runners: stopped, runnersConfigured: configured };
-        },
-      ],
-      [
-        "triggers",
-        async () => ({
-          triggers: (await this.deps.automation.deactivateProjectTriggers({ projectIds }))
-            .deactivated,
-        }),
-      ],
-      [
-        "memberships",
-        async () => {
-          const organizationIds = standing.enabledMemberships;
-          await this.deps.suspensions.recordPrior({
-            id: row.id,
-            disabledOrganizationIds: organizationIds,
-          });
-          for (const organizationId of organizationIds) {
-            await this.deps.organizations.setMemberDisabled(
-              { organizationId, userId, disabled: true },
-              null,
-            );
-          }
-          return { memberships: organizationIds.length };
-        },
-      ],
-    ];
-
-    for (const [step, run] of steps) {
-      if (!(await this.stillOpen({ id: row.id })))
+    for (const [step, run] of this.stepsOf({ user, row, standing, actor })) {
+      if (!(await this.stillOpen({ id: row.id }))) {
         return this.resultOf({ id: row.id, user, changed });
+      }
       await this.attempt({ step, row, failedSteps, run, changed });
     }
     await this.attempt({
@@ -211,23 +130,7 @@ export class AccountSuspensionService {
       row,
       failedSteps,
       changed,
-      run: async () => {
-        await this.deps.auditLog.record({
-          userId: actor.operatorUserId,
-          action: ACCOUNT_SUSPENDED_AUDIT_ACTION,
-          targetKind: "user",
-          targetId: userId,
-          metadata: {
-            suspensionId: row.id,
-            reason: row.reason,
-            actor,
-            changed: changed.counts,
-            failedSteps,
-            needsHuman: standing.shared.map((org) => org.organizationId),
-          },
-        });
-        return {};
-      },
+      run: () => this.recordSuspended({ row, actor, changed, failedSteps, standing }),
     });
     await this.deps.suspensions.finishRun({
       id: row.id,
@@ -331,6 +234,146 @@ export class AccountSuspensionService {
     };
   }
 
+  /** The steps in order, each one owner's call answering what it changed. */
+  private stepsOf({
+    user,
+    row,
+    standing,
+    actor,
+  }: {
+    user: UserProfile;
+    row: AccountSuspensionRow;
+    standing: Standing;
+    actor: AccountSuspensionActor;
+  }): (readonly [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>])[] {
+    const userId = user.id;
+    const ownIds = standing.own.map((org) => org.organizationId);
+    const projectIds = standing.own.flatMap((org) => org.projectIds);
+    const ledgerActor = { type: "user" as const, id: actor.operatorUserId };
+    return [
+      [
+        "hold",
+        async () => {
+          await this.deps.users.setSuspensionHold({ id: userId, held: true });
+          return {};
+        },
+      ],
+      [
+        "account",
+        async () => {
+          await this.deps.auth.deactivateUser({ id: userId, actor: ledgerActor });
+          return { accountRetired: user.deactivatedAt === null };
+        },
+      ],
+      [
+        "api_keys",
+        async () => ({
+          apiKeys: (
+            await this.deps.apiKeys.revokeForSuspension({ userId, organizationIds: ownIds })
+          ).revoked,
+        }),
+      ],
+      [
+        "virtual_keys",
+        () =>
+          this.revokeVirtualKeys({ organizationIds: ownIds, actorUserId: actor.operatorUserId }),
+      ],
+      ["runners", () => this.stopRunners({ row, projectIds })],
+      [
+        "triggers",
+        async () => ({
+          triggers: (await this.deps.automation.deactivateProjectTriggers({ projectIds }))
+            .deactivated,
+        }),
+      ],
+      ["memberships", () => this.disableMemberships({ row, userId, standing })],
+    ];
+  }
+
+  private async revokeVirtualKeys({
+    organizationIds,
+    actorUserId,
+  }: {
+    organizationIds: readonly string[];
+    actorUserId: string;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    let virtualKeys = 0;
+    for (const organizationId of organizationIds) {
+      const { revoked } = await this.deps.gateway.revokeOrganizationVirtualKeys({
+        organizationId,
+        actorUserId,
+      });
+      virtualKeys += revoked;
+    }
+    return { virtualKeys };
+  }
+
+  /** Records the projects first, so a lift resumes them even when this step fails part way. */
+  private async stopRunners({
+    row,
+    projectIds,
+  }: {
+    row: AccountSuspensionRow;
+    projectIds: string[];
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    await this.deps.suspensions.recordPrior({ id: row.id, stoppedProjectIds: projectIds });
+    const { stopped, configured } = await this.deps.workflows.stopProjectRunners({ projectIds });
+    return { runners: stopped, runnersConfigured: configured };
+  }
+
+  private async disableMemberships({
+    row,
+    userId,
+    standing,
+  }: {
+    row: AccountSuspensionRow;
+    userId: string;
+    standing: Standing;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    const organizationIds = standing.enabledMemberships;
+    await this.deps.suspensions.recordPrior({
+      id: row.id,
+      disabledOrganizationIds: organizationIds,
+    });
+    for (const organizationId of organizationIds) {
+      await this.deps.organizations.setMemberDisabled(
+        { organizationId, userId, disabled: true },
+        null,
+      );
+    }
+    return { memberships: organizationIds.length };
+  }
+
+  private async recordSuspended({
+    row,
+    actor,
+    changed,
+    failedSteps,
+    standing,
+  }: {
+    row: AccountSuspensionRow;
+    actor: AccountSuspensionActor;
+    changed: { counts: AccountSuspensionCounts };
+    failedSteps: readonly AccountSuspensionStep[];
+    standing: Standing;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    await this.deps.auditLog.record({
+      userId: actor.operatorUserId,
+      action: ACCOUNT_SUSPENDED_AUDIT_ACTION,
+      targetKind: "user",
+      targetId: row.userId,
+      metadata: {
+        suspensionId: row.id,
+        reason: row.reason,
+        actor,
+        changed: changed.counts,
+        failedSteps: [...failedSteps],
+        needsHuman: standing.shared.map((org) => org.organizationId),
+      },
+    });
+    return {};
+  }
+
   private async attempt({
     step,
     row,
@@ -400,48 +443,6 @@ export class AccountSuspensionService {
     const user = await this.deps.users.findById({ id: userId });
     if (!user) throw new AccountSuspensionUserNotFoundError();
     return user;
-  }
-
-  /** An organization is the person's own when no other enabled membership is in it. */
-  private async standingOf({ userId }: { userId: string }): Promise<Standing> {
-    const organizationIds = await this.deps.organizations.organizationIdsForMember({
-      userId,
-      activeOnly: false,
-    });
-    const own: Standing["own"][number][] = [];
-    const shared: SharedOrganization[] = [];
-    const enabledMemberships: string[] = [];
-    for (const organizationId of [...new Set(organizationIds)].toSorted()) {
-      const [{ members }, summary, projectIds] = await Promise.all([
-        this.deps.organizations.listMembers({
-          organizationId,
-          includeDisabled: true,
-          limit: MEMBERS_READ,
-        }),
-        this.deps.organizations.findProvisioningSummary(organizationId),
-        this.deps.projects.listIdsByOrganization({ organizationId }),
-      ]);
-      const organizationName = summary?.name ?? organizationId;
-      const mine = members.find((member) => member.userId === userId);
-      if (mine && mine.disabledAt === null) enabledMemberships.push(organizationId);
-      const others = members.filter(
-        (member) => member.userId !== userId && member.disabledAt === null,
-      );
-      if (others.length === 0 && members.length < MEMBERS_READ) {
-        own.push({ organizationId, organizationName, projectIds });
-        continue;
-      }
-      shared.push({
-        organizationId,
-        organizationName,
-        otherActiveMembers: others.length,
-        otherMembers: others
-          .slice(0, OTHER_MEMBERS_SHOWN)
-          .map((member) => ({ userId: member.userId, email: member.user.email })),
-        projects: projectIds.length,
-      });
-    }
-    return { own, shared, enabledMemberships };
   }
 }
 

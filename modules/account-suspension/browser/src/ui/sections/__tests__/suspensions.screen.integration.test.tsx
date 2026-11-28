@@ -13,8 +13,8 @@ import { SuspensionsContent } from "../suspensions.screen.tsx";
 const passkey = vi.hoisted(() => ({ startAuthentication: vi.fn() }));
 
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: passkey.startAuthentication }));
-vi.mock("../../../behavior/account-suspension-api.ts", async () => ({
-  accountSuspensionApi: (await import("../../../testing.tsx")).fakeAccountSuspensionApi,
+vi.mock("@langwatch/api/web", async () => ({
+  createModuleApi: (await import("../../../testing.tsx")).createFakeAccountSuspensionApi,
 }));
 
 beforeEach(() => {

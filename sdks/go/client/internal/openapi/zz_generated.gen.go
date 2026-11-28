@@ -31518,6 +31518,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsRead:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:manage"
@@ -31749,6 +31750,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsSuspendCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsView:
 		return true
@@ -32004,6 +32007,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsRead:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:manage"
@@ -32235,6 +32239,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsSuspendCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsView:
 		return true
@@ -32490,6 +32496,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsRead:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:manage"
@@ -32721,6 +32728,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsSuspendCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsView:
 		return true
@@ -33096,6 +33105,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsRead:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsSuspend:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:manage"
@@ -33327,6 +33337,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsSuspendCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsView:
 		return true
@@ -33582,6 +33594,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsRead:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsSuspend:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:manage"
@@ -33813,6 +33826,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsSuspendCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsView:
 		return true
@@ -36552,6 +36567,93 @@ func (e CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome) Valid() bool
 	}
 }
 
+// Defines values for SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind.
+const (
+	Operator SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind = "operator"
+)
+
+// Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind enum.
+func (e SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind) Valid() bool {
+	switch e {
+	case Operator:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind.
+const (
+	Agent SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind = "agent"
+)
+
+// Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind enum.
+func (e SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind) Valid() bool {
+	switch e {
+	case Agent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps.
+const (
+	Account     SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "account"
+	ApiKeys     SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "api_keys"
+	Audit       SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "audit"
+	Hold        SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "hold"
+	Memberships SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "memberships"
+	Runners     SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "runners"
+	Triggers    SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "triggers"
+	VirtualKeys SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps = "virtual_keys"
+)
+
+// Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps enum.
+func (e SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps) Valid() bool {
+	switch e {
+	case Account:
+		return true
+	case ApiKeys:
+		return true
+	case Audit:
+		return true
+	case Hold:
+		return true
+	case Memberships:
+		return true
+	case Runners:
+		return true
+	case Triggers:
+		return true
+	case VirtualKeys:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus.
+const (
+	SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusActive     SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus = "active"
+	SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusLifted     SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus = "lifted"
+	SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusSuspending SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus = "suspending"
+)
+
+// Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus enum.
+func (e SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus) Valid() bool {
+	switch e {
+	case SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusActive:
+		return true
+	case SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusLifted:
+		return true
+	case SuspendStaffAccessAccount200JSONResponseBodySuspensionStatusSuspending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStaffAccessRequestJSONBodyCodeChallengeMethod.
 const (
 	S256 CreateStaffAccessRequestJSONBodyCodeChallengeMethod = "S256"
@@ -36569,17 +36671,20 @@ func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
 
 // Defines values for CreateStaffAccessRequestJSONBodyScopes.
 const (
-	CreateStaffAccessRequestJSONBodyScopesCopySource  CreateStaffAccessRequestJSONBodyScopes = "copy:source"
-	CreateStaffAccessRequestJSONBodyScopesCopyTarget  CreateStaffAccessRequestJSONBodyScopes = "copy:target"
-	CreateStaffAccessRequestJSONBodyScopesOpsRead     CreateStaffAccessRequestJSONBodyScopes = "ops:read"
-	CreateStaffAccessRequestJSONBodyScopesOrgContent  CreateStaffAccessRequestJSONBodyScopes = "org:content"
-	CreateStaffAccessRequestJSONBodyScopesOrgMetadata CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
-	CreateStaffAccessRequestJSONBodyScopesOrgSupport  CreateStaffAccessRequestJSONBodyScopes = "org:support"
+	CreateStaffAccessRequestJSONBodyScopesAccountSuspend CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
+	CreateStaffAccessRequestJSONBodyScopesCopySource     CreateStaffAccessRequestJSONBodyScopes = "copy:source"
+	CreateStaffAccessRequestJSONBodyScopesCopyTarget     CreateStaffAccessRequestJSONBodyScopes = "copy:target"
+	CreateStaffAccessRequestJSONBodyScopesOpsRead        CreateStaffAccessRequestJSONBodyScopes = "ops:read"
+	CreateStaffAccessRequestJSONBodyScopesOrgContent     CreateStaffAccessRequestJSONBodyScopes = "org:content"
+	CreateStaffAccessRequestJSONBodyScopesOrgMetadata    CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
+	CreateStaffAccessRequestJSONBodyScopesOrgSupport     CreateStaffAccessRequestJSONBodyScopes = "org:support"
 )
 
 // Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyScopes enum.
 func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	switch e {
+	case CreateStaffAccessRequestJSONBodyScopesAccountSuspend:
+		return true
 	case CreateStaffAccessRequestJSONBodyScopesCopySource:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesCopyTarget:
@@ -36644,17 +36749,20 @@ func (e EndStaffAccessSession200JSONResponseBodyEnded) Valid() bool {
 
 // Defines values for RedeemStaffAccessRequest200JSONResponseBodyScopes.
 const (
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource  RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget  RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead     RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent  RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport  RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource     RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget     RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead        RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata    RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
 )
 
 // Valid indicates whether the value is a known member of the RedeemStaffAccessRequest200JSONResponseBodyScopes enum.
 func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	switch e {
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend:
+		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget:
@@ -42911,16 +43019,16 @@ func (e PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1SqsCrede
 
 // Defines values for PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status.
 const (
-	PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1StatusActive   PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status = "active"
-	PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1StatusDisabled PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status = "disabled"
+	Active   PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status = "active"
+	Disabled PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status = "disabled"
 )
 
 // Valid indicates whether the value is a known member of the PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status enum.
 func (e PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1Status) Valid() bool {
 	switch e {
-	case PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1StatusActive:
+	case Active:
 		return true
-	case PostApiWebhooksV1EndpointsByIdRollSecret200JSONResponseBodyData1StatusDisabled:
+	case Disabled:
 		return true
 	default:
 		return false
@@ -61114,6 +61222,43 @@ type ListStaffAccessOrganizationsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// SuspendStaffAccessAccountJSONBody defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccountJSONBody struct {
+	UserId string `json:"userId"`
+}
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0 defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0 struct {
+	Kind           SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind `json:"kind"`
+	OperatorUserId string                                                           `json:"operatorUserId"`
+}
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0Kind string
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1 defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1 struct {
+	Kind           SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind `json:"kind"`
+	OperatorUserId string                                                           `json:"operatorUserId"`
+	RequestId      string                                                           `json:"requestId"`
+	RequesterId    string                                                           `json:"requesterId"`
+	RequesterName  string                                                           `json:"requesterName"`
+}
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1Kind string
+
+// SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor struct {
+	union json.RawMessage
+}
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps string
+
+// SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus string
+
 // CreateStaffAccessRequestJSONBody defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBody struct {
 	CodeChallenge           string                                              `json:"codeChallenge"`
@@ -61124,6 +61269,7 @@ type CreateStaffAccessRequestJSONBody struct {
 	Organization            *string                                             `json:"organization,omitempty"`
 	Reason                  string                                              `json:"reason"`
 	Scopes                  []CreateStaffAccessRequestJSONBodyScopes            `json:"scopes"`
+	SubjectUserId           *string                                             `json:"subjectUserId,omitempty"`
 }
 
 // CreateStaffAccessRequestJSONBodyCodeChallengeMethod defines parameters for CreateStaffAccessRequest.
@@ -66156,6 +66302,9 @@ type CallStaffAccessFunctionJSONRequestBody CallStaffAccessFunctionJSONBody
 
 // CopyStaffAccessOrganizationJSONRequestBody defines body for CopyStaffAccessOrganization for application/json ContentType.
 type CopyStaffAccessOrganizationJSONRequestBody CopyStaffAccessOrganizationJSONBody
+
+// SuspendStaffAccessAccountJSONRequestBody defines body for SuspendStaffAccessAccount for application/json ContentType.
+type SuspendStaffAccessAccountJSONRequestBody SuspendStaffAccessAccountJSONBody
 
 // CreateStaffAccessRequestJSONRequestBody defines body for CreateStaffAccessRequest for application/json ContentType.
 type CreateStaffAccessRequestJSONRequestBody CreateStaffAccessRequestJSONBody
@@ -125100,6 +125249,68 @@ func (t *GetApiSimulationRunsByScenarioRunId200JSONResponseBody_ScenarioVersion)
 	return err
 }
 
+// AsSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0 returns the union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor as a SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0
+func (t SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) AsSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0() (SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0, error) {
+	var body SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0 overwrites any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor as the provided SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) FromSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0(v SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0 performs a merge with any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor, using the provided SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) MergeSuspendStaffAccessAccount200JSONResponseBodySuspensionActor0(v SuspendStaffAccessAccount200JSONResponseBodySuspensionActor0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1 returns the union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor as a SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1
+func (t SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) AsSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1() (SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1, error) {
+	var body SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1 overwrites any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor as the provided SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) FromSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1(v SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1 performs a merge with any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor, using the provided SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) MergeSuspendStaffAccessAccount200JSONResponseBodySuspensionActor1(v SuspendStaffAccessAccount200JSONResponseBodySuspensionActor1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiSuites200JSONResponseBodyScope0 returns the union data inside the GetApiSuites200JSONResponseBody_Scope as a GetApiSuites200JSONResponseBodyScope0
 func (t GetApiSuites200JSONResponseBody_Scope) AsGetApiSuites200JSONResponseBodyScope0() (GetApiSuites200JSONResponseBodyScope0, error) {
 	var body GetApiSuites200JSONResponseBodyScope0
@@ -140060,6 +140271,11 @@ type ClientInterface interface {
 	// GetStaffAccessQueueSummary request
 	GetStaffAccessQueueSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SuspendStaffAccessAccountWithBody request with any body
+	SuspendStaffAccessAccountWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SuspendStaffAccessAccount(ctx context.Context, body SuspendStaffAccessAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateStaffAccessRequestWithBody request with any body
 	CreateStaffAccessRequestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -146837,6 +147053,30 @@ func (c *Client) GetStaffAccessOrganizationUsage(ctx context.Context, organizati
 
 func (c *Client) GetStaffAccessQueueSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetStaffAccessQueueSummaryRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SuspendStaffAccessAccountWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSuspendStaffAccessAccountRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SuspendStaffAccessAccount(ctx context.Context, body SuspendStaffAccessAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSuspendStaffAccessAccountRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -165599,6 +165839,46 @@ func NewGetStaffAccessQueueSummaryRequest(server string) (*http.Request, error) 
 	return req, nil
 }
 
+// NewSuspendStaffAccessAccountRequest calls the generic SuspendStaffAccessAccount builder with application/json body
+func NewSuspendStaffAccessAccountRequest(server string, body SuspendStaffAccessAccountJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSuspendStaffAccessAccountRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSuspendStaffAccessAccountRequestWithBody generates requests for SuspendStaffAccessAccount with any type of body
+func NewSuspendStaffAccessAccountRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/suspensions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCreateStaffAccessRequestRequest calls the generic CreateStaffAccessRequest builder with application/json body
 func NewCreateStaffAccessRequestRequest(server string, body CreateStaffAccessRequestJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -170210,6 +170490,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetStaffAccessQueueSummaryWithResponse request
 	GetStaffAccessQueueSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetStaffAccessQueueSummaryResponse, error)
+
+	// SuspendStaffAccessAccountWithBodyWithResponse request with any body
+	SuspendStaffAccessAccountWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SuspendStaffAccessAccountResponse, error)
+
+	SuspendStaffAccessAccountWithResponse(ctx context.Context, body SuspendStaffAccessAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*SuspendStaffAccessAccountResponse, error)
 
 	// CreateStaffAccessRequestWithBodyWithResponse request with any body
 	CreateStaffAccessRequestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStaffAccessRequestResponse, error)
@@ -198753,6 +199038,78 @@ func (r GetStaffAccessQueueSummaryResponse) ContentType() string {
 	return ""
 }
 
+type SuspendStaffAccessAccountResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Changed struct {
+			AccountRetired    bool `json:"accountRetired"`
+			ApiKeys           int  `json:"apiKeys"`
+			Memberships       int  `json:"memberships"`
+			Runners           int  `json:"runners"`
+			RunnersConfigured bool `json:"runnersConfigured"`
+			Triggers          int  `json:"triggers"`
+			VirtualKeys       int  `json:"virtualKeys"`
+		} `json:"changed"`
+		Suspension struct {
+			Actor  SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor `json:"actor"`
+			Counts struct {
+				AccountRetired    bool `json:"accountRetired"`
+				ApiKeys           int  `json:"apiKeys"`
+				Memberships       int  `json:"memberships"`
+				Runners           int  `json:"runners"`
+				RunnersConfigured bool `json:"runnersConfigured"`
+				Triggers          int  `json:"triggers"`
+				VirtualKeys       int  `json:"virtualKeys"`
+			} `json:"counts"`
+			FailedSteps    []SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps `json:"failedSteps"`
+			Id             string                                                              `json:"id"`
+			LiftReason     *string                                                             `json:"liftReason"`
+			LiftedAt       *string                                                             `json:"liftedAt"`
+			LiftedByUserId *string                                                             `json:"liftedByUserId"`
+			NeedsHuman     []struct {
+				OrganizationId     string `json:"organizationId"`
+				OrganizationName   string `json:"organizationName"`
+				OtherActiveMembers int    `json:"otherActiveMembers"`
+				OtherMembers       []struct {
+					Email  *string `json:"email"`
+					UserId string  `json:"userId"`
+				} `json:"otherMembers"`
+				Projects int `json:"projects"`
+			} `json:"needsHuman"`
+			Reason      string                                                       `json:"reason"`
+			Status      SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus `json:"status"`
+			SuspendedAt string                                                       `json:"suspendedAt"`
+			UserEmail   *string                                                      `json:"userEmail"`
+			UserId      string                                                       `json:"userId"`
+		} `json:"suspension"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r SuspendStaffAccessAccountResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SuspendStaffAccessAccountResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SuspendStaffAccessAccountResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateStaffAccessRequestResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -206793,6 +207150,23 @@ func (c *ClientWithResponses) GetStaffAccessQueueSummaryWithResponse(ctx context
 		return nil, err
 	}
 	return ParseGetStaffAccessQueueSummaryResponse(rsp)
+}
+
+// SuspendStaffAccessAccountWithBodyWithResponse request with arbitrary body returning *SuspendStaffAccessAccountResponse
+func (c *ClientWithResponses) SuspendStaffAccessAccountWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SuspendStaffAccessAccountResponse, error) {
+	rsp, err := c.SuspendStaffAccessAccountWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSuspendStaffAccessAccountResponse(rsp)
+}
+
+func (c *ClientWithResponses) SuspendStaffAccessAccountWithResponse(ctx context.Context, body SuspendStaffAccessAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*SuspendStaffAccessAccountResponse, error) {
+	rsp, err := c.SuspendStaffAccessAccount(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSuspendStaffAccessAccountResponse(rsp)
 }
 
 // CreateStaffAccessRequestWithBodyWithResponse request with arbitrary body returning *CreateStaffAccessRequestResponse
@@ -238834,6 +239208,74 @@ func ParseGetStaffAccessQueueSummaryResponse(rsp *http.Response) (*GetStaffAcces
 				PendingGroupCount float32 `json:"pendingGroupCount"`
 				TotalPendingJobs  float32 `json:"totalPendingJobs"`
 			} `json:"queues"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSuspendStaffAccessAccountResponse parses an HTTP response from a SuspendStaffAccessAccountWithResponse call
+func ParseSuspendStaffAccessAccountResponse(rsp *http.Response) (*SuspendStaffAccessAccountResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SuspendStaffAccessAccountResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Changed struct {
+				AccountRetired    bool `json:"accountRetired"`
+				ApiKeys           int  `json:"apiKeys"`
+				Memberships       int  `json:"memberships"`
+				Runners           int  `json:"runners"`
+				RunnersConfigured bool `json:"runnersConfigured"`
+				Triggers          int  `json:"triggers"`
+				VirtualKeys       int  `json:"virtualKeys"`
+			} `json:"changed"`
+			Suspension struct {
+				Actor  SuspendStaffAccessAccount200JSONResponseBody_Suspension_Actor `json:"actor"`
+				Counts struct {
+					AccountRetired    bool `json:"accountRetired"`
+					ApiKeys           int  `json:"apiKeys"`
+					Memberships       int  `json:"memberships"`
+					Runners           int  `json:"runners"`
+					RunnersConfigured bool `json:"runnersConfigured"`
+					Triggers          int  `json:"triggers"`
+					VirtualKeys       int  `json:"virtualKeys"`
+				} `json:"counts"`
+				FailedSteps    []SuspendStaffAccessAccount200JSONResponseBodySuspensionFailedSteps `json:"failedSteps"`
+				Id             string                                                              `json:"id"`
+				LiftReason     *string                                                             `json:"liftReason"`
+				LiftedAt       *string                                                             `json:"liftedAt"`
+				LiftedByUserId *string                                                             `json:"liftedByUserId"`
+				NeedsHuman     []struct {
+					OrganizationId     string `json:"organizationId"`
+					OrganizationName   string `json:"organizationName"`
+					OtherActiveMembers int    `json:"otherActiveMembers"`
+					OtherMembers       []struct {
+						Email  *string `json:"email"`
+						UserId string  `json:"userId"`
+					} `json:"otherMembers"`
+					Projects int `json:"projects"`
+				} `json:"needsHuman"`
+				Reason      string                                                       `json:"reason"`
+				Status      SuspendStaffAccessAccount200JSONResponseBodySuspensionStatus `json:"status"`
+				SuspendedAt string                                                       `json:"suspendedAt"`
+				UserEmail   *string                                                      `json:"userEmail"`
+				UserId      string                                                       `json:"userId"`
+			} `json:"suspension"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

@@ -131,6 +131,11 @@ const RESOURCE_COPY = {
     blurb: "Copying projects from one organization to another by an approved staff agent.",
     area: "Platform operations",
   },
+  opsSuspend: {
+    label: "Account suspension",
+    blurb: "Suspending an abusive account in one step, from Ops or by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",

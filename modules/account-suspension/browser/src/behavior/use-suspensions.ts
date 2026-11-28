@@ -6,11 +6,17 @@
 import type {
   AccountSuspensionDecided,
   AccountSuspensionDecision,
+  accountSuspensionTrpc,
 } from "@langwatch/account-suspension-contract";
+import { createModuleApi, type ContractApiMap, type ModuleApi } from "@langwatch/api/web";
 import { signWithPasskey } from "@langwatch/browser-host/passkey";
 import { useState } from "react";
 
-import { accountSuspensionApi } from "./account-suspension-api.ts";
+type AccountSuspensionApiMap = ContractApiMap<typeof accountSuspensionTrpc>;
+
+/** The account suspension procedures, from the contract; same transport and cache as the app. */
+const accountSuspensionApi: ModuleApi<AccountSuspensionApiMap> =
+  createModuleApi<AccountSuspensionApiMap>();
 
 export function useSuspensions() {
   const overview = accountSuspensionApi.accountSuspension.overview.useQuery();

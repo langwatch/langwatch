@@ -34,9 +34,7 @@
     "@langwatch/auth-contract": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
-    "@langwatch/handled-error": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
-    "@langwatch/module": "workspace:*",
     "@langwatch/observability": "workspace:*",
     "@langwatch/organization-contract": "workspace:*",
     "@langwatch/prisma-client": "workspace:*",
@@ -48,7 +46,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "typescript": "catalog:",

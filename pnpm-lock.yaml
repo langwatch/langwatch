@@ -320,6 +320,9 @@ catalogs:
     '@sendgrid/mail':
       specifier: ^8.1.6
       version: 8.1.6
+    '@simplewebauthn/browser':
+      specifier: ^13.3.0
+      version: 13.3.0
     '@slack/webhook':
       specifier: ^7.1.0
       version: 7.1.0
@@ -4943,12 +4946,6 @@ importers:
       '@langwatch/error-views':
         specifier: workspace:*
         version: link:../../../packages/error-views
-      '@langwatch/handled-error':
-        specifier: workspace:*
-        version: link:../../../packages/handled-error
-      '@langwatch/time':
-        specifier: workspace:*
-        version: link:../../../packages/time
       lucide-react:
         specifier: 'catalog:'
         version: 1.22.0(react@19.2.8)
@@ -4963,7 +4960,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/vitest-config
       '@simplewebauthn/browser':
-        specifier: ^13.3.0
+        specifier: 'catalog:'
         version: 13.3.0
       '@testing-library/jest-dom':
         specifier: 'catalog:'
@@ -5041,15 +5038,9 @@ importers:
       '@langwatch/gateway-contract':
         specifier: workspace:*
         version: link:../../gateway/contract
-      '@langwatch/handled-error':
-        specifier: workspace:*
-        version: link:../../../packages/handled-error
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
-      '@langwatch/module':
-        specifier: workspace:*
-        version: link:../../../packages/module
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
@@ -5078,9 +5069,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@langwatch/process-stores':
-        specifier: workspace:*
-        version: link:../../../packages/process-stores
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
@@ -15619,7 +15607,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/vitest-config
       '@simplewebauthn/browser':
-        specifier: ^13.3.0
+        specifier: 'catalog:'
         version: 13.3.0
       '@testing-library/jest-dom':
         specifier: 'catalog:'
@@ -18090,7 +18078,7 @@ importers:
         specifier: 'catalog:'
         version: 1.9.1
       '@simplewebauthn/browser':
-        specifier: ^13.3.0
+        specifier: 'catalog:'
         version: 13.3.0
       '@tanstack/react-query':
         specifier: 'catalog:'

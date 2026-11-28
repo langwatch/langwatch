@@ -212,7 +212,7 @@
     "@langwatch/time": "workspace:*",
     "@microsoft/fetch-event-source": "^2.0.1",
     "@opentelemetry/api": "catalog:",
-    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/browser": "catalog:",
     "@tanstack/react-query": "catalog:",
     "idb-keyval": "catalog:",
     "lucide-react": "catalog:",
