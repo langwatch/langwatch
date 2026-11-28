@@ -1,14 +1,18 @@
 /**
- * Billing against paymentsim, the local Stripe stand-in run as the Go dev service: real SDK
+ * Billing against paymentsim, the local Stripe stand-in built from cmd/paymentsim: real SDK
  * calls, real signed deliveries into the mounted Stripe callback, over the memory tier.
  * @vitest-environment node
  * @see specs/setup/payment-simulator.feature
  * @see enterprise/modules/billing/specs/euro-usage-prices.feature
  */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { RestHost } from "@langwatch/api/rest";
 import {
@@ -135,6 +139,21 @@ function piiRedactionSpendConfirmed({ organizationId }: { organizationId: string
   };
 }
 
+/** Compiles cmd/paymentsim (the sim alone, not the dev mono-binary) and returns its path. */
+async function buildPaymentsim({ dir }: { dir: string }): Promise<string> {
+  const binary = join(dir, "paymentsim");
+  try {
+    await promisify(execFile)("go", ["build", "-o", binary, "./cmd/paymentsim"], {
+      cwd: REPO_ROOT,
+      timeout: 150_000,
+    });
+  } catch (error) {
+    const { stderr } = error as { stderr?: string };
+    throw new Error(`go build ./cmd/paymentsim failed: ${stderr ?? String(error)}`);
+  }
+  return binary;
+}
+
 async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -149,6 +168,7 @@ describe.skipIf(!goPresent)(
     let sim: ChildProcess;
     let receiver: Server;
     let simBase = "";
+    let buildDir = "";
     const store = MemoryBillingStore.create();
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
 
@@ -314,9 +334,9 @@ describe.skipIf(!goPresent)(
       await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
       const { port: receiverPort } = receiver.address() as AddressInfo;
 
-      sim = spawn("go", ["run", "-tags", "dev", "./cmd/service", "paymentsim"], {
+      buildDir = mkdtempSync(join(tmpdir(), "paymentsim-"));
+      sim = spawn(await buildPaymentsim({ dir: buildDir }), [], {
         cwd: REPO_ROOT,
-        detached: true,
         stdio: "ignore",
         env: {
           ...process.env,
@@ -326,14 +346,14 @@ describe.skipIf(!goPresent)(
           PAYMENTSIM_CATALOG: CATALOG,
         },
       });
-      const deadline = Date.now() + 120_000;
+      const deadline = Date.now() + 15_000;
       for (;;) {
         const up = await fetch(`${simBase}/healthz`).then(
           (answer) => answer.ok,
           () => false,
         );
         if (up) break;
-        if (Date.now() > deadline) throw new Error("paymentsim did not answer within 120s");
+        if (Date.now() > deadline) throw new Error("paymentsim did not answer within 15s");
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
       // Every delivery is driven by hand, so each case controls its order and signature.
@@ -341,8 +361,8 @@ describe.skipIf(!goPresent)(
     }, 180_000);
 
     afterAll(async () => {
-      // `go run` leaves the built binary as a child: the group goes down together.
-      if (sim?.pid) process.kill(-sim.pid, "SIGTERM");
+      sim?.kill("SIGTERM");
+      if (buildDir) rmSync(buildDir, { recursive: true, force: true });
       await new Promise((resolve) => (receiver ? receiver.close(resolve) : resolve(undefined)));
     });
 

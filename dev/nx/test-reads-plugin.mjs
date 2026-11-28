@@ -110,7 +110,16 @@ export const reads = {
     "services/langyagent/internal/assets/skills/daily-insights/SKILL.md",
     "pnpm-workspace.yaml",
   ],
-  "@langwatch/enterprise-billing-process": ["docs/pricing/**/*", "docs/pricing.mdx"],
+  "@langwatch/enterprise-billing-process": [
+    "docs/pricing/**/*",
+    "docs/pricing.mdx",
+    "cmd/paymentsim/**/*",
+    "services/sims/paymentsim/**/*",
+    "pkg/**/*",
+    "*/go.{mod,sum}",
+    "go.work",
+    "go.work.sum",
+  ],
   "@langwatch/trace-process": [
     "modules/analytics/process/src/repositories/clickhouse/clickhouse.aggregation-builder.mapper.ts",
     "modules/scenario/process/src/repositories/clickhouse/simulation-clickhouse.repository.ts",
