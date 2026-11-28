@@ -125,6 +125,7 @@ export class MonitorService {
       checkType:
         typeof record?.evaluatorType === "string" ? record.evaluatorType : monitor.checkType,
       parameters: settings ?? monitor.parameters,
+      workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
     });
   }
 

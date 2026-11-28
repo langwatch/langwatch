@@ -146,6 +146,8 @@ const enabledGuardrailMonitorSchemaDefinition = z
     evaluatorLabel: z.string().nullish(),
     /** How the evaluator's variables map to the call; a guardrail reads only input and output. */
     mappings: z.json().nullish(),
+    /** The saved workflow a workflow evaluator runs; null for every other evaluator. */
+    workflowId: z.string().nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<

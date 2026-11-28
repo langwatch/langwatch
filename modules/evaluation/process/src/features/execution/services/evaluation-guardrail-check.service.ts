@@ -69,6 +69,7 @@ export class EvaluationGuardrailCheckService {
             mappings: input.mappings,
           }),
           settings: input.settings,
+          ...(input.workflowId ? { workflowId: input.workflowId } : {}),
           signal,
           guardrailDirection: input.direction,
         }),

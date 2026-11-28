@@ -172,6 +172,18 @@ Feature: Guardrails wrap every gateway dispatch
       Because a code evaluator dispatched as a built-in one is never found and the guardrail fails by its mode
 
     @unit
+    Scenario: a workflow evaluator guardrail runs its saved workflow
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the saved workflow runs with the call's input and the mapped variables
+
+    @unit
+    Scenario: a guardrail reads a legacy monitor mapping like an online evaluation does
+      Given a guardrail whose monitor holds the legacy mapping question = "trace.input"
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator receives "question" as "hello"
+
+    @unit
     Scenario: a built-in evaluator guardrail keeps the input and output fields
       Given a guardrail whose monitor runs a built-in evaluator
       When the gateway checks a request whose content is "hello"

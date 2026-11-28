@@ -49,6 +49,7 @@ const guardrailSelect = {
   parameters: true,
   evaluatorLabel: true,
   mappings: true,
+  evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
 /** Switching a monitor on clears a pause it recorded itself. */
@@ -136,7 +137,12 @@ export class PrismaMonitorRepository
       select: guardrailSelect,
     });
 
-    return rows.map((row) => enabledGuardrailMonitorSchema.parse(row));
+    return rows.map(({ evaluator, ...row }) =>
+      enabledGuardrailMonitorSchema.parse({
+        ...row,
+        workflowId: evaluator?.type === "workflow" ? evaluator.workflowId : null,
+      }),
+    );
   }
 
   async findById(input: {

@@ -109,6 +109,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
           mappings: row.mappings ?? null,
+          workflowId: row.evaluator?.type === "workflow" ? row.evaluator.workflowId : null,
         }),
       );
   }

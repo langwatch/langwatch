@@ -89,7 +89,7 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
     openDrawer("evaluatorList", {});
   }, [openDrawer, activeLanguage, goBack]);
 
-  // The evaluate route reads a bare slug as a monitor slug; saved evaluators answer under evaluators/.
+  // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.
   const evaluatorSlug = `evaluators/${selectedEvaluator?.slug ?? "your-evaluator-slug"}`;
   const evaluatorName = selectedEvaluator?.name ?? "My Guardrail";
 

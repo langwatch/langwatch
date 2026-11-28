@@ -127,6 +127,33 @@ describe("EvaluationGuardrailCheckService", () => {
       },
     );
 
+    /** @scenario "a guardrail reads a legacy monitor mapping like an online evaluation does" */
+    it("migrates a legacy mapping before reading its variables", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        evaluatorType: "code/evaluator_1",
+        mappings: { question: "trace.input" },
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "custom", data: { input: "hello", output: "", question: "hello" } },
+        }),
+      );
+    });
+
+    it("forwards the saved workflow a workflow evaluator runs", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({ ...checkInput, evaluatorType: "workflow", workflowId: "workflow_1" });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorType: "workflow", workflowId: "workflow_1" }),
+      );
+    });
+
     it("passes input and output when the monitor maps nothing", async () => {
       const { service, runEvaluation } = serviceRunning(async () => failing);
 
