@@ -46,6 +46,18 @@ describe("the simple stats weekly digest (ADR-004 version A)", () => {
     });
   });
 
+  describe("given a week with no evaluation results", () => {
+    it("shows one muted line and no Evaluations table", async () => {
+      const { text } = await renderMailTemplate(
+        digestTracesWeekTemplate,
+        fixture("small project, no evaluations"),
+      );
+
+      expect(text).toContain("No evaluation results this week.");
+      expect(text).not.toContain("Pass rate");
+    });
+  });
+
   describe("given every fixture", () => {
     /** @scenario "The simple stats email shows one project's week and never asks to sample" */
     it("never asks the reader to sample or to choose which traces to keep", async () => {

@@ -111,20 +111,23 @@ export const DigestTracesWeek = (props: DigestTracesWeekProps) => {
           cells: { model: model.name, traces: formatCount(model.traces) },
         }))}
       />
-      <DataTable
-        columns={[
-          { key: "evaluator", label: "Evaluations", width: "70%" },
-          { key: "rate", label: "Pass rate", align: "right", width: "30%" },
-        ]}
-        rows={evaluations.map((evaluation) => {
-          const name = evaluatorName(evaluation.evaluator);
-          return {
-            key: name,
-            cells: { evaluator: name, rate: formatPercent(evaluation.passRatePercent) },
-          };
-        })}
-      />
-      {evaluations.length === 0 && <Muted>No evaluations ran on these traces this week.</Muted>}
+      {evaluations.length === 0 ? (
+        <Muted>No evaluation results this week.</Muted>
+      ) : (
+        <DataTable
+          columns={[
+            { key: "evaluator", label: "Evaluations", width: "70%" },
+            { key: "rate", label: "Pass rate", align: "right", width: "30%" },
+          ]}
+          rows={evaluations.map((evaluation) => {
+            const name = evaluatorName(evaluation.evaluator);
+            return {
+              key: name,
+              cells: { evaluator: name, rate: formatPercent(evaluation.passRatePercent) },
+            };
+          })}
+        />
+      )}
       <ActionRow primary={{ href: props.tracesUrl, label: "Open the traces" }} />
     </DigestFrame>
   );
