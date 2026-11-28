@@ -40,8 +40,10 @@ differ between the halves, and clicks that can be counted per version.
 ## Consequences
 
 - A `simple-stats` person with no traced project gets the feed, so fewer than half of all sends
-  are version A. Compare the arms by `utm_term`, clicks per person sent, so that person still
-  counts for A; `utm_content` says which email the click came from.
+  are version A. Compare the arms by `utm_term`, clicks per person sent, only within
+  `utm_campaign=weekly-digest`, so that person still counts for A; `utm_content` says which
+  email the click came from. Staff test sends carry `utm_term=feed` whatever the member's arm,
+  so the campaign filter leaves them out.
 - A person's arm never changes; a rerun with fresh halves hashes a salt with the id.
 - The mail studio's Weekly digests tab shows A beside B.
 - Out of scope: tracked redirects (links stay direct) and a metrics view of the split.

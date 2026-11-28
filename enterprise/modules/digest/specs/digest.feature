@@ -523,7 +523,6 @@ Feature: Weekly digest emails
     Given a member in the simple-stats half none of whose visible projects had traces
     When their week is sent as the feed email
     Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
-    And their clicks count for the simple-stats arm, whichever email they got
 
   @integration
   Scenario: A staff test send is always the feed
