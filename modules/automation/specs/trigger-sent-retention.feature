@@ -1,0 +1,51 @@
+Feature: Trigger-sent retention
+
+  Every fire an automation records is a TriggerSent row: one per trace for a
+  trace automation, one per incident for a graph alert. The fire history and
+  the "currently firing" reads count those rows, so they are kept ninety days
+  and then pruned once a day by automation's own scheduled process manager.
+
+  An open graph-alert incident is never pruned, however old: its row is the
+  claim that keeps a second evaluator from notifying again. A resolved
+  incident goes once both its fire and its resolution are past retention.
+
+  @unit
+  Scenario: The trigger-sent prune wakes once a day and asks for one prune
+    Given the automations pipeline
+    When the trigger-sent retention process manager wakes
+    Then it schedules itself every twenty-four hours
+    And it emits one prune intent keyed by the wake instant
+
+  @unit
+  Scenario: The trigger-sent prune deletes in bounded batches up to a cap per run
+    Given more expired fire rows than one run may delete
+    When the prune intent runs
+    Then each delete asks for at most five thousand rows
+    And the run stops once it reaches its cap
+    And it prunes its own delivered outbox rows older than a week
+
+  @unit
+  Scenario: The trigger-sent prune stops at the first short batch
+    Given fewer expired fire rows than one batch
+    When the prune intent runs
+    Then it deletes them with one statement and stops
+
+  @integration
+  Scenario: A trace fire older than ninety days is pruned and a younger one is kept
+    Given a trace fire created a hundred days ago and one created ten days ago
+    When the prune runs
+    Then the old fire is gone and the recent one remains
+
+  @integration
+  Scenario: An open graph-alert incident is kept however old it is
+    Given a graph-alert incident opened a hundred days ago and still firing
+    And a legacy graph row with no incident key and no resolution
+    When the prune runs
+    Then both rows remain
+
+  @integration
+  Scenario: A resolved graph-alert incident goes once its resolution is past retention
+    Given a graph-alert incident opened and resolved more than ninety days ago
+    And one opened a hundred days ago but resolved ten days ago
+    When the prune runs
+    Then the first is gone and the recently resolved one remains

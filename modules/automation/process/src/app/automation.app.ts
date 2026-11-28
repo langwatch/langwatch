@@ -137,6 +137,7 @@ import type {
   AutomationClock,
 } from "../repositories/automation.repositories.ts";
 import { MemoryAutomationEmailCapRepository } from "../repositories/memory/memory.automation-email-cap.repository.ts";
+import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import { automationPlatformUrl } from "../rules/automation-platform-url.rules.ts";
 import { AutomationAuditSinkService } from "../services/automation-audit-sink.service.ts";
 import { AutomationAuthoringService } from "../services/automation-authoring.service.ts";
@@ -476,6 +477,7 @@ export class AutomationModule implements AutomationApi {
         infrastructure,
         automation,
       );
+      automation.#triggerSentRetention = setup.repositories.triggerSentRetention;
       automation.#tenantRetention = {
         resolve: (tenantId) =>
           setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
@@ -840,6 +842,7 @@ export class AutomationModule implements AutomationApi {
   #settlement: AutomationSettlement | undefined;
   #reportDispatcher: ReportDispatcher | undefined;
   #tenantRetention: RetentionPolicyResolver | undefined;
+  #triggerSentRetention: TriggerSentRetentionRepository | undefined;
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
 
   private constructor(collaborators: AutomationAppCollaborators) {
@@ -861,7 +864,7 @@ export class AutomationModule implements AutomationApi {
 
   /** The `automations` pipeline, over the settlement {@link create} composed. */
   eventingPipeline({ processStore }: { processStore: ProcessStore }): AutomationsPipeline {
-    if (!this.#settlement || !this.#reportDispatcher) {
+    if (!this.#settlement || !this.#reportDispatcher || !this.#triggerSentRetention) {
       throw new Error("Automation was asked for its pipeline, but no settlement was composed");
     }
     this.#reportInstances = processStore;
@@ -871,6 +874,7 @@ export class AutomationModule implements AutomationApi {
       ...this.#settlement,
       auditLog: this.#auditLog,
       retention: processStore,
+      triggerSentRetention: this.#triggerSentRetention,
       reports: this.#reportDispatcher,
       reportRuns: this.#reportSchedules,
       peerReactions: this.#evaluations,
