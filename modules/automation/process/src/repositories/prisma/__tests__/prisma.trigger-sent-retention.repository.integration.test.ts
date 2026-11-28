@@ -52,14 +52,15 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       resolvedAt: Date | null;
       openIncidentKey: string | null;
       trigger?: string;
-      graph?: string;
+      graph?: string | null;
     },
   ) => {
+    const graph = row.graph === undefined ? customGraphId : row.graph;
     await database().$executeRaw`
       INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
         "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
       VALUES (${rowId(name)}, ${row.trigger ?? triggerId}, ${row.traceId},
-        ${row.traceId === null ? (row.graph ?? customGraphId) : null}, ${projectId}, ${row.resolvedAt},
+        ${row.traceId === null ? graph : null}, ${projectId}, ${row.resolvedAt},
         ${row.openIncidentKey}, ${row.createdAt}, ${row.createdAt})
     `;
   };
@@ -172,6 +173,27 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       resolvedAt: null,
       openIncidentKey: `graph-alert:${rowId("open")}`,
     });
+    await seed("report-old", {
+      traceId: null,
+      graph: null,
+      createdAt: daysAgo(100),
+      resolvedAt: null,
+      openIncidentKey: null,
+    });
+    await seed("report-recent", {
+      traceId: null,
+      graph: null,
+      createdAt: daysAgo(10),
+      resolvedAt: null,
+      openIncidentKey: null,
+    });
+    await seed("graphless-claim", {
+      traceId: null,
+      graph: null,
+      createdAt: daysAgo(200),
+      resolvedAt: null,
+      openIncidentKey: `graph-alert:${rowId("graphless")}`,
+    });
     await seed("graph-legacy-open", {
       traceId: null,
       createdAt: daysAgo(200),
@@ -223,6 +245,15 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
 
     expect(left).toContain("graph-open");
     expect(left).toContain("graph-legacy-open");
+    expect(left).toContain("graphless-claim");
+  });
+
+  /** @scenario "A report fire older than ninety days is pruned and a younger one is kept" */
+  it("deletes the report fire past retention and keeps the recent one", async () => {
+    const left = await remaining();
+
+    expect(left).not.toContain("report-old");
+    expect(left).toContain("report-recent");
   });
 
   /** @scenario "A resolved graph-alert incident goes once its resolution is past retention" */

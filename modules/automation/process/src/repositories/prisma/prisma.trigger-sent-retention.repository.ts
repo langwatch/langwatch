@@ -16,8 +16,9 @@ export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRe
   }
 
   /**
-   * A trace row goes by its fire time; a graph row only once resolved before the cutoff, and never
-   * the latest one of its trigger and graph: the next incident's fire digest chains from it.
+   * A row with no custom graph (trace or report fire) goes by its fire time; a graph incident only
+   * once resolved before the cutoff, and never the latest one of its trigger and graph: the next
+   * incident's fire digest chains from it. A row holding an open-incident claim is never touched.
    */
   async deleteExpiredBatch({ before, limit }: { before: Instant; limit: number }): Promise<number> {
     const cutoff = toDate(before);
@@ -26,15 +27,15 @@ export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRe
       WHERE "id" IN (
         SELECT "id" FROM "TriggerSent" AS "expired"
         WHERE "expired"."createdAt" < ${cutoff}
+          AND "expired"."openIncidentKey" IS NULL
           AND (
-            "expired"."traceId" IS NOT NULL
+            "expired"."customGraphId" IS NULL
             OR (
               "expired"."resolvedAt" < ${cutoff}
               AND EXISTS (
                 SELECT 1 FROM "TriggerSent" AS "newer"
                 WHERE "newer"."triggerId" = "expired"."triggerId"
-                  AND "newer"."customGraphId" IS NOT DISTINCT FROM "expired"."customGraphId"
-                  AND "newer"."traceId" IS NULL
+                  AND "newer"."customGraphId" = "expired"."customGraphId"
                   AND ("newer"."createdAt", "newer"."id") > ("expired"."createdAt", "expired"."id")
               )
             )

@@ -43,6 +43,8 @@ function seededStore(): MemoryAutomationStore {
   fire("fire-graph-open", { graph: true, created: 200, resolved: null });
   fire("fire-graph-resolved-old", { graph: true, created: 120, resolved: 95 });
   fire("fire-graph-resolved-recently", { graph: true, created: 100, resolved: 10 });
+  fire("fire-report-old", { graph: false, created: 100, resolved: null });
+  fire("fire-report-recent", { graph: false, created: 10, resolved: null });
   const send = (traceId: string, created: number) =>
     memory.sends.push({
       triggerId: "trigger-1",
@@ -139,6 +141,7 @@ async function wakeAndRun({
 }
 
 const RETAINED = [
+  "fire-report-recent",
   "fire-graph-open",
   "fire-graph-resolved-recently",
   "fire-trace-recent",
@@ -198,7 +201,7 @@ describe("the TriggerSent retention process manager", () => {
       })({ scheduledFor: WAKE_AT });
 
       expect(limits).toEqual([2, 1]);
-      expect(remaining(memory)).toHaveLength(RETAINED.length + 1);
+      expect(remaining(memory)).toHaveLength(RETAINED.length + 2);
       const kept = await processStore.findMessagesByRef({ ref: GLOBAL_REF });
       expect(kept.map(({ messageKey }) => messageKey)).toEqual([`prune:${WAKE_AT - DAY_MS}`]);
 
@@ -244,6 +247,16 @@ describe("the TriggerSent retention process manager", () => {
       await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
 
       expect(remaining(memory)).toEqual(["fire-quiet-latest", "quiet-latest"]);
+    });
+
+    /** @scenario "The memory twin prunes a report fire past retention and keeps a recent one" */
+    it("prunes a report fire past retention and keeps a recent one", async () => {
+      const memory = seededStore();
+
+      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+
+      expect(remaining(memory)).not.toContain("fire-report-old");
+      expect(remaining(memory)).toContain("fire-report-recent");
     });
 
     /** @scenario "The trigger-sent prune stops at the first short batch" */

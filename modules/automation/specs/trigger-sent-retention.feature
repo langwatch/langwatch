@@ -1,12 +1,15 @@
 Feature: Trigger-sent retention
 
   Every fire an automation records is a TriggerSent row: one per trace for a
-  trace automation, one per incident for a graph alert. The fire history and
+  trace automation, one per run for a scheduled report, one per incident for a
+  graph alert. A row with no custom graph (a trace or report fire) goes once it
+  was created more than ninety days ago. The fire history and
   the "currently firing" reads count those rows, so they are kept ninety days
   and then pruned once a day by automation's own scheduled process manager.
 
   An open graph-alert incident is never pruned, however old: its row is the
-  claim that keeps a second evaluator from notifying again. A resolved
+  claim that keeps a second evaluator from notifying again, and a row holding an
+  open-incident key is never touched. A resolved
   incident goes once both its fire and its resolution are past retention, except
   the latest row of its trigger and graph: the next incident's fire digest
   chains from it, so pruning it would repeat an earlier digest and its claims.
@@ -42,8 +45,9 @@ Feature: Trigger-sent retention
   Scenario: An open graph-alert incident is kept however old it is
     Given a graph-alert incident opened a hundred days ago and still firing
     And a legacy graph row with no incident key and no resolution
+    And a row with no custom graph that still holds an open-incident key
     When the prune runs
-    Then both rows remain
+    Then all three rows remain
 
   @integration
   Scenario: A resolved graph-alert incident goes once its resolution is past retention
@@ -51,6 +55,18 @@ Feature: Trigger-sent retention
     And one opened a hundred days ago but resolved ten days ago
     When the prune runs
     Then the first is gone and the recently resolved one remains
+
+  @integration
+  Scenario: A report fire older than ninety days is pruned and a younger one is kept
+    Given a report fire recorded a hundred days ago and one recorded ten days ago
+    When the prune runs
+    Then the old report fire is gone and the recent one remains
+
+  @unit
+  Scenario: The memory twin prunes a report fire past retention and keeps a recent one
+    Given a memory fire history with a report fire a hundred days old and one ten days old
+    When the prune intent runs
+    Then the old report fire is gone and the recent one remains
 
   @integration
   Scenario: A trigger whose incidents are all past retention keeps its latest one

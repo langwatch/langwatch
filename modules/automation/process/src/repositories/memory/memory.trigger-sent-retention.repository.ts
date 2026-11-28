@@ -20,7 +20,7 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
       prune(this.memory.fires, budget, (fire) =>
         expired({
           createdAt: fire.createdAt.getTime(),
-          isTrace: fire.customGraphId === null,
+          isGraphIncident: fire.customGraphId !== null,
           resolvedAt: fire.resolvedAt?.getTime() ?? null,
           hasNewer: this.memory.fires.some(
             (other) =>
@@ -35,7 +35,7 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
       prune(this.memory.sends, budget, (send) =>
         expired({
           createdAt: send.createdAt.epochMilliseconds,
-          isTrace: true,
+          isGraphIncident: false,
           resolvedAt: null,
           hasNewer: false,
           cutoff,
@@ -44,7 +44,7 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
       prune(this.memory.graphTriggerSent, budget, (incident, index) =>
         expired({
           createdAt: incident.createdAt.epochMilliseconds,
-          isTrace: false,
+          isGraphIncident: true,
           resolvedAt: incident.resolvedAt?.epochMilliseconds ?? null,
           // The latest incident is the last one stored, as findLatestForGraphAlert reads it.
           hasNewer: this.memory.graphTriggerSent
@@ -63,18 +63,19 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
 }
 
 /**
- * The Prisma delete's rule: a trace row by its fire time; a graph row once resolved before it and
- * only while a newer row of its trigger and graph exists, which the next fire digest chains from.
+ * The Prisma delete's rule: a row with no custom graph (trace or report fire) by its fire time; a
+ * graph incident once resolved before it, and only while a newer row of its trigger and graph
+ * exists, which the next fire digest chains from.
  */
 function expired(row: {
   createdAt: number;
-  isTrace: boolean;
+  isGraphIncident: boolean;
   resolvedAt: number | null;
   hasNewer: boolean;
   cutoff: number;
 }): boolean {
   if (row.createdAt >= row.cutoff) return false;
-  if (row.isTrace) return true;
+  if (!row.isGraphIncident) return true;
   return row.resolvedAt !== null && row.resolvedAt < row.cutoff && row.hasNewer;
 }
 
