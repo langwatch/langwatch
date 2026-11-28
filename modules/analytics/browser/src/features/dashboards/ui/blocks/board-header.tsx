@@ -211,6 +211,7 @@ function BoardDescription({
       height="auto"
       paddingX={0}
       flexGrow={1}
+      flexShrink={1}
       minWidth={0}
       justifyContent="flex-start"
       whiteSpace="normal"
