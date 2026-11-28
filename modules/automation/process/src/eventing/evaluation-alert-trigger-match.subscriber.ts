@@ -5,6 +5,7 @@ import { nowInstant } from "@langwatch/time";
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import {
+  isStaleEvaluatedTrace,
   isStaleEvaluationEvent,
   isTerminalEvaluationStatus,
 } from "../rules/evaluation-match-dedup.rules.ts";
@@ -47,7 +48,8 @@ export async function handleEvaluationAlertTriggerMatch(
   event: EvaluationEvent,
   context: { tenantId: string; state: EvaluationState },
 ): Promise<void> {
-  if (isStaleEvaluationEvent({ event, now: nowInstant().epochMilliseconds })) return;
+  const now = nowInstant().epochMilliseconds;
+  if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
@@ -68,6 +70,7 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
+  if (isStaleEvaluatedTrace({ trace: traceSummary, now })) return;
   let recorded = 0;
   for (const trigger of triggers) {
     // Same idempotency contract as traceAlertTriggerMatch.subscriber: all

@@ -22,6 +22,18 @@ export function isStaleEvaluationEvent(input: {
   return processedAt < input.now - EVALUATION_MATCH_FRESHNESS_MS;
 }
 
+/** The bound trace triggers use too (trace-origin-guards.ts): an older trace fires nothing. */
+const EVALUATION_MATCH_MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Stale by the trace's own start: a re-run or a late SDK report on an old trace fires no alert. */
+export function isStaleEvaluatedTrace(input: {
+  trace: { occurredAt: number };
+  now: number;
+}): boolean {
+  const startedAt = input.trace.occurredAt;
+  return startedAt > 0 && startedAt < input.now - EVALUATION_MATCH_MAX_TRACE_AGE_MS;
+}
+
 const evaluationMatchFieldsSchema = z.object({
   status: z.string().optional(),
   traceId: z.string().min(1).optional(),

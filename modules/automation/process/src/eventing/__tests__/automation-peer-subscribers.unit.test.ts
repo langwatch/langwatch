@@ -424,6 +424,41 @@ describe("AutomationEvaluationSubscriberService", () => {
     });
   });
 
+  describe("given an evaluation settled now on an old trace", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const settledNow = {
+      projectId: "project-1",
+      evaluationId: "eval-1",
+      status: "processed" as const,
+      occurredAt: NOW,
+      createdAt: NOW,
+    };
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("records nothing when the trace started over a day ago", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: NOW - DAY - 1 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("matches when the trace started within the day", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: NOW - DAY + 60_000 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
+    });
+  });
+
   describe("given an evaluation dated by its span end", () => {
     const HOUR = 60 * 60 * 1000;
 
