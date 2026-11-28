@@ -19,14 +19,24 @@ function reportedOf(events: EvaluationProcessingEvent[]) {
   return event.data;
 }
 
-async function runWith({ checkType, config }: { checkType: string; config: unknown }) {
+async function runWith({
+  checkType,
+  config,
+  evaluatorLabel = "production",
+  version = 3,
+}: {
+  checkType: string;
+  config: unknown;
+  evaluatorLabel?: string | null;
+  version?: number | null;
+}) {
   const deps = buildExecutionDeps({
     monitor: buildMonitor({
       id: "monitor_v",
       projectId: "project_v",
       checkType,
-      evaluatorLabel: "production",
-      evaluator: { id: "evaluator_v", projectId: "project_v", config, version: 3 },
+      evaluatorLabel,
+      evaluator: { id: "evaluator_v", projectId: "project_v", config, version },
     }),
   });
   const events = await EvaluationExecutionIntentService.create(deps).handle(
@@ -66,6 +76,52 @@ describe("Feature: An online evaluation runs the evaluator version its monitor r
         const { call } = await runWith({ checkType: "custom/workflow-eval", config: {} });
 
         expect(call.evaluatorType).toBe("custom/workflow-eval");
+      });
+    });
+  });
+
+  describe("given the monitor's label points at version 3", () => {
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario A run at a deploy label records the version the label points at */
+      it("reports evaluator version 3", async () => {
+        const { events } = await runWith({
+          checkType: "langevals/exact_match",
+          config: { evaluatorType: "langevals/exact_match", settings: {} },
+        });
+
+        expect(reportedOf(events).evaluatorVersion).toBe(3);
+      });
+    });
+  });
+
+  describe("given an unlabelled monitor whose evaluator reads at its latest version 2", () => {
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario A run with no label records the latest evaluator version */
+      it("reports evaluator version 2", async () => {
+        const { events } = await runWith({
+          checkType: "langevals/exact_match",
+          config: { evaluatorType: "langevals/exact_match", settings: {} },
+          evaluatorLabel: null,
+          version: 2,
+        });
+
+        expect(reportedOf(events).evaluatorVersion).toBe(2);
+      });
+    });
+  });
+
+  describe("given an evaluator with no versions", () => {
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario An evaluator with no versions records no version */
+      it("reports no evaluator version", async () => {
+        const { events } = await runWith({
+          checkType: "langevals/exact_match",
+          config: { evaluatorType: "langevals/exact_match", settings: {} },
+          evaluatorLabel: null,
+          version: null,
+        });
+
+        expect(reportedOf(events).evaluatorVersion).toBeNull();
       });
     });
   });

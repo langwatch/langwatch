@@ -327,7 +327,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
+  atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     return this.#dependencies.versions.atLabelOrLatest(input);
   }
 

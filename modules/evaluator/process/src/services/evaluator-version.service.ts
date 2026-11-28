@@ -124,21 +124,37 @@ export class EvaluatorVersionService {
     };
   }
 
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
+  /** The evaluator at a label, or the latest when none is given or it points nowhere. */
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const { evaluator, label } = input;
+    const atLabel = label === null ? null : await this.#atLabel({ evaluator, label });
+    return atLabel ?? this.#atLatest(evaluator);
+  }
+
+  /** The row already is the latest version; only its number is read, unless it carries one. */
+  async #atLatest(evaluator: Evaluator): Promise<Evaluator> {
+    if (typeof evaluator.version === "number") return evaluator;
+    const numbers = await this.#deps.repository.latestVersionNumbers({
+      projectId: evaluator.projectId,
+      ids: [evaluator.id],
+    });
+    return { ...evaluator, version: numbers.get(evaluator.id) ?? null };
+  }
+
+  async #atLabel(input: { evaluator: Evaluator; label: string }): Promise<Evaluator | null> {
     const [label] = (
       await this.#deps.repository.findLabels({
         projectId: input.evaluator.projectId,
         ids: [input.evaluator.id],
       })
     ).filter((row) => row.label === input.label);
-    if (!label) return input.evaluator;
+    if (!label) return null;
     const row = await this.#deps.repository.findVersion({
       projectId: input.evaluator.projectId,
       evaluatorId: input.evaluator.id,
       versionId: label.versionId,
     });
-    if (!row) return input.evaluator;
+    if (!row) return null;
     return evaluatorSchema.parse({
       ...input.evaluator,
       name: row.name,

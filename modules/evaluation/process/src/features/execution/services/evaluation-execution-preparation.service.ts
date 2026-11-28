@@ -26,6 +26,8 @@ export type PreparedEvaluation = {
   monitor: Monitor;
   /** The engine the resolved evaluator version names, else the monitor's own. */
   evaluatorType: string;
+  /** The version number the monitor resolved; null when the evaluator has no versions. */
+  evaluatorVersion: number | null;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
 };
@@ -144,7 +146,8 @@ export class EvaluationExecutionPreparationService {
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
-    return { kind: "ready", value: { monitor, evaluatorType, ...resolved } };
+    const evaluatorVersion = monitor.evaluator?.version ?? null;
+    return { kind: "ready", value: { monitor, evaluatorType, evaluatorVersion, ...resolved } };
   }
 
   private async azureSkip(

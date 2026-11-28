@@ -79,7 +79,7 @@ export class EvaluationExecutionOutcomeService {
     try {
       return await this.executePrepared(data, prepared);
     } catch (error) {
-      return this.handleFailure(data, error);
+      return this.handleFailure({ data, error, evaluatorVersion: prepared.evaluatorVersion });
     }
   }
 
@@ -159,6 +159,7 @@ export class EvaluationExecutionOutcomeService {
       errorDetails: result.errorDetails ?? null,
       inputs: result.inputs ?? null,
       costId,
+      evaluatorVersion: prepared.evaluatorVersion,
     };
 
     return this.deps.reportedEvents.emit(
@@ -167,10 +168,15 @@ export class EvaluationExecutionOutcomeService {
     );
   }
 
-  private async handleFailure(
-    data: ExecuteEvaluationCommandData,
-    error: unknown,
-  ): Promise<EvaluationProcessingEvent[]> {
+  private async handleFailure({
+    data,
+    error,
+    evaluatorVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    error: unknown;
+    evaluatorVersion: number | null;
+  }): Promise<EvaluationProcessingEvent[]> {
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isEvaluatorNotUp(error)) throw error;
       const retry = this.planRetry({ data, error });
@@ -194,6 +200,7 @@ export class EvaluationExecutionOutcomeService {
       return this.deps.reportedEvents.emit(data, {
         status: "skipped",
         details: error.message,
+        evaluatorVersion,
       });
     }
 
@@ -213,6 +220,7 @@ export class EvaluationExecutionOutcomeService {
       status: "error",
       error: message,
       errorDetails: error instanceof Error ? (error.stack ?? null) : null,
+      evaluatorVersion,
     });
   }
 

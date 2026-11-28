@@ -138,6 +138,15 @@ describe("a monitor pinned to an evaluator label", () => {
     expect(thresholdOf(await app.getById({ id: "monitor-2", projectId }))).toBe(3);
   });
 
+  /** @scenario "A run with no label records the latest evaluator version" */
+  it("reads an unlabelled monitor's evaluator at its latest version number", async () => {
+    const { app, evaluators } = harness([monitorRow()]);
+    evaluators.latestVersions["evaluator-1"] = 2;
+
+    const read = await app.getById({ id: "monitor-1", projectId });
+    expect(read.evaluator?.version).toBe(2);
+  });
+
   /** @scenario "A monitor pinned to a label that was removed keeps running latest" */
   it("carries the latest settings when the label is gone", async () => {
     const { app } = harness([monitorRow({ evaluatorLabel: "staging" })]);

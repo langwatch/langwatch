@@ -147,12 +147,12 @@ export class MonitorService {
     return Promise.all(monitors.map((monitor) => this.readable(monitor)));
   }
 
-  /** The monitor as it runs: its evaluator at the pinned label. Only list reads name people. */
+  /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */
   private async readable(monitor: MonitorWithEvaluator): Promise<MonitorWithEvaluator> {
-    if (!monitor.evaluator || !monitor.evaluatorLabel) return monitor;
+    if (!monitor.evaluator) return monitor;
     const evaluator = await this.options.evaluators.atLabelOrLatest({
       evaluator: monitor.evaluator,
-      label: monitor.evaluatorLabel,
+      label: monitor.evaluatorLabel ?? null,
     });
     return { ...monitor, evaluator };
   }

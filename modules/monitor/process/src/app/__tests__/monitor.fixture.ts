@@ -70,11 +70,15 @@ export class FakeMonitorEvaluators {
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
-    const config = this.labelled[input.evaluator.id]?.[input.label];
-    return config === undefined
-      ? input.evaluator
-      : evaluatorSchema.parse({ ...input.evaluator, config });
+  /** Each evaluator's latest version number; one absent here has no versions. */
+  readonly latestVersions: Record<string, number> = {};
+
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const config =
+      input.label === null ? undefined : this.labelled[input.evaluator.id]?.[input.label];
+    if (config !== undefined) return evaluatorSchema.parse({ ...input.evaluator, config });
+    const latest = this.latestVersions[input.evaluator.id];
+    return latest === undefined ? input.evaluator : { ...input.evaluator, version: latest };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
