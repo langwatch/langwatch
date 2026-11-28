@@ -113,6 +113,27 @@ function sharedPlan(): LwqlConvergencePlan {
   };
 }
 
+/** Runs every step even when an earlier one fails, so no container is left running. */
+async function runEvery({
+  steps,
+  failure,
+}: {
+  steps: (() => Promise<unknown> | undefined)[];
+  failure: string;
+}): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, failure);
+  }
+}
+
 type TenantCount = { TenantId: string; rows: number };
 
 describe("given one organisation's private reader on a ClickHouse holding two organisations' tenants", () => {
@@ -203,7 +224,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   }
 
   beforeAll(async () => {
-    [clickHouse, scope] = await Promise.all([
+    const [clickHouseStart, scopeStart] = await Promise.allSettled([
       startLangWatchQLClickHouse({
         suite: "private_reader",
         facts: "migrated",
@@ -211,6 +232,19 @@ describe("given one organisation's private reader on a ClickHouse holding two or
       }),
       startScopeHarness(),
     ]);
+    // Each started harness is kept, so afterAll stops it even when the other failed to start.
+    if (clickHouseStart.status === "fulfilled") {
+      clickHouse = clickHouseStart.value;
+    }
+    if (scopeStart.status === "fulfilled") {
+      scope = scopeStart.value;
+    }
+    const failedStart = [clickHouseStart, scopeStart].find(
+      (started): started is PromiseRejectedResult => started.status === "rejected",
+    );
+    if (failedStart) {
+      throw failedStart.reason;
+    }
     // The private server's one database holds the migrated facts and, once converged, the views.
     database = clickHouse.factDatabase;
     await scope.applyAll(provisioning.postgresProjectKeysStatements({ schema: SCHEMA }));
@@ -248,20 +282,31 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   }, 600_000);
 
   afterAll(async () => {
-    await Promise.all(opened.map((client) => client.close()));
-    if (clickHouse && definition) {
-      // A reused server reloads engine tables at restart; one whose collection is gone never loads.
-      await clickHouse.applyAsAdmin([
-        `DROP DATABASE IF EXISTS ${database}`,
-        `DROP USER IF EXISTS ${definition.user.name}`,
-        `DROP SETTINGS PROFILE IF EXISTS ${definition.profile.name}`,
-      ]);
-      await removeNamedCollectionFile({
-        harness: clickHouse,
-        collection: LWQL_RENDERED_NAMED_COLLECTION,
-      });
-    }
-    await Promise.all([clickHouse?.stop(), scope?.stop()]);
+    const converged = clickHouse && definition;
+    await runEvery({
+      failure: "Cleaning up the private reader suite failed",
+      steps: [
+        () => Promise.all(opened.map((client) => client.close())),
+        // A reused server reloads engine tables at restart; one without its collection never loads.
+        ...(converged
+          ? [
+              () =>
+                clickHouse.applyAsAdmin([
+                  `DROP DATABASE IF EXISTS ${database}`,
+                  `DROP USER IF EXISTS ${definition.user.name}`,
+                  `DROP SETTINGS PROFILE IF EXISTS ${definition.profile.name}`,
+                ]),
+              () =>
+                removeNamedCollectionFile({
+                  harness: clickHouse,
+                  collection: LWQL_RENDERED_NAMED_COLLECTION,
+                }),
+            ]
+          : []),
+        () => clickHouse?.stop(),
+        () => scope?.stop(),
+      ],
+    });
   });
 
   describe("when the reader carries its own project's key hash", () => {
