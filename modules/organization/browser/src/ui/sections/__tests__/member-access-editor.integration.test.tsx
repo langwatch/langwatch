@@ -1391,6 +1391,21 @@ describe("<MemberAccessEditor/>", () => {
       expect(screen.queryByRole("button", { name: /^save$/i })).toBeNull();
     });
 
+    /** @scenario "A reopened drawer resumes a change waiting on its payment" */
+    it("offers no payment link for a change restored from its paid payment", () => {
+      mockPendingChange.current = {
+        changeId: "change-1",
+        role: OrganizationUserRole.ADMIN,
+        url: null,
+        status: "waiting",
+        reason: null,
+      };
+      mockCompleteChange.mockResolvedValue({ status: "waiting", reason: null });
+      renderLite();
+      expect(screen.getByTestId("seat-role-waiting")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Finish paying on Stripe" })).toBeNull();
+    });
+
     describe("when the drawer moves to another member before the change answers", () => {
       it("keeps the earlier member's payment out of the next member's drawer", async () => {
         let answer: (value: unknown) => void = () => {};

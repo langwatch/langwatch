@@ -211,6 +211,14 @@ Feature: Adding a seat with a role change
       And the change has failed
 
     @unit
+    Scenario: A seat invoice never outlives the billing period it prices
+      Given a seat invoice priced the seat for the rest of the current billing period
+      When that period ends before the invoice's 23 hours are up
+      Then the billing-fixed pass, or the next settle, voids it
+      And a new purchase never reuses an open seat invoice from an earlier period
+      And one paid just before a renewal bills the seat for the new period when it lands
+
+    @unit
     Scenario: A seat invoice with no payment page is voided and refused
       Given the seat invoice is left open but names no page to pay it on
       When I add a seat and make "Sam" an Admin

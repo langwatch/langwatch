@@ -413,6 +413,7 @@ describe("MemberRoleSeatPurchaseService", () => {
           status: "waiting",
           reason: null,
           createdAt: 0,
+          roleVersion: 0,
         });
         return first as SeatPurchase;
       });
@@ -675,6 +676,7 @@ describe("MemberRoleSeatPurchaseService", () => {
           status: "waiting",
           reason: null,
           createdAt: 0,
+          roleVersion: 0,
         });
         await pending.settle({ organizationId: ORG, id: "change_first", status: "applied" });
         return held as SeatPurchase;
@@ -950,6 +952,30 @@ describe("given a role change waiting on its seat invoice past the 7-day hold", 
       expect(await service.pendingFor({ organizationId: ORG, userId: SAM })).toMatchObject({
         changeId: "change_1",
         status: "superseded",
+      });
+    });
+  });
+
+  describe("when the paid fact lands before the invoice reads paid", () => {
+    /** @scenario "A role change paid after its 7-day hold expired still applies" */
+    it("keeps the change waiting with no payment page to reopen", async () => {
+      const { service, paidFact } = await expiredHold();
+
+      await expect(service.paymentPaid(paidFact)).rejects.toMatchObject({
+        name: "SeatRoleChangeNotAppliedYetError",
+      });
+
+      expect(await service.pendingFor({ organizationId: ORG, userId: SAM })).toEqual({
+        changeId: "change_1",
+        role: "ADMIN",
+        url: null,
+        status: "waiting",
+        reason: null,
+      });
+      expect(await service.changeWithSeat(MAKE_ADMIN, ADMIN)).toEqual({
+        status: "payment_required",
+        changeId: "change_1",
+        url: null,
       });
     });
   });

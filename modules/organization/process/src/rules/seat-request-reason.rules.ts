@@ -18,13 +18,7 @@ const WORDING: Readonly<Record<SeatRequestReason, string>> = {
   use_feature: "use this feature",
 };
 
-/**
- * The words for a stored reason. A row written before the reasons were fixed holds free text:
- * it reads as its fixed reason when the words match one, else as the generic one.
- */
+/** The words for a stored reason; a value no reason names reads as the generic one. */
 export function seatRequestReasonWords(stored: string): string {
-  const parsed = seatRequestReasonSchema.safeParse(stored);
-  if (parsed.success) return WORDING[parsed.data];
-  const matching = Object.values(WORDING).find((words) => words === stored.trim().toLowerCase());
-  return matching ?? WORDING.use_feature;
+  return WORDING[seatRequestReasonSchema.catch("use_feature").parse(stored)];
 }

@@ -51,11 +51,11 @@ export class SeatRoleChangeRestoreService {
       role: change.role,
       requestedBy: change.requestedBy,
       payment: paid.value,
-      url: "",
+      url: null,
       status: "waiting",
       reason: null,
       createdAt: nowInstant().epochMilliseconds,
-      ...(change.roleVersion === undefined ? {} : { roleVersion: change.roleVersion }),
+      roleVersion: change.roleVersion,
     };
     if (await this.pending.save(record)) {
       logger.info(

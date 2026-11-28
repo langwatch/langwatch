@@ -24,6 +24,7 @@ function change(id: string, invoiceId: string): PendingSeatRoleChangeRecord {
     status: "waiting",
     reason: null,
     createdAt: 0,
+    roleVersion: 0,
   };
 }
 

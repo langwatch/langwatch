@@ -4,6 +4,7 @@ import {
   SeatBillingUnavailableError,
   SeatChangeBusyError,
   SeatPaymentUnavailableError,
+  SubscriptionItemNotFoundError,
   type SeatOffer,
   type SeatPayment,
   type SeatPaymentStatus,
@@ -18,7 +19,7 @@ import type { StripeInvoicesChannel } from "../channels/stripe-invoices.channel.
 import type { StripeSubscriptionsChannel } from "../channels/stripe-subscriptions.channel.ts";
 import type { SeatEventSubscriptionRepository } from "../repositories/seat-event-subscription.repository.ts";
 import { resolveProrationDate, seatChange } from "../rules/seat-event-quote.rules.ts";
-import { isStaleSeatInvoice } from "../rules/seat-invoice.rules.ts";
+import { isLapsedSeatInvoice, isStaleSeatInvoice } from "../rules/seat-invoice.rules.ts";
 import type { SeatEventSubscriptionService } from "./seat-event-subscription.service.ts";
 import {
   SEAT_LINE_WRITE_TIMEOUT_MS,
@@ -225,11 +226,14 @@ export class SeatPurchaseService {
       await this.raiseLine({ target, seats: requested, guard });
       return { status: "added" };
     }
+    const periodEnd = stripeSubscription.currentPeriodEnd;
+    if (periodEnd == null) throw new SubscriptionItemNotFoundError("current_period_end");
     const invoice = await this.dependencies.stripeInvoices.chargeSeatInvoice({
       customerId,
       purpose: {
         subscriptionId: stripeSubscription.id,
         seats: requested,
+        periodEnd,
         ...(purpose ? { for: purpose } : {}),
       },
       amountCents,
@@ -243,7 +247,7 @@ export class SeatPurchaseService {
       } catch (error) {
         // Paid but not landed: the change waits on this invoice, which settling raises.
         logger.error({ organizationId, invoiceId: invoice.id, error }, "paid seat not landed yet");
-        return { status: "payment_required", payment, url: invoice.hostedUrl ?? "" };
+        return { status: "payment_required", payment, url: null };
       }
       return { status: "added" };
     }
@@ -263,10 +267,12 @@ export class SeatPurchaseService {
     target,
     seats,
     guard,
+    prorationBehavior = "none",
   }: {
     target: SeatChangeTarget;
     seats: number;
     guard: SeatLineGuard;
+    prorationBehavior?: "none" | "always_invoice";
   }): Promise<void> {
     const { subscription, stripeSubscription, seatItem } = target;
     await guard.write({
@@ -279,7 +285,7 @@ export class SeatPurchaseService {
             seatItem,
             quantity: seats,
             prorationDate: resolveProrationDate(undefined),
-            prorationBehavior: "none",
+            prorationBehavior,
           }),
           timeoutMs: SEAT_LINE_WRITE_TIMEOUT_MS,
         }),
@@ -292,7 +298,10 @@ export class SeatPurchaseService {
     });
   }
 
-  /** An open seat invoice for this line, never a second one; one past its lifetime is voided. */
+  /**
+   * An open seat invoice for this line, never a second one. One past its lifetime, or pricing an
+   * earlier period than the one the line bills now, is voided.
+   */
   private async openSeatInvoice(target: SeatChangeTarget): Promise<SeatPurchase | null> {
     const customerId = target.stripeSubscription.customerId;
     if (!customerId) return null;
@@ -301,20 +310,19 @@ export class SeatPurchaseService {
       subscriptionId: target.stripeSubscription.id,
     });
     const now = epochSeconds();
+    const currentPeriodEnd = target.stripeSubscription.currentPeriodEnd;
     for (const invoice of open) {
-      if (isStaleSeatInvoice({ created: invoice.created, now }) || !invoice.hostedUrl) {
+      const priced = invoice.seatPurchase;
+      if (
+        !priced ||
+        !invoice.hostedUrl ||
+        isLapsedSeatInvoice({ invoice, priced, currentPeriodEnd, now })
+      ) {
         await this.dependencies.stripeInvoices.voidInvoice({ invoiceId: invoice.id });
         continue;
       }
-      return {
-        status: "payment_required",
-        payment: {
-          kind: "invoice",
-          invoiceId: invoice.id,
-          seats: invoice.seatPurchase?.seats ?? billedSeats(target) + 1,
-        },
-        url: invoice.hostedUrl,
-      };
+      const payment = { kind: "invoice", invoiceId: invoice.id, seats: priced.seats } as const;
+      return { status: "payment_required", payment, url: invoice.hostedUrl };
     }
     return null;
   }
@@ -395,7 +403,11 @@ export class SeatPurchaseService {
     if (purpose && purpose.subscriptionId !== stripeSubscription.id) return { status: "failed" };
     if (invoice.status !== "paid") {
       const payable = purpose
-        ? !isStaleSeatInvoice({ created: invoice.created, now: epochSeconds() })
+        ? !isStaleSeatInvoice({
+            created: invoice.created,
+            periodEnd: purpose.periodEnd,
+            now: epochSeconds(),
+          })
         : stripeSubscription.pendingUpdate;
       if (payable) return { status: "open" };
       await this.dependencies.stripeInvoices.voidInvoice({ invoiceId });
@@ -407,35 +419,42 @@ export class SeatPurchaseService {
       organizationId,
       target,
       seats: bought,
-      isSeatInvoice: purpose !== null,
+      pricedPeriodEnd: purpose?.periodEnd ?? null,
     });
   }
 
-  /** A paid invoice: the line already bills its seats, or this raises it (seat invoices only). */
+  /**
+   * A paid invoice: the line already bills its seats, or this raises it (seat invoices only). One
+   * paid in a period it did not price bills the seat for the current one, as any added seat is.
+   */
   private async settlePaid({
     organizationId,
     target,
     seats,
-    isSeatInvoice,
+    pricedPeriodEnd,
   }: {
     organizationId: string;
     target: SeatChangeTarget;
     seats: number;
-    isSeatInvoice: boolean;
+    /** The period end a seat invoice priced; null for any other invoice. */
+    pricedPeriodEnd: number | null;
   }): Promise<{ status: SeatPaymentStatus }> {
     const { subscription, stripeSubscription, seatItem } = target;
     const billed = seatItem.quantity ?? 0;
     if (billed < seats) {
       // A held change from before seat invoices: Stripe applies it, then this settles.
-      if (!isSeatInvoice) return { status: stripeSubscription.pendingUpdate ? "open" : "failed" };
+      if (pricedPeriodEnd === null) {
+        return { status: stripeSubscription.pendingUpdate ? "open" : "failed" };
+      }
       const raised = await this.lease.hold({
         id: subscription.id,
         waitMs: SEAT_PURCHASE_WAIT_MS,
         work: async (guard) => {
           const current = await this.dependencies.seats.seatChangeTarget(organizationId);
-          if ((current.seatItem.quantity ?? 0) < seats) {
-            await this.raiseLine({ target: current, seats, guard });
-          }
+          if ((current.seatItem.quantity ?? 0) >= seats) return;
+          const renewed = current.stripeSubscription.currentPeriodEnd !== pricedPeriodEnd;
+          const prorationBehavior = renewed ? "always_invoice" : "none";
+          await this.raiseLine({ target: current, seats, guard, prorationBehavior });
         },
       });
       return { status: raised.held ? "paid" : "open" };

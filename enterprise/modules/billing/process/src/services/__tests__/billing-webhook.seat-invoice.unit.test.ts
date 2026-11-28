@@ -44,7 +44,11 @@ const seatInvoicePaid = (id = "in_seat_1") =>
   paidEvent({
     id,
     billing_reason: "manual",
-    metadata: seatInvoiceMetadata({ subscriptionId: "sub_stripe_1", seats: 3 }),
+    metadata: seatInvoiceMetadata({
+      subscriptionId: "sub_stripe_1",
+      seats: 3,
+      periodEnd: 4_100_000_000,
+    }),
   });
 
 describe("given the Stripe callback with the lifecycle announcer composed", () => {
@@ -123,7 +127,12 @@ describe("given the Stripe callback with the lifecycle announcer composed", () =
       const event = paidEvent({
         id: "in_seat_2",
         billing_reason: "manual",
-        metadata: seatInvoiceMetadata({ subscriptionId: "sub_stripe_1", seats: 3, for: purpose }),
+        metadata: seatInvoiceMetadata({
+          subscriptionId: "sub_stripe_1",
+          seats: 3,
+          periodEnd: 4_100_000_000,
+          for: purpose,
+        }),
       });
 
       expect(await webhookWith().handleEvent(event)).toEqual({ status: "ok" });

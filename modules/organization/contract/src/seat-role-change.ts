@@ -42,7 +42,8 @@ const memberRoleWithSeatResultSchemaDefinition = z.discriminatedUnion("status", 
     .object({
       status: z.literal("payment_required"),
       changeId: z.string().min(1),
-      url: z.string().url(),
+      /** Null for a change restored from its paid payment, which kept no page to reopen. */
+      url: z.string().url().nullable(),
     })
     .strict(),
   z.object({ status: z.literal("seat_only"), reason: z.string() }).strict(),
@@ -109,7 +110,8 @@ const pendingSeatRoleChangeSchemaDefinition = z
   .object({
     changeId: z.string().min(1),
     role: organizationApiMemberRoleSchema,
-    url: z.string().url(),
+    /** Null for a change restored from its paid payment, which kept no page to reopen. */
+    url: z.string().url().nullable(),
     status: seatRoleChangeStatusSchema,
     /** Why the role was not changed once the seat was paid; null otherwise. */
     reason: z.string().nullable(),

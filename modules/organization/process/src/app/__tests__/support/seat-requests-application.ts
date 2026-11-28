@@ -101,6 +101,8 @@ export async function application(
   } = {},
 ) {
   const memory = MemoryOrganizationDatabase.create();
+  /** People who lost the right to answer seat requests since they approved one. */
+  const revokedApprovers = new Set<string>();
   const state = { plan: planWith(options) };
   const salesNotices: SalesNotice[] = [];
   /** Whether billing's sales notice goes out; a test may bring it back up. */
@@ -120,6 +122,7 @@ export async function application(
     permissions: createApiFixture<AuthzApi>(
       {
         findPermissionsBeyondCaller: async () => [],
+        hasPermission: async ({ userId }) => !revokedApprovers.has(userId),
         listBillingMembers: async () => [{ userId: BILL.id }],
         invalidateOrganization: async () => {},
       },
@@ -288,6 +291,7 @@ export async function application(
     sales,
     seatRequests,
     seatBilling,
+    revokedApprovers,
     arrive,
     liteMember,
     membershipOf,

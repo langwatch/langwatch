@@ -696,6 +696,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
             purpose,
           }),
         settleSeatPayment: (input) => dependencies.billing.settleSeatPayment(input),
+        canAnswerSeatRequests: ({ organizationId, userId }) =>
+          dependencies.permissions.hasPermission({
+            userId,
+            permission: "seatRequests:manage",
+            organizationId,
+          }),
       },
       payments: setup.repositories.seatApprovalPayments,
       isSaas: setup.config.isSaas,

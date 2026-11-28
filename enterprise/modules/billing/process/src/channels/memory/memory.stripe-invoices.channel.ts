@@ -140,18 +140,11 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
       .toSorted((a, b) => b.created - a.created);
   }
 
-  async findOpenSeatInvoicesBefore({
-    createdBefore,
-  }: {
-    createdBefore: number;
-  }): Promise<BillingInvoiceDetail[]> {
-    const refusal = this.refusals.get("findOpenSeatInvoicesBefore");
+  async findAllOpenSeatInvoices(): Promise<BillingInvoiceDetail[]> {
+    const refusal = this.refusals.get("findAllOpenSeatInvoices");
     if (refusal) throw refusal;
     return this.held.filter(
-      (invoice) =>
-        invoice.status === "open" &&
-        invoice.seatPurchase !== null &&
-        invoice.created <= createdBefore,
+      (invoice) => invoice.status === "open" && invoice.seatPurchase !== null,
     );
   }
 

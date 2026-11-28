@@ -41,7 +41,12 @@ export type SeatPurchasePurpose = z.infer<typeof seatPurchasePurposeSchema>;
 /** Added and paid at once, or a payment page the customer finishes first. */
 export type SeatPurchase =
   | Readonly<{ status: "added" }>
-  | Readonly<{ status: "payment_required"; payment: SeatPayment; url: string }>;
+  | Readonly<{
+      status: "payment_required";
+      payment: SeatPayment;
+      /** The page to pay on; null for a paid seat invoice whose seat has not landed yet. */
+      url: string | null;
+    }>;
 
 /** Where a payment stands: paid, still payable, or over with nothing charged. */
 export const seatPaymentStatusSchema = z.enum(["paid", "open", "failed"]);

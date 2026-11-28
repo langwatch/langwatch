@@ -402,7 +402,7 @@ type Output = z.infer<typeof subscriptionItemsUpdatedSchema>; // ../contract/src
 
 // subscription.seatOffer
 type Input = z.infer<typeof organizationScopeSchema>; // ../contract/src/subscription.trpc.ts:28
-type Output = z.infer<typeof seatOfferSchema>; // ../contract/src/seat-purchase.ts:76
+type Output = z.infer<typeof seatOfferSchema>; // ../contract/src/seat-purchase.ts:81
 
 // subscription.recordBlockedSeatPurchase
 // Input: inline, ../contract/src/subscription.trpc.ts:132

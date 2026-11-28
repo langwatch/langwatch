@@ -129,7 +129,8 @@ const seatApprovalWithSeatSchemaDefinition = z.discriminatedUnion("status", [
   }),
   z.object({
     status: z.literal("payment_required"),
-    url: z.string().url(),
+    /** Null when the seat invoice is already paid and only its seat has to land. */
+    url: z.string().url().nullable(),
     paymentRef: z.string().min(1),
   }),
 ]);

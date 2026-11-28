@@ -30,6 +30,7 @@ function change(id: string, userId: string, invoiceId = `in_${namespace}`) {
     status: "waiting",
     reason: null,
     createdAt: 1_000,
+    roleVersion: 0,
   } satisfies PendingSeatRoleChangeRecord;
 }
 

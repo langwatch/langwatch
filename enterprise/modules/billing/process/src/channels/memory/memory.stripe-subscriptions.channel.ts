@@ -48,7 +48,6 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
   readonly checkoutLookups: string[] = [];
   private preview: BillingInvoicePreview | undefined;
   /** The invoice the next change held for payment waits on, as a test scripts it. */
-  private heldForPayment: { id: string; hostedUrl: string } | undefined;
   private readonly previewsByQuantity = new Map<number, BillingInvoicePreview>();
 
   private constructor() {
@@ -91,11 +90,6 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     checkout: BillingSubscriptionCheckout;
   }): void {
     this.subscriptionCheckouts.set(subscriptionId, checkout);
-  }
-
-  /** The next change asking to wait for payment is held on this unpaid invoice, once. */
-  holdNextChangeForPayment(invoice: { id: string; hostedUrl: string }): void {
-    this.heldForPayment = invoice;
   }
 
   /** What every invoice preview answers from now on, or only one moving the line to `quantity`. */
@@ -157,16 +151,7 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     this.throwIfRefused("updateSubscription");
     const subscription = this.find(subscriptionId);
     this.updates.push({ subscriptionId, change });
-    const held = change.paymentBehavior ? this.heldForPayment : undefined;
-    if (!held) return subscription;
-    this.heldForPayment = undefined;
-    const pending: BillingSubscription = {
-      ...subscription,
-      pendingUpdate: true,
-      latestInvoice: { id: held.id, status: "open", hostedUrl: held.hostedUrl },
-    };
-    this.held.set(subscriptionId, pending);
-    return pending;
+    return subscription;
   }
 
   async cancelSubscription({

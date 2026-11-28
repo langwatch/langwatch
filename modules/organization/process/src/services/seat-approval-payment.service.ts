@@ -44,7 +44,7 @@ type Approve = (input: {
 type Dependencies = Readonly<{
   requests: Pick<SeatRequestRepository, "getOpen">;
   payments: SeatApprovalPaymentRepository;
-  peers: Pick<SeatRequestPeers, "addFullSeat" | "settleSeatPayment">;
+  peers: Pick<SeatRequestPeers, "addFullSeat" | "settleSeatPayment" | "canAnswerSeatRequests">;
   /** Whether the organization buys its seats through its live Stripe seat subscription. */
   paysPerSeat: (input: { organizationId: string }) => Promise<boolean>;
   approve: Approve;
@@ -145,8 +145,8 @@ export class SeatApprovalPaymentService {
 
   /**
    * Billing's paid fact: the approval waiting on it completes in its approver's name with no tab
-   * open, from the purpose the payment kept once the record here expired. A request answered
-   * meanwhile, or whose seat another change took, keeps the seat and approves nothing.
+   * open, also once the record here expired, while that approver may still answer requests. A
+   * request answered meanwhile, or an approver without the right, keeps the seat, approves nothing.
    */
   async paymentPaid({
     organizationId,
@@ -168,6 +168,15 @@ export class SeatApprovalPaymentService {
         id: record.seatRequestId,
       });
       if (request.openedAt !== record.openedAt) return;
+      const approver = { organizationId, userId: record.approvedBy.id };
+      if (!(await this.dependencies.peers.canAnswerSeatRequests(approver))) {
+        // Paid, so the seat stays: the next administrator's approval takes it with no charge.
+        this.dependencies.logger.warn(
+          { organizationId, seatRequestId: record.seatRequestId },
+          "paid seat approval not applied: the approver can no longer answer seat requests",
+        );
+        return;
+      }
       // The checkout's own paid fact proves it paid; an invoice is settled by billing first.
       const proven = payment.kind === "checkout";
       const done = await this.settleAndApprove({ record, by: record.approvedBy, proven });

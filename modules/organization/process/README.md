@@ -2393,15 +2393,15 @@ interface Input {
   role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
   quotedAt?: number;
 }
-type Output = z.infer<typeof memberRoleWithSeatResultSchema>; // ../contract/src/seat-role-change.ts:54
+type Output = z.infer<typeof memberRoleWithSeatResultSchema>; // ../contract/src/seat-role-change.ts:55
 
 // organization.completeSeatRoleChange
-// Input: completeSeatRoleChangeInputSchema, ../contract/src/seat-role-change.ts:95
+// Input: completeSeatRoleChangeInputSchema, ../contract/src/seat-role-change.ts:96
 interface Input {
   organizationId: string;
   changeId: string;
 }
-// Output: seatRoleChangeOutcomeSchema, ../contract/src/seat-role-change.ts:104
+// Output: seatRoleChangeOutcomeSchema, ../contract/src/seat-role-change.ts:105
 interface Output {
   status: "waiting" | "applied" | "failed" | "seat_only" | "superseded";
   reason: string | null;
@@ -2409,23 +2409,23 @@ interface Output {
 
 // organization.pendingSeatRoleChange
 type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:37
-// Output: pendingSeatRoleChangeSchema, ../contract/src/seat-role-change.ts:123
+// Output: pendingSeatRoleChangeSchema, ../contract/src/seat-role-change.ts:125
 type Output = {
   changeId: string;
   role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
-  url: string;
+  url: string | null;
   status: "waiting" | "applied" | "failed" | "seat_only" | "superseded";
   reason: string | null;
 } | null;
 
 // organization.recordBlockedRoleChange
-// Input: recordBlockedRoleChangeInputSchema, ../contract/src/seat-role-change.ts:79
+// Input: recordBlockedRoleChangeInputSchema, ../contract/src/seat-role-change.ts:80
 interface Input {
   organizationId: string;
   userId: string;
   role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
 }
-// Output: recordBlockedRoleChangeResultSchema, ../contract/src/seat-role-change.ts:86
+// Output: recordBlockedRoleChangeResultSchema, ../contract/src/seat-role-change.ts:87
 interface Output {
   recorded: boolean;
 }
@@ -2546,7 +2546,7 @@ interface Output {
 
 // seatRequest.approveWithSeat
 type Input = z.infer<typeof seatRequestScopeSchema>; // ../contract/src/features/seat-request/seat-request.ts:65
-// Output: seatApprovalWithSeatSchema, ../contract/src/features/seat-request/seat-request.ts:140
+// Output: seatApprovalWithSeatSchema, ../contract/src/features/seat-request/seat-request.ts:141
 type Output =
   | {
       status: "approved";
@@ -2555,18 +2555,18 @@ type Output =
     }
   | {
       status: "payment_required";
-      url: string;
+      url: string | null;
       paymentRef: string;
     };
 
 // seatRequest.completeSeatApproval
-// Input: completeSeatApprovalInputSchema, ../contract/src/features/seat-request/seat-request.ts:151
+// Input: completeSeatApprovalInputSchema, ../contract/src/features/seat-request/seat-request.ts:152
 interface Input {
   organizationId: string;
   seatRequestId: string;
   paymentRef: string;
 }
-// Output: seatApprovalCompletionSchema, ../contract/src/features/seat-request/seat-request.ts:167
+// Output: seatApprovalCompletionSchema, ../contract/src/features/seat-request/seat-request.ts:168
 type Output =
   | {
       status: "approved";
@@ -2599,7 +2599,7 @@ type Output = z.infer<typeof myAccessRequestSchema>; // ../contract/src/features
 // seatRequest.myHeldMemberships
 // Input: inline, ../contract/src/features/seat-request/seat-request.trpc.ts:49
 type Input = Record<string, unknown>;
-// Output: heldMembershipsSchema, ../contract/src/features/seat-request/seat-request.ts:190
+// Output: heldMembershipsSchema, ../contract/src/features/seat-request/seat-request.ts:191
 interface Output {
   hasActiveMembership: boolean;
   held: {

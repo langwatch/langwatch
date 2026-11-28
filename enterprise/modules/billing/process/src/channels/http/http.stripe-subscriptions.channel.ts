@@ -313,10 +313,6 @@ function updateParamsOf(change: BillingSubscriptionChange): Stripe.SubscriptionU
   if (change.items) params.items = change.items;
   if (change.prorationBehavior) params.proration_behavior = change.prorationBehavior;
   if (change.prorationDate !== undefined) params.proration_date = change.prorationDate;
-  if (change.paymentBehavior) {
-    params.payment_behavior = change.paymentBehavior;
-    params.expand = ["latest_invoice"];
-  }
   if (change.cancelAtPeriodEnd !== undefined) {
     params.cancel_at_period_end = change.cancelAtPeriodEnd;
   }

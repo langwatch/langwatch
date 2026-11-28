@@ -23,7 +23,7 @@ import { reportUnexpected } from "./report-unexpected.ts";
 export type SeatRoleFlow =
   | { step: "idle" }
   | { step: "busy" | "done" | "stuck" | "failed" | "superseded"; role: OrganizationUserRole }
-  | { step: "waiting"; role: OrganizationUserRole; changeId: string; url: string }
+  | { step: "waiting"; role: OrganizationUserRole; changeId: string; url: string | null }
   | { step: "seat_only"; role: OrganizationUserRole; reason: string };
 
 type CompleteChange = (input: {

@@ -82,6 +82,8 @@ export interface SeatRequestPeers {
     email: string;
     invitedBy: OrganizationPlanUser;
   }): Promise<void>;
+  /** Whether the person may still answer seat requests, asked before a paid approval lands. */
+  canAnswerSeatRequests(input: { organizationId: string; userId: string }): Promise<boolean>;
   /** Billing buys one more full seat; a purchase may wait on a Stripe page to finish. */
   addFullSeat(input: {
     organizationId: string;

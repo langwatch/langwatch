@@ -989,11 +989,13 @@ function SeatRolePanel({
         title="Waiting for the seat payment."
         data-testid="seat-role-waiting"
         action={
-          <BannerAction asChild>
-            <a href={flow.url} target="_blank" rel="noopener">
-              Finish paying on Stripe
-            </a>
-          </BannerAction>
+          flow.url ? (
+            <BannerAction asChild>
+              <a href={flow.url} target="_blank" rel="noopener">
+                Finish paying on Stripe
+              </a>
+            </BannerAction>
+          ) : undefined
         }
       >
         {`${editor.memberName} becomes ${roleLabel} as soon as it is paid.`}

@@ -100,7 +100,7 @@ describe("given a member approved earlier and moved back to Lite", () => {
 
 describe("given a member naming why she asks", () => {
   /** @scenario "A member names one of the fixed reasons, never their own words" */
-  it("refuses her own wording and lists stored free text in the fixed words", async () => {
+  it("refuses her own wording and lists a stored reason in its fixed words", async () => {
     expect(
       requestSeatAccessInputSchema.validate({ ...scope, reason: "click here: evil.example" }),
     ).toBe(false);
@@ -116,7 +116,7 @@ describe("given a member naming why she asks", () => {
       ...opening,
       id: "sr-1",
       email: "a@acme.example",
-      reason: "save prompts",
+      reason: "save_prompts",
     });
     await seatRequests.open({
       ...stored,

@@ -3,7 +3,7 @@
 /**
  * A seat bought mid-period is billed on an invoice of its own, outside the subscription's
  * cycle, so an unpaid one never takes the period's metered usage with it. Its metadata names
- * the subscription whose seat line it raises once paid, and to how many seats.
+ * the subscription whose seat line it raises once paid, to how many seats, and the period end.
  */
 
 import {
@@ -13,17 +13,19 @@ import {
 
 export const SEAT_INVOICE_SUBSCRIPTION_KEY = "langwatch_seat_subscription";
 export const SEAT_INVOICE_SEATS_KEY = "langwatch_seats";
+export const SEAT_INVOICE_PERIOD_END_KEY = "langwatch_seat_period_end";
 
-/** How long an unpaid seat invoice stays payable before billing voids it, as Stripe held updates. */
+/** The longest an unpaid seat invoice stays payable, as Stripe held updates; never past its period. */
 export const SEAT_INVOICE_LIFETIME_SECONDS = 23 * 60 * 60;
 
 /** Prefixes the buyer's purpose fields on a seat invoice or checkout, beside billing's own keys. */
 export const SEAT_PURPOSE_KEY_PREFIX = "langwatch_for_";
 
-/** `for`: the buyer's purpose, handed back on the paid fact. */
+/** `periodEnd`: the billing period it prices, epoch seconds; `for`: the buyer's purpose. */
 export type SeatInvoicePurpose = Readonly<{
   subscriptionId: string;
   seats: number;
+  periodEnd: number;
   for?: SeatPurchasePurpose;
 }>;
 
@@ -31,6 +33,7 @@ export function seatInvoiceMetadata(purpose: SeatInvoicePurpose): Record<string,
   return {
     [SEAT_INVOICE_SUBSCRIPTION_KEY]: purpose.subscriptionId,
     [SEAT_INVOICE_SEATS_KEY]: String(purpose.seats),
+    [SEAT_INVOICE_PERIOD_END_KEY]: String(purpose.periodEnd),
     ...seatPurposeMetadata(purpose.for),
   };
 }
@@ -78,11 +81,45 @@ export function readSeatInvoice(
 ): SeatInvoiceRead {
   const subscriptionId = metadata?.[SEAT_INVOICE_SUBSCRIPTION_KEY];
   const seats = Number(metadata?.[SEAT_INVOICE_SEATS_KEY]);
-  if (!subscriptionId || !Number.isInteger(seats) || seats <= 0) return { seatInvoice: false };
-  return { seatInvoice: true, purpose: { subscriptionId, seats } };
+  const periodEnd = Number(metadata?.[SEAT_INVOICE_PERIOD_END_KEY]);
+  if (!subscriptionId || !isPositiveInteger(seats) || !isPositiveInteger(periodEnd)) {
+    return { seatInvoice: false };
+  }
+  return { seatInvoice: true, purpose: { subscriptionId, seats, periodEnd } };
 }
 
-/** Whether an open seat invoice created at `created` (epoch seconds) is past its lifetime. */
-export function isStaleSeatInvoice({ created, now }: { created: number; now: number }): boolean {
-  return now - created >= SEAT_INVOICE_LIFETIME_SECONDS;
+function isPositiveInteger(value: number): boolean {
+  return Number.isInteger(value) && value > 0;
+}
+
+/**
+ * Whether an open seat invoice (epoch seconds) is past its lifetime: 23 hours or the end of the
+ * period it prices, whichever comes first, so a seat is never paid into a period it did not price.
+ */
+export function isStaleSeatInvoice({
+  created,
+  periodEnd,
+  now,
+}: {
+  created: number;
+  periodEnd: number;
+  now: number;
+}): boolean {
+  return now >= Math.min(created + SEAT_INVOICE_LIFETIME_SECONDS, periodEnd);
+}
+
+/** Past its lifetime, or pricing a period other than the one the line bills now. */
+export function isLapsedSeatInvoice({
+  invoice,
+  priced,
+  currentPeriodEnd,
+  now,
+}: {
+  invoice: { created: number };
+  priced: { periodEnd: number };
+  currentPeriodEnd: number | null | undefined;
+  now: number;
+}): boolean {
+  if (priced.periodEnd !== currentPeriodEnd) return true;
+  return isStaleSeatInvoice({ created: invoice.created, periodEnd: priced.periodEnd, now });
 }

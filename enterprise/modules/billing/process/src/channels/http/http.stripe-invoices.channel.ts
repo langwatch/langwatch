@@ -109,20 +109,11 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
       .map(detailOf);
   }
 
-  async findOpenSeatInvoicesBefore({
-    createdBefore,
-  }: {
-    createdBefore: number;
-  }): Promise<BillingInvoiceDetail[]> {
+  async findAllOpenSeatInvoices(): Promise<BillingInvoiceDetail[]> {
     const open = await this.stripe.invoices
-      .list({ status: "open", created: { lte: createdBefore }, limit: 100 })
+      .list({ status: "open", limit: 100 })
       .autoPagingToArray({ limit: OPEN_SEAT_INVOICE_SCAN_LIMIT });
-    return open
-      .filter(
-        (invoice) =>
-          invoice.created <= createdBefore && readSeatInvoice(invoice.metadata).seatInvoice,
-      )
-      .map(detailOf);
+    return open.filter((invoice) => readSeatInvoice(invoice.metadata).seatInvoice).map(detailOf);
   }
 }
 

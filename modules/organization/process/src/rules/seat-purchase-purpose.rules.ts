@@ -25,7 +25,7 @@ export type SeatRoleChangePurpose = Readonly<{
   changeId: string;
   userId: string;
   role: OrganizationUserRole;
-  roleVersion?: number;
+  roleVersion: number;
   requestedBy: SeatPurposeActor;
 }>;
 
@@ -58,7 +58,7 @@ const roleChangeSchema = z.object({
   change: z.string().min(1),
   member: z.string().min(1),
   role: roleSchema,
-  version: epochSchema.optional(),
+  version: epochSchema,
 });
 
 function actorFields(actor: SeatPurposeActor): Record<string, string> {
@@ -100,7 +100,7 @@ export function seatRoleChangePurpose(purpose: SeatRoleChangePurpose): SeatPurch
     change: purpose.changeId,
     member: purpose.userId,
     role: purpose.role,
-    ...(purpose.roleVersion === undefined ? {} : { version: String(purpose.roleVersion) }),
+    version: String(purpose.roleVersion),
     ...actorFields(purpose.requestedBy),
   };
 }
@@ -117,7 +117,7 @@ export function readSeatRoleChangePurpose(
       changeId: change,
       userId: member,
       role,
-      ...(version === undefined ? {} : { roleVersion: version }),
+      roleVersion: version,
       requestedBy: actorOf(parsed.data),
     },
   };

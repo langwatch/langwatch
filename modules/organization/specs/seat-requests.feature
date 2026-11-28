@@ -459,7 +459,7 @@ Feature: Seat requests when an organization is over its seat limit
       Given "lena@acme.example" is a Lite Member
       When she asks for access with a reason of her own wording
       Then the request refuses with validation_error and no seat request is opened
-      And a request stored with free text before the reasons were fixed still lists, in the fixed words
+      And a stored request lists its reason in the fixed words, and a value no reason names as the generic one
 
     @unit
     Scenario: Administrators and Billing members get an in-app push when a member asks
@@ -699,9 +699,17 @@ Feature: Seat requests when an organization is over its seat limit
       And the administrator closed the tab
       When billing announces that the seat checkout was paid
       Then "lena@acme.example" is a full member and the seat request is approved in the approver's name
-      And the approver's rights are not asked again, because the seat is already paid for
+      And it approves only while the approver may still answer seat requests
       And the administrator's return after it, or at the same time, answers approved and buys nothing
       And a paid fact after the administrator's return changes nothing
+
+    @unit
+    Scenario: A paid seat approval waits for an administrator who may still answer requests
+      Given an approval is waiting on its seat invoice
+      And the administrator who approved it can no longer answer seat requests
+      When billing announces that the seat invoice was paid
+      Then nothing is approved, the request stays open and the paid seat stays bought
+      And the next administrator's approval takes that seat and charges nothing
 
     @unit
     Scenario: An approval paid after every record expired still approves the request

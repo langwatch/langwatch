@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ADA,
   application,
+  BILL,
   ORGANIZATION_ID,
   STRIPE_SEAT_PLAN,
 } from "./support/seat-requests-application.ts";
@@ -271,6 +272,39 @@ describe("given an approval waiting on its seat invoice past every record's week
       await app.approvePaidSeatRequest({ ...scope, payment: PAID_INVOICE, seats: 3 });
 
       expect(await openRequests()).toHaveLength(1);
+    });
+  });
+});
+describe("given an approval waiting on its seat invoice whose approver lost the right", () => {
+  describe("when the seat invoice is paid", () => {
+    /** @scenario "A paid seat approval waits for an administrator who may still answer requests" */
+    it("keeps the paid seat, leaves the request open, and the next approval buys nothing", async () => {
+      const context = await approvalWaiting();
+      const {
+        app,
+        lena,
+        membershipOf,
+        openRequests,
+        seatBilling,
+        revokedApprovers,
+        seatRequestId,
+      } = context;
+      revokedApprovers.add(ADA.id);
+      seatBilling.purchase = "added";
+
+      await app.approvePaidSeatRequest({ ...scope, payment: PAID_INVOICE });
+
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.EXTERNAL);
+      expect(await openRequests()).toHaveLength(1);
+      expect(seatBilling.purchases).toBe(1);
+
+      // Billing raised the seat line before its paid fact: the seat is there for the next one.
+      context.state.plan = { ...context.state.plan, maxMembers: context.state.plan.maxMembers + 1 };
+      const next = await app.approveSeatRequestWithSeat({ ...scope, seatRequestId }, BILL);
+
+      expect(next).toMatchObject({ status: "approved", seatAdded: false });
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
+      expect(seatBilling.purchases).toBe(1);
     });
   });
 });

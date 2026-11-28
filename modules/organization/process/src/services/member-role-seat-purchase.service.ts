@@ -448,9 +448,8 @@ export class MemberRoleSeatPurchaseService {
             userId,
             role,
             planUser: by,
-            ...(record.roleVersion === undefined
-              ? {}
-              : { expectedRoleVersion: record.roleVersion, roleChangeId: id }),
+            expectedRoleVersion: record.roleVersion,
+            roleChangeId: id,
           },
           by,
         ),

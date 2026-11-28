@@ -5,14 +5,15 @@
  * @see ../../../../../../../specs/licensing/role-change-seat.feature
  */
 import { type StripePriceMap, SubscriptionStatus } from "@langwatch/enterprise-billing-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MemoryStripeCustomersChannel } from "../../channels/memory/memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
-import type { SeatEventSubscriptionRepository } from "../../repositories/seat-event-subscription.repository.ts";
+import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
+import { MemorySeatEventSubscriptionRepository } from "../../repositories/memory/memory.seat-event-subscription.repository.ts";
+import type { BillingSubscriptionRecord } from "../../repositories/subscription.repository.ts";
 import type { BillingSubscription } from "../../rules/billing-stripe-shapes.rules.ts";
 import { SEAT_INVOICE_LIFETIME_SECONDS } from "../../rules/seat-invoice.rules.ts";
 import { SeatEventSubscriptionService } from "../seat-event-subscription.service.ts";
@@ -35,14 +36,6 @@ const prices = {
 /** 14 Dec 2099, when the next period starts. */
 const PERIOD_END_SECONDS = Math.floor(Date.UTC(2099, 11, 14) / 1000);
 const nowSeconds = () => Math.floor(nowInstant().epochMilliseconds / 1000);
-const NO_KEPT = { seatsKept: null, seatsKeptUntil: null };
-const linkedActive = {
-  id: "sub_db_1",
-  stripeSubscriptionId: "sub_stripe_1",
-  status: SubscriptionStatus.ACTIVE,
-  maxMembers: 2,
-  ...NO_KEPT,
-};
 const START = { baseUrl: "https://app.example", successPath: "/back", customerEmail: null };
 
 const seatSubscription = (quantity: number, id = "sub_stripe_1"): BillingSubscription => ({
@@ -64,58 +57,33 @@ const seatSubscription = (quantity: number, id = "sub_stripe_1"): BillingSubscri
   ],
 });
 
-/** Only what a purchase and its settlement read and write; any other call throws by name. */
-const repository = () => {
-  const configured = {
-    findSeatCandidates: vi.fn<SeatEventSubscriptionRepository["findSeatCandidates"]>(async () => [
-      linkedActive,
-    ]),
-    findActivePlans: vi.fn<SeatEventSubscriptionRepository["findActivePlans"]>(async () => []),
-    supersedeStrayRows: vi.fn<SeatEventSubscriptionRepository["supersedeStrayRows"]>(
-      async () => undefined,
-    ),
-    cancelPendingSeatCheckouts: vi.fn<
-      SeatEventSubscriptionRepository["cancelPendingSeatCheckouts"]
-    >(async () => []),
-    createPendingSeatCheckout: vi.fn<SeatEventSubscriptionRepository["createPendingSeatCheckout"]>(
-      async () => ({ id: "sub_new_1" }),
-    ),
-    reactivateWithSeats: vi.fn<SeatEventSubscriptionRepository["reactivateWithSeats"]>(
-      async () => undefined,
-    ),
-    isSeatRepairPending: vi.fn<SeatEventSubscriptionRepository["isSeatRepairPending"]>(
-      async () => false,
-    ),
-    claimSeatLine: vi.fn<SeatEventSubscriptionRepository["claimSeatLine"]>(async () => ({
-      claimed: true,
-      token: "lease_1",
-    })),
-    renewSeatLine: vi.fn<SeatEventSubscriptionRepository["renewSeatLine"]>(async () => true),
-    beginSeatLineWrite: vi.fn<SeatEventSubscriptionRepository["beginSeatLineWrite"]>(async () => ({
-      held: true,
-      opened: null,
-    })),
-    finishSeatLineWrite: vi.fn<SeatEventSubscriptionRepository["finishSeatLineWrite"]>(
-      async () => true,
-    ),
-    findSeatLineTarget: vi.fn<SeatEventSubscriptionRepository["findSeatLineTarget"]>(async () => ({
-      quantity: null,
-      at: null,
-    })),
-    releaseSeatLine: vi.fn<SeatEventSubscriptionRepository["releaseSeatLine"]>(
-      async () => undefined,
-    ),
-  };
-  return Object.assign(
-    createApiFixture<SeatEventSubscriptionRepository>(configured, "subscriptions"),
-    configured,
-  );
-};
+/** One Subscription row of ACME's; by default the linked active plan of two seats. */
+const subscriptionRow = (
+  fields: Partial<BillingSubscriptionRecord> = {},
+): BillingSubscriptionRecord => ({
+  id: "sub_db_1",
+  organizationId: ORG,
+  status: SubscriptionStatus.ACTIVE,
+  plan: "GROWTH_SEAT_USD_MONTHLY",
+  stripeSubscriptionId: "sub_stripe_1",
+  createdAt: nowInstant().subtract({ hours: 24 * 40 }),
+  startDate: null,
+  endDate: null,
+  maxMembers: 2,
+  maxMembersLite: null,
+  maxMembersDeveloper: null,
+  maxMessagesPerMonth: null,
+  lastPaymentFailedDate: null,
+  seatsKept: null,
+  seatsKeptUntil: null,
+  ...fields,
+});
 
 describe("SeatPurchaseService", () => {
   let stripeSubscriptions: MemoryStripeSubscriptionsChannel;
   let stripeInvoices: MemoryStripeInvoicesChannel;
-  let subscriptions: ReturnType<typeof repository>;
+  let store: MemoryBillingStore;
+  let subscriptions: MemorySeatEventSubscriptionRepository;
   let duplicates: { reportDuplicateActive: Mock };
   let openCheckout: Mock<SeatCheckoutOpener>;
   let pricingModel: string | null;
@@ -130,7 +98,19 @@ describe("SeatPurchaseService", () => {
     stripeInvoices = MemoryStripeInvoicesChannel.create();
     const customers = MemoryStripeCustomersChannel.create();
     customers.seed({ id: "cus_acme", currency: "usd" });
-    subscriptions = repository();
+    store = MemoryBillingStore.create();
+    store.organizations.set(ORG, {
+      id: ORG,
+      name: "ACME",
+      stripeCustomerId: "cus_acme",
+      pricingModel: "SEAT_EVENT",
+      currency: "USD",
+      selfHostedCustomer: false,
+      teamIds: [],
+      signupData: {},
+    });
+    store.subscriptions.push(subscriptionRow());
+    subscriptions = MemorySeatEventSubscriptionRepository.create(store);
     duplicates = { reportDuplicateActive: vi.fn().mockResolvedValue(undefined) };
     openCheckout = vi.fn<SeatCheckoutOpener>().mockResolvedValue({
       url: "https://checkout.example/seat",
@@ -158,13 +138,19 @@ describe("SeatPurchaseService", () => {
     });
   });
 
+  /** Replaces ACME's Subscription rows with `rows`. */
+  const seedRows = (...rows: BillingSubscriptionRecord[]) =>
+    store.subscriptions.splice(0, store.subscriptions.length, ...rows);
+  const storedRow = (id = "sub_db_1") => store.subscriptions.find((row) => row.id === id);
+
   /** ACME's invoice at Stripe in `status`: a seat invoice for 3 seats, or a held change's. */
   const seedInvoice = (
     status: "open" | "paid" | "void",
     {
       seatInvoice = true,
       created = nowSeconds(),
-    }: { seatInvoice?: boolean; created?: number } = {},
+      periodEnd = PERIOD_END_SECONDS,
+    }: { seatInvoice?: boolean; created?: number; periodEnd?: number } = {},
   ) =>
     stripeInvoices.seed({
       invoice: {
@@ -178,7 +164,7 @@ describe("SeatPurchaseService", () => {
         pdfUrl: null,
         hostedUrl: "https://invoice.example/in_seat",
       },
-      seatPurchase: seatInvoice ? { subscriptionId: "sub_stripe_1", seats: 3 } : null,
+      seatPurchase: seatInvoice ? { subscriptionId: "sub_stripe_1", seats: 3, periodEnd } : null,
     });
 
   describe("offer()", () => {
@@ -206,9 +192,7 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "A plan with no Stripe subscription buys the seat through checkout" */
     it("offers a checkout for an operator-added plan", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, stripeSubscriptionId: null },
-      ]);
+      seedRows(subscriptionRow({ stripeSubscriptionId: null }));
 
       expect(await service.offer({ organizationId: ORG })).toEqual({
         kind: "checkout",
@@ -218,10 +202,10 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "Stuck billing refuses the seat by name" */
     it("is blocked while two subscriptions are live in Stripe", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, id: "sub_db_a", stripeSubscriptionId: "sub_stripe_a" },
-        { ...linkedActive, id: "sub_db_b", stripeSubscriptionId: "sub_stripe_b" },
-      ]);
+      seedRows(
+        subscriptionRow({ id: "sub_db_a", stripeSubscriptionId: "sub_stripe_a" }),
+        subscriptionRow({ id: "sub_db_b", stripeSubscriptionId: "sub_stripe_b" }),
+      );
       stripeSubscriptions.seed({ subscription: seatSubscription(2, "sub_stripe_a") });
       stripeSubscriptions.seed({ subscription: seatSubscription(2, "sub_stripe_b") });
 
@@ -230,9 +214,7 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "A plan on custom terms points to support for the seat" */
     it("points to support on a hand-made plan with no Stripe link", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, plan: "ENTERPRISE", stripeSubscriptionId: null },
-      ]);
+      seedRows(subscriptionRow({ plan: "ENTERPRISE", stripeSubscriptionId: null }));
 
       expect(await service.offer({ organizationId: ORG })).toEqual({ kind: "support" });
       expect(stripeSubscriptions.updates).toEqual([]);
@@ -248,7 +230,7 @@ describe("SeatPurchaseService", () => {
       expect(stripeInvoices.seatCharges).toEqual([
         {
           customerId: "cus_acme",
-          purpose: { subscriptionId: "sub_stripe_1", seats: 3 },
+          purpose: { subscriptionId: "sub_stripe_1", seats: 3, periodEnd: PERIOD_END_SECONDS },
           amountCents: 519,
         },
       ]);
@@ -258,9 +240,7 @@ describe("SeatPurchaseService", () => {
           change: { items: [{ id: "si_seat", quantity: 3 }], prorationBehavior: "none" },
         },
       ]);
-      expect(subscriptions.reactivateWithSeats).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "sub_db_1", maxMembers: 3 }),
-      );
+      expect(storedRow()).toMatchObject({ status: SubscriptionStatus.ACTIVE, maxMembers: 3 });
     });
 
     /** @scenario "A paid seat payment hands back the purpose its purchase kept on it" */
@@ -271,7 +251,12 @@ describe("SeatPurchaseService", () => {
 
       expect(stripeInvoices.seatCharges).toEqual([
         expect.objectContaining({
-          purpose: { subscriptionId: "sub_stripe_1", seats: 3, for: purpose },
+          purpose: {
+            subscriptionId: "sub_stripe_1",
+            seats: 3,
+            periodEnd: PERIOD_END_SECONDS,
+            for: purpose,
+          },
         }),
       ]);
     });
@@ -291,7 +276,7 @@ describe("SeatPurchaseService", () => {
         url: "https://invoice.example/in_seat_1",
       });
       expect(stripeSubscriptions.updates).toEqual([]);
-      expect(subscriptions.reactivateWithSeats).not.toHaveBeenCalled();
+      expect(storedRow()?.maxMembers).toBe(2);
     });
 
     /** @scenario "A charge needing the customer opens the seat invoice and changes nothing yet" */
@@ -310,18 +295,21 @@ describe("SeatPurchaseService", () => {
 
       const result = await service.addFullSeat({ organizationId: ORG, ...START });
 
-      expect(result).toMatchObject({
+      // Paid already, so there is no page to pay on: the seat only has to land.
+      expect(result).toEqual({
         status: "payment_required",
         payment: { kind: "invoice", invoiceId: "in_seat_1", seats: 3 },
+        url: null,
       });
     });
 
     /** @scenario "Two seat purchases at once buy two seats" */
     it("reads the seat line again once it holds the lease", async () => {
       // Another purchase lands its seat while this one waits for the lease.
-      subscriptions.claimSeatLine.mockImplementationOnce(async () => {
+      const claim = subscriptions.claimSeatLine.bind(subscriptions);
+      vi.spyOn(subscriptions, "claimSeatLine").mockImplementationOnce(async (input) => {
         stripeSubscriptions.seed({ subscription: seatSubscription(3) });
-        return { claimed: true, token: "lease_1" };
+        return claim(input);
       });
 
       await service.addFullSeat({ organizationId: ORG, ...START });
@@ -332,9 +320,7 @@ describe("SeatPurchaseService", () => {
           change: expect.objectContaining({ items: [{ id: "si_seat", quantity: 4 }] }),
         },
       ]);
-      expect(subscriptions.reactivateWithSeats).toHaveBeenCalledWith(
-        expect.objectContaining({ maxMembers: 4 }),
-      );
+      expect(storedRow()?.maxMembers).toBe(4);
     });
 
     /** @scenario "A purchase while a seat payment waits reopens that payment" */
@@ -360,6 +346,20 @@ describe("SeatPurchaseService", () => {
 
       expect(stripeInvoices.voided).toEqual(["in_seat"]);
       expect(stripeInvoices.seatCharges).toHaveLength(1);
+    });
+
+    /** @scenario "A seat invoice never outlives the billing period it prices" */
+    it("voids an open seat invoice from an earlier period and bills a fresh one", async () => {
+      seedInvoice("open", { periodEnd: PERIOD_END_SECONDS - 30 * 24 * 60 * 60 });
+
+      await service.addFullSeat({ organizationId: ORG, ...START });
+
+      expect(stripeInvoices.voided).toEqual(["in_seat"]);
+      expect(stripeInvoices.seatCharges).toEqual([
+        expect.objectContaining({
+          purpose: expect.objectContaining({ periodEnd: PERIOD_END_SECONDS }),
+        }),
+      ]);
     });
 
     /** @scenario "A purchase while a seat payment waits reopens that payment" */
@@ -392,14 +392,12 @@ describe("SeatPurchaseService", () => {
       });
       expect(stripeInvoices.voided).toEqual(["in_seat_1"]);
       expect(stripeSubscriptions.updates).toEqual([]);
-      expect(subscriptions.reactivateWithSeats).not.toHaveBeenCalled();
+      expect(storedRow()?.maxMembers).toBe(2);
     });
 
     /** @scenario "A plan with no Stripe subscription buys the seat through checkout" */
     it("opens a seat checkout for one more seat that returns where the change asked", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, stripeSubscriptionId: null },
-      ]);
+      seedRows(subscriptionRow({ stripeSubscriptionId: null }));
 
       const result = await service.addFullSeat({ organizationId: ORG, ...START });
 
@@ -420,10 +418,10 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "Stuck billing refuses the seat by name" */
     it("refuses with subscription_ambiguous, charges nothing and alerts ops", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, id: "sub_db_a", stripeSubscriptionId: "sub_stripe_a" },
-        { ...linkedActive, id: "sub_db_b", stripeSubscriptionId: "sub_stripe_b" },
-      ]);
+      seedRows(
+        subscriptionRow({ id: "sub_db_a", stripeSubscriptionId: "sub_stripe_a" }),
+        subscriptionRow({ id: "sub_db_b", stripeSubscriptionId: "sub_stripe_b" }),
+      );
       stripeSubscriptions.seed({ subscription: seatSubscription(2, "sub_stripe_a") });
       stripeSubscriptions.seed({ subscription: seatSubscription(2, "sub_stripe_b") });
 
@@ -465,7 +463,7 @@ describe("SeatPurchaseService", () => {
       expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
         status: "failed",
       });
-      expect(subscriptions.reactivateWithSeats).not.toHaveBeenCalled();
+      expect(storedRow()?.maxMembers).toBe(2);
     });
 
     /** @scenario "The paid invoice applies the change, then the return changes nothing" */
@@ -476,9 +474,7 @@ describe("SeatPurchaseService", () => {
       expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
         status: "paid",
       });
-      expect(subscriptions.reactivateWithSeats).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "sub_db_1", maxMembers: 3 }),
-      );
+      expect(storedRow()).toMatchObject({ status: SubscriptionStatus.ACTIVE, maxMembers: 3 });
     });
 
     /** @scenario "A seat invoice left unpaid for a day is voided" */
@@ -489,6 +485,31 @@ describe("SeatPurchaseService", () => {
         status: "failed",
       });
       expect(stripeInvoices.voided).toEqual(["in_seat"]);
+    });
+
+    /** @scenario "A seat invoice never outlives the billing period it prices" */
+    it("voids an open seat invoice once its period ended, before its day is up", async () => {
+      seedInvoice("open", { created: nowSeconds() - 60, periodEnd: nowSeconds() - 1 });
+
+      expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
+        status: "failed",
+      });
+      expect(stripeInvoices.voided).toEqual(["in_seat"]);
+    });
+
+    /** @scenario "A seat invoice never outlives the billing period it prices" */
+    it("bills the seat for the new period when it was paid just before a renewal", async () => {
+      seedInvoice("paid", { periodEnd: PERIOD_END_SECONDS - 30 * 24 * 60 * 60 });
+
+      expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
+        status: "paid",
+      });
+      expect(stripeSubscriptions.updates).toEqual([
+        {
+          subscriptionId: "sub_stripe_1",
+          change: expect.objectContaining({ prorationBehavior: "always_invoice" }),
+        },
+      ]);
     });
 
     it("voids an open held-change invoice whose change Stripe dropped, and fails it", async () => {
@@ -513,9 +534,7 @@ describe("SeatPurchaseService", () => {
           change: { items: [{ id: "si_seat", quantity: 3 }], prorationBehavior: "none" },
         },
       ]);
-      expect(subscriptions.reactivateWithSeats).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "sub_db_1", maxMembers: 3 }),
-      );
+      expect(storedRow()).toMatchObject({ status: SubscriptionStatus.ACTIVE, maxMembers: 3 });
     });
 
     /** @scenario "The paid callback, the return and the paid fact raise the seat line once" */
@@ -560,7 +579,7 @@ describe("SeatPurchaseService", () => {
         status: "failed",
       });
       expect(stripeSubscriptions.updates).toEqual([]);
-      expect(subscriptions.reactivateWithSeats).not.toHaveBeenCalled();
+      expect(storedRow()?.maxMembers).toBe(2);
     });
 
     /** @scenario "A seat change Stripe held before seat invoices settles once Stripe applies it" */
@@ -596,7 +615,11 @@ describe("SeatPurchaseService", () => {
           pdfUrl: null,
           hostedUrl: null,
         },
-        seatPurchase: { subscriptionId: "sub_stripe_other", seats: 3 },
+        seatPurchase: {
+          subscriptionId: "sub_stripe_other",
+          seats: 3,
+          periodEnd: PERIOD_END_SECONDS,
+        },
       });
 
       expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
@@ -630,16 +653,16 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "An adopted seat checkout waits for its own paid fact" */
     it("keeps an adopted seat checkout open: only its paid fact proves it", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, maxMembers: 3 },
-        {
+      seedRows(
+        subscriptionRow({ maxMembers: 3 }),
+        subscriptionRow({
           id: "sub_db_checkout",
           stripeSubscriptionId: null,
           status: SubscriptionStatus.CANCELLED,
           maxMembers: 3,
-          ...NO_KEPT,
-        },
-      ]);
+          createdAt: nowInstant().subtract({ hours: 24 * 41 }),
+        }),
+      );
 
       expect(
         await service.settle({
@@ -651,9 +674,7 @@ describe("SeatPurchaseService", () => {
 
     /** @scenario "A plan with no Stripe subscription buys the seat through checkout" */
     it("counts a seat checkout row that turned active as paid", async () => {
-      subscriptions.findSeatCandidates.mockResolvedValue([
-        { ...linkedActive, id: "sub_db_checkout", maxMembers: 3 },
-      ]);
+      seedRows(subscriptionRow({ id: "sub_db_checkout", maxMembers: 3 }));
 
       expect(
         await service.settle({

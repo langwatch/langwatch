@@ -11,14 +11,15 @@ export type PendingSeatRoleChangeRecord = Readonly<{
   role: OrganizationUserRole;
   requestedBy: Readonly<{ id: string; name: string | null; email: string | null }>;
   payment: SeatPayment;
-  url: string;
+  /** The payment page; null for a change restored from its paid payment, which kept no page. */
+  url: string | null;
   status: SeatRoleChangeStatus;
   /** Why the role was not written (`seat_only`, `superseded`); null otherwise. */
   reason: string | null;
   /** Epoch milliseconds. */
   createdAt: number;
   /** The member's role version when the change was asked; a later role write moves it. */
-  roleVersion?: number;
+  roleVersion: number;
 }>;
 
 /** One change, always read inside its organization. */

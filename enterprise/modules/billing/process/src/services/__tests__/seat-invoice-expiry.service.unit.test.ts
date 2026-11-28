@@ -40,7 +40,8 @@ function expiryOver(invoices: MemoryStripeInvoicesChannel) {
   return SeatInvoiceExpiryService.create({ stripeInvoices: invoices, now: () => NOW });
 }
 
-const SEATS = { subscriptionId: "sub_stripe_1", seats: 3 };
+const PERIOD_END = NOW + 10 * 24 * 60 * 60;
+const SEATS = { subscriptionId: "sub_stripe_1", seats: 3, periodEnd: PERIOD_END };
 const LAPSED = NOW - SEAT_INVOICE_LIFETIME_SECONDS;
 
 describe("SeatInvoiceExpiryService", () => {
@@ -54,7 +55,7 @@ describe("SeatInvoiceExpiryService", () => {
       });
       invoices.seed({
         invoice: invoiceOf({ id: "in_lapsed_other", created: LAPSED - 60, customerId: "cus_b" }),
-        seatPurchase: { subscriptionId: "sub_b", seats: 5 },
+        seatPurchase: { subscriptionId: "sub_b", seats: 5, periodEnd: PERIOD_END },
       });
       invoices.seed({
         invoice: invoiceOf({ id: "in_fresh", created: LAPSED + 1 }),
@@ -68,6 +69,24 @@ describe("SeatInvoiceExpiryService", () => {
 
       expect(await expiryOver(invoices).voidLapsed()).toEqual({ voided: 2, failed: 0 });
       expect(invoices.voided.toSorted()).toEqual(["in_lapsed", "in_lapsed_other"]);
+    });
+  });
+
+  describe("when a seat invoice's billing period ended before its day was up", () => {
+    /** @scenario "A seat invoice never outlives the billing period it prices" */
+    it("voids it at the period end, and keeps one whose period still runs", async () => {
+      const invoices = MemoryStripeInvoicesChannel.create();
+      invoices.seed({
+        invoice: invoiceOf({ id: "in_period_over", created: NOW - 60 }),
+        seatPurchase: { ...SEATS, periodEnd: NOW },
+      });
+      invoices.seed({
+        invoice: invoiceOf({ id: "in_period_runs", created: NOW - 60 }),
+        seatPurchase: SEATS,
+      });
+
+      expect(await expiryOver(invoices).voidLapsed()).toEqual({ voided: 1, failed: 0 });
+      expect(invoices.voided).toEqual(["in_period_over"]);
     });
   });
 

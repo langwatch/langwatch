@@ -18,8 +18,14 @@ export type WaitingSeatApproval = {
   organizationId: string;
   request: SeatRequest;
   paymentRef: string;
-  url: string;
+  /** Null when the seat is already paid and only has to land. */
+  url: string | null;
 };
+
+/** Opens the Stripe page in a new tab; a seat already paid has none to open. */
+function openPaymentPage(url: string | null): void {
+  if (url) window.open(url, "_blank", "noopener");
+}
 
 type CompleteApproval = (input: {
   organizationId: string;
@@ -262,7 +268,7 @@ export function useSeatRequests({
       return;
     }
     setWaiting({ organizationId, request, paymentRef: answer.paymentRef, url: answer.url });
-    window.open(answer.url, "_blank", "noopener");
+    openPaymentPage(answer.url);
   };
 
   const approve = (request: SeatRequest) =>
