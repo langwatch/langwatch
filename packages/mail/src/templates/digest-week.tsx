@@ -77,7 +77,7 @@ const codingRow = z.object({
   tokens: count,
   commits: count.optional().describe("Absent when the agent reports none"),
   pullRequests: count.optional(),
-  topRepository: z.object({ name: z.string().min(1), sessions: positive }).optional(),
+  topRepository: z.object({ name: z.string().min(1) }).optional(),
   totalsAtLeast: z
     .boolean()
     .describe("The week held more metric series than it keeps, so each total is a floor"),
@@ -125,7 +125,7 @@ export const digestWeekProps = z.object({
     .array(z.object({ evaluator: digestEvaluatorSchema, passRatePercent: percent }))
     .describe("Evals that ran enough and held their rate"),
   organizationTraces: z
-    .object({ traces: count, projects: z.number().int().min(2) })
+    .object({ traces: count })
     .optional()
     .describe("Every visible project's traces, when more than one had any"),
   everythingUrl: link,
@@ -341,7 +341,7 @@ const moderate: DigestWeekProps = {
   ],
   folded: [],
   steadyEvals: [{ evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 96 }],
-  organizationTraces: { traces: 4_330, projects: 2 },
+  organizationTraces: { traces: 4_330 },
 };
 
 const floodedPlan = {
@@ -388,7 +388,7 @@ const floodedCoding = {
   tokens: 41_200_000,
   commits: 23,
   pullRequests: 7,
-  topRepository: { name: "quillmark/checkout-service", sessions: 38 },
+  topRepository: { name: "quillmark/checkout-service" },
   totalsAtLeast: false,
   url: app(),
 } as const;
@@ -410,7 +410,7 @@ const floodedAlso: Pick<DigestWeekProps, "steadyEvals" | "organizationTraces"> =
     { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 96 },
     { evaluator: { kind: "catalogue", name: "pii detection" }, passRatePercent: 99 },
   ],
-  organizationTraces: { traces: 659_750, projects: 5 },
+  organizationTraces: { traces: 659_750 },
 };
 
 /** The fixtures the digest's parity test rebuilds from organisation weeks through its own rules. */
@@ -482,7 +482,7 @@ export const digestWeekTemplate = defineTemplate({
       rows: [
         {
           ...floodedCoding,
-          topRepository: { name: "northwind/storefront", sessions: 38 },
+          topRepository: { name: "northwind/storefront" },
           totalsAtLeast: true,
         },
       ],

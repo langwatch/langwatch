@@ -23,11 +23,13 @@ differ between the halves, and clicks that can be counted per version.
   traces against last week, errors, cost, tokens, p50 and p95 latency, top three models and the
   pass rates of up to three evaluators (custom ones together). The old 1,000-trace floor is gone.
   Its footer is the feed's role-neutral reason. No text asks the reader to sample traces.
-- **Version B is `digest-week`**, the feed of ADR-003, unchanged.
+- **Version B is `digest-week`**, the feed of ADR-003 with this change's copy: the plan row offers
+  only Upgrade, second lines are shorter, and the New chip is solid.
 - **One eligibility.** A person is sent anything only when the feed would be sent. Then a
   `simple-stats` person with a traced visible project gets A; everyone else gets B.
   `DigestSend.templateId` records the version that went out.
-- **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm.
+- **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm, and
+  tag their links `utm_campaign=weekly-digest-test`, so a staff click counts for neither version.
 - **Clicks via UTM tags.** Every link into the app in both versions carries
   `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=<templateId>`
   (`withDigestTags`, `rules/digest-email.rules.ts`), keeping any query and #fragment. The

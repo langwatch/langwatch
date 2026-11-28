@@ -56,6 +56,7 @@ import { z } from "zod";
 import { DigestMailChannel, type RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import { MemoryDigestMailChannel } from "../../channels/memory/memory.digest-mail.channel.ts";
 import { MemoryDigestAudienceRepository } from "../../repositories/memory/memory.digest-audience.repository.ts";
+import { MemoryDigestSendRepository } from "../../repositories/memory/memory.digest-send.repository.ts";
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
@@ -234,9 +235,14 @@ export function installDigest(
   world = digestWorld(),
   { secret = DIGEST_SECRET }: { secret?: string } = {},
 ) {
-  // The concrete twin, so a test can read which send an opt-out came from.
+  // The concrete twins, so a test can read which send an opt-out came from, and what was sent.
   const audience = MemoryDigestAudienceRepository.create();
-  const repositories = { ...MemoryDigestRepositories.create(), audience };
+  const sendRecords = MemoryDigestSendRepository.create();
+  const repositories = {
+    ...MemoryDigestRepositories.create(),
+    audience,
+    sends: sendRecords,
+  };
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),

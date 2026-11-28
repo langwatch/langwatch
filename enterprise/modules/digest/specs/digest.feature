@@ -498,6 +498,13 @@ Feature: Weekly digest emails
     And the send records "digest-week"
 
   @integration
+  Scenario: A simple-stats person whose feed would not be sent gets no email
+    Given the send is armed and a simple-stats member whose busiest project had traces
+    And the member has opted out of the digest
+    When their week is sent
+    Then no email goes out and no send is recorded
+
+  @integration
   Scenario: A feed person is sent the feed
     Given the send is armed and a member in the feed half whose busiest project had traces
     When their week is sent
@@ -517,11 +524,18 @@ Feature: Weekly digest emails
     When staff send themselves a test of that member's email
     Then the test is the feed email
 
+  @unit @integration
+  Scenario: A staff test send's links carry the test campaign
+    Given a member whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then every link into LangWatch carries utm_campaign=weekly-digest-test
+    And it still carries utm_content naming the template, so staff clicks count for no version
+
   @unit
   Scenario: The simple stats email shows one project's week and never asks to sample
     Given a busy project's week
     When the simple stats email is rendered
-    Then it shows the project's traces, errors, cost, tokens, latency, top models and eval pass rates
+    Then it shows the project's traces, errors, cost, tokens, latency, top models and pass rates
     And no word in it asks the reader to sample or to choose which traces to keep
     And its footer says "You get this because you're in" the organization
 

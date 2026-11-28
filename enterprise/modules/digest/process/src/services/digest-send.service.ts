@@ -33,6 +33,7 @@ import { type DigestArm, digestArm } from "../rules/digest-arm.rules.ts";
 import {
   buildDigestTracesWeekProps,
   buildDigestWeekProps,
+  type DigestCampaign,
   digestMessageId,
   type DigestProjectName,
   digestSendKey,
@@ -227,6 +228,7 @@ export class DigestSendService {
       recipient: { userId, sendId: digestSendKey(sendKey) },
       template: "auto",
       arm: digestArm({ userId }),
+      campaign: "weekly-digest",
     });
     if (!composed) return skip("no row has anything to show");
     // Rendered and checked before the claim: a refusal fails this attempt and leaves the week
@@ -296,8 +298,10 @@ export class DigestSendService {
       member,
       recipient: { userId: recipientId, sendId: `test:${isoWeek}` },
       template,
-      // A staff test shows the feed whatever the member's arm: the rows are what it reviews.
+      // A staff test shows the feed whatever the member's arm: the rows are what it reviews. Its
+      // own campaign keeps staff clicks out of both versions' counts (ADR-004).
       arm: "feed",
+      campaign: "weekly-digest-test",
     });
     if (!composed) throw new DigestNothingToSendError(userId);
     await this.deps.mail.send(
@@ -417,12 +421,14 @@ export class DigestSendService {
     recipient,
     template,
     arm,
+    campaign,
   }: {
     memberWeek: MemberWeek;
     member: Member;
     recipient: Readonly<{ userId: string; sendId: string }>;
     template: DigestTestTemplate;
     arm: DigestArm;
+    campaign: DigestCampaign;
   }): Promise<Composed | null> {
     const baseUrl = this.#baseUrl();
     const organizationName =
@@ -435,13 +441,21 @@ export class DigestSendService {
       organizationName,
       projects,
       baseUrl,
+      campaign,
       preferencesUrl,
       now: this.deps.now(),
     });
     if (!feed) return null;
     const simpleStats =
       arm === "simple-stats"
-        ? buildDigestTracesWeekProps({ week, organizationName, projects, baseUrl, preferencesUrl })
+        ? buildDigestTracesWeekProps({
+            week,
+            organizationName,
+            projects,
+            baseUrl,
+            campaign,
+            preferencesUrl,
+          })
         : undefined;
     // The footer opens the person's email preferences; the signed link is only the one-click header.
     const oneClick = `${baseUrl}${DIGEST_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(

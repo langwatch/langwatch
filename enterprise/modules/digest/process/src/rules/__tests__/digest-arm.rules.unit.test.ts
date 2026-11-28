@@ -12,18 +12,16 @@ describe("digestArm()", () => {
   describe("given a person's id", () => {
     /** @scenario "A person always gets the same digest version, and people split about evenly" */
     it("picks simple stats for an even first hash byte, the feed for an odd one", () => {
-      // sha256("user-admin") starts 0x40; sha256("user-member") starts 0xa9.
-      expect(digestArm({ userId: "user-admin" })).toBe("simple-stats");
-      expect(digestArm({ userId: "user-member" })).toBe("feed");
+      // The digest fixture's STATS_MEMBER and ADMIN: their SHA-256 starts 0xc8 and 0x03.
+      expect(digestArm({ userId: "user-stats-reader" })).toBe("simple-stats");
+      expect(digestArm({ userId: "user-admin-1" })).toBe("feed");
     });
 
     /** @scenario "A person always gets the same digest version, and people split about evenly" */
-    it("gives the same version every time it is asked", () => {
-      const first = digestArm({ userId: "user-member" });
+    it("gives the same id the same version, however the id string was built", () => {
+      const built = ["user", "member"].join("-");
 
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        expect(digestArm({ userId: "user-member" })).toBe(first);
-      }
+      expect(digestArm({ userId: built })).toBe(digestArm({ userId: "user-member" }));
     });
   });
 

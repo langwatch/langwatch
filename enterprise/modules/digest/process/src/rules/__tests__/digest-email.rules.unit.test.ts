@@ -90,6 +90,7 @@ function propsFor({
     organizationName: "Acme",
     projects,
     baseUrl: BASE,
+    campaign: "weekly-digest",
     preferencesUrl: PREFERENCES,
     now: NOW,
   });
@@ -238,7 +239,7 @@ describe("buildDigestWeekProps()", () => {
         tokens: 1_200,
         commits: 4,
         pullRequests: 2,
-        topRepository: { name: "acme/api", sessions: 5 },
+        topRepository: { name: "acme/api" },
         totalsAtLeast: false,
         url: feedLink(),
       });
@@ -258,7 +259,7 @@ describe("buildDigestWeekProps()", () => {
       const repositories = { "acme/web": 1, "acme/api": 3, "acme/docs": 2 };
 
       expect(codingRowOf(propsFor({ week: codingWeek(userFold({ repositories })) }))).toMatchObject(
-        { topRepository: { name: "acme/api", sessions: 3 } },
+        { topRepository: { name: "acme/api" } },
       );
     });
 
@@ -336,7 +337,8 @@ describe("evaluatorOf()", () => {
 
 describe("withDigestTags()", () => {
   const tags = `${TAGS}&utm_content=digest-week`;
-  const tag = (url: string) => withDigestTags({ url, templateId: "digest-week" });
+  const tag = (url: string) =>
+    withDigestTags({ url, campaign: "weekly-digest", templateId: "digest-week" });
 
   /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
   it("adds the version's tags after any query the link had, and before its #fragment", () => {
@@ -344,6 +346,20 @@ describe("withDigestTags()", () => {
     expect(tag(`${BASE}/traces?view=table`)).toBe(`${BASE}/traces?view=table&${tags}`);
     expect(tag(`${BASE}/settings#usage`)).toBe(`${BASE}/settings?${tags}#usage`);
     expect(tag(`${BASE}/traces?view=table#top`)).toBe(`${BASE}/traces?view=table&${tags}#top`);
+  });
+
+  /** @scenario "A staff test send's links carry the test campaign" */
+  it("tags a staff test's link with the test campaign, keeping the version", () => {
+    const tagged = withDigestTags({
+      url: `${BASE}/support-bot/traces`,
+      campaign: "weekly-digest-test",
+      templateId: "digest-week",
+    });
+
+    expect(tagged).toBe(
+      `${BASE}/support-bot/traces?utm_source=langwatch&utm_medium=email` +
+        "&utm_campaign=weekly-digest-test&utm_content=digest-week",
+    );
   });
 });
 
@@ -354,6 +370,7 @@ describe("buildDigestTracesWeekProps()", () => {
       organizationName: "Acme",
       projects: statsProjects(),
       baseUrl: BASE,
+      campaign: "weekly-digest",
       preferencesUrl: PREFERENCES,
     });
     // The template's own schema refuses a wrong shape.
@@ -361,7 +378,7 @@ describe("buildDigestTracesWeekProps()", () => {
     return props;
   };
 
-  describe("when two projects traced and the busier one ran evals", () => {
+  describe("when two projects traced and the busier one ran four evals with checks", () => {
     const busy = week({
       projects: [
         fold({ projectId: "project-2", traces: 300 }),
@@ -373,10 +390,13 @@ describe("buildDigestTracesWeekProps()", () => {
           p50Ms: 400.6,
           p95Ms: 2_400.4,
           models: { "gpt-5": 700, "claude-sonnet": 500, "gpt-5-mini": 20, o4: 5 },
+          // Unequal checks, so the order is the sort's; the fourth group falls past the top three.
           evaluators: {
-            "ragas/faithfulness": { runs: 12, passed: 9, failed: 1 },
-            "custom/evaluator_abc": { runs: 5, passed: 4, failed: 1 },
-            "workflow/wf_1": { runs: 5, passed: 2, failed: 3 },
+            "ragas/faithfulness": { runs: 10, passed: 9, failed: 1 },
+            "custom/evaluator_abc": { runs: 12, passed: 10, failed: 2 },
+            "workflow/wf_1": { runs: 8, passed: 2, failed: 6 },
+            "ragas/answer_relevancy": { runs: 8, passed: 6, failed: 2 },
+            "langevals/toxicity": { runs: 5, passed: 5, failed: 0 },
             "langevals/tone": { runs: 3, passed: 0, failed: 0 },
           },
         }),
@@ -408,12 +428,21 @@ describe("buildDigestTracesWeekProps()", () => {
           { name: "gpt-5-mini", traces: 20 },
         ],
         evaluations: [
-          { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 90 },
           { evaluator: { kind: "custom" }, passRatePercent: 60 },
+          { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 90 },
+          { evaluator: { kind: "catalogue", name: "answer relevancy" }, passRatePercent: 75 },
         ],
         tracesUrl: statsLink("/support-bot/traces"),
       });
       expect(feedTraces).toMatchObject({ projectName: "Support bot" });
+    });
+
+    /** @scenario "A simple-stats person with a traced project is sent the simple stats email" */
+    it("picks the busier project whichever order the week lists them in", () => {
+      const busierFirst = { ...busy, projects: busy.projects.toReversed() };
+
+      expect(busierFirst.projects[0]?.projectId).toBe("project-1");
+      expect(statsFor(busierFirst)?.projectName).toBe("Support bot");
     });
 
     /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
@@ -433,12 +462,14 @@ describe("buildDigestTracesWeekProps()", () => {
         organizationName: "Acme",
         projects: statsProjects(),
         baseUrl: BASE,
+        campaign: "weekly-digest",
         preferencesUrl: PREFERENCES,
         now: NOW,
       });
       const stats = statsFor(admin);
 
       expect(linksOf(feed).length).toBeGreaterThan(3);
+      expect(linksOf(stats)).toEqual([statsLink("/support-bot/traces")]);
       for (const link of linksOf(feed)) expect(link).toContain(`${TAGS}&utm_content=digest-week`);
       for (const link of linksOf(stats)) {
         expect(link).toContain(`${TAGS}&utm_content=digest-traces-week`);

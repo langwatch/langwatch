@@ -61,38 +61,42 @@ export type OrganizationWeek = Readonly<{
   codingAgents: UserWeekState | null;
 }>;
 
-/** What every link into the app carries, beside the version, so PostHog can count its clicks. */
-const DIGEST_LINK_TAGS = {
-  utm_source: "langwatch",
-  utm_medium: "email",
-  utm_campaign: "weekly-digest",
-} as const;
+/** What every link into the app carries, beside the campaign and version, for PostHog. */
+const DIGEST_LINK_TAGS = { utm_source: "langwatch", utm_medium: "email" } as const;
+
+/** The weekly send's campaign, or a staff test's, whose clicks count for neither version. */
+export type DigestCampaign = "weekly-digest" | "weekly-digest-test";
+
+/** Where a link's tags come from: the send's campaign and the email's version (ADR-004). */
+type DigestLinkSource = Readonly<{ campaign: DigestCampaign; templateId: DigestTemplateId }>;
 
 /**
- * A link into the app tagged with the email's version (ADR-004), its query and #fragment kept.
- * The unsubscribe and email-preferences links never come through here.
+ * A link into the app tagged with its send's campaign and the email's version (ADR-004), its
+ * query and #fragment kept. The unsubscribe and email-preferences links never come through here.
  */
 export function withDigestTags({
   url,
+  campaign,
   templateId,
-}: {
-  url: string;
-  templateId: DigestTemplateId;
-}): string {
+}: DigestLinkSource & { url: string }): string {
   const hashAt = url.indexOf("#");
   const address = hashAt === -1 ? url : url.slice(0, hashAt);
   const fragment = hashAt === -1 ? "" : url.slice(hashAt);
-  const tags = new URLSearchParams({ ...DIGEST_LINK_TAGS, utm_content: templateId });
+  const tags = new URLSearchParams({
+    ...DIGEST_LINK_TAGS,
+    utm_campaign: campaign,
+    utm_content: templateId,
+  });
   return `${address}${address.includes("?") ? "&" : "?"}${tags.toString()}${fragment}`;
 }
 
-/** A path on the deployment's origin, tagged with the email's version. */
+/** A path on the deployment's origin, tagged with its send's campaign and the email's version. */
 type AppLink = (path?: string) => string;
 
 const appLinks =
-  ({ baseUrl, templateId }: { baseUrl: string; templateId: DigestTemplateId }): AppLink =>
+  ({ baseUrl, ...source }: DigestLinkSource & { baseUrl: string }): AppLink =>
   (path = "") =>
-    withDigestTags({ url: `${baseUrl}${path}`, templateId });
+    withDigestTags({ url: `${baseUrl}${path}`, ...source });
 
 /** Multiplied before dividing, so 900 of 1,000 reads exactly 90. */
 const percentOf = ({ part, whole }: { part: number; whole: number }): number =>
@@ -340,7 +344,7 @@ function codingRows({ user, link }: { user: UserWeekState; link: AppLink }): Dig
       ...(totals.commits > 0 ? { commits: totals.commits } : {}),
       ...(totals.pullRequests > 0 ? { pullRequests: totals.pullRequests } : {}),
       ...(topRepository && topRepository[1] > 0
-        ? { topRepository: { name: topRepository[0], sessions: topRepository[1] } }
+        ? { topRepository: { name: topRepository[0] } }
         : {}),
       totalsAtLeast: totals.atLeast,
       url: link(),
@@ -400,6 +404,7 @@ export function buildDigestWeekProps({
   organizationName,
   projects,
   baseUrl,
+  campaign,
   preferencesUrl,
   now,
 }: {
@@ -409,6 +414,7 @@ export function buildDigestWeekProps({
   organizationName: string | null;
   projects: ReadonlyMap<string, DigestProjectName>;
   baseUrl: string;
+  campaign: DigestCampaign;
   /** The email-preferences page the footer link opens. */
   preferencesUrl: string;
   now: number;
@@ -418,7 +424,7 @@ export function buildDigestWeekProps({
     projects: readWeek.projects.filter(({ projectId }) => projects.has(projectId)),
   };
   const selection = selectDigestRows(digestRowsInput({ week, admin, mode }));
-  const link = appLinks({ baseUrl, templateId: "digest-week" });
+  const link = appLinks({ baseUrl, campaign, templateId: "digest-week" });
   const context: RowContext = { week, projects, link, now };
   const rows = selection.shown.flatMap((row) => mailRows({ row, context }));
   if (!rows.some((row) => row.kind !== "new")) return undefined;
@@ -437,7 +443,6 @@ export function buildDigestWeekProps({
       ? {
           organizationTraces: {
             traces: withTraces.reduce((total, { traces }) => total + traces, 0),
-            projects: withTraces.length,
           },
         }
       : {}),
@@ -477,12 +482,14 @@ export function buildDigestTracesWeekProps({
   organizationName,
   projects,
   baseUrl,
+  campaign,
   preferencesUrl,
 }: {
   week: OrganizationWeek;
   organizationName: string | null;
   projects: ReadonlyMap<string, DigestProjectName>;
   baseUrl: string;
+  campaign: DigestCampaign;
   /** The email-preferences page the footer link opens. */
   preferencesUrl: string;
 }): DigestTracesWeekProps | undefined {
@@ -495,7 +502,7 @@ export function buildDigestTracesWeekProps({
   if (!busiest || !project) return undefined;
   const { fold } = busiest;
   const previous = week.previousTraces.get(fold.projectId);
-  const link = appLinks({ baseUrl, templateId: "digest-traces-week" });
+  const link = appLinks({ baseUrl, campaign, templateId: "digest-traces-week" });
   return {
     weekLabel: weekLabel(week.isoWeek),
     preferencesUrl,
