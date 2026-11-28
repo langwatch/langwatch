@@ -167,13 +167,13 @@ export const FeedRow = ({
       </td>
       <td className="lw-rule" style={{ ...cellBorder, padding: "11px 0", verticalAlign: "top" }}>
         <Link
-          className="lw-link"
+          className="lw-text"
           href={href}
           style={{
             fontSize: "15px",
             fontWeight: 600,
             lineHeight: 1.35,
-            color: light.accentText,
+            color: light.text,
             textDecoration: "none",
           }}
         >
