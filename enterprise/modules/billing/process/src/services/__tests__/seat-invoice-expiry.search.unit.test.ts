@@ -4,8 +4,7 @@
  * never hides a stale one past a listing cap.
  * @see ../../../../../../../specs/licensing/role-change-seat.feature
  */
-import { stripeDouble } from "@langwatch/test-harness/client-doubles/stripe";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
 
 import { HttpStripeInvoicesChannel } from "../../channels/http/http.stripe-invoices.channel.ts";
@@ -42,7 +41,7 @@ function openInvoice({
   } as Stripe.Invoice;
 }
 
-/** The account as Stripe keeps it: listings newest first, search by status and metadata. */
+/** The account as Stripe keeps it, behind the real SDK: search by status and metadata, paged. */
 function accountOf({ held }: { held: Stripe.Invoice[] }) {
   const voided: string[] = [];
   const queries: string[] = [];
@@ -54,35 +53,36 @@ function accountOf({ held }: { held: Stripe.Invoice[] }) {
       if (field === "status") return invoice.status === want;
       return key !== undefined && invoice.metadata?.[key] === want;
     });
-  const pageOf = (found: Stripe.Invoice[], page: string | undefined) => {
-    const start = page ? Number(page) : 0;
-    const data = found.slice(start, start + PAGE);
-    const more = start + PAGE < found.length;
-    return { data, has_more: more, next_page: more ? String(start + PAGE) : null };
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  const answer = async (input: string | URL | Request): Promise<Response> => {
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    const voiding = /^\/v1\/invoices\/([^/]+)\/void$/.exec(url.pathname);
+    if (voiding?.[1]) {
+      voided.push(voiding[1]);
+      return json({ ...openInvoice({ id: voiding[1], created: 0 }), status: "void" });
+    }
+    if (url.pathname !== "/v1/invoices/search") return new Response("not found", { status: 404 });
+    const query = url.searchParams.get("query") ?? "";
+    const page = url.searchParams.get("page") ?? undefined;
+    queries.push(query);
+    pages.push(page);
+    const found = held
+      .toSorted((a, b) => b.created - a.created)
+      .filter((invoice) => matches(invoice, query));
+    const from = page ? Number(page) : 0;
+    const more = from + PAGE < found.length;
+    return json({
+      object: "search_result",
+      url: "/v1/invoices/search",
+      data: found.slice(from, from + PAGE),
+      has_more: more,
+      next_page: more ? String(from + PAGE) : null,
+    });
   };
-  const newestFirst = () => held.toSorted((a, b) => b.created - a.created);
-  const stripe = stripeDouble({
-    invoices: {
-      list: async () => ({
-        object: "list",
-        url: "/v1/invoices",
-        ...pageOf(newestFirst(), undefined),
-      }),
-      search: async (params: Stripe.InvoiceSearchParams) => {
-        queries.push(params.query);
-        pages.push(params.page);
-        const found = newestFirst().filter((invoice) => matches(invoice, params.query));
-        return {
-          object: "search_result",
-          url: "/v1/invoices/search",
-          ...pageOf(found, params.page),
-        };
-      },
-      voidInvoice: async (id: string) => {
-        voided.push(id);
-        return openInvoice({ id, created: 0 });
-      },
-    },
+  const stripe = new Stripe("sk_test_search_account", {
+    httpClient: Stripe.createFetchHttpClient(answer),
+    maxNetworkRetries: 0,
   });
   return { channel: HttpStripeInvoicesChannel.create({ stripe }), voided, queries, pages };
 }
@@ -115,6 +115,7 @@ describe("SeatInvoiceExpiryService over Stripe's search", () => {
       expect(account.queries).toEqual([
         "status:'open' AND metadata['langwatch_seat_invoice']:'true'",
       ]);
+      expect(account.pages).toEqual([undefined]);
     });
   });
 

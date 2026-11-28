@@ -113,22 +113,17 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
 
   /** A search, not a listing: other customers' open invoices never crowd out a seat invoice. */
   async findAllOpenSeatInvoices(): Promise<BillingInvoiceDetail[]> {
-    const found: Stripe.Invoice[] = [];
-    let page: string | undefined;
-    do {
-      const result = await this.stripe.invoices.search({
-        query: OPEN_SEAT_INVOICES_QUERY,
-        limit: 100,
-        ...(page ? { page } : {}),
-      });
-      found.push(...result.data);
-      page = result.has_more ? (result.next_page ?? undefined) : undefined;
-    } while (page);
+    const found = await this.stripe.invoices
+      .search({ query: OPEN_SEAT_INVOICES_QUERY, limit: 100 })
+      .autoPagingToArray({ limit: OPEN_SEAT_INVOICE_SCAN_LIMIT });
     return found.filter((invoice) => readSeatInvoice(invoice.metadata).seatInvoice).map(detailOf);
   }
 }
 
 /** Search lags writes by about a minute, which a 15-minute pass over day-old invoices never feels. */
+/** Only open seat invoices match, and each voids within a day, so the cap is never near. */
+const OPEN_SEAT_INVOICE_SCAN_LIMIT = 10_000;
+
 const OPEN_SEAT_INVOICES_QUERY = `status:'open' AND metadata['${SEAT_INVOICE_MARKER_KEY}']:'${SEAT_INVOICE_MARKER_VALUE}'`;
 
 /** A decline or a payment waiting on the customer: the invoice stays open for them to pay. */
