@@ -24,6 +24,8 @@ type Monitor = MonitorWithEvaluator;
 
 export type PreparedEvaluation = {
   monitor: Monitor;
+  /** The engine the resolved evaluator version names, else the monitor's own. */
+  evaluatorType: string;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
 };
@@ -32,6 +34,16 @@ export type EvaluationPreparationResult =
   | { kind: "ready"; value: PreparedEvaluation }
   | { kind: "reported-skip"; details: string }
   | { kind: "drop"; reason: string };
+
+/** The engine of the version the monitor resolved; `checkType` is only the copy saved with it. */
+function engineOf(monitor: Monitor): string {
+  const config = monitor.evaluator?.config;
+  const named =
+    config !== null && typeof config === "object" && !Array.isArray(config)
+      ? config.evaluatorType
+      : undefined;
+  return typeof named === "string" && named.length > 0 ? named : monitor.checkType;
+}
 
 export class EvaluationExecutionPreparationService {
   static create(input: {
@@ -75,7 +87,8 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: "Monitor not found" };
     }
 
-    const azureSkip = await this.azureSkip(data, monitor);
+    const evaluatorType = engineOf(monitor);
+    const azureSkip = await this.azureSkip(data, { ...monitor, checkType: evaluatorType });
     if (azureSkip) {
       return azureSkip;
     }
@@ -89,7 +102,7 @@ export class EvaluationExecutionPreparationService {
       traceId: data.traceId,
       occurredAtMs: data.occurredAt,
     });
-    if (!this.preconditions.requiredFieldsArePresent({ evaluatorType: monitor.checkType, spans })) {
+    if (!this.preconditions.requiredFieldsArePresent({ evaluatorType, spans })) {
       logger.debug(
         {
           tenantId: data.tenantId,
@@ -131,7 +144,7 @@ export class EvaluationExecutionPreparationService {
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
-    return { kind: "ready", value: { monitor, ...resolved } };
+    return { kind: "ready", value: { monitor, evaluatorType, ...resolved } };
   }
 
   private async azureSkip(

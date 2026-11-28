@@ -1,0 +1,21 @@
+Feature: An online evaluation runs and records the evaluator version its monitor resolves
+
+  A monitor follows its evaluator at a deploy label (`production`, `staging`) or at the
+  latest version. Each run resolves that version once, runs the engine that version names
+  and records the version number on the result, so a label moved to another version takes
+  effect from the next trace and every result can be split by the version that judged it.
+
+  @unit
+  Scenario: The engine comes from the resolved version, not from the monitor row
+    Given a monitor whose row names the engine "openai/moderation"
+    And its label points at a version whose config names "langevals/exact_match"
+    When an evaluation runs for a trace
+    Then the evaluator is called with "langevals/exact_match"
+    And the reported result names "langevals/exact_match" as its evaluator type
+
+  @unit
+  Scenario: A version without an engine in its config keeps the monitor's engine
+    Given a monitor whose row names the engine "custom/workflow-eval"
+    And its evaluator version config names no engine
+    When an evaluation runs for a trace
+    Then the evaluator is called with "custom/workflow-eval"

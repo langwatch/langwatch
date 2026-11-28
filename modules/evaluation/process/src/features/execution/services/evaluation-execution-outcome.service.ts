@@ -119,7 +119,7 @@ export class EvaluationExecutionOutcomeService {
       command: {
         projectId: data.tenantId,
         traceId: data.traceId,
-        evaluatorType: data.evaluatorType,
+        evaluatorType: prepared.evaluatorType,
         settings: prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
@@ -131,7 +131,7 @@ export class EvaluationExecutionOutcomeService {
       },
       cost: {
         isGuardrail: !!data.isGuardrail,
-        evaluatorName: data.evaluatorName ?? data.evaluatorType,
+        evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
       },
@@ -161,7 +161,10 @@ export class EvaluationExecutionOutcomeService {
       costId,
     };
 
-    return this.deps.reportedEvents.emit(data, reported);
+    return this.deps.reportedEvents.emit(
+      { ...data, evaluatorType: prepared.evaluatorType },
+      reported,
+    );
   }
 
   private async handleFailure(
