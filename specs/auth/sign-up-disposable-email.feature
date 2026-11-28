@@ -117,3 +117,11 @@ Feature: Sign-up refuses disposable email addresses
     When the sign-up screen renders the refusal
     Then it reads "Please use a permanent email address"
     And it does not read as a fault on the installation's side
+
+  @integration
+  Scenario: A passkey sign-up from a disposable address shows the refusal, not a passkey fault
+    Given "sam@mailinator.com" is creating an account with a passkey
+    And the server refuses it with "auth_sign_up_disposable_email"
+    When the sign-up screen shows the result
+    Then it reads "Please use a permanent email address"
+    And it does not read "We couldn't use that passkey"

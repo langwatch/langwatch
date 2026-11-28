@@ -23,7 +23,7 @@ describe("isDisposableEmailDomain", () => {
       expect(isDisposableEmailDomain({ domain: "Mailinator.COM" })).toBe(true);
       expect(isDisposableEmailDomain({ domain: "a.b.mailinator.com" })).toBe(true);
       expect(isDisposableEmailDomain({ domain: "mailinator.com." })).toBe(true);
-      expect(isDisposableEmailDomain({ domain: "mailinator.com" })).toBe(true);
+      expect(isDisposableEmailDomain({ domain: "guerrillamail.com" })).toBe(true);
     });
   });
 
