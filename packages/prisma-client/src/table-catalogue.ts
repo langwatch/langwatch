@@ -63,6 +63,7 @@ export const prismaTableCatalogue = {
   "DatasetVersionRun": "DatasetVersionRun",
   "Dashboard": "Dashboard",
   "DashboardFavourite": "DashboardFavourite",
+  "DashboardSidebarOrder": "DashboardSidebarOrder",
   "DashboardsV2": "DashboardsV2",
   "DashboardWidget": "DashboardWidget",
   "InsightProjection": "InsightProjection",
@@ -105,6 +106,7 @@ export const prismaTableCatalogue = {
   "PinnedTrace": "PinnedTrace",
   "TraceEditOverlay": "TraceEditOverlay",
   "TraceIngestSourceBilling": "TraceIngestSourceBilling",
+  "TracePlanLimitRefusal": "TracePlanLimitRefusal",
   "RetentionPolicy": "RetentionPolicy",
   "RetentionApplyStatus": "RetentionApplyStatus",
   "DataPrivacyPolicy": "DataPrivacyPolicy",
@@ -200,11 +202,14 @@ export const prismaTableCatalogue = {
   "SystemMigrationTenantState": "SystemMigrationTenantState",
   "SystemMigrationEnrollment": "SystemMigrationEnrollment",
   "StoredObject": "StoredObject",
+  "StoredObjectOwner": "StoredObjectOwner",
   "DiscoveredPerson": "DiscoveredPerson",
   "DiscoveredAgent": "DiscoveredAgent",
+  "DiscoveredAgentListing": "DiscoveredAgentListing",
   "AgentRegistryEntry": "AgentRegistryEntry",
   "AgentRegistryEvent": "AgentRegistryEvent",
   "AgentRegistryBaseline": "AgentRegistryBaseline",
+  "AgentRegistrySettings": "AgentRegistrySettings",
   "AgentStopPlanTarget": "AgentStopPlanTarget",
   "AgentStopPlan": "AgentStopPlan",
   "GovernanceAwsConnection": "GovernanceAwsConnection",
@@ -226,12 +231,17 @@ export const prismaTableCatalogue = {
   "WebPushSubscription": "WebPushSubscription",
   "WebPushVapidKey": "WebPushVapidKey",
   "SignInProviderMount": "SignInProviderMount",
+  "StaffAccessRequester": "StaffAccessRequester",
+  "StaffAccessChallenge": "StaffAccessChallenge",
+  "StaffAccessRequest": "StaffAccessRequest",
+  "StaffAccessEvent": "StaffAccessEvent",
   "DigestCohortOrganization": "DigestCohortOrganization",
   "DigestSubscription": "DigestSubscription",
   "DigestProjectWeek": "DigestProjectWeek",
   "DigestUserWeek": "DigestUserWeek",
   "DigestSend": "DigestSend",
-  "DigestSettings": "DigestSettings"
+  "DigestSettings": "DigestSettings",
+  "StaffAccessCopyLedger": "StaffAccessCopyLedger"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -753,6 +763,8 @@ export const prismaModelFieldCatalogue = {
     "connectServicesDisabled",
     "instantEvalsEnabledAt",
     "instantEvalsEnabledByUserId",
+    "piiRedactionModelAcceptedAt",
+    "piiRedactionModelAcceptedByUserId",
     "connectLastSyncAt",
     "connectLastSyncError",
     "issuedLicenses",
@@ -1246,6 +1258,15 @@ export const prismaModelFieldCatalogue = {
     "position",
     "createdAt"
   ],
+  "DashboardSidebarOrder": [
+    "id",
+    "userId",
+    "organizationId",
+    "homeProduct",
+    "dashboardIds",
+    "createdAt",
+    "updatedAt"
+  ],
   "DashboardsV2": [
     "id",
     "projectId",
@@ -1255,6 +1276,7 @@ export const prismaModelFieldCatalogue = {
     "scope",
     "organizationId",
     "homeProduct",
+    "myDashboardOfUserId",
     "excludedOrigins",
     "createdAt",
     "updatedAt"
@@ -1573,6 +1595,7 @@ export const prismaModelFieldCatalogue = {
     "extraHeaders",
     "customModels",
     "customEmbeddingsModels",
+    "lastListedModelIds",
     "deploymentMapping",
     "rateLimitRpm",
     "rateLimitTpm",
@@ -1919,6 +1942,12 @@ export const prismaModelFieldCatalogue = {
     "recordedAt",
     "updatedAt"
   ],
+  "TracePlanLimitRefusal": [
+    "projectId",
+    "day",
+    "refusals",
+    "updatedAt"
+  ],
   "RetentionPolicy": [
     "id",
     "organizationId",
@@ -1938,6 +1967,7 @@ export const prismaModelFieldCatalogue = {
     "appliedAt",
     "raisedAt",
     "shortenedAt",
+    "shortenedAtByCategory",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -3274,6 +3304,15 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "StoredObjectOwner": [
+    "tenantId",
+    "objectId",
+    "ownerKind",
+    "ownerId",
+    "retainUntil",
+    "createdAt",
+    "updatedAt"
+  ],
   "DiscoveredPerson": [
     "id",
     "organizationId",
@@ -3301,6 +3340,16 @@ export const prismaModelFieldCatalogue = {
     "metadata",
     "firstSeenAt",
     "lastSeenAt",
+    "createdAt",
+    "updatedAt"
+  ],
+  "DiscoveredAgentListing": [
+    "id",
+    "organizationId",
+    "ingestionSourceId",
+    "discoveredAgentId",
+    "lastListedAt",
+    "goneAt",
     "createdAt",
     "updatedAt"
   ],
@@ -3334,6 +3383,11 @@ export const prismaModelFieldCatalogue = {
   "AgentRegistryBaseline": [
     "organizationId",
     "baselinedAt"
+  ],
+  "AgentRegistrySettings": [
+    "organizationId",
+    "dormantAfterDays",
+    "updatedAt"
   ],
   "AgentStopPlanTarget": [
     "id",
@@ -3564,6 +3618,79 @@ export const prismaModelFieldCatalogue = {
     "lastAppliedEventId",
     "updatedAt"
   ],
+  "StaffAccessRequester": [
+    "id",
+    "ownerUserId",
+    "name",
+    "lookupId",
+    "hashedSecret",
+    "expiresAt",
+    "revokedAt",
+    "lastUsedAt",
+    "createdAt"
+  ],
+  "StaffAccessChallenge": [
+    "id",
+    "userId",
+    "purpose",
+    "challenge",
+    "expiresAt",
+    "usedAt",
+    "createdAt"
+  ],
+  "StaffAccessRequest": [
+    "id",
+    "requesterId",
+    "ownerUserId",
+    "scopes",
+    "functions",
+    "organizationId",
+    "organizationName",
+    "counterpartOrganizationId",
+    "counterpartOrganizationName",
+    "copyGrant",
+    "reason",
+    "codeChallenge",
+    "machine",
+    "requestIp",
+    "status",
+    "expiresAt",
+    "approvedAt",
+    "spendApproved",
+    "approvalCredentialId",
+    "approvalSignature",
+    "signedHash",
+    "redeemedAt",
+    "pinnedIp",
+    "apiKeyId",
+    "hashedOpsToken",
+    "opsTokenLookupId",
+    "accessExpiresAt",
+    "revokedAt",
+    "revokedByUserId",
+    "revokeCause",
+    "endAuditedAt",
+    "createdAt"
+  ],
+  "StaffAccessEvent": [
+    "id",
+    "requestId",
+    "at",
+    "method",
+    "path",
+    "operation",
+    "functionName",
+    "functionInput",
+    "rowCount",
+    "permissions",
+    "organizationId",
+    "projectId",
+    "status",
+    "errorCode",
+    "durationMs",
+    "ipAddress",
+    "userAgent"
+  ],
   "DigestCohortOrganization": [
     "organizationId",
     "enrolledBy",
@@ -3615,6 +3742,19 @@ export const prismaModelFieldCatalogue = {
     "armed",
     "lastPlannedWeek",
     "updatedAt"
+  ],
+  "StaffAccessCopyLedger": [
+    "id",
+    "requestId",
+    "sourceOrganizationId",
+    "targetOrganizationId",
+    "kind",
+    "sourceId",
+    "targetId",
+    "sourceProjectId",
+    "targetProjectId",
+    "incomplete",
+    "createdAt"
   ]
 } as const;
 
@@ -3854,6 +3994,7 @@ export const prismaRelationCatalogue = {
     "graphs": "CustomGraph"
   },
   "DashboardFavourite": {},
+  "DashboardSidebarOrder": {},
   "DashboardsV2": {},
   "DashboardWidget": {},
   "InsightProjection": {},
@@ -3984,6 +4125,7 @@ export const prismaRelationCatalogue = {
     "updatedBy": "User"
   },
   "TraceIngestSourceBilling": {},
+  "TracePlanLimitRefusal": {},
   "RetentionPolicy": {},
   "RetentionApplyStatus": {},
   "DataPrivacyPolicy": {},
@@ -4233,11 +4375,14 @@ export const prismaRelationCatalogue = {
   "SystemMigrationTenantState": {},
   "SystemMigrationEnrollment": {},
   "StoredObject": {},
+  "StoredObjectOwner": {},
   "DiscoveredPerson": {},
   "DiscoveredAgent": {},
+  "DiscoveredAgentListing": {},
   "AgentRegistryEntry": {},
   "AgentRegistryEvent": {},
   "AgentRegistryBaseline": {},
+  "AgentRegistrySettings": {},
   "AgentStopPlanTarget": {},
   "AgentStopPlan": {},
   "GovernanceAwsConnection": {},
@@ -4259,12 +4404,17 @@ export const prismaRelationCatalogue = {
   "WebPushSubscription": {},
   "WebPushVapidKey": {},
   "SignInProviderMount": {},
+  "StaffAccessRequester": {},
+  "StaffAccessChallenge": {},
+  "StaffAccessRequest": {},
+  "StaffAccessEvent": {},
   "DigestCohortOrganization": {},
   "DigestSubscription": {},
   "DigestProjectWeek": {},
   "DigestUserWeek": {},
   "DigestSend": {},
-  "DigestSettings": {}
+  "DigestSettings": {},
+  "StaffAccessCopyLedger": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

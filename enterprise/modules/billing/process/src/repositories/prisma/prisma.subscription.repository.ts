@@ -4,12 +4,13 @@ import type {
   PlanTypes as PrismaPlanTypes,
   SubscriptionStatus as PrismaSubscriptionStatus,
 } from "@langwatch/prisma-client/generated";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import {
   BillingSubscriptionRepository,
   type BillingSubscriptionRecord,
   type BillingSubscriptionWithOrganization,
+  type SupersededSubscription,
 } from "../subscription.repository.ts";
 
 const NUMERIC_OVERRIDE_FIELDS = [
@@ -114,6 +115,29 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
     });
 
     return row ? subscriptionRecordOf(row) : null;
+  }
+
+  async findForOrganization(organizationId: string): Promise<BillingSubscriptionRecord[]> {
+    const rows = await this.prisma.subscription.findMany({
+      where: { organizationId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return rows.map(subscriptionRecordOf);
+  }
+
+  async findCreatedBetween({
+    since,
+    until,
+  }: {
+    since: Instant;
+    until: Instant;
+  }): Promise<BillingSubscriptionRecord[]> {
+    // An ops read across organizations: the range is capped at 31 days by its caller.
+    const rows = await this.prisma.subscription.findMany({
+      where: { createdAt: { gte: toDate(since), lt: toDate(until) } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(subscriptionRecordOf);
   }
 
   async hasAnyForOrganization(organizationId: string): Promise<boolean> {
@@ -232,10 +256,10 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
     // Once the migration lands, restore the updateMany query filtering on isTrial.
   }
 
-  async migrateToSeatEvent(input: {
+  async findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<{ stripeSubscriptionId: string | null }[]> {
+  }): Promise<SupersededSubscription[]> {
     const TIERED_PLAN_TYPES: PlanTypes[] = [
       PlanTypes.LAUNCH,
       PlanTypes.ACCELERATE,
@@ -245,35 +269,27 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
       PlanTypes.GROWTH,
     ];
 
-    return this.prisma.$transaction(async (tx) => {
-      const oldSubs = await tx.subscription.findMany({
-        where: {
-          organizationId: input.organizationId,
-          id: { not: input.excludeSubscriptionId },
-          status: {
-            not: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
-          },
-          stripeSubscriptionId: { not: null },
-          plan: { in: TIERED_PLAN_TYPES as PrismaPlanTypes[] },
-        },
-      });
-
-      for (const oldSub of oldSubs) {
-        await tx.subscription.update({
-          where: { id: oldSub.id },
-          data: {
-            status: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
-            endDate: toDate(nowInstant()),
-            // The superseded row's open case would otherwise keep the banner and emails going.
-            ...RECOVERY_CLEARED,
-          },
-        });
-      }
-
-      return oldSubs.map((s) => ({
-        stripeSubscriptionId: s.stripeSubscriptionId,
-      }));
+    const rows = await this.prisma.subscription.findMany({
+      where: {
+        organizationId: input.organizationId,
+        id: { not: input.excludeSubscriptionId },
+        stripeSubscriptionId: { not: null },
+        plan: { in: TIERED_PLAN_TYPES as PrismaPlanTypes[] },
+      },
+      select: { id: true, stripeSubscriptionId: true, status: true },
     });
+
+    return rows.flatMap(({ id, stripeSubscriptionId, status }) =>
+      stripeSubscriptionId
+        ? [
+            {
+              id,
+              stripeSubscriptionId,
+              cancelledInRecords: status === SubscriptionStatus.CANCELLED,
+            },
+          ]
+        : [],
+    );
   }
 
   async updateQuantities(input: {

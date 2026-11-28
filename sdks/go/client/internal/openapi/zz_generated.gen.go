@@ -19155,6 +19155,27 @@ func (e GetApiGovernanceRegistryAgentsParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryAgentsParamsPosture.
+const (
+	GetApiGovernanceRegistryAgentsParamsPostureDormant  GetApiGovernanceRegistryAgentsParamsPosture = "dormant"
+	GetApiGovernanceRegistryAgentsParamsPostureGoverned GetApiGovernanceRegistryAgentsParamsPosture = "governed"
+	GetApiGovernanceRegistryAgentsParamsPostureShadow   GetApiGovernanceRegistryAgentsParamsPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgentsParamsPosture enum.
+func (e GetApiGovernanceRegistryAgentsParamsPosture) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistryAgentsParamsPostureDormant:
+		return true
+	case GetApiGovernanceRegistryAgentsParamsPostureGoverned:
+		return true
+	case GetApiGovernanceRegistryAgentsParamsPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind.
 const (
 	GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKindConsole    GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind = "console"
@@ -19197,10 +19218,34 @@ func (e GetApiGovernanceRegistryAgents200JSONResponseBodyDataManagement) Valid()
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture.
+const (
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureDormant  GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture = "dormant"
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureGoverned GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture = "governed"
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureShadow   GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture enum.
+func (e GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureDormant:
+		return true
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureGoverned:
+		return true
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource.
 const (
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceArd           GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "ard"
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceAws           GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "aws"
 	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceCopilotStudio GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "copilot_studio"
 	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceDatabricks    GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "databricks"
+	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceGcp           GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "gcp"
 	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceLangwatch     GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "langwatch"
 	GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceTraffic       GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource = "traffic"
 )
@@ -19208,9 +19253,15 @@ const (
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource enum.
 func (e GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource) Valid() bool {
 	switch e {
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceArd:
+		return true
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceAws:
+		return true
 	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceCopilotStudio:
 		return true
 	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceDatabricks:
+		return true
+	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceGcp:
 		return true
 	case GetApiGovernanceRegistryAgents200JSONResponseBodyDataSourceLangwatch:
 		return true
@@ -19419,10 +19470,34 @@ func (e GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataManagement) Val
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture.
+const (
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureDormant  GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture = "dormant"
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureGoverned GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture = "governed"
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureShadow   GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture enum.
+func (e GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureDormant:
+		return true
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureGoverned:
+		return true
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource.
 const (
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceArd           GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "ard"
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceAws           GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "aws"
 	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceCopilotStudio GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "copilot_studio"
 	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceDatabricks    GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "databricks"
+	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceGcp           GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "gcp"
 	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceLangwatch     GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "langwatch"
 	GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceTraffic       GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource = "traffic"
 )
@@ -19430,9 +19505,15 @@ const (
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource enum.
 func (e GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource) Valid() bool {
 	switch e {
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceArd:
+		return true
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceAws:
+		return true
 	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceCopilotStudio:
 		return true
 	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceDatabricks:
+		return true
+	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceGcp:
 		return true
 	case GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSourceLangwatch:
 		return true
@@ -19665,10 +19746,34 @@ func (e GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentMa
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture.
+const (
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureDormant  GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture = "dormant"
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureGoverned GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture = "governed"
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureShadow   GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture enum.
+func (e GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureDormant:
+		return true
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureGoverned:
+		return true
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource.
 const (
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceArd           GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "ard"
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceAws           GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "aws"
 	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceCopilotStudio GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "copilot_studio"
 	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceDatabricks    GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "databricks"
+	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceGcp           GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "gcp"
 	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceLangwatch     GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "langwatch"
 	GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceTraffic       GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource = "traffic"
 )
@@ -19676,9 +19781,15 @@ const (
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource enum.
 func (e GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource) Valid() bool {
 	switch e {
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceArd:
+		return true
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceAws:
+		return true
 	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceCopilotStudio:
 		return true
 	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceDatabricks:
+		return true
+	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceGcp:
 		return true
 	case GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSourceLangwatch:
 		return true
@@ -19953,10 +20064,34 @@ func (e GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataManagem
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture.
+const (
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureDormant  GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture = "dormant"
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureGoverned GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture = "governed"
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureShadow   GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture enum.
+func (e GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureDormant:
+		return true
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureGoverned:
+		return true
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource.
 const (
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceArd           GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "ard"
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceAws           GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "aws"
 	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceCopilotStudio GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "copilot_studio"
 	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceDatabricks    GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "databricks"
+	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceGcp           GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "gcp"
 	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceLangwatch     GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "langwatch"
 	GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceTraffic       GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource = "traffic"
 )
@@ -19964,9 +20099,15 @@ const (
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource enum.
 func (e GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource) Valid() bool {
 	switch e {
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceArd:
+		return true
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceAws:
+		return true
 	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceCopilotStudio:
 		return true
 	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceDatabricks:
+		return true
+	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceGcp:
 		return true
 	case GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSourceLangwatch:
 		return true
@@ -20217,10 +20358,34 @@ func (e PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataManageme
 	}
 }
 
+// Defines values for PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture.
+const (
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureDormant  PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture = "dormant"
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureGoverned PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture = "governed"
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureShadow   PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture enum.
+func (e PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture) Valid() bool {
+	switch e {
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureDormant:
+		return true
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureGoverned:
+		return true
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPostureShadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource.
 const (
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceArd           PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "ard"
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceAws           PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "aws"
 	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceCopilotStudio PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "copilot_studio"
 	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceDatabricks    PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "databricks"
+	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceGcp           PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "gcp"
 	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceLangwatch     PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "langwatch"
 	PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceTraffic       PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource = "traffic"
 )
@@ -20228,9 +20393,15 @@ const (
 // Valid indicates whether the value is a known member of the PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource enum.
 func (e PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource) Valid() bool {
 	switch e {
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceArd:
+		return true
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceAws:
+		return true
 	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceCopilotStudio:
 		return true
 	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceDatabricks:
+		return true
+	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceGcp:
 		return true
 	case PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSourceLangwatch:
 		return true
@@ -20454,10 +20625,34 @@ func (e GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentManagement) Va
 	}
 }
 
+// Defines values for GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture.
+const (
+	Dormant  GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture = "dormant"
+	Governed GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture = "governed"
+	Shadow   GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture = "shadow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture enum.
+func (e GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture) Valid() bool {
+	switch e {
+	case Dormant:
+		return true
+	case Governed:
+		return true
+	case Shadow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource.
 const (
+	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceArd           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "ard"
+	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceAws           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "aws"
 	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceCopilotStudio GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "copilot_studio"
 	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceDatabricks    GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "databricks"
+	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceGcp           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "gcp"
 	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceLangwatch     GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "langwatch"
 	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceTraffic       GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "traffic"
 )
@@ -20465,9 +20660,15 @@ const (
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource enum.
 func (e GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource) Valid() bool {
 	switch e {
+	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceArd:
+		return true
+	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceAws:
+		return true
 	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceCopilotStudio:
 		return true
 	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceDatabricks:
+		return true
+	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceGcp:
 		return true
 	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceLangwatch:
 		return true
@@ -20751,6 +20952,222 @@ func (e GetApiGovernanceRegistrySchema500JSONResponseBodyFault) Valid() bool {
 	case GetApiGovernanceRegistrySchema500JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case GetApiGovernanceRegistrySchema500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGovernanceRegistrySettings400JSONResponseBodyFault.
+const (
+	GetApiGovernanceRegistrySettings400JSONResponseBodyFaultCustomer         GetApiGovernanceRegistrySettings400JSONResponseBodyFault = "customer"
+	GetApiGovernanceRegistrySettings400JSONResponseBodyFaultPlatform         GetApiGovernanceRegistrySettings400JSONResponseBodyFault = "platform"
+	GetApiGovernanceRegistrySettings400JSONResponseBodyFaultPresumedPlatform GetApiGovernanceRegistrySettings400JSONResponseBodyFault = "presumed_platform"
+	GetApiGovernanceRegistrySettings400JSONResponseBodyFaultProvider         GetApiGovernanceRegistrySettings400JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistrySettings400JSONResponseBodyFault enum.
+func (e GetApiGovernanceRegistrySettings400JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistrySettings400JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGovernanceRegistrySettings400JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings400JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings400JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGovernanceRegistrySettings401JSONResponseBodyFault.
+const (
+	GetApiGovernanceRegistrySettings401JSONResponseBodyFaultCustomer         GetApiGovernanceRegistrySettings401JSONResponseBodyFault = "customer"
+	GetApiGovernanceRegistrySettings401JSONResponseBodyFaultPlatform         GetApiGovernanceRegistrySettings401JSONResponseBodyFault = "platform"
+	GetApiGovernanceRegistrySettings401JSONResponseBodyFaultPresumedPlatform GetApiGovernanceRegistrySettings401JSONResponseBodyFault = "presumed_platform"
+	GetApiGovernanceRegistrySettings401JSONResponseBodyFaultProvider         GetApiGovernanceRegistrySettings401JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistrySettings401JSONResponseBodyFault enum.
+func (e GetApiGovernanceRegistrySettings401JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistrySettings401JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGovernanceRegistrySettings401JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings401JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings401JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGovernanceRegistrySettings403JSONResponseBodyFault.
+const (
+	GetApiGovernanceRegistrySettings403JSONResponseBodyFaultCustomer         GetApiGovernanceRegistrySettings403JSONResponseBodyFault = "customer"
+	GetApiGovernanceRegistrySettings403JSONResponseBodyFaultPlatform         GetApiGovernanceRegistrySettings403JSONResponseBodyFault = "platform"
+	GetApiGovernanceRegistrySettings403JSONResponseBodyFaultPresumedPlatform GetApiGovernanceRegistrySettings403JSONResponseBodyFault = "presumed_platform"
+	GetApiGovernanceRegistrySettings403JSONResponseBodyFaultProvider         GetApiGovernanceRegistrySettings403JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistrySettings403JSONResponseBodyFault enum.
+func (e GetApiGovernanceRegistrySettings403JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistrySettings403JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGovernanceRegistrySettings403JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings403JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings403JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGovernanceRegistrySettings500JSONResponseBodyFault.
+const (
+	GetApiGovernanceRegistrySettings500JSONResponseBodyFaultCustomer         GetApiGovernanceRegistrySettings500JSONResponseBodyFault = "customer"
+	GetApiGovernanceRegistrySettings500JSONResponseBodyFaultPlatform         GetApiGovernanceRegistrySettings500JSONResponseBodyFault = "platform"
+	GetApiGovernanceRegistrySettings500JSONResponseBodyFaultPresumedPlatform GetApiGovernanceRegistrySettings500JSONResponseBodyFault = "presumed_platform"
+	GetApiGovernanceRegistrySettings500JSONResponseBodyFaultProvider         GetApiGovernanceRegistrySettings500JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGovernanceRegistrySettings500JSONResponseBodyFault enum.
+func (e GetApiGovernanceRegistrySettings500JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGovernanceRegistrySettings500JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGovernanceRegistrySettings500JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings500JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGovernanceRegistrySettings500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiGovernanceRegistrySettings400JSONResponseBodyFault.
+const (
+	PutApiGovernanceRegistrySettings400JSONResponseBodyFaultCustomer         PutApiGovernanceRegistrySettings400JSONResponseBodyFault = "customer"
+	PutApiGovernanceRegistrySettings400JSONResponseBodyFaultPlatform         PutApiGovernanceRegistrySettings400JSONResponseBodyFault = "platform"
+	PutApiGovernanceRegistrySettings400JSONResponseBodyFaultPresumedPlatform PutApiGovernanceRegistrySettings400JSONResponseBodyFault = "presumed_platform"
+	PutApiGovernanceRegistrySettings400JSONResponseBodyFaultProvider         PutApiGovernanceRegistrySettings400JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PutApiGovernanceRegistrySettings400JSONResponseBodyFault enum.
+func (e PutApiGovernanceRegistrySettings400JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PutApiGovernanceRegistrySettings400JSONResponseBodyFaultCustomer:
+		return true
+	case PutApiGovernanceRegistrySettings400JSONResponseBodyFaultPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings400JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings400JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiGovernanceRegistrySettings401JSONResponseBodyFault.
+const (
+	PutApiGovernanceRegistrySettings401JSONResponseBodyFaultCustomer         PutApiGovernanceRegistrySettings401JSONResponseBodyFault = "customer"
+	PutApiGovernanceRegistrySettings401JSONResponseBodyFaultPlatform         PutApiGovernanceRegistrySettings401JSONResponseBodyFault = "platform"
+	PutApiGovernanceRegistrySettings401JSONResponseBodyFaultPresumedPlatform PutApiGovernanceRegistrySettings401JSONResponseBodyFault = "presumed_platform"
+	PutApiGovernanceRegistrySettings401JSONResponseBodyFaultProvider         PutApiGovernanceRegistrySettings401JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PutApiGovernanceRegistrySettings401JSONResponseBodyFault enum.
+func (e PutApiGovernanceRegistrySettings401JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PutApiGovernanceRegistrySettings401JSONResponseBodyFaultCustomer:
+		return true
+	case PutApiGovernanceRegistrySettings401JSONResponseBodyFaultPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings401JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings401JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiGovernanceRegistrySettings403JSONResponseBodyFault.
+const (
+	PutApiGovernanceRegistrySettings403JSONResponseBodyFaultCustomer         PutApiGovernanceRegistrySettings403JSONResponseBodyFault = "customer"
+	PutApiGovernanceRegistrySettings403JSONResponseBodyFaultPlatform         PutApiGovernanceRegistrySettings403JSONResponseBodyFault = "platform"
+	PutApiGovernanceRegistrySettings403JSONResponseBodyFaultPresumedPlatform PutApiGovernanceRegistrySettings403JSONResponseBodyFault = "presumed_platform"
+	PutApiGovernanceRegistrySettings403JSONResponseBodyFaultProvider         PutApiGovernanceRegistrySettings403JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PutApiGovernanceRegistrySettings403JSONResponseBodyFault enum.
+func (e PutApiGovernanceRegistrySettings403JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PutApiGovernanceRegistrySettings403JSONResponseBodyFaultCustomer:
+		return true
+	case PutApiGovernanceRegistrySettings403JSONResponseBodyFaultPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings403JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings403JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiGovernanceRegistrySettings422JSONResponseBodyFault.
+const (
+	PutApiGovernanceRegistrySettings422JSONResponseBodyFaultCustomer         PutApiGovernanceRegistrySettings422JSONResponseBodyFault = "customer"
+	PutApiGovernanceRegistrySettings422JSONResponseBodyFaultPlatform         PutApiGovernanceRegistrySettings422JSONResponseBodyFault = "platform"
+	PutApiGovernanceRegistrySettings422JSONResponseBodyFaultPresumedPlatform PutApiGovernanceRegistrySettings422JSONResponseBodyFault = "presumed_platform"
+	PutApiGovernanceRegistrySettings422JSONResponseBodyFaultProvider         PutApiGovernanceRegistrySettings422JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PutApiGovernanceRegistrySettings422JSONResponseBodyFault enum.
+func (e PutApiGovernanceRegistrySettings422JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PutApiGovernanceRegistrySettings422JSONResponseBodyFaultCustomer:
+		return true
+	case PutApiGovernanceRegistrySettings422JSONResponseBodyFaultPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings422JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings422JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiGovernanceRegistrySettings500JSONResponseBodyFault.
+const (
+	PutApiGovernanceRegistrySettings500JSONResponseBodyFaultCustomer         PutApiGovernanceRegistrySettings500JSONResponseBodyFault = "customer"
+	PutApiGovernanceRegistrySettings500JSONResponseBodyFaultPlatform         PutApiGovernanceRegistrySettings500JSONResponseBodyFault = "platform"
+	PutApiGovernanceRegistrySettings500JSONResponseBodyFaultPresumedPlatform PutApiGovernanceRegistrySettings500JSONResponseBodyFault = "presumed_platform"
+	PutApiGovernanceRegistrySettings500JSONResponseBodyFaultProvider         PutApiGovernanceRegistrySettings500JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PutApiGovernanceRegistrySettings500JSONResponseBodyFault enum.
+func (e PutApiGovernanceRegistrySettings500JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PutApiGovernanceRegistrySettings500JSONResponseBodyFaultCustomer:
+		return true
+	case PutApiGovernanceRegistrySettings500JSONResponseBodyFaultPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings500JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PutApiGovernanceRegistrySettings500JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -30789,7 +31206,9 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:manage"
@@ -31016,7 +31435,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsView:
 		return true
@@ -31269,7 +31692,9 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:manage"
@@ -31496,7 +31921,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsView:
 		return true
@@ -31749,7 +32178,9 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:manage"
@@ -31976,7 +32407,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsView:
 		return true
@@ -32349,7 +32784,9 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:manage"
@@ -32576,7 +33013,11 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView:
 		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate:
+		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsView:
 		return true
@@ -32829,7 +33270,9 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:manage"
@@ -33056,7 +33499,11 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView:
 		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate:
+		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsView:
 		return true
@@ -33263,22 +33710,22 @@ func (e GetApiV1QuerySchema403JSONResponseBodyFault) Valid() bool {
 
 // Defines values for GetApiV1QuerySchema500JSONResponseBodyFault.
 const (
-	Customer         GetApiV1QuerySchema500JSONResponseBodyFault = "customer"
-	Platform         GetApiV1QuerySchema500JSONResponseBodyFault = "platform"
-	PresumedPlatform GetApiV1QuerySchema500JSONResponseBodyFault = "presumed_platform"
-	Provider         GetApiV1QuerySchema500JSONResponseBodyFault = "provider"
+	GetApiV1QuerySchema500JSONResponseBodyFaultCustomer         GetApiV1QuerySchema500JSONResponseBodyFault = "customer"
+	GetApiV1QuerySchema500JSONResponseBodyFaultPlatform         GetApiV1QuerySchema500JSONResponseBodyFault = "platform"
+	GetApiV1QuerySchema500JSONResponseBodyFaultPresumedPlatform GetApiV1QuerySchema500JSONResponseBodyFault = "presumed_platform"
+	GetApiV1QuerySchema500JSONResponseBodyFaultProvider         GetApiV1QuerySchema500JSONResponseBodyFault = "provider"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QuerySchema500JSONResponseBodyFault enum.
 func (e GetApiV1QuerySchema500JSONResponseBodyFault) Valid() bool {
 	switch e {
-	case Customer:
+	case GetApiV1QuerySchema500JSONResponseBodyFaultCustomer:
 		return true
-	case Platform:
+	case GetApiV1QuerySchema500JSONResponseBodyFaultPlatform:
 		return true
-	case PresumedPlatform:
+	case GetApiV1QuerySchema500JSONResponseBodyFaultPresumedPlatform:
 		return true
-	case Provider:
+	case GetApiV1QuerySchema500JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -35700,6 +36147,219 @@ func (e GetApiSlackConnections200JSONResponseBodyScopeType) Valid() bool {
 	}
 }
 
+// Defines values for ListStaffAccessFunctions200JSONResponseBodyItemsScope.
+const (
+	Lookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
+	Org      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
+	Platform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
+)
+
+// Valid indicates whether the value is a known member of the ListStaffAccessFunctions200JSONResponseBodyItemsScope enum.
+func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
+	switch e {
+	case Lookup:
+		return true
+	case Org:
+		return true
+	case Platform:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CopyStaffAccessOrganization200JSONResponseBodyItemsKind.
+const (
+	CopyStaffAccessOrganization200JSONResponseBodyItemsKindDataset   CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "dataset"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsKindEvaluator CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "evaluator"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsKindMonitor   CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "monitor"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsKindProject   CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "project"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsKindPrompt    CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "prompt"
+)
+
+// Valid indicates whether the value is a known member of the CopyStaffAccessOrganization200JSONResponseBodyItemsKind enum.
+func (e CopyStaffAccessOrganization200JSONResponseBodyItemsKind) Valid() bool {
+	switch e {
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsKindDataset:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsKindEvaluator:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsKindMonitor:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsKindProject:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsKindPrompt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome.
+const (
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeAlreadyCopied CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "already_copied"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeCopied        CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "copied"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeFailed        CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "failed"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomePlanned       CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "planned"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeSkipped       CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "skipped"
+	CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeStopped       CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome enum.
+func (e CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome) Valid() bool {
+	switch e {
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeAlreadyCopied:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeCopied:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeFailed:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomePlanned:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeSkipped:
+		return true
+	case CopyStaffAccessOrganization200JSONResponseBodyItemsOutcomeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateStaffAccessRequestJSONBodyCodeChallengeMethod.
+const (
+	S256 CreateStaffAccessRequestJSONBodyCodeChallengeMethod = "S256"
+)
+
+// Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyCodeChallengeMethod enum.
+func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
+	switch e {
+	case S256:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateStaffAccessRequestJSONBodyScopes.
+const (
+	CreateStaffAccessRequestJSONBodyScopesCopySource  CreateStaffAccessRequestJSONBodyScopes = "copy:source"
+	CreateStaffAccessRequestJSONBodyScopesCopyTarget  CreateStaffAccessRequestJSONBodyScopes = "copy:target"
+	CreateStaffAccessRequestJSONBodyScopesOpsRead     CreateStaffAccessRequestJSONBodyScopes = "ops:read"
+	CreateStaffAccessRequestJSONBodyScopesOrgContent  CreateStaffAccessRequestJSONBodyScopes = "org:content"
+	CreateStaffAccessRequestJSONBodyScopesOrgMetadata CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
+	CreateStaffAccessRequestJSONBodyScopesOrgSupport  CreateStaffAccessRequestJSONBodyScopes = "org:support"
+)
+
+// Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyScopes enum.
+func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
+	switch e {
+	case CreateStaffAccessRequestJSONBodyScopesCopySource:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesCopyTarget:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesOpsRead:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesOrgContent:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesOrgMetadata:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesOrgSupport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetStaffAccessRequest200JSONResponseBodyStatus.
+const (
+	GetStaffAccessRequest200JSONResponseBodyStatusApproved GetStaffAccessRequest200JSONResponseBodyStatus = "approved"
+	GetStaffAccessRequest200JSONResponseBodyStatusDenied   GetStaffAccessRequest200JSONResponseBodyStatus = "denied"
+	GetStaffAccessRequest200JSONResponseBodyStatusExpired  GetStaffAccessRequest200JSONResponseBodyStatus = "expired"
+	GetStaffAccessRequest200JSONResponseBodyStatusPending  GetStaffAccessRequest200JSONResponseBodyStatus = "pending"
+	GetStaffAccessRequest200JSONResponseBodyStatusRedeemed GetStaffAccessRequest200JSONResponseBodyStatus = "redeemed"
+	GetStaffAccessRequest200JSONResponseBodyStatusRevoked  GetStaffAccessRequest200JSONResponseBodyStatus = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the GetStaffAccessRequest200JSONResponseBodyStatus enum.
+func (e GetStaffAccessRequest200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetStaffAccessRequest200JSONResponseBodyStatusApproved:
+		return true
+	case GetStaffAccessRequest200JSONResponseBodyStatusDenied:
+		return true
+	case GetStaffAccessRequest200JSONResponseBodyStatusExpired:
+		return true
+	case GetStaffAccessRequest200JSONResponseBodyStatusPending:
+		return true
+	case GetStaffAccessRequest200JSONResponseBodyStatusRedeemed:
+		return true
+	case GetStaffAccessRequest200JSONResponseBodyStatusRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EndStaffAccessSession200JSONResponseBodyEnded.
+const (
+	EndStaffAccessSession200JSONResponseBodyEndedTrue EndStaffAccessSession200JSONResponseBodyEnded = true
+)
+
+// Valid indicates whether the value is a known member of the EndStaffAccessSession200JSONResponseBodyEnded enum.
+func (e EndStaffAccessSession200JSONResponseBodyEnded) Valid() bool {
+	switch e {
+	case EndStaffAccessSession200JSONResponseBodyEndedTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedeemStaffAccessRequest200JSONResponseBodyScopes.
+const (
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource  RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget  RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead     RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent  RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport  RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
+)
+
+// Valid indicates whether the value is a known member of the RedeemStaffAccessRequest200JSONResponseBodyScopes enum.
+func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
+	switch e {
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn.
+const (
+	WithdrawStaffAccessRequest200JSONResponseBodyWithdrawnTrue WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn = true
+)
+
+// Valid indicates whether the value is a known member of the WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn enum.
+func (e WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn) Valid() bool {
+	switch e {
+	case WithdrawStaffAccessRequest200JSONResponseBodyWithdrawnTrue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStoredObjectUpload200JSONResponseBodyMethod.
 const (
 	CreateStoredObjectUpload200JSONResponseBodyMethodPUT CreateStoredObjectUpload200JSONResponseBodyMethod = "PUT"
@@ -35742,6 +36402,7 @@ const (
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceIngestionSourcesView  ConfirmStoredObjectUpload200JSONResponseBodyAudience = "ingestionSources:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceLangyView             ConfirmStoredObjectUpload200JSONResponseBodyAudience = "langy:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceMembersView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "members:view"
+	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsReadView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "opsRead:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsView               ConfirmStoredObjectUpload200JSONResponseBodyAudience = "ops:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView      ConfirmStoredObjectUpload200JSONResponseBodyAudience = "organization:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePlaygroundView        ConfirmStoredObjectUpload200JSONResponseBodyAudience = "playground:view"
@@ -35813,6 +36474,8 @@ func (e ConfirmStoredObjectUpload200JSONResponseBodyAudience) Valid() bool {
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceMembersView:
 		return true
+	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsReadView:
+		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsView:
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView:
@@ -35877,6 +36540,7 @@ const (
 	GetStoredObjectParamsAudienceIngestionSourcesView  GetStoredObjectParamsAudience = "ingestionSources:view"
 	GetStoredObjectParamsAudienceLangyView             GetStoredObjectParamsAudience = "langy:view"
 	GetStoredObjectParamsAudienceMembersView           GetStoredObjectParamsAudience = "members:view"
+	GetStoredObjectParamsAudienceOpsReadView           GetStoredObjectParamsAudience = "opsRead:view"
 	GetStoredObjectParamsAudienceOpsView               GetStoredObjectParamsAudience = "ops:view"
 	GetStoredObjectParamsAudienceOrganizationView      GetStoredObjectParamsAudience = "organization:view"
 	GetStoredObjectParamsAudiencePlaygroundView        GetStoredObjectParamsAudience = "playground:view"
@@ -35948,6 +36612,8 @@ func (e GetStoredObjectParamsAudience) Valid() bool {
 		return true
 	case GetStoredObjectParamsAudienceMembersView:
 		return true
+	case GetStoredObjectParamsAudienceOpsReadView:
+		return true
 	case GetStoredObjectParamsAudienceOpsView:
 		return true
 	case GetStoredObjectParamsAudienceOrganizationView:
@@ -36012,6 +36678,7 @@ const (
 	GetStoredObject200JSONResponseBodyCapabilityAudienceIngestionSourcesView  GetStoredObject200JSONResponseBodyCapabilityAudience = "ingestionSources:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceLangyView             GetStoredObject200JSONResponseBodyCapabilityAudience = "langy:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceMembersView           GetStoredObject200JSONResponseBodyCapabilityAudience = "members:view"
+	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsReadView           GetStoredObject200JSONResponseBodyCapabilityAudience = "opsRead:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView               GetStoredObject200JSONResponseBodyCapabilityAudience = "ops:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOrganizationView      GetStoredObject200JSONResponseBodyCapabilityAudience = "organization:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudiencePlaygroundView        GetStoredObject200JSONResponseBodyCapabilityAudience = "playground:view"
@@ -36082,6 +36749,8 @@ func (e GetStoredObject200JSONResponseBodyCapabilityAudience) Valid() bool {
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceLangyView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceMembersView:
+		return true
+	case GetStoredObject200JSONResponseBodyCapabilityAudienceOpsReadView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView:
 		return true
@@ -36165,6 +36834,7 @@ const (
 	IngestionSourcesView  GetStoredObject200JSONResponseBodyMetadataAudiences = "ingestionSources:view"
 	LangyView             GetStoredObject200JSONResponseBodyMetadataAudiences = "langy:view"
 	MembersView           GetStoredObject200JSONResponseBodyMetadataAudiences = "members:view"
+	OpsReadView           GetStoredObject200JSONResponseBodyMetadataAudiences = "opsRead:view"
 	OpsView               GetStoredObject200JSONResponseBodyMetadataAudiences = "ops:view"
 	OrganizationView      GetStoredObject200JSONResponseBodyMetadataAudiences = "organization:view"
 	PlaygroundView        GetStoredObject200JSONResponseBodyMetadataAudiences = "playground:view"
@@ -36235,6 +36905,8 @@ func (e GetStoredObject200JSONResponseBodyMetadataAudiences) Valid() bool {
 	case LangyView:
 		return true
 	case MembersView:
+		return true
+	case OpsReadView:
 		return true
 	case OpsView:
 		return true
@@ -53843,14 +54515,18 @@ type GetApiGovernanceOcsfTraces500JSONResponseBodyFault string
 
 // GetApiGovernanceRegistryAgentsParams defines parameters for GetApiGovernanceRegistryAgents.
 type GetApiGovernanceRegistryAgentsParams struct {
-	Limit        *int                                        `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor       *string                                     `form:"cursor,omitempty" json:"cursor,omitempty"`
-	UpdatedSince *time.Time                                  `form:"updated_since,omitempty" json:"updated_since,omitempty"`
-	Status       *GetApiGovernanceRegistryAgentsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Limit        *int                                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor       *string                                      `form:"cursor,omitempty" json:"cursor,omitempty"`
+	UpdatedSince *time.Time                                   `form:"updated_since,omitempty" json:"updated_since,omitempty"`
+	Status       *GetApiGovernanceRegistryAgentsParamsStatus  `form:"status,omitempty" json:"status,omitempty"`
+	Posture      *GetApiGovernanceRegistryAgentsParamsPosture `form:"posture,omitempty" json:"posture,omitempty"`
 }
 
 // GetApiGovernanceRegistryAgentsParamsStatus defines parameters for GetApiGovernanceRegistryAgents.
 type GetApiGovernanceRegistryAgentsParamsStatus string
+
+// GetApiGovernanceRegistryAgentsParamsPosture defines parameters for GetApiGovernanceRegistryAgents.
+type GetApiGovernanceRegistryAgentsParamsPosture string
 
 // GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind defines parameters for GetApiGovernanceRegistryAgents.
 type GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind string
@@ -53871,6 +54547,9 @@ type GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters2 = boo
 type GetApiGovernanceRegistryAgents200JSONResponseBody_Data_Model_Parameters_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture defines parameters for GetApiGovernanceRegistryAgents.
+type GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture string
 
 // GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource defines parameters for GetApiGovernanceRegistryAgents.
 type GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource string
@@ -53915,6 +54594,9 @@ type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters2 =
 type GetApiGovernanceRegistryAgentsById200JSONResponseBody_Data_Model_Parameters_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture defines parameters for GetApiGovernanceRegistryAgentsById.
+type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture string
 
 // GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource defines parameters for GetApiGovernanceRegistryAgentsById.
 type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource string
@@ -53969,6 +54651,9 @@ type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBody_Data_Agent_Mo
 	union json.RawMessage
 }
 
+// GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture defines parameters for GetApiGovernanceRegistryAgentsByIdVersions.
+type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture string
+
 // GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource defines parameters for GetApiGovernanceRegistryAgentsByIdVersions.
 type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource string
 
@@ -54021,6 +54706,9 @@ type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParam
 type GetApiGovernanceRegistryArdManifest200JSONResponseBody_Entries_Data_Model_Parameters_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture defines parameters for GetApiGovernanceRegistryArdManifest.
+type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture string
 
 // GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource defines parameters for GetApiGovernanceRegistryArdManifest.
 type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource string
@@ -54097,6 +54785,9 @@ type PostApiGovernanceRegistryArdSearch200JSONResponseBody_Results_Data_Model_Pa
 	union json.RawMessage
 }
 
+// PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture defines parameters for PostApiGovernanceRegistryArdSearch.
+type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture string
+
 // PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource defines parameters for PostApiGovernanceRegistryArdSearch.
 type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource string
 
@@ -54150,6 +54841,9 @@ type GetApiGovernanceRegistryEvents200JSONResponseBody_Data_Agent_Model_Paramete
 	union json.RawMessage
 }
 
+// GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture defines parameters for GetApiGovernanceRegistryEvents.
+type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture string
+
 // GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource defines parameters for GetApiGovernanceRegistryEvents.
 type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource string
 
@@ -54188,6 +54882,38 @@ type GetApiGovernanceRegistrySchema403JSONResponseBodyFault string
 
 // GetApiGovernanceRegistrySchema500JSONResponseBodyFault defines parameters for GetApiGovernanceRegistrySchema.
 type GetApiGovernanceRegistrySchema500JSONResponseBodyFault string
+
+// GetApiGovernanceRegistrySettings400JSONResponseBodyFault defines parameters for GetApiGovernanceRegistrySettings.
+type GetApiGovernanceRegistrySettings400JSONResponseBodyFault string
+
+// GetApiGovernanceRegistrySettings401JSONResponseBodyFault defines parameters for GetApiGovernanceRegistrySettings.
+type GetApiGovernanceRegistrySettings401JSONResponseBodyFault string
+
+// GetApiGovernanceRegistrySettings403JSONResponseBodyFault defines parameters for GetApiGovernanceRegistrySettings.
+type GetApiGovernanceRegistrySettings403JSONResponseBodyFault string
+
+// GetApiGovernanceRegistrySettings500JSONResponseBodyFault defines parameters for GetApiGovernanceRegistrySettings.
+type GetApiGovernanceRegistrySettings500JSONResponseBodyFault string
+
+// PutApiGovernanceRegistrySettingsJSONBody defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettingsJSONBody struct {
+	DormantAfterDays int `json:"dormant_after_days"`
+}
+
+// PutApiGovernanceRegistrySettings400JSONResponseBodyFault defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettings400JSONResponseBodyFault string
+
+// PutApiGovernanceRegistrySettings401JSONResponseBodyFault defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettings401JSONResponseBodyFault string
+
+// PutApiGovernanceRegistrySettings403JSONResponseBodyFault defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettings403JSONResponseBodyFault string
+
+// PutApiGovernanceRegistrySettings422JSONResponseBodyFault defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettings422JSONResponseBodyFault string
+
+// PutApiGovernanceRegistrySettings500JSONResponseBodyFault defines parameters for PutApiGovernanceRegistrySettings.
+type PutApiGovernanceRegistrySettings500JSONResponseBodyFault string
 
 // PostApiGovernanceSecurityLakeSourcesJSONBody defines parameters for PostApiGovernanceSecurityLakeSources.
 type PostApiGovernanceSecurityLakeSourcesJSONBody struct {
@@ -59902,6 +60628,80 @@ type GetApiSlackConnections200JSONResponseBodyKind string
 // GetApiSlackConnections200JSONResponseBodyScopeType defines parameters for GetApiSlackConnections.
 type GetApiSlackConnections200JSONResponseBodyScopeType string
 
+// ListStaffAccessFunctions200JSONResponseBodyItemsScope defines parameters for ListStaffAccessFunctions.
+type ListStaffAccessFunctions200JSONResponseBodyItemsScope string
+
+// CallStaffAccessFunctionJSONBody defines parameters for CallStaffAccessFunction.
+type CallStaffAccessFunctionJSONBody struct {
+	Input interface{} `json:"input,omitempty"`
+}
+
+// CopyStaffAccessOrganizationJSONBody defines parameters for CopyStaffAccessOrganization.
+type CopyStaffAccessOrganizationJSONBody struct {
+	DryRun         *bool     `json:"dryRun,omitempty"`
+	Projects       *[]string `json:"projects,omitempty"`
+	SourceOpsToken string    `json:"sourceOpsToken"`
+}
+
+// CopyStaffAccessOrganization200JSONResponseBodyItemsKind defines parameters for CopyStaffAccessOrganization.
+type CopyStaffAccessOrganization200JSONResponseBodyItemsKind string
+
+// CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome defines parameters for CopyStaffAccessOrganization.
+type CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome string
+
+// CopyStaffAccessOrganization200JSONResponseBody_Totals defines parameters for CopyStaffAccessOrganization.
+type CopyStaffAccessOrganization200JSONResponseBody_Totals struct {
+	AlreadyCopied        int            `json:"already_copied"`
+	Copied               int            `json:"copied"`
+	Failed               int            `json:"failed"`
+	Planned              int            `json:"planned"`
+	Skipped              int            `json:"skipped"`
+	Stopped              int            `json:"stopped"`
+	AdditionalProperties map[string]int `json:"-"`
+}
+
+// ListStaffAccessOrganizationsParams defines parameters for ListStaffAccessOrganizations.
+type ListStaffAccessOrganizationsParams struct {
+	Query  *string `form:"query,omitempty" json:"query,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// CreateStaffAccessRequestJSONBody defines parameters for CreateStaffAccessRequest.
+type CreateStaffAccessRequestJSONBody struct {
+	CodeChallenge           string                                              `json:"codeChallenge"`
+	CodeChallengeMethod     CreateStaffAccessRequestJSONBodyCodeChallengeMethod `json:"codeChallengeMethod"`
+	CounterpartOrganization *string                                             `json:"counterpartOrganization,omitempty"`
+	Functions               *[]string                                           `json:"functions,omitempty"`
+	Machine                 string                                              `json:"machine"`
+	Organization            *string                                             `json:"organization,omitempty"`
+	Reason                  string                                              `json:"reason"`
+	Scopes                  []CreateStaffAccessRequestJSONBodyScopes            `json:"scopes"`
+}
+
+// CreateStaffAccessRequestJSONBodyCodeChallengeMethod defines parameters for CreateStaffAccessRequest.
+type CreateStaffAccessRequestJSONBodyCodeChallengeMethod string
+
+// CreateStaffAccessRequestJSONBodyScopes defines parameters for CreateStaffAccessRequest.
+type CreateStaffAccessRequestJSONBodyScopes string
+
+// GetStaffAccessRequest200JSONResponseBodyStatus defines parameters for GetStaffAccessRequest.
+type GetStaffAccessRequest200JSONResponseBodyStatus string
+
+// EndStaffAccessSession200JSONResponseBodyEnded defines parameters for EndStaffAccessSession.
+type EndStaffAccessSession200JSONResponseBodyEnded bool
+
+// RedeemStaffAccessRequestJSONBody defines parameters for RedeemStaffAccessRequest.
+type RedeemStaffAccessRequestJSONBody struct {
+	CodeVerifier string `json:"codeVerifier"`
+}
+
+// RedeemStaffAccessRequest200JSONResponseBodyScopes defines parameters for RedeemStaffAccessRequest.
+type RedeemStaffAccessRequest200JSONResponseBodyScopes string
+
+// WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn defines parameters for WithdrawStaffAccessRequest.
+type WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn bool
+
 // CreateStoredObjectUploadJSONBody defines parameters for CreateStoredObjectUpload.
 type CreateStoredObjectUploadJSONBody struct {
 	ByteLength int    `json:"byteLength"`
@@ -64706,6 +65506,9 @@ type PostApiGovernanceOcsfIngestJSONRequestBody PostApiGovernanceOcsfIngestJSONB
 // PostApiGovernanceRegistryArdSearchJSONRequestBody defines body for PostApiGovernanceRegistryArdSearch for application/json ContentType.
 type PostApiGovernanceRegistryArdSearchJSONRequestBody PostApiGovernanceRegistryArdSearchJSONBody
 
+// PutApiGovernanceRegistrySettingsJSONRequestBody defines body for PutApiGovernanceRegistrySettings for application/json ContentType.
+type PutApiGovernanceRegistrySettingsJSONRequestBody PutApiGovernanceRegistrySettingsJSONBody
+
 // PostApiGovernanceSecurityLakeSourcesJSONRequestBody defines body for PostApiGovernanceSecurityLakeSources for application/json ContentType.
 type PostApiGovernanceSecurityLakeSourcesJSONRequestBody PostApiGovernanceSecurityLakeSourcesJSONBody
 
@@ -64900,6 +65703,18 @@ type DeleteApiSecretsByIdJSONRequestBody DeleteApiSecretsByIdJSONBody
 
 // PutApiSecretsByIdJSONRequestBody defines body for PutApiSecretsById for application/json ContentType.
 type PutApiSecretsByIdJSONRequestBody PutApiSecretsByIdJSONBody
+
+// CallStaffAccessFunctionJSONRequestBody defines body for CallStaffAccessFunction for application/json ContentType.
+type CallStaffAccessFunctionJSONRequestBody CallStaffAccessFunctionJSONBody
+
+// CopyStaffAccessOrganizationJSONRequestBody defines body for CopyStaffAccessOrganization for application/json ContentType.
+type CopyStaffAccessOrganizationJSONRequestBody CopyStaffAccessOrganizationJSONBody
+
+// CreateStaffAccessRequestJSONRequestBody defines body for CreateStaffAccessRequest for application/json ContentType.
+type CreateStaffAccessRequestJSONRequestBody CreateStaffAccessRequestJSONBody
+
+// RedeemStaffAccessRequestJSONRequestBody defines body for RedeemStaffAccessRequest for application/json ContentType.
+type RedeemStaffAccessRequestJSONRequestBody RedeemStaffAccessRequestJSONBody
 
 // CreateStoredObjectUploadJSONRequestBody defines body for CreateStoredObjectUpload for application/json ContentType.
 type CreateStoredObjectUploadJSONRequestBody CreateStoredObjectUploadJSONBody
@@ -72934,6 +73749,137 @@ func (a PostApiScenarioEventsJSONBody_2_Messages_0_Content_1_Item) MarshalJSON()
 	object["metadata"], err = json.Marshal(a.Metadata)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'metadata': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for CopyStaffAccessOrganization200JSONResponseBody_Totals. Returns the specified
+// element and whether it was found
+func (a CopyStaffAccessOrganization200JSONResponseBody_Totals) Get(fieldName string) (value int, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for CopyStaffAccessOrganization200JSONResponseBody_Totals
+func (a *CopyStaffAccessOrganization200JSONResponseBody_Totals) Set(fieldName string, value int) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]int)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for CopyStaffAccessOrganization200JSONResponseBody_Totals to handle AdditionalProperties
+func (a *CopyStaffAccessOrganization200JSONResponseBody_Totals) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["already_copied"]; found {
+		err = json.Unmarshal(raw, &a.AlreadyCopied)
+		if err != nil {
+			return fmt.Errorf("error reading 'already_copied': %w", err)
+		}
+		delete(object, "already_copied")
+	}
+
+	if raw, found := object["copied"]; found {
+		err = json.Unmarshal(raw, &a.Copied)
+		if err != nil {
+			return fmt.Errorf("error reading 'copied': %w", err)
+		}
+		delete(object, "copied")
+	}
+
+	if raw, found := object["failed"]; found {
+		err = json.Unmarshal(raw, &a.Failed)
+		if err != nil {
+			return fmt.Errorf("error reading 'failed': %w", err)
+		}
+		delete(object, "failed")
+	}
+
+	if raw, found := object["planned"]; found {
+		err = json.Unmarshal(raw, &a.Planned)
+		if err != nil {
+			return fmt.Errorf("error reading 'planned': %w", err)
+		}
+		delete(object, "planned")
+	}
+
+	if raw, found := object["skipped"]; found {
+		err = json.Unmarshal(raw, &a.Skipped)
+		if err != nil {
+			return fmt.Errorf("error reading 'skipped': %w", err)
+		}
+		delete(object, "skipped")
+	}
+
+	if raw, found := object["stopped"]; found {
+		err = json.Unmarshal(raw, &a.Stopped)
+		if err != nil {
+			return fmt.Errorf("error reading 'stopped': %w", err)
+		}
+		delete(object, "stopped")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]int)
+		for fieldName, fieldBuf := range object {
+			var fieldVal int
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for CopyStaffAccessOrganization200JSONResponseBody_Totals to handle AdditionalProperties
+func (a CopyStaffAccessOrganization200JSONResponseBody_Totals) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["already_copied"], err = json.Marshal(a.AlreadyCopied)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'already_copied': %w", err)
+	}
+
+	object["copied"], err = json.Marshal(a.Copied)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'copied': %w", err)
+	}
+
+	object["failed"], err = json.Marshal(a.Failed)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'failed': %w", err)
+	}
+
+	object["planned"], err = json.Marshal(a.Planned)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'planned': %w", err)
+	}
+
+	object["skipped"], err = json.Marshal(a.Skipped)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'skipped': %w", err)
+	}
+
+	object["stopped"], err = json.Marshal(a.Stopped)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'stopped': %w", err)
 	}
 
 	for fieldName, field := range a.AdditionalProperties {
@@ -137998,6 +138944,14 @@ type ClientInterface interface {
 	// GetApiGovernanceRegistrySchema request
 	GetApiGovernanceRegistrySchema(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiGovernanceRegistrySettings request
+	GetApiGovernanceRegistrySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutApiGovernanceRegistrySettingsWithBody request with any body
+	PutApiGovernanceRegistrySettingsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PutApiGovernanceRegistrySettings(ctx context.Context, body PutApiGovernanceRegistrySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PostApiGovernanceSecurityLakeSourcesWithBody request with any body
 	PostApiGovernanceSecurityLakeSourcesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -138610,6 +139564,47 @@ type ClientInterface interface {
 
 	// GetApiSlackConnections request
 	GetApiSlackConnections(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListStaffAccessFunctions request
+	ListStaffAccessFunctions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CallStaffAccessFunctionWithBody request with any body
+	CallStaffAccessFunctionWithBody(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CopyStaffAccessOrganizationWithBody request with any body
+	CopyStaffAccessOrganizationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CopyStaffAccessOrganization(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListStaffAccessOrganizations request
+	ListStaffAccessOrganizations(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetStaffAccessOrganizationUsage request
+	GetStaffAccessOrganizationUsage(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetStaffAccessQueueSummary request
+	GetStaffAccessQueueSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateStaffAccessRequestWithBody request with any body
+	CreateStaffAccessRequestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateStaffAccessRequest(ctx context.Context, body CreateStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetStaffAccessRequest request
+	GetStaffAccessRequest(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EndStaffAccessSession request
+	EndStaffAccessSession(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RedeemStaffAccessRequestWithBody request with any body
+	RedeemStaffAccessRequestWithBody(ctx context.Context, requestId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RedeemStaffAccessRequest(ctx context.Context, requestId string, body RedeemStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WithdrawStaffAccessRequest request
+	WithdrawStaffAccessRequest(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateStoredObjectUploadWithBody request with any body
 	CreateStoredObjectUploadWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -142535,6 +143530,42 @@ func (c *Client) GetApiGovernanceRegistrySchema(ctx context.Context, reqEditors 
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetApiGovernanceRegistrySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiGovernanceRegistrySettingsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutApiGovernanceRegistrySettingsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutApiGovernanceRegistrySettingsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutApiGovernanceRegistrySettings(ctx context.Context, body PutApiGovernanceRegistrySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutApiGovernanceRegistrySettingsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) PostApiGovernanceSecurityLakeSourcesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiGovernanceSecurityLakeSourcesRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -145237,6 +146268,186 @@ func (c *Client) GetApiSimulationRunsByScenarioRunId(ctx context.Context, scenar
 
 func (c *Client) GetApiSlackConnections(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiSlackConnectionsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListStaffAccessFunctions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListStaffAccessFunctionsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CallStaffAccessFunctionWithBody(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCallStaffAccessFunctionRequestWithBody(c.Server, functionName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCallStaffAccessFunctionRequest(c.Server, functionName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CopyStaffAccessOrganizationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCopyStaffAccessOrganizationRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CopyStaffAccessOrganization(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCopyStaffAccessOrganizationRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListStaffAccessOrganizations(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListStaffAccessOrganizationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetStaffAccessOrganizationUsage(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetStaffAccessOrganizationUsageRequest(c.Server, organization)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetStaffAccessQueueSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetStaffAccessQueueSummaryRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateStaffAccessRequestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateStaffAccessRequestRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateStaffAccessRequest(ctx context.Context, body CreateStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateStaffAccessRequestRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetStaffAccessRequest(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetStaffAccessRequestRequest(c.Server, requestId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EndStaffAccessSession(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndStaffAccessSessionRequest(c.Server, requestId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RedeemStaffAccessRequestWithBody(ctx context.Context, requestId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRedeemStaffAccessRequestRequestWithBody(c.Server, requestId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RedeemStaffAccessRequest(ctx context.Context, requestId string, body RedeemStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRedeemStaffAccessRequestRequest(c.Server, requestId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) WithdrawStaffAccessRequest(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWithdrawStaffAccessRequestRequest(c.Server, requestId)
 	if err != nil {
 		return nil, err
 	}
@@ -156255,6 +157466,18 @@ func NewGetApiGovernanceRegistryAgentsRequest(server string, params *GetApiGover
 
 		}
 
+		if params.Posture != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "posture", *params.Posture, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -156532,6 +157755,73 @@ func NewGetApiGovernanceRegistrySchemaRequest(server string) (*http.Request, err
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewGetApiGovernanceRegistrySettingsRequest generates requests for GetApiGovernanceRegistrySettings
+func NewGetApiGovernanceRegistrySettingsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/governance/registry/settings")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutApiGovernanceRegistrySettingsRequest calls the generic PutApiGovernanceRegistrySettings builder with application/json body
+func NewPutApiGovernanceRegistrySettingsRequest(server string, body PutApiGovernanceRegistrySettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutApiGovernanceRegistrySettingsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPutApiGovernanceRegistrySettingsRequestWithBody generates requests for PutApiGovernanceRegistrySettings with any type of body
+func NewPutApiGovernanceRegistrySettingsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/governance/registry/settings")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -163583,6 +164873,448 @@ func NewGetApiSlackConnectionsRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListStaffAccessFunctionsRequest generates requests for ListStaffAccessFunctions
+func NewListStaffAccessFunctionsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/functions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCallStaffAccessFunctionRequest calls the generic CallStaffAccessFunction builder with application/json body
+func NewCallStaffAccessFunctionRequest(server string, functionName string, body CallStaffAccessFunctionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCallStaffAccessFunctionRequestWithBody(server, functionName, "application/json", bodyReader)
+}
+
+// NewCallStaffAccessFunctionRequestWithBody generates requests for CallStaffAccessFunction with any type of body
+func NewCallStaffAccessFunctionRequestWithBody(server string, functionName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "functionName", functionName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/functions/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCopyStaffAccessOrganizationRequest calls the generic CopyStaffAccessOrganization builder with application/json body
+func NewCopyStaffAccessOrganizationRequest(server string, body CopyStaffAccessOrganizationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCopyStaffAccessOrganizationRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCopyStaffAccessOrganizationRequestWithBody generates requests for CopyStaffAccessOrganization with any type of body
+func NewCopyStaffAccessOrganizationRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/copies")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListStaffAccessOrganizationsRequest generates requests for ListStaffAccessOrganizations
+func NewListStaffAccessOrganizationsRequest(server string, params *ListStaffAccessOrganizationsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/organizations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetStaffAccessOrganizationUsageRequest generates requests for GetStaffAccessOrganizationUsage
+func NewGetStaffAccessOrganizationUsageRequest(server string, organization string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "organization", organization, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/organizations/%s/usage", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetStaffAccessQueueSummaryRequest generates requests for GetStaffAccessQueueSummary
+func NewGetStaffAccessQueueSummaryRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/queues")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateStaffAccessRequestRequest calls the generic CreateStaffAccessRequest builder with application/json body
+func NewCreateStaffAccessRequestRequest(server string, body CreateStaffAccessRequestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateStaffAccessRequestRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateStaffAccessRequestRequestWithBody generates requests for CreateStaffAccessRequest with any type of body
+func NewCreateStaffAccessRequestRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/requests")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetStaffAccessRequestRequest generates requests for GetStaffAccessRequest
+func NewGetStaffAccessRequestRequest(server string, requestId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/requests/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewEndStaffAccessSessionRequest generates requests for EndStaffAccessSession
+func NewEndStaffAccessSessionRequest(server string, requestId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/requests/%s/end", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRedeemStaffAccessRequestRequest calls the generic RedeemStaffAccessRequest builder with application/json body
+func NewRedeemStaffAccessRequestRequest(server string, requestId string, body RedeemStaffAccessRequestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRedeemStaffAccessRequestRequestWithBody(server, requestId, "application/json", bodyReader)
+}
+
+// NewRedeemStaffAccessRequestRequestWithBody generates requests for RedeemStaffAccessRequest with any type of body
+func NewRedeemStaffAccessRequestRequestWithBody(server string, requestId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/requests/%s/redeem", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewWithdrawStaffAccessRequestRequest generates requests for WithdrawStaffAccessRequest
+func NewWithdrawStaffAccessRequestRequest(server string, requestId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/requests/%s/withdraw", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateStoredObjectUploadRequest calls the generic CreateStoredObjectUpload builder with application/json body
 func NewCreateStoredObjectUploadRequest(server string, body CreateStoredObjectUploadJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -167363,6 +169095,14 @@ type ClientWithResponsesInterface interface {
 	// GetApiGovernanceRegistrySchemaWithResponse request
 	GetApiGovernanceRegistrySchemaWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGovernanceRegistrySchemaResponse, error)
 
+	// GetApiGovernanceRegistrySettingsWithResponse request
+	GetApiGovernanceRegistrySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGovernanceRegistrySettingsResponse, error)
+
+	// PutApiGovernanceRegistrySettingsWithBodyWithResponse request with any body
+	PutApiGovernanceRegistrySettingsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutApiGovernanceRegistrySettingsResponse, error)
+
+	PutApiGovernanceRegistrySettingsWithResponse(ctx context.Context, body PutApiGovernanceRegistrySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PutApiGovernanceRegistrySettingsResponse, error)
+
 	// PostApiGovernanceSecurityLakeSourcesWithBodyWithResponse request with any body
 	PostApiGovernanceSecurityLakeSourcesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGovernanceSecurityLakeSourcesResponse, error)
 
@@ -167975,6 +169715,47 @@ type ClientWithResponsesInterface interface {
 
 	// GetApiSlackConnectionsWithResponse request
 	GetApiSlackConnectionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiSlackConnectionsResponse, error)
+
+	// ListStaffAccessFunctionsWithResponse request
+	ListStaffAccessFunctionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStaffAccessFunctionsResponse, error)
+
+	// CallStaffAccessFunctionWithBodyWithResponse request with any body
+	CallStaffAccessFunctionWithBodyWithResponse(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
+
+	CallStaffAccessFunctionWithResponse(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
+
+	// CopyStaffAccessOrganizationWithBodyWithResponse request with any body
+	CopyStaffAccessOrganizationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error)
+
+	CopyStaffAccessOrganizationWithResponse(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error)
+
+	// ListStaffAccessOrganizationsWithResponse request
+	ListStaffAccessOrganizationsWithResponse(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*ListStaffAccessOrganizationsResponse, error)
+
+	// GetStaffAccessOrganizationUsageWithResponse request
+	GetStaffAccessOrganizationUsageWithResponse(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*GetStaffAccessOrganizationUsageResponse, error)
+
+	// GetStaffAccessQueueSummaryWithResponse request
+	GetStaffAccessQueueSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetStaffAccessQueueSummaryResponse, error)
+
+	// CreateStaffAccessRequestWithBodyWithResponse request with any body
+	CreateStaffAccessRequestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStaffAccessRequestResponse, error)
+
+	CreateStaffAccessRequestWithResponse(ctx context.Context, body CreateStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateStaffAccessRequestResponse, error)
+
+	// GetStaffAccessRequestWithResponse request
+	GetStaffAccessRequestWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*GetStaffAccessRequestResponse, error)
+
+	// EndStaffAccessSessionWithResponse request
+	EndStaffAccessSessionWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*EndStaffAccessSessionResponse, error)
+
+	// RedeemStaffAccessRequestWithBodyWithResponse request with any body
+	RedeemStaffAccessRequestWithBodyWithResponse(ctx context.Context, requestId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RedeemStaffAccessRequestResponse, error)
+
+	RedeemStaffAccessRequestWithResponse(ctx context.Context, requestId string, body RedeemStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*RedeemStaffAccessRequestResponse, error)
+
+	// WithdrawStaffAccessRequestWithResponse request
+	WithdrawStaffAccessRequestWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*WithdrawStaffAccessRequestResponse, error)
 
 	// CreateStoredObjectUploadWithBodyWithResponse request with any body
 	CreateStoredObjectUploadWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStoredObjectUploadResponse, error)
@@ -184018,6 +185799,7 @@ type GetApiGovernanceRegistryAgentsResponse struct {
 		Data []struct {
 			Capabilities []string `json:"capabilities"`
 			Description  *string  `json:"description"`
+			Dormant      bool     `json:"dormant"`
 			Endpoints    []struct {
 				Kind     GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind `json:"kind"`
 				Protocol string                                                             `json:"protocol"`
@@ -184028,6 +185810,7 @@ type GetApiGovernanceRegistryAgentsResponse struct {
 			Id           string                                                          `json:"id"`
 			Instructions *string                                                         `json:"instructions"`
 			Kind         string                                                          `json:"kind"`
+			Labels       map[string]string                                               `json:"labels"`
 			LastSeenAt   *string                                                         `json:"last_seen_at"`
 			Management   GetApiGovernanceRegistryAgents200JSONResponseBodyDataManagement `json:"management"`
 			Model        *struct {
@@ -184040,12 +185823,15 @@ type GetApiGovernanceRegistryAgentsResponse struct {
 				Name   *string `json:"name"`
 				UserId string  `json:"user_id"`
 			} `json:"owner"`
-			ProjectId     *string                                                     `json:"project_id"`
-			RemovedAt     *string                                                     `json:"removed_at"`
-			Shadow        bool                                                        `json:"shadow"`
-			Source        GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource `json:"source"`
-			SourceVersion *string                                                     `json:"source_version"`
-			Status        GetApiGovernanceRegistryAgents200JSONResponseBodyDataStatus `json:"status"`
+			OwnerLabel    *string                                                      `json:"owner_label"`
+			Platform      *string                                                      `json:"platform"`
+			Posture       GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture `json:"posture"`
+			ProjectId     *string                                                      `json:"project_id"`
+			RemovedAt     *string                                                      `json:"removed_at"`
+			Shadow        bool                                                         `json:"shadow"`
+			Source        GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource  `json:"source"`
+			SourceVersion *string                                                      `json:"source_version"`
+			Status        GetApiGovernanceRegistryAgents200JSONResponseBodyDataStatus  `json:"status"`
 			Tools         []struct {
 				DeprecatedAt        *string                                                          `json:"deprecated_at"`
 				DeprecatedInVersion *int                                                             `json:"deprecated_in_version"`
@@ -184188,6 +185974,7 @@ type GetApiGovernanceRegistryAgentsByIdResponse struct {
 		Data struct {
 			Capabilities []string `json:"capabilities"`
 			Description  *string  `json:"description"`
+			Dormant      bool     `json:"dormant"`
 			Endpoints    []struct {
 				Kind     GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataEndpointsKind `json:"kind"`
 				Protocol string                                                                 `json:"protocol"`
@@ -184198,6 +185985,7 @@ type GetApiGovernanceRegistryAgentsByIdResponse struct {
 			Id           string                                                              `json:"id"`
 			Instructions *string                                                             `json:"instructions"`
 			Kind         string                                                              `json:"kind"`
+			Labels       map[string]string                                                   `json:"labels"`
 			LastSeenAt   *string                                                             `json:"last_seen_at"`
 			Management   GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataManagement `json:"management"`
 			Model        *struct {
@@ -184210,12 +185998,15 @@ type GetApiGovernanceRegistryAgentsByIdResponse struct {
 				Name   *string `json:"name"`
 				UserId string  `json:"user_id"`
 			} `json:"owner"`
-			ProjectId     *string                                                         `json:"project_id"`
-			RemovedAt     *string                                                         `json:"removed_at"`
-			Shadow        bool                                                            `json:"shadow"`
-			Source        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource `json:"source"`
-			SourceVersion *string                                                         `json:"source_version"`
-			Status        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataStatus `json:"status"`
+			OwnerLabel    *string                                                          `json:"owner_label"`
+			Platform      *string                                                          `json:"platform"`
+			Posture       GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture `json:"posture"`
+			ProjectId     *string                                                          `json:"project_id"`
+			RemovedAt     *string                                                          `json:"removed_at"`
+			Shadow        bool                                                             `json:"shadow"`
+			Source        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource  `json:"source"`
+			SourceVersion *string                                                          `json:"source_version"`
+			Status        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataStatus  `json:"status"`
 			Tools         []struct {
 				DeprecatedAt        *string                                                              `json:"deprecated_at"`
 				DeprecatedInVersion *int                                                                 `json:"deprecated_in_version"`
@@ -184377,6 +186168,7 @@ type GetApiGovernanceRegistryAgentsByIdVersionsResponse struct {
 			Agent struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentEndpointsKind `json:"kind"`
 					Protocol string                                                                              `json:"protocol"`
@@ -184387,6 +186179,7 @@ type GetApiGovernanceRegistryAgentsByIdVersionsResponse struct {
 				Id           string                                                                           `json:"id"`
 				Instructions *string                                                                          `json:"instructions"`
 				Kind         string                                                                           `json:"kind"`
+				Labels       map[string]string                                                                `json:"labels"`
 				LastSeenAt   *string                                                                          `json:"last_seen_at"`
 				Management   GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentManagement `json:"management"`
 				Model        *struct {
@@ -184399,12 +186192,15 @@ type GetApiGovernanceRegistryAgentsByIdVersionsResponse struct {
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                                      `json:"project_id"`
-				RemovedAt     *string                                                                      `json:"removed_at"`
-				Shadow        bool                                                                         `json:"shadow"`
-				Source        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource `json:"source"`
-				SourceVersion *string                                                                      `json:"source_version"`
-				Status        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentStatus `json:"status"`
+				OwnerLabel    *string                                                                       `json:"owner_label"`
+				Platform      *string                                                                       `json:"platform"`
+				Posture       GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture `json:"posture"`
+				ProjectId     *string                                                                       `json:"project_id"`
+				RemovedAt     *string                                                                       `json:"removed_at"`
+				Shadow        bool                                                                          `json:"shadow"`
+				Source        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource  `json:"source"`
+				SourceVersion *string                                                                       `json:"source_version"`
+				Status        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                                           `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                                              `json:"deprecated_in_version"`
@@ -184579,6 +186375,7 @@ type GetApiGovernanceRegistryArdManifestResponse struct {
 			Data         struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataEndpointsKind `json:"kind"`
 					Protocol string                                                                         `json:"protocol"`
@@ -184589,6 +186386,7 @@ type GetApiGovernanceRegistryArdManifestResponse struct {
 				Id           string                                                                      `json:"id"`
 				Instructions *string                                                                     `json:"instructions"`
 				Kind         string                                                                      `json:"kind"`
+				Labels       map[string]string                                                           `json:"labels"`
 				LastSeenAt   *string                                                                     `json:"last_seen_at"`
 				Management   GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataManagement `json:"management"`
 				Model        *struct {
@@ -184601,12 +186399,15 @@ type GetApiGovernanceRegistryArdManifestResponse struct {
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                                 `json:"project_id"`
-				RemovedAt     *string                                                                 `json:"removed_at"`
-				Shadow        bool                                                                    `json:"shadow"`
-				Source        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource `json:"source"`
-				SourceVersion *string                                                                 `json:"source_version"`
-				Status        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataStatus `json:"status"`
+				OwnerLabel    *string                                                                  `json:"owner_label"`
+				Platform      *string                                                                  `json:"platform"`
+				Posture       GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture `json:"posture"`
+				ProjectId     *string                                                                  `json:"project_id"`
+				RemovedAt     *string                                                                  `json:"removed_at"`
+				Shadow        bool                                                                     `json:"shadow"`
+				Source        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource  `json:"source"`
+				SourceVersion *string                                                                  `json:"source_version"`
+				Status        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                                      `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                                         `json:"deprecated_in_version"`
@@ -184745,6 +186546,7 @@ type PostApiGovernanceRegistryArdSearchResponse struct {
 			Data         struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataEndpointsKind `json:"kind"`
 					Protocol string                                                                        `json:"protocol"`
@@ -184755,6 +186557,7 @@ type PostApiGovernanceRegistryArdSearchResponse struct {
 				Id           string                                                                     `json:"id"`
 				Instructions *string                                                                    `json:"instructions"`
 				Kind         string                                                                     `json:"kind"`
+				Labels       map[string]string                                                          `json:"labels"`
 				LastSeenAt   *string                                                                    `json:"last_seen_at"`
 				Management   PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataManagement `json:"management"`
 				Model        *struct {
@@ -184767,12 +186570,15 @@ type PostApiGovernanceRegistryArdSearchResponse struct {
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                                `json:"project_id"`
-				RemovedAt     *string                                                                `json:"removed_at"`
-				Shadow        bool                                                                   `json:"shadow"`
-				Source        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource `json:"source"`
-				SourceVersion *string                                                                `json:"source_version"`
-				Status        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataStatus `json:"status"`
+				OwnerLabel    *string                                                                 `json:"owner_label"`
+				Platform      *string                                                                 `json:"platform"`
+				Posture       PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture `json:"posture"`
+				ProjectId     *string                                                                 `json:"project_id"`
+				RemovedAt     *string                                                                 `json:"removed_at"`
+				Shadow        bool                                                                    `json:"shadow"`
+				Source        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource  `json:"source"`
+				SourceVersion *string                                                                 `json:"source_version"`
+				Status        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                                     `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                                        `json:"deprecated_in_version"`
@@ -184926,6 +186732,7 @@ type GetApiGovernanceRegistryEventsResponse struct {
 			Agent struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentEndpointsKind `json:"kind"`
 					Protocol string                                                                  `json:"protocol"`
@@ -184936,6 +186743,7 @@ type GetApiGovernanceRegistryEventsResponse struct {
 				Id           string                                                               `json:"id"`
 				Instructions *string                                                              `json:"instructions"`
 				Kind         string                                                               `json:"kind"`
+				Labels       map[string]string                                                    `json:"labels"`
 				LastSeenAt   *string                                                              `json:"last_seen_at"`
 				Management   GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentManagement `json:"management"`
 				Model        *struct {
@@ -184948,12 +186756,15 @@ type GetApiGovernanceRegistryEventsResponse struct {
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                          `json:"project_id"`
-				RemovedAt     *string                                                          `json:"removed_at"`
-				Shadow        bool                                                             `json:"shadow"`
-				Source        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource `json:"source"`
-				SourceVersion *string                                                          `json:"source_version"`
-				Status        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentStatus `json:"status"`
+				OwnerLabel    *string                                                           `json:"owner_label"`
+				Platform      *string                                                           `json:"platform"`
+				Posture       GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture `json:"posture"`
+				ProjectId     *string                                                           `json:"project_id"`
+				RemovedAt     *string                                                           `json:"removed_at"`
+				Shadow        bool                                                              `json:"shadow"`
+				Source        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource  `json:"source"`
+				SourceVersion *string                                                           `json:"source_version"`
+				Status        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                               `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                                  `json:"deprecated_in_version"`
@@ -185202,6 +187013,245 @@ func (r GetApiGovernanceRegistrySchemaResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiGovernanceRegistrySchemaResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiGovernanceRegistrySettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Data struct {
+			DormantAfterDays int `json:"dormant_after_days"`
+		} `json:"data"`
+	}
+	JSON400 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *GetApiGovernanceRegistrySettings400JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON401 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *GetApiGovernanceRegistrySettings401JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON403 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *GetApiGovernanceRegistrySettings403JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON500 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *GetApiGovernanceRegistrySettings500JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiGovernanceRegistrySettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiGovernanceRegistrySettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiGovernanceRegistrySettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PutApiGovernanceRegistrySettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Data struct {
+			DormantAfterDays int `json:"dormant_after_days"`
+		} `json:"data"`
+	}
+	JSON400 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *PutApiGovernanceRegistrySettings400JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON401 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *PutApiGovernanceRegistrySettings401JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON403 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *PutApiGovernanceRegistrySettings403JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON422 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *PutApiGovernanceRegistrySettings422JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON500 *struct {
+		Code      string                                                    `json:"code"`
+		DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+		Fault     *PutApiGovernanceRegistrySettings500JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                    `json:"message"`
+		Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+		Retryable bool                                                      `json:"retryable"`
+		SpanId    *string                                                   `json:"span_id,omitempty"`
+		Tips      *[]string                                                 `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PutApiGovernanceRegistrySettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutApiGovernanceRegistrySettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutApiGovernanceRegistrySettingsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -195966,6 +198016,445 @@ func (r GetApiSlackConnectionsResponse) ContentType() string {
 	return ""
 }
 
+type ListStaffAccessFunctionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Items []struct {
+			Answers     string                                                `json:"answers"`
+			InputSchema map[string]interface{}                                `json:"inputSchema"`
+			Name        string                                                `json:"name"`
+			Personal    bool                                                  `json:"personal"`
+			Scope       ListStaffAccessFunctions200JSONResponseBodyItemsScope `json:"scope"`
+			Title       string                                                `json:"title"`
+		} `json:"items"`
+		NextCursor *string `json:"nextCursor"`
+		Total      int     `json:"total"`
+		Truncated  bool    `json:"truncated"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r ListStaffAccessFunctionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListStaffAccessFunctionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListStaffAccessFunctionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CallStaffAccessFunctionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Name   string      `json:"name"`
+		Output interface{} `json:"output"`
+		Rows   int         `json:"rows"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r CallStaffAccessFunctionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CallStaffAccessFunctionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CallStaffAccessFunctionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CopyStaffAccessOrganizationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		DryRun bool `json:"dryRun"`
+		Items  []struct {
+			Kind            CopyStaffAccessOrganization200JSONResponseBodyItemsKind    `json:"kind"`
+			Name            string                                                     `json:"name"`
+			Outcome         CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome `json:"outcome"`
+			Reason          *string                                                    `json:"reason"`
+			SourceId        string                                                     `json:"sourceId"`
+			SourceProjectId string                                                     `json:"sourceProjectId"`
+			TargetId        *string                                                    `json:"targetId"`
+			TargetProjectId *string                                                    `json:"targetProjectId"`
+		} `json:"items"`
+		Source struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"source"`
+		StoppedBecause *string `json:"stoppedBecause"`
+		Target         struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"target"`
+		Totals CopyStaffAccessOrganization200JSONResponseBody_Totals `json:"totals"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r CopyStaffAccessOrganizationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CopyStaffAccessOrganizationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CopyStaffAccessOrganizationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListStaffAccessOrganizationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Items []struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"items"`
+		NextCursor *string `json:"nextCursor"`
+		Total      int     `json:"total"`
+		Truncated  bool    `json:"truncated"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r ListStaffAccessOrganizationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListStaffAccessOrganizationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListStaffAccessOrganizationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetStaffAccessOrganizationUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ApiKeys []struct {
+			Id         string  `json:"id"`
+			Kind       string  `json:"kind"`
+			LastUsedAt *string `json:"lastUsedAt"`
+		} `json:"apiKeys"`
+		At                  string `json:"at"`
+		Classification      string `json:"classification"`
+		CodingAgentSessions struct {
+			Last30Days    int     `json:"last30Days"`
+			Last7Days     int     `json:"last7Days"`
+			LastSessionAt *string `json:"lastSessionAt"`
+		} `json:"codingAgentSessions"`
+		Gateway struct {
+			Requests30Days int     `json:"requests30Days"`
+			SpendUsd30Days float32 `json:"spendUsd30Days"`
+		} `json:"gateway"`
+		MembersSignedIn int `json:"membersSignedIn"`
+		Organization    struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"organization"`
+		Traces30Days int `json:"traces30Days"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetStaffAccessOrganizationUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetStaffAccessOrganizationUsageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetStaffAccessOrganizationUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetStaffAccessQueueSummaryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Queues []struct {
+			ActiveGroupCount  float32 `json:"activeGroupCount"`
+			BlockedGroupCount float32 `json:"blockedGroupCount"`
+			DisplayName       string  `json:"displayName"`
+			DlqCount          float32 `json:"dlqCount"`
+			Name              string  `json:"name"`
+			ParkedGroupCount  float32 `json:"parkedGroupCount"`
+			PendingGroupCount float32 `json:"pendingGroupCount"`
+			TotalPendingJobs  float32 `json:"totalPendingJobs"`
+		} `json:"queues"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetStaffAccessQueueSummaryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetStaffAccessQueueSummaryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetStaffAccessQueueSummaryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateStaffAccessRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ApprovalUrl string `json:"approvalUrl"`
+		ExpiresAt   string `json:"expiresAt"`
+		RequestId   string `json:"requestId"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateStaffAccessRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateStaffAccessRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateStaffAccessRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetStaffAccessRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		AccessExpiresAt *string                                        `json:"accessExpiresAt"`
+		ExpiresAt       string                                         `json:"expiresAt"`
+		RequestId       string                                         `json:"requestId"`
+		Status          GetStaffAccessRequest200JSONResponseBodyStatus `json:"status"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetStaffAccessRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetStaffAccessRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetStaffAccessRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type EndStaffAccessSessionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Ended EndStaffAccessSession200JSONResponseBodyEnded `json:"ended"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r EndStaffAccessSessionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EndStaffAccessSessionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EndStaffAccessSessionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RedeemStaffAccessRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ApiKey         *string  `json:"apiKey,omitempty"`
+		ExpiresAt      string   `json:"expiresAt"`
+		Functions      []string `json:"functions"`
+		OpsToken       *string  `json:"opsToken,omitempty"`
+		OrganizationId *string  `json:"organizationId,omitempty"`
+		Projects       []struct {
+			Id   string `json:"id"`
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"projects"`
+		Scopes []RedeemStaffAccessRequest200JSONResponseBodyScopes `json:"scopes"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r RedeemStaffAccessRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RedeemStaffAccessRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RedeemStaffAccessRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WithdrawStaffAccessRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Withdrawn WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn `json:"withdrawn"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r WithdrawStaffAccessRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WithdrawStaffAccessRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WithdrawStaffAccessRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateStoredObjectUploadResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -201768,6 +204257,32 @@ func (c *ClientWithResponses) GetApiGovernanceRegistrySchemaWithResponse(ctx con
 	return ParseGetApiGovernanceRegistrySchemaResponse(rsp)
 }
 
+// GetApiGovernanceRegistrySettingsWithResponse request returning *GetApiGovernanceRegistrySettingsResponse
+func (c *ClientWithResponses) GetApiGovernanceRegistrySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGovernanceRegistrySettingsResponse, error) {
+	rsp, err := c.GetApiGovernanceRegistrySettings(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiGovernanceRegistrySettingsResponse(rsp)
+}
+
+// PutApiGovernanceRegistrySettingsWithBodyWithResponse request with arbitrary body returning *PutApiGovernanceRegistrySettingsResponse
+func (c *ClientWithResponses) PutApiGovernanceRegistrySettingsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutApiGovernanceRegistrySettingsResponse, error) {
+	rsp, err := c.PutApiGovernanceRegistrySettingsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutApiGovernanceRegistrySettingsResponse(rsp)
+}
+
+func (c *ClientWithResponses) PutApiGovernanceRegistrySettingsWithResponse(ctx context.Context, body PutApiGovernanceRegistrySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PutApiGovernanceRegistrySettingsResponse, error) {
+	rsp, err := c.PutApiGovernanceRegistrySettings(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutApiGovernanceRegistrySettingsResponse(rsp)
+}
+
 // PostApiGovernanceSecurityLakeSourcesWithBodyWithResponse request with arbitrary body returning *PostApiGovernanceSecurityLakeSourcesResponse
 func (c *ClientWithResponses) PostApiGovernanceSecurityLakeSourcesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGovernanceSecurityLakeSourcesResponse, error) {
 	rsp, err := c.PostApiGovernanceSecurityLakeSourcesWithBody(ctx, contentType, body, reqEditors...)
@@ -203735,6 +206250,137 @@ func (c *ClientWithResponses) GetApiSlackConnectionsWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetApiSlackConnectionsResponse(rsp)
+}
+
+// ListStaffAccessFunctionsWithResponse request returning *ListStaffAccessFunctionsResponse
+func (c *ClientWithResponses) ListStaffAccessFunctionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStaffAccessFunctionsResponse, error) {
+	rsp, err := c.ListStaffAccessFunctions(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListStaffAccessFunctionsResponse(rsp)
+}
+
+// CallStaffAccessFunctionWithBodyWithResponse request with arbitrary body returning *CallStaffAccessFunctionResponse
+func (c *ClientWithResponses) CallStaffAccessFunctionWithBodyWithResponse(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error) {
+	rsp, err := c.CallStaffAccessFunctionWithBody(ctx, functionName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCallStaffAccessFunctionResponse(rsp)
+}
+
+func (c *ClientWithResponses) CallStaffAccessFunctionWithResponse(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error) {
+	rsp, err := c.CallStaffAccessFunction(ctx, functionName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCallStaffAccessFunctionResponse(rsp)
+}
+
+// CopyStaffAccessOrganizationWithBodyWithResponse request with arbitrary body returning *CopyStaffAccessOrganizationResponse
+func (c *ClientWithResponses) CopyStaffAccessOrganizationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error) {
+	rsp, err := c.CopyStaffAccessOrganizationWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCopyStaffAccessOrganizationResponse(rsp)
+}
+
+func (c *ClientWithResponses) CopyStaffAccessOrganizationWithResponse(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error) {
+	rsp, err := c.CopyStaffAccessOrganization(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCopyStaffAccessOrganizationResponse(rsp)
+}
+
+// ListStaffAccessOrganizationsWithResponse request returning *ListStaffAccessOrganizationsResponse
+func (c *ClientWithResponses) ListStaffAccessOrganizationsWithResponse(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*ListStaffAccessOrganizationsResponse, error) {
+	rsp, err := c.ListStaffAccessOrganizations(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListStaffAccessOrganizationsResponse(rsp)
+}
+
+// GetStaffAccessOrganizationUsageWithResponse request returning *GetStaffAccessOrganizationUsageResponse
+func (c *ClientWithResponses) GetStaffAccessOrganizationUsageWithResponse(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*GetStaffAccessOrganizationUsageResponse, error) {
+	rsp, err := c.GetStaffAccessOrganizationUsage(ctx, organization, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetStaffAccessOrganizationUsageResponse(rsp)
+}
+
+// GetStaffAccessQueueSummaryWithResponse request returning *GetStaffAccessQueueSummaryResponse
+func (c *ClientWithResponses) GetStaffAccessQueueSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetStaffAccessQueueSummaryResponse, error) {
+	rsp, err := c.GetStaffAccessQueueSummary(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetStaffAccessQueueSummaryResponse(rsp)
+}
+
+// CreateStaffAccessRequestWithBodyWithResponse request with arbitrary body returning *CreateStaffAccessRequestResponse
+func (c *ClientWithResponses) CreateStaffAccessRequestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStaffAccessRequestResponse, error) {
+	rsp, err := c.CreateStaffAccessRequestWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateStaffAccessRequestResponse(rsp)
+}
+
+func (c *ClientWithResponses) CreateStaffAccessRequestWithResponse(ctx context.Context, body CreateStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateStaffAccessRequestResponse, error) {
+	rsp, err := c.CreateStaffAccessRequest(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateStaffAccessRequestResponse(rsp)
+}
+
+// GetStaffAccessRequestWithResponse request returning *GetStaffAccessRequestResponse
+func (c *ClientWithResponses) GetStaffAccessRequestWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*GetStaffAccessRequestResponse, error) {
+	rsp, err := c.GetStaffAccessRequest(ctx, requestId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetStaffAccessRequestResponse(rsp)
+}
+
+// EndStaffAccessSessionWithResponse request returning *EndStaffAccessSessionResponse
+func (c *ClientWithResponses) EndStaffAccessSessionWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*EndStaffAccessSessionResponse, error) {
+	rsp, err := c.EndStaffAccessSession(ctx, requestId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEndStaffAccessSessionResponse(rsp)
+}
+
+// RedeemStaffAccessRequestWithBodyWithResponse request with arbitrary body returning *RedeemStaffAccessRequestResponse
+func (c *ClientWithResponses) RedeemStaffAccessRequestWithBodyWithResponse(ctx context.Context, requestId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RedeemStaffAccessRequestResponse, error) {
+	rsp, err := c.RedeemStaffAccessRequestWithBody(ctx, requestId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRedeemStaffAccessRequestResponse(rsp)
+}
+
+func (c *ClientWithResponses) RedeemStaffAccessRequestWithResponse(ctx context.Context, requestId string, body RedeemStaffAccessRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*RedeemStaffAccessRequestResponse, error) {
+	rsp, err := c.RedeemStaffAccessRequest(ctx, requestId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRedeemStaffAccessRequestResponse(rsp)
+}
+
+// WithdrawStaffAccessRequestWithResponse request returning *WithdrawStaffAccessRequestResponse
+func (c *ClientWithResponses) WithdrawStaffAccessRequestWithResponse(ctx context.Context, requestId string, reqEditors ...RequestEditorFn) (*WithdrawStaffAccessRequestResponse, error) {
+	rsp, err := c.WithdrawStaffAccessRequest(ctx, requestId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWithdrawStaffAccessRequestResponse(rsp)
 }
 
 // CreateStoredObjectUploadWithBodyWithResponse request with arbitrary body returning *CreateStoredObjectUploadResponse
@@ -222284,6 +224930,7 @@ func ParseGetApiGovernanceRegistryAgentsResponse(rsp *http.Response) (*GetApiGov
 			Data []struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     GetApiGovernanceRegistryAgents200JSONResponseBodyDataEndpointsKind `json:"kind"`
 					Protocol string                                                             `json:"protocol"`
@@ -222294,6 +224941,7 @@ func ParseGetApiGovernanceRegistryAgentsResponse(rsp *http.Response) (*GetApiGov
 				Id           string                                                          `json:"id"`
 				Instructions *string                                                         `json:"instructions"`
 				Kind         string                                                          `json:"kind"`
+				Labels       map[string]string                                               `json:"labels"`
 				LastSeenAt   *string                                                         `json:"last_seen_at"`
 				Management   GetApiGovernanceRegistryAgents200JSONResponseBodyDataManagement `json:"management"`
 				Model        *struct {
@@ -222306,12 +224954,15 @@ func ParseGetApiGovernanceRegistryAgentsResponse(rsp *http.Response) (*GetApiGov
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                     `json:"project_id"`
-				RemovedAt     *string                                                     `json:"removed_at"`
-				Shadow        bool                                                        `json:"shadow"`
-				Source        GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource `json:"source"`
-				SourceVersion *string                                                     `json:"source_version"`
-				Status        GetApiGovernanceRegistryAgents200JSONResponseBodyDataStatus `json:"status"`
+				OwnerLabel    *string                                                      `json:"owner_label"`
+				Platform      *string                                                      `json:"platform"`
+				Posture       GetApiGovernanceRegistryAgents200JSONResponseBodyDataPosture `json:"posture"`
+				ProjectId     *string                                                      `json:"project_id"`
+				RemovedAt     *string                                                      `json:"removed_at"`
+				Shadow        bool                                                         `json:"shadow"`
+				Source        GetApiGovernanceRegistryAgents200JSONResponseBodyDataSource  `json:"source"`
+				SourceVersion *string                                                      `json:"source_version"`
+				Status        GetApiGovernanceRegistryAgents200JSONResponseBodyDataStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                          `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                             `json:"deprecated_in_version"`
@@ -222480,6 +225131,7 @@ func ParseGetApiGovernanceRegistryAgentsByIdResponse(rsp *http.Response) (*GetAp
 			Data struct {
 				Capabilities []string `json:"capabilities"`
 				Description  *string  `json:"description"`
+				Dormant      bool     `json:"dormant"`
 				Endpoints    []struct {
 					Kind     GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataEndpointsKind `json:"kind"`
 					Protocol string                                                                 `json:"protocol"`
@@ -222490,6 +225142,7 @@ func ParseGetApiGovernanceRegistryAgentsByIdResponse(rsp *http.Response) (*GetAp
 				Id           string                                                              `json:"id"`
 				Instructions *string                                                             `json:"instructions"`
 				Kind         string                                                              `json:"kind"`
+				Labels       map[string]string                                                   `json:"labels"`
 				LastSeenAt   *string                                                             `json:"last_seen_at"`
 				Management   GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataManagement `json:"management"`
 				Model        *struct {
@@ -222502,12 +225155,15 @@ func ParseGetApiGovernanceRegistryAgentsByIdResponse(rsp *http.Response) (*GetAp
 					Name   *string `json:"name"`
 					UserId string  `json:"user_id"`
 				} `json:"owner"`
-				ProjectId     *string                                                         `json:"project_id"`
-				RemovedAt     *string                                                         `json:"removed_at"`
-				Shadow        bool                                                            `json:"shadow"`
-				Source        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource `json:"source"`
-				SourceVersion *string                                                         `json:"source_version"`
-				Status        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataStatus `json:"status"`
+				OwnerLabel    *string                                                          `json:"owner_label"`
+				Platform      *string                                                          `json:"platform"`
+				Posture       GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataPosture `json:"posture"`
+				ProjectId     *string                                                          `json:"project_id"`
+				RemovedAt     *string                                                          `json:"removed_at"`
+				Shadow        bool                                                             `json:"shadow"`
+				Source        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataSource  `json:"source"`
+				SourceVersion *string                                                          `json:"source_version"`
+				Status        GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataStatus  `json:"status"`
 				Tools         []struct {
 					DeprecatedAt        *string                                                              `json:"deprecated_at"`
 					DeprecatedInVersion *int                                                                 `json:"deprecated_in_version"`
@@ -222701,6 +225357,7 @@ func ParseGetApiGovernanceRegistryAgentsByIdVersionsResponse(rsp *http.Response)
 				Agent struct {
 					Capabilities []string `json:"capabilities"`
 					Description  *string  `json:"description"`
+					Dormant      bool     `json:"dormant"`
 					Endpoints    []struct {
 						Kind     GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentEndpointsKind `json:"kind"`
 						Protocol string                                                                              `json:"protocol"`
@@ -222711,6 +225368,7 @@ func ParseGetApiGovernanceRegistryAgentsByIdVersionsResponse(rsp *http.Response)
 					Id           string                                                                           `json:"id"`
 					Instructions *string                                                                          `json:"instructions"`
 					Kind         string                                                                           `json:"kind"`
+					Labels       map[string]string                                                                `json:"labels"`
 					LastSeenAt   *string                                                                          `json:"last_seen_at"`
 					Management   GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentManagement `json:"management"`
 					Model        *struct {
@@ -222723,12 +225381,15 @@ func ParseGetApiGovernanceRegistryAgentsByIdVersionsResponse(rsp *http.Response)
 						Name   *string `json:"name"`
 						UserId string  `json:"user_id"`
 					} `json:"owner"`
-					ProjectId     *string                                                                      `json:"project_id"`
-					RemovedAt     *string                                                                      `json:"removed_at"`
-					Shadow        bool                                                                         `json:"shadow"`
-					Source        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource `json:"source"`
-					SourceVersion *string                                                                      `json:"source_version"`
-					Status        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentStatus `json:"status"`
+					OwnerLabel    *string                                                                       `json:"owner_label"`
+					Platform      *string                                                                       `json:"platform"`
+					Posture       GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentPosture `json:"posture"`
+					ProjectId     *string                                                                       `json:"project_id"`
+					RemovedAt     *string                                                                       `json:"removed_at"`
+					Shadow        bool                                                                          `json:"shadow"`
+					Source        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentSource  `json:"source"`
+					SourceVersion *string                                                                       `json:"source_version"`
+					Status        GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentStatus  `json:"status"`
 					Tools         []struct {
 						DeprecatedAt        *string                                                                           `json:"deprecated_at"`
 						DeprecatedInVersion *int                                                                              `json:"deprecated_in_version"`
@@ -222935,6 +225596,7 @@ func ParseGetApiGovernanceRegistryArdManifestResponse(rsp *http.Response) (*GetA
 				Data         struct {
 					Capabilities []string `json:"capabilities"`
 					Description  *string  `json:"description"`
+					Dormant      bool     `json:"dormant"`
 					Endpoints    []struct {
 						Kind     GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataEndpointsKind `json:"kind"`
 						Protocol string                                                                         `json:"protocol"`
@@ -222945,6 +225607,7 @@ func ParseGetApiGovernanceRegistryArdManifestResponse(rsp *http.Response) (*GetA
 					Id           string                                                                      `json:"id"`
 					Instructions *string                                                                     `json:"instructions"`
 					Kind         string                                                                      `json:"kind"`
+					Labels       map[string]string                                                           `json:"labels"`
 					LastSeenAt   *string                                                                     `json:"last_seen_at"`
 					Management   GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataManagement `json:"management"`
 					Model        *struct {
@@ -222957,12 +225620,15 @@ func ParseGetApiGovernanceRegistryArdManifestResponse(rsp *http.Response) (*GetA
 						Name   *string `json:"name"`
 						UserId string  `json:"user_id"`
 					} `json:"owner"`
-					ProjectId     *string                                                                 `json:"project_id"`
-					RemovedAt     *string                                                                 `json:"removed_at"`
-					Shadow        bool                                                                    `json:"shadow"`
-					Source        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource `json:"source"`
-					SourceVersion *string                                                                 `json:"source_version"`
-					Status        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataStatus `json:"status"`
+					OwnerLabel    *string                                                                  `json:"owner_label"`
+					Platform      *string                                                                  `json:"platform"`
+					Posture       GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataPosture `json:"posture"`
+					ProjectId     *string                                                                  `json:"project_id"`
+					RemovedAt     *string                                                                  `json:"removed_at"`
+					Shadow        bool                                                                     `json:"shadow"`
+					Source        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataSource  `json:"source"`
+					SourceVersion *string                                                                  `json:"source_version"`
+					Status        GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataStatus  `json:"status"`
 					Tools         []struct {
 						DeprecatedAt        *string                                                                      `json:"deprecated_at"`
 						DeprecatedInVersion *int                                                                         `json:"deprecated_in_version"`
@@ -223121,6 +225787,7 @@ func ParsePostApiGovernanceRegistryArdSearchResponse(rsp *http.Response) (*PostA
 				Data         struct {
 					Capabilities []string `json:"capabilities"`
 					Description  *string  `json:"description"`
+					Dormant      bool     `json:"dormant"`
 					Endpoints    []struct {
 						Kind     PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataEndpointsKind `json:"kind"`
 						Protocol string                                                                        `json:"protocol"`
@@ -223131,6 +225798,7 @@ func ParsePostApiGovernanceRegistryArdSearchResponse(rsp *http.Response) (*PostA
 					Id           string                                                                     `json:"id"`
 					Instructions *string                                                                    `json:"instructions"`
 					Kind         string                                                                     `json:"kind"`
+					Labels       map[string]string                                                          `json:"labels"`
 					LastSeenAt   *string                                                                    `json:"last_seen_at"`
 					Management   PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataManagement `json:"management"`
 					Model        *struct {
@@ -223143,12 +225811,15 @@ func ParsePostApiGovernanceRegistryArdSearchResponse(rsp *http.Response) (*PostA
 						Name   *string `json:"name"`
 						UserId string  `json:"user_id"`
 					} `json:"owner"`
-					ProjectId     *string                                                                `json:"project_id"`
-					RemovedAt     *string                                                                `json:"removed_at"`
-					Shadow        bool                                                                   `json:"shadow"`
-					Source        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource `json:"source"`
-					SourceVersion *string                                                                `json:"source_version"`
-					Status        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataStatus `json:"status"`
+					OwnerLabel    *string                                                                 `json:"owner_label"`
+					Platform      *string                                                                 `json:"platform"`
+					Posture       PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataPosture `json:"posture"`
+					ProjectId     *string                                                                 `json:"project_id"`
+					RemovedAt     *string                                                                 `json:"removed_at"`
+					Shadow        bool                                                                    `json:"shadow"`
+					Source        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataSource  `json:"source"`
+					SourceVersion *string                                                                 `json:"source_version"`
+					Status        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataStatus  `json:"status"`
 					Tools         []struct {
 						DeprecatedAt        *string                                                                     `json:"deprecated_at"`
 						DeprecatedInVersion *int                                                                        `json:"deprecated_in_version"`
@@ -223328,6 +225999,7 @@ func ParseGetApiGovernanceRegistryEventsResponse(rsp *http.Response) (*GetApiGov
 				Agent struct {
 					Capabilities []string `json:"capabilities"`
 					Description  *string  `json:"description"`
+					Dormant      bool     `json:"dormant"`
 					Endpoints    []struct {
 						Kind     GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentEndpointsKind `json:"kind"`
 						Protocol string                                                                  `json:"protocol"`
@@ -223338,6 +226010,7 @@ func ParseGetApiGovernanceRegistryEventsResponse(rsp *http.Response) (*GetApiGov
 					Id           string                                                               `json:"id"`
 					Instructions *string                                                              `json:"instructions"`
 					Kind         string                                                               `json:"kind"`
+					Labels       map[string]string                                                    `json:"labels"`
 					LastSeenAt   *string                                                              `json:"last_seen_at"`
 					Management   GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentManagement `json:"management"`
 					Model        *struct {
@@ -223350,12 +226023,15 @@ func ParseGetApiGovernanceRegistryEventsResponse(rsp *http.Response) (*GetApiGov
 						Name   *string `json:"name"`
 						UserId string  `json:"user_id"`
 					} `json:"owner"`
-					ProjectId     *string                                                          `json:"project_id"`
-					RemovedAt     *string                                                          `json:"removed_at"`
-					Shadow        bool                                                             `json:"shadow"`
-					Source        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource `json:"source"`
-					SourceVersion *string                                                          `json:"source_version"`
-					Status        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentStatus `json:"status"`
+					OwnerLabel    *string                                                           `json:"owner_label"`
+					Platform      *string                                                           `json:"platform"`
+					Posture       GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture `json:"posture"`
+					ProjectId     *string                                                           `json:"project_id"`
+					RemovedAt     *string                                                           `json:"removed_at"`
+					Shadow        bool                                                              `json:"shadow"`
+					Source        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource  `json:"source"`
+					SourceVersion *string                                                           `json:"source_version"`
+					Status        GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentStatus  `json:"status"`
 					Tools         []struct {
 						DeprecatedAt        *string                                                               `json:"deprecated_at"`
 						DeprecatedInVersion *int                                                                  `json:"deprecated_in_version"`
@@ -223625,6 +226301,291 @@ func ParseGetApiGovernanceRegistrySchemaResponse(rsp *http.Response) (*GetApiGov
 			Retryable bool                                                    `json:"retryable"`
 			SpanId    *string                                                 `json:"span_id,omitempty"`
 			Tips      *[]string                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiGovernanceRegistrySettingsResponse parses an HTTP response from a GetApiGovernanceRegistrySettingsWithResponse call
+func ParseGetApiGovernanceRegistrySettingsResponse(rsp *http.Response) (*GetApiGovernanceRegistrySettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiGovernanceRegistrySettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data struct {
+				DormantAfterDays int `json:"dormant_after_days"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *GetApiGovernanceRegistrySettings400JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *GetApiGovernanceRegistrySettings401JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *GetApiGovernanceRegistrySettings403JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *GetApiGovernanceRegistrySettings500JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutApiGovernanceRegistrySettingsResponse parses an HTTP response from a PutApiGovernanceRegistrySettingsWithResponse call
+func ParsePutApiGovernanceRegistrySettingsResponse(rsp *http.Response) (*PutApiGovernanceRegistrySettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutApiGovernanceRegistrySettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data struct {
+				DormantAfterDays int `json:"dormant_after_days"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *PutApiGovernanceRegistrySettings400JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *PutApiGovernanceRegistrySettings401JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *PutApiGovernanceRegistrySettings403JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *PutApiGovernanceRegistrySettings422JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Code      string                                                    `json:"code"`
+			DocsUrl   *string                                                   `json:"docs_url,omitempty"`
+			Fault     *PutApiGovernanceRegistrySettings500JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                    `json:"message"`
+			Meta      *map[string]interface{}                                   `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                            `json:"reasons,omitempty"`
+			Retryable bool                                                      `json:"retryable"`
+			SpanId    *string                                                   `json:"span_id,omitempty"`
+			Tips      *[]string                                                 `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -235160,6 +238121,401 @@ func ParseGetApiSlackConnectionsResponse(rsp *http.Response) (*GetApiSlackConnec
 
 			// SlackTeamName The Slack workspace a bot connection posts into.
 			SlackTeamName *string `json:"slackTeamName"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListStaffAccessFunctionsResponse parses an HTTP response from a ListStaffAccessFunctionsWithResponse call
+func ParseListStaffAccessFunctionsResponse(rsp *http.Response) (*ListStaffAccessFunctionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListStaffAccessFunctionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []struct {
+				Answers     string                                                `json:"answers"`
+				InputSchema map[string]interface{}                                `json:"inputSchema"`
+				Name        string                                                `json:"name"`
+				Personal    bool                                                  `json:"personal"`
+				Scope       ListStaffAccessFunctions200JSONResponseBodyItemsScope `json:"scope"`
+				Title       string                                                `json:"title"`
+			} `json:"items"`
+			NextCursor *string `json:"nextCursor"`
+			Total      int     `json:"total"`
+			Truncated  bool    `json:"truncated"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCallStaffAccessFunctionResponse parses an HTTP response from a CallStaffAccessFunctionWithResponse call
+func ParseCallStaffAccessFunctionResponse(rsp *http.Response) (*CallStaffAccessFunctionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CallStaffAccessFunctionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Name   string      `json:"name"`
+			Output interface{} `json:"output"`
+			Rows   int         `json:"rows"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCopyStaffAccessOrganizationResponse parses an HTTP response from a CopyStaffAccessOrganizationWithResponse call
+func ParseCopyStaffAccessOrganizationResponse(rsp *http.Response) (*CopyStaffAccessOrganizationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CopyStaffAccessOrganizationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			DryRun bool `json:"dryRun"`
+			Items  []struct {
+				Kind            CopyStaffAccessOrganization200JSONResponseBodyItemsKind    `json:"kind"`
+				Name            string                                                     `json:"name"`
+				Outcome         CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome `json:"outcome"`
+				Reason          *string                                                    `json:"reason"`
+				SourceId        string                                                     `json:"sourceId"`
+				SourceProjectId string                                                     `json:"sourceProjectId"`
+				TargetId        *string                                                    `json:"targetId"`
+				TargetProjectId *string                                                    `json:"targetProjectId"`
+			} `json:"items"`
+			Source struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+				Slug string `json:"slug"`
+			} `json:"source"`
+			StoppedBecause *string `json:"stoppedBecause"`
+			Target         struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+				Slug string `json:"slug"`
+			} `json:"target"`
+			Totals CopyStaffAccessOrganization200JSONResponseBody_Totals `json:"totals"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListStaffAccessOrganizationsResponse parses an HTTP response from a ListStaffAccessOrganizationsWithResponse call
+func ParseListStaffAccessOrganizationsResponse(rsp *http.Response) (*ListStaffAccessOrganizationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListStaffAccessOrganizationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+				Slug string `json:"slug"`
+			} `json:"items"`
+			NextCursor *string `json:"nextCursor"`
+			Total      int     `json:"total"`
+			Truncated  bool    `json:"truncated"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetStaffAccessOrganizationUsageResponse parses an HTTP response from a GetStaffAccessOrganizationUsageWithResponse call
+func ParseGetStaffAccessOrganizationUsageResponse(rsp *http.Response) (*GetStaffAccessOrganizationUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetStaffAccessOrganizationUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ApiKeys []struct {
+				Id         string  `json:"id"`
+				Kind       string  `json:"kind"`
+				LastUsedAt *string `json:"lastUsedAt"`
+			} `json:"apiKeys"`
+			At                  string `json:"at"`
+			Classification      string `json:"classification"`
+			CodingAgentSessions struct {
+				Last30Days    int     `json:"last30Days"`
+				Last7Days     int     `json:"last7Days"`
+				LastSessionAt *string `json:"lastSessionAt"`
+			} `json:"codingAgentSessions"`
+			Gateway struct {
+				Requests30Days int     `json:"requests30Days"`
+				SpendUsd30Days float32 `json:"spendUsd30Days"`
+			} `json:"gateway"`
+			MembersSignedIn int `json:"membersSignedIn"`
+			Organization    struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+				Slug string `json:"slug"`
+			} `json:"organization"`
+			Traces30Days int `json:"traces30Days"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetStaffAccessQueueSummaryResponse parses an HTTP response from a GetStaffAccessQueueSummaryWithResponse call
+func ParseGetStaffAccessQueueSummaryResponse(rsp *http.Response) (*GetStaffAccessQueueSummaryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetStaffAccessQueueSummaryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Queues []struct {
+				ActiveGroupCount  float32 `json:"activeGroupCount"`
+				BlockedGroupCount float32 `json:"blockedGroupCount"`
+				DisplayName       string  `json:"displayName"`
+				DlqCount          float32 `json:"dlqCount"`
+				Name              string  `json:"name"`
+				ParkedGroupCount  float32 `json:"parkedGroupCount"`
+				PendingGroupCount float32 `json:"pendingGroupCount"`
+				TotalPendingJobs  float32 `json:"totalPendingJobs"`
+			} `json:"queues"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateStaffAccessRequestResponse parses an HTTP response from a CreateStaffAccessRequestWithResponse call
+func ParseCreateStaffAccessRequestResponse(rsp *http.Response) (*CreateStaffAccessRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateStaffAccessRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ApprovalUrl string `json:"approvalUrl"`
+			ExpiresAt   string `json:"expiresAt"`
+			RequestId   string `json:"requestId"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetStaffAccessRequestResponse parses an HTTP response from a GetStaffAccessRequestWithResponse call
+func ParseGetStaffAccessRequestResponse(rsp *http.Response) (*GetStaffAccessRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetStaffAccessRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			AccessExpiresAt *string                                        `json:"accessExpiresAt"`
+			ExpiresAt       string                                         `json:"expiresAt"`
+			RequestId       string                                         `json:"requestId"`
+			Status          GetStaffAccessRequest200JSONResponseBodyStatus `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEndStaffAccessSessionResponse parses an HTTP response from a EndStaffAccessSessionWithResponse call
+func ParseEndStaffAccessSessionResponse(rsp *http.Response) (*EndStaffAccessSessionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EndStaffAccessSessionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Ended EndStaffAccessSession200JSONResponseBodyEnded `json:"ended"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRedeemStaffAccessRequestResponse parses an HTTP response from a RedeemStaffAccessRequestWithResponse call
+func ParseRedeemStaffAccessRequestResponse(rsp *http.Response) (*RedeemStaffAccessRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RedeemStaffAccessRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ApiKey         *string  `json:"apiKey,omitempty"`
+			ExpiresAt      string   `json:"expiresAt"`
+			Functions      []string `json:"functions"`
+			OpsToken       *string  `json:"opsToken,omitempty"`
+			OrganizationId *string  `json:"organizationId,omitempty"`
+			Projects       []struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+				Slug string `json:"slug"`
+			} `json:"projects"`
+			Scopes []RedeemStaffAccessRequest200JSONResponseBodyScopes `json:"scopes"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWithdrawStaffAccessRequestResponse parses an HTTP response from a WithdrawStaffAccessRequestWithResponse call
+func ParseWithdrawStaffAccessRequestResponse(rsp *http.Response) (*WithdrawStaffAccessRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WithdrawStaffAccessRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Withdrawn WithdrawStaffAccessRequest200JSONResponseBodyWithdrawn `json:"withdrawn"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

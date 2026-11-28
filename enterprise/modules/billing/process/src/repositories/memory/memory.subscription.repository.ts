@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 import { generate } from "@langwatch/ksuid";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import {
   type BillingSubscriptionRecord,
   type BillingSubscriptionWithOrganization,
   BillingSubscriptionRepository,
+  type SupersededSubscription,
 } from "../subscription.repository.ts";
 import type { MemoryBillingOrganization, MemoryBillingStore } from "./memory.billing.store.ts";
 
@@ -51,6 +52,28 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
       (subscription) =>
         subscription.organizationId === organizationId && subscription.status !== CANCELLED,
     );
+  }
+
+  async findForOrganization(organizationId: string): Promise<BillingSubscriptionRecord[]> {
+    return this.store.subscriptions
+      .filter((subscription) => subscription.organizationId === organizationId)
+      .toSorted(newestFirst);
+  }
+
+  async findCreatedBetween({
+    since,
+    until,
+  }: {
+    since: Instant;
+    until: Instant;
+  }): Promise<BillingSubscriptionRecord[]> {
+    return this.store.subscriptions
+      .filter(
+        ({ createdAt }) =>
+          createdAt.epochMilliseconds >= since.epochMilliseconds &&
+          createdAt.epochMilliseconds < until.epochMilliseconds,
+      )
+      .toSorted((left, right) => newestFirst(right, left));
   }
 
   async hasAnyForOrganization(organizationId: string): Promise<boolean> {
@@ -159,22 +182,18 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
     // No-op, as the Prisma twin is: the `isTrial` column does not exist yet.
   }
 
-  async migrateToSeatEvent(input: {
+  async findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<{ stripeSubscriptionId: string | null }[]> {
-    const superseded = this.store.subscriptions.filter(
-      (subscription) =>
-        subscription.organizationId === input.organizationId &&
-        subscription.id !== input.excludeSubscriptionId &&
-        subscription.status !== CANCELLED &&
-        subscription.stripeSubscriptionId !== null &&
-        TIERED_PLANS.includes(subscription.plan),
+  }): Promise<SupersededSubscription[]> {
+    return this.store.subscriptions.flatMap(
+      ({ id, organizationId, status, plan, stripeSubscriptionId }) => {
+        if (organizationId !== input.organizationId || id === input.excludeSubscriptionId)
+          return [];
+        if (!TIERED_PLANS.includes(plan) || stripeSubscriptionId === null) return [];
+        return [{ id, stripeSubscriptionId, cancelledInRecords: status === CANCELLED }];
+      },
     );
-
-    for (const subscription of superseded) await this.cancel({ id: subscription.id });
-
-    return superseded.map(({ stripeSubscriptionId }) => ({ stripeSubscriptionId }));
   }
 
   async updateQuantities(input: {
@@ -199,12 +218,7 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
   private newestOf(
     matches: (subscription: BillingSubscriptionRecord) => boolean,
   ): BillingSubscriptionRecord | null {
-    const found = this.store.subscriptions.filter(matches);
-    found.sort((left, right) => {
-      const byCreated = right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds;
-      return byCreated === 0 ? right.id.localeCompare(left.id) : byCreated;
-    });
-    return found[0] ?? null;
+    return this.store.subscriptions.filter(matches).toSorted(newestFirst)[0] ?? null;
   }
 
   private update(
@@ -230,6 +244,12 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
 
     return { ...subscription, organization: organizationRecordOf(organization) };
   }
+}
+
+/** Newest created first, id breaking ties, as the Prisma twin orders. */
+function newestFirst(left: BillingSubscriptionRecord, right: BillingSubscriptionRecord): number {
+  const byCreated = right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds;
+  return byCreated === 0 ? right.id.localeCompare(left.id) : byCreated;
 }
 
 /** The three organization facts a subscription answer carries. */

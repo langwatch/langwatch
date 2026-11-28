@@ -20,6 +20,7 @@ export const reads = {
     "docs/features/instant-evals/limits-and-cost.mdx",
     "docs/features/braids.mdx",
     "docs/self-hosting/data-and-telemetry.mdx",
+    "docs/ai-governance/cloud-agent-discovery.mdx",
     "docs/workflows/overview.mdx",
     "docs/governance/agent-registry.mdx",
     "docs/governance/kill-switch.mdx",
@@ -40,6 +41,10 @@ export const reads = {
     "modules/dashboard/process/src/**/*",
     "modules/topic/process/src/**/*",
   ],
+  "@langwatch/scenario-child": [
+    "modules/instant-eval-judge/process/src/__tests__/support/scenario-sdk-finish-test.json",
+    "modules/scenario/process/src/__tests__/support/scenario-sdk-verdict-request.json",
+  ],
   "@langwatch/scenario-process": ["infra/docker/Dockerfile", "infra/docker/prune-runtime-tree.sh"],
   "@langwatch/stored-object-process": [
     "modules/stored-object/**/*",
@@ -48,6 +53,7 @@ export const reads = {
     "apps/*/package.json",
     "charts/langwatch/**/*",
     "docs/self-hosting/**/*",
+    "infra/compose.yml",
     "packages/clickhouse-migrations/migrations/00023_create_stored_objects.sql",
     ".env.example",
   ],
@@ -70,7 +76,12 @@ export const reads = {
     "services/langyagent/internal/assets/AGENTS.md",
     "pnpm-workspace.yaml",
   ],
-  "@langwatch/skills": ["services/langyagent/**/*", "docs/**/*", "feature-map.json"],
+  "@langwatch/skills": [
+    "services/langyagent/**/*",
+    "docs/**/*",
+    "feature-map.json",
+    "apps/docs/specs/published-urls.txt",
+  ],
   langwatch: [
     "skills/**/*",
     "packages/redaction/**/*",
@@ -189,6 +200,8 @@ export const reads = {
     "pnpm-lock.yaml",
     "pyproject.toml",
     "uv.lock",
+    ".python-version",
+    "sdks/python/.python-version",
     "tsconfig*.json",
     "pnpm-workspace.yaml",
   ],
@@ -209,6 +222,7 @@ export const reads = {
     "dev/dogfood/langy/package.json",
     "dev/dogfood/acme-support/typescript/package.json",
     "dev/scripts/**/*",
+    "dev/nx/executors/package.json",
     "dev/tests/*/package.json",
     "dev/tsconfig*.json",
     "package.json",
@@ -230,7 +244,7 @@ export const reads = {
   ],
   "@langwatch/clickhouse-migrations": ["packages/upgrade/releases/image/code-steps.json"],
   "@langwatch/seedgen-runner": ["tools/seedgen/**/*"],
-  "@langwatch/docs-site": ["docs/**/*", "skills/_compiled/**/*"],
+  "@langwatch/docs-site": ["docs/**/*", "skills/_compiled/**/*", "CHANGELOG.md"],
 };
 
 const members = memberPatterns(new URL("../..", import.meta.url).pathname);

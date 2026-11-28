@@ -59,6 +59,7 @@ import type {
   UpdateOrganizationTeamWithMembersInput,
 } from "./features/team/team.ts";
 import type { LimitCheckResult, LimitType } from "./license-limit-type.ts";
+import type { OrganizationInviteFact, OrganizationOpsSnapshot } from "./organization-ops.ts";
 import type {
   PendingInvitationForCaller,
   PendingInvitationsByEmail,
@@ -451,6 +452,13 @@ export interface OrganizationApi {
   isInstantEvalsOptedIn(input: { organizationId: string }): Promise<boolean>;
   /** The organization's own Instant Evals consent; a second call keeps the first record. */
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Whether an organization admin accepted the PII Redaction Model's price (ADR-201). */
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+  /** An admin's acceptance of that price (ADR-201); a second call keeps the first record. */
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;
@@ -977,6 +985,16 @@ export interface OrganizationApi {
   findForOperators(
     input: Readonly<{ organizationIds: readonly string[] }>,
   ): Promise<OrganizationOperatorSummary[]>;
+  /**
+   * One organization for a staff investigation: ids, counts and its creation time, never a name,
+   * slug or address (ADR-202, ops functions). Throws `OrganizationNotFoundError`.
+   */
+  getOpsSnapshot(input: Readonly<{ organizationId: string }>): Promise<OrganizationOpsSnapshot>;
+  /**
+   * Every invitation of one organization, whatever its status, newest first, as ids, flags and
+   * times: never an address, a code or a link (ADR-202, ops functions). Empty when none.
+   */
+  findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]>;
 }
 
 export const OrganizationApi = moduleApi<OrganizationApi>()("organization");

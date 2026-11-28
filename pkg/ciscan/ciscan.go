@@ -136,11 +136,15 @@ type Job struct {
 	Name  string    `yaml:"name"`
 	Needs yaml.Node `yaml:"needs"`
 	If    string    `yaml:"if"`
+	// Outputs maps each job output to its expression, read as literal text.
+	Outputs map[string]string `yaml:"outputs"`
 	// TimeoutMinutes is a number or an expression string; nil when unset.
 	TimeoutMinutes any               `yaml:"timeout-minutes"`
 	Permissions    Permissions       `yaml:"permissions"`
 	Env            map[string]string `yaml:"env"`
-	Steps          []Step            `yaml:"steps"`
+	// Services names the job's service containers; their settings are not modeled.
+	Services map[string]yaml.Node `yaml:"services"`
+	Steps    []Step               `yaml:"steps"`
 }
 
 // PullRequest is the `on.pull_request` trigger and the event types that fire

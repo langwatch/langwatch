@@ -63,14 +63,22 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The judge picker names the hosted model LangWatch Evals (preview), the LangWatch Judge router
   // (ADR-190).
   "release_instant_evals_judge_router",
+  // The Judge column and the scenario judge pickers offer LangWatch Judge (preview)
+  // (modules/scenario/specs/judge-preview.feature).
+  "release_langwatch_judge_preview",
   // The Data Privacy page's Essential or Strict organization picker, Strict's
   // price and its example (modules/data-privacy/specs/pii-redaction-level-picker.feature).
   "release_pii_redaction_model_enabled",
   // On the free list: the picker shows Strict as included, with no price and no price confirmation.
   "release_pii_redaction_model_free",
+  // Long Strict spans go to the model in parts: the picker's small print names the split limit
+  // (ADR-207, pii-redaction-level-picker.feature).
+  "release_pii_redaction_model_split_enabled",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
+  // The ops console offers Agent access only while this system flag is on (ADR-202).
+  "ops_agent_access_enabled",
 ] as const;
 
 /** One `ReleaseFlagToken` per browser-visible flag; screens and readers name these. */

@@ -28,6 +28,10 @@ import {
   renderPlatformOperatorChangeEmail,
 } from "../templates/platform-operator-change-email.tsx";
 import {
+  renderStaffAccessNoticeEmail,
+  type StaffAccessNoticeEmailProps,
+} from "../templates/staff-access-notice-email.tsx";
+import {
   renderTriggerDigestEmail,
   type TriggerDigestMail,
 } from "../templates/trigger-digest-email.tsx";
@@ -71,8 +75,14 @@ export class ReactEmailMailRenderer extends MailRender {
 
   renderMonitorAutoPaused(
     input: MonitorAutoPausedEmailProps,
-  ): Promise<{ subject: string; html: string; template: string }> {
+  ): Promise<{ subject: string; html: string }> {
     return renderMonitorAutoPausedEmail(input);
+  }
+
+  renderStaffAccessNotice(
+    input: StaffAccessNoticeEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderStaffAccessNoticeEmail(input);
   }
 
   renderPlatformOperatorChange(

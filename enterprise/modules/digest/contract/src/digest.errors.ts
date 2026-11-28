@@ -52,17 +52,44 @@ export class DigestOperatorAddressMissingError extends HandledError {
   }
 }
 
-/** A test was asked for an organization that is not enrolled in the digest. */
-export class DigestOrganizationNotEnrolledError extends HandledError {
-  declare readonly code: "digest_organization_not_enrolled";
+/** A test was asked for an address no account has; the address stays out of the error. */
+export class DigestPersonNotFoundError extends HandledError {
+  declare readonly code: "digest_person_not_found";
 
-  constructor(organizationId: string) {
-    super("digest_organization_not_enrolled", "This organization is not enrolled in the digest.", {
-      meta: { organizationId },
+  constructor() {
+    super("digest_person_not_found", "No account has this email address.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "DigestPersonNotFoundError";
+  }
+}
+
+/** A test was asked to be delivered to a member whose account is deactivated. */
+export class DigestMemberDeactivatedError extends HandledError {
+  declare readonly code: "digest_member_deactivated";
+
+  constructor(userId: string) {
+    super("digest_member_deactivated", "This member's account is deactivated.", {
+      meta: { userId },
       httpStatus: 409,
       fault: "customer",
     });
-    this.name = "DigestOrganizationNotEnrolledError";
+    this.name = "DigestMemberDeactivatedError";
+  }
+}
+
+/** A test was asked to be delivered to a member with no email address. */
+export class DigestMemberAddressMissingError extends HandledError {
+  declare readonly code: "digest_member_address_missing";
+
+  constructor(userId: string) {
+    super(
+      "digest_member_address_missing",
+      "This member has no email address, so a test digest can't be sent to them.",
+      { meta: { userId }, httpStatus: 409, fault: "customer" },
+    );
+    this.name = "DigestMemberAddressMissingError";
   }
 }
 
@@ -118,5 +145,19 @@ export class DigestUnsubscribeRateLimitedError extends HandledError {
       fault: "customer",
     });
     this.name = "DigestUnsubscribeRateLimitedError";
+  }
+}
+
+/** Staff impersonating a person may look at their email choice but never change it. */
+export class DigestImpersonationRefusedError extends HandledError {
+  declare readonly code: "digest_impersonation_refused";
+
+  constructor() {
+    super(
+      "digest_impersonation_refused",
+      "An email preference can't be changed while impersonating someone.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "DigestImpersonationRefusedError";
   }
 }

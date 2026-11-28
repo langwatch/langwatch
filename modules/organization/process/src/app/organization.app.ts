@@ -27,10 +27,13 @@ import {
   AuditTrailDeniedError,
   isOrganizationApiCustomRole,
   LiteMemberViewerOnlyError,
+  OrganizationNotFoundError,
   OrganizationApi,
   type OrganizationIdPage,
   type OrganizationOperatorSummary,
   type OrganizationIdPageInput,
+  type OrganizationOpsSnapshot,
+  type OrganizationInviteFact,
   type OrganizationUsageCount,
   type OrganizationApiCreateInvitationsInput,
   type OrganizationInviteCreated,
@@ -168,6 +171,7 @@ import { GroupIdentityService } from "../features/group/services/group-identity.
 import type { GroupIdentity } from "../features/group/services/group-identity.service.ts";
 import { OrganizationGroupScopeService } from "../features/group/services/organization-group-scope.service.ts";
 import { InviteCreationThrottleService } from "../features/invite/services/invite-creation-throttle.service.ts";
+import { OrganizationInviteFactsService } from "../features/invite/services/invite-facts.service.ts";
 import { InviteSeatCensusService } from "../features/invite/services/invite-seat-census.service.ts";
 import { InviteSendThrottleService } from "../features/invite/services/invite-send-throttle.service.ts";
 import { InviteService } from "../features/invite/services/invite.service.ts";
@@ -438,6 +442,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       organizations: setup.repositories.organization,
       membership,
     });
+    application.#inviteFacts = OrganizationInviteFactsService.create({
+      invites: setup.repositories.invite,
+    });
     application.#memberListing = OrganizationMemberListingService.create({
       organizations: setup.repositories.organization,
     });
@@ -661,6 +668,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #privateDataplanes!: PrivateDataplaneRecordService;
   #memberListing!: OrganizationMemberListingService;
   #operatorDirectory!: OrganizationOperatorDirectoryService;
+  #inviteFacts!: OrganizationInviteFactsService;
   #seatRequests!: SeatRequestService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
@@ -954,6 +962,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.organizations.recordInstantEvalsOptIn(input);
   }
 
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
+    return this.#dependencies.organizations.isPiiRedactionModelAccepted(input);
+  }
+
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    return this.#dependencies.organizations.recordPiiRedactionModelAcceptance(input);
+  }
+
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {
     return this.#dependencies.organizations.readGuidedOnboardingState(input);
   }
@@ -1187,6 +1206,34 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     organizationIds: readonly string[];
   }): Promise<OrganizationOperatorSummary[]> {
     return this.#operatorDirectory.find(input);
+  }
+
+  /** Ids, counts and a creation time only: the snapshot a staff investigation reads (ADR-202). */
+  async getOpsSnapshot(
+    input: Readonly<{ organizationId: string }>,
+  ): Promise<OrganizationOpsSnapshot> {
+    const { organizationId } = input;
+    const row = await this.#operatorDirectory.findRow({ organizationId });
+    if (!row) throw new OrganizationNotFoundError(organizationId);
+    const [members, invites, teams, projectIds] = await Promise.all([
+      this.listMembers({ organizationId, includeDisabled: true, limit: 1 }),
+      this.listPendingInvitations({ organizationId }),
+      this.listTeams({ organizationId, page: 1, limit: 1 }),
+      this.#dependencies.organizations.listProjectIds(organizationId),
+    ]);
+    return {
+      organizationId,
+      createdAt: row.createdAt.epochMilliseconds,
+      membersCount: members.totalCount,
+      pendingInvitesCount: invites.filter(({ displayStatus }) => displayStatus === "PENDING")
+        .length,
+      teamsCount: teams.pagination.total,
+      projectIds: projectIds.toSorted(),
+    };
+  }
+
+  findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]> {
+    return this.#inviteFacts.findFacts(input);
   }
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<OrganizationUsageCount> {

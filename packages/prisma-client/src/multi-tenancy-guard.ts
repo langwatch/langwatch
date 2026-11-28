@@ -131,6 +131,10 @@ const GLOBAL_MODELS = [
   // Identity's sign-in switch (sign-in-switch.feature): keyed by userId alone, read on the
   // sign-in path before any tenant is known, like AccountCredential; written in raw SQL only.
   "IdentitySignInSwitch",
+  // Staff access (ADR-202): an operator's enrolled agents and their passkey challenges, keyed by
+  // the operator, never a tenant, like Passkey.
+  "StaffAccessRequester",
+  "StaffAccessChallenge",
   // A person's opt-out of the weekly digest, keyed by userId alone and honoured in every
   // organization they belong to, like WebPushSubscription.
   "DigestSubscription",
@@ -139,6 +143,9 @@ const GLOBAL_MODELS = [
   // Nurturing's erased accounts, by a hash of the id alone: an erasure spans every organization,
   // like AuthzUserStanding; written in raw SQL only.
   "NurturingErasedUser",
+  // The organization copy ledger: one row spans a source and a target organization, written and
+  // read only by the staff-access copy, never by a customer surface.
+  "StaffAccessCopyLedger",
 ] as const;
 
 /**
@@ -368,6 +375,25 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
         (clause) =>
           typeof clause.tenantId === "string" ||
           typeof clauseField(clause.tenantId_id, "tenantId") === "string",
+      );
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      const records = createRecords(data);
+      return records.every((record) => typeof record?.tenantId === "string")
+        ? null
+        : "create requires tenantId in the data payload";
+    },
+  },
+  StoredObjectOwner: {
+    validateWhere: (where) => {
+      const reason = "requires a tenantId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(
+        where,
+        (clause) =>
+          typeof clause.tenantId === "string" ||
+          typeof clauseField(clause.tenantId_objectId_ownerKind_ownerId, "tenantId") === "string",
       );
       return ok ? null : reason;
     },
