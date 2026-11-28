@@ -21,6 +21,12 @@ export const CONNECTOR_ROWS_MAX_BYTES = 64 * 1024;
 /** All the secret values a setup block returns for its run, together, in bytes. */
 export const CONNECTOR_SETUP_SECRETS_MAX_BYTES = 64 * 1024;
 
+/**
+ * The shortest call timeout: the block itself runs 5 s under its budget (ADR-194), so the
+ * minimum sits above 5 s and leaves the block at least 1 s.
+ */
+export const CONNECTOR_TIMEOUT_MIN_MS = 6_000;
+
 /** The most project secrets one connector may name; the prefetch refuses more before any read. */
 export const CONNECTOR_SECRET_NAMES_MAX = 50;
 
@@ -77,7 +83,10 @@ const connectorAgentConfigSchemaDefinition = z.object({
   timeoutMs: z
     .number()
     .int()
-    .positive()
+    .min(
+      CONNECTOR_TIMEOUT_MIN_MS,
+      `A connector's call timeout is at least ${CONNECTOR_TIMEOUT_MIN_MS / 1000} seconds.`,
+    )
     .max(
       MAX_CALL_TIMEOUT_MS,
       `A connector's call timeout is at most ${MAX_CALL_TIMEOUT_MS / 1000} seconds.`,

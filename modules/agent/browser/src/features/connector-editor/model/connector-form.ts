@@ -1,4 +1,5 @@
 import {
+  CONNECTOR_TIMEOUT_MIN_MS,
   connectorAgentConfigSchema,
   MAX_CALL_TIMEOUT_MS,
   type ConnectorAgentConfig,
@@ -73,7 +74,7 @@ export type ConnectorFormCheck =
   | { ok: true; config: ConnectorAgentConfig }
   | { ok: false; errors: ConnectorFormErrors };
 
-const TIMEOUT_MESSAGE = `The timeout is a number of seconds above zero and at most ${MAX_CALL_TIMEOUT_MS / 1000}.`;
+const TIMEOUT_MESSAGE = `The timeout is a number of seconds from ${CONNECTOR_TIMEOUT_MIN_MS / 1000} to ${MAX_CALL_TIMEOUT_MS / 1000}.`;
 
 /** Whitespace alone is no code, so it meets the schema's "needs code" refusal. */
 function blockOf(code: string) {

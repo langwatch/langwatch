@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONNECTOR_BLOCK_MAX_BYTES,
   CONNECTOR_SECRET_NAMES_MAX,
+  CONNECTOR_TIMEOUT_MIN_MS,
   MAX_CALL_TIMEOUT_MS,
   connectorAgentConfigSchema,
   parseAgentConfig,
@@ -100,6 +101,22 @@ describe("connectorAgentConfigSchema", () => {
       ).toBe(false);
       expect(
         connectorAgentConfigSchema.validate({ call: block(), timeoutMs: MAX_CALL_TIMEOUT_MS }),
+      ).toBe(true);
+    });
+  });
+
+  describe("given a call timeout under the minimum", () => {
+    /** @scenario "A connector's call timeout is at least 6 seconds" */
+    it("refuses one millisecond under 6 seconds and accepts 6 seconds", () => {
+      expect(CONNECTOR_TIMEOUT_MIN_MS).toBe(6_000);
+      expect(
+        connectorAgentConfigSchema.validate({
+          call: block(),
+          timeoutMs: CONNECTOR_TIMEOUT_MIN_MS - 1,
+        }),
+      ).toBe(false);
+      expect(
+        connectorAgentConfigSchema.validate({ call: block(), timeoutMs: CONNECTOR_TIMEOUT_MIN_MS }),
       ).toBe(true);
     });
   });

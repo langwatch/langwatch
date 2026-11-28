@@ -35,6 +35,12 @@ Feature: Scenario Connector agent
     Then it is refused, so the editor shows the limit instead of the run cutting it silently
 
   @unit
+  Scenario: A connector's call timeout is at least 6 seconds
+    Given a connector config whose call timeout is under 6 seconds
+    When it is parsed
+    Then it is refused, since the block runs 5 seconds under its budget
+
+  @unit
   Scenario: A connector config keeps every field it is saved with
     Given a connector config with setup, call, teardown, secret names, a fixtures dataset and a timeout
     When it is parsed for the connector agent type

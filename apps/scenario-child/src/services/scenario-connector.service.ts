@@ -135,7 +135,10 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         turnIndex: this.turnCount++,
       });
       // The reply is scrubbed as JSON before it is text, where each secret would be JSON-escaped.
-      const reply = connectorCallReply(outputs, (value) => this.activeScrubber.json(value));
+      const reply = connectorCallReply({
+        outputs,
+        scrubbed: (value) => this.activeScrubber.json(value),
+      });
       return this.scrub(reply);
     });
   }

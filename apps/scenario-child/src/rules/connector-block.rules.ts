@@ -6,6 +6,7 @@
 
 import {
   CONNECTOR_SECRET_NAMES_MAX,
+  CONNECTOR_TIMEOUT_MIN_MS,
   CONNECTOR_SETUP_SECRETS_MAX_BYTES,
   STATE_MAX_BYTES,
 } from "@langwatch/agent-contract";
@@ -121,9 +122,14 @@ export function connectorBlockInput({
   };
 }
 
-/** The code runner's time limit for a block, just under its budget. */
+/**
+ * The code runner's time limit for a block, just under its budget. A call budget is never under
+ * CONNECTOR_TIMEOUT_MIN_MS; a setup or teardown budget comes from the scenario's hook timeout,
+ * which can be, so the limit never drops below what that minimum leaves (1 s).
+ */
 export function connectorCodeTimeoutMs(budgetMs: number): number {
-  return Math.max(1_000, budgetMs - CODE_TIMEOUT_HEADROOM_MS);
+  const floor = CONNECTOR_TIMEOUT_MIN_MS - CODE_TIMEOUT_HEADROOM_MS;
+  return Math.max(floor, budgetMs - CODE_TIMEOUT_HEADROOM_MS);
 }
 
 /**
@@ -358,10 +364,13 @@ function setupProblem({
  * turned into text (where each secret would be JSON-escaped), never to the `{ reply }` envelope.
  * @throws ConnectorBlockError without a `reply`.
  */
-export function connectorCallReply(
-  outputs: ConnectorObject,
-  scrubbed: (value: unknown) => unknown = (value) => value,
-): string {
+export function connectorCallReply({
+  outputs,
+  scrubbed = (value) => value,
+}: {
+  outputs: ConnectorObject;
+  scrubbed?: (value: unknown) => unknown;
+}): string {
   const { reply } = outputs;
   if (reply === undefined || reply === null) {
     throw new ConnectorBlockError({ message: "The call block must return { reply }." });
