@@ -447,6 +447,18 @@ describe("AutomationEvaluationSubscriberService", () => {
     });
 
     /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("falls back to the storage anchor when the trace has no start time", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: 0, storageAnchorMs: NOW - DAY - 1 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
     it("matches when the trace started within the day", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",

@@ -27,10 +27,11 @@ const EVALUATION_MATCH_MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Stale by the trace's own start: a re-run or a late SDK report on an old trace fires no alert. */
 export function isStaleEvaluatedTrace(input: {
-  trace: { occurredAt: number };
+  trace: { occurredAt: number; storageAnchorMs?: number | undefined };
   now: number;
 }): boolean {
-  const startedAt = input.trace.occurredAt;
+  const { occurredAt, storageAnchorMs } = input.trace;
+  const startedAt = occurredAt > 0 ? occurredAt : (storageAnchorMs ?? 0);
   return startedAt > 0 && startedAt < input.now - EVALUATION_MATCH_MAX_TRACE_AGE_MS;
 }
 
