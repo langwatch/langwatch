@@ -310,7 +310,7 @@ const OWN_SETTINGS_CLAUSE = /\bSETTINGS\s+[A-Za-z_]\w*\s*=[^()]*$/i;
  * Sends every query with the capability in the executor's own trailing SETTINGS clause, so each
  * suite runs the production transport (ADR-200) and never a URL setting.
  */
-function carryCapability({
+export function carryCapability({
   client,
   setting,
   capability,

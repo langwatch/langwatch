@@ -1,18 +1,19 @@
 /**
- * Billing against paymentsim, the local Stripe stand-in run as the Go dev service: real SDK
+ * Billing against paymentsim, the local Stripe stand-in built from cmd/paymentsim: real SDK
  * calls, real signed deliveries into the mounted Stripe callback, over the memory tier.
  * @vitest-environment node
  * @see specs/setup/payment-simulator.feature
  * @see enterprise/modules/billing/specs/euro-usage-prices.feature
  * @see specs/licensing/role-change-seat.feature
  */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import path from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { RestHost } from "@langwatch/api/rest";
 import {
@@ -144,6 +145,21 @@ function piiRedactionSpendConfirmed({ organizationId }: { organizationId: string
   };
 }
 
+/** Compiles cmd/paymentsim (the sim alone, not the dev mono-binary) and returns its path. */
+async function buildPaymentsim({ dir }: { dir: string }): Promise<string> {
+  const binary = join(dir, "paymentsim");
+  try {
+    await promisify(execFile)("go", ["build", "-o", binary, "./cmd/paymentsim"], {
+      cwd: REPO_ROOT,
+      timeout: 150_000,
+    });
+  } catch (error) {
+    const { stderr } = error as { stderr?: string };
+    throw new Error(`go build ./cmd/paymentsim failed: ${stderr ?? String(error)}`);
+  }
+  return binary;
+}
+
 async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -152,29 +168,15 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Built apart from the start: a cold CI build outlasts the start deadline. */
-function buildPaymentsim(): string {
-  const binary = path.join(mkdtempSync(path.join(tmpdir(), "paymentsim-")), "service");
-  const build = spawnSync("go", ["build", "-tags", "dev", "-o", binary, "./cmd/service"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    timeout: 480_000,
-  });
-  if (build.status !== 0) {
-    throw new Error(`paymentsim did not build: ${build.stderr || build.error?.message}`);
-  }
-  return binary;
-}
-
 async function waitForPaymentsim({ base }: { base: string }): Promise<void> {
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + 15_000;
   for (;;) {
     const up = await fetch(`${base}/healthz`).then(
       (answer) => answer.ok,
       () => false,
     );
     if (up) return;
-    if (Date.now() > deadline) throw new Error("paymentsim did not answer within 120s");
+    if (Date.now() > deadline) throw new Error("paymentsim did not answer within 15s");
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
@@ -186,6 +188,7 @@ describe.skipIf(!goPresent)(
     let receiver: Server;
     let simBase = "";
     let app: BillingModule;
+    let buildDir = "";
     const store = MemoryBillingStore.create();
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
 
@@ -357,9 +360,9 @@ describe.skipIf(!goPresent)(
       await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
       const { port: receiverPort } = receiver.address() as AddressInfo;
 
-      sim = spawn(buildPaymentsim(), ["paymentsim"], {
+      buildDir = mkdtempSync(join(tmpdir(), "paymentsim-"));
+      sim = spawn(await buildPaymentsim({ dir: buildDir }), [], {
         cwd: REPO_ROOT,
-        detached: true,
         stdio: "ignore",
         env: {
           ...process.env,
@@ -372,10 +375,11 @@ describe.skipIf(!goPresent)(
       await waitForPaymentsim({ base: simBase });
       // Every delivery is driven by hand, so each case controls its order and signature.
       await control("/webhooks/hold", { body: { held: true } });
-    }, 660_000);
+    }, 180_000);
 
     afterAll(async () => {
-      if (sim?.pid) process.kill(-sim.pid, "SIGTERM");
+      sim?.kill("SIGTERM");
+      if (buildDir) rmSync(buildDir, { recursive: true, force: true });
       await new Promise((resolve) => (receiver ? receiver.close(resolve) : resolve(undefined)));
     });
 
