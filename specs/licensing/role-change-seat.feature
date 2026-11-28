@@ -177,6 +177,14 @@ Feature: Adding a seat with a role change
       And seat invoices still within their day, paid ones and other invoices are left alone
 
     @unit
+    Scenario: A stale seat invoice is voided however many other open invoices the account holds
+      Given the Stripe account holds more open invoices of other customers than one listing page
+      And the oldest open invoice is a seat invoice past its lifetime
+      When the seat invoice expiry pass runs
+      Then the pass searches only open seat invoices and voids the stale one
+      And no other customer's invoice is touched
+
+    @unit
     Scenario: A paid seat payment hands back the purpose its purchase kept on it
       Given a seat purchase kept what its change needs on the seat invoice or the seat checkout
       When Stripe reports the payment paid
