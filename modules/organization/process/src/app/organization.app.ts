@@ -1561,6 +1561,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#seatRoleChanges.paymentPaid(input);
   }
 
+  /** Billing's paid fact for a seat payment: the seat request approval waiting on it completes. */
+  approvePaidSeatRequest(
+    input: Readonly<{ organizationId: string; payment: SeatPaymentRef }>,
+  ): Promise<void> {
+    return this.#seatRequests.paymentPaid(input);
+  }
+
   /** Billing's fact that seat checkouts were left unpaid: the changes waiting on them failed. */
   failSeatPaymentsAbandoned(
     input: Readonly<{ organizationId: string; subscriptionIds: readonly string[] }>,

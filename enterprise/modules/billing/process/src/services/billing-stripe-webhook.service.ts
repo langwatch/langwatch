@@ -10,7 +10,6 @@ import type { BillingWebhookHost } from "../channels/billing-webhook-host.channe
 import type { StripeSubscriptionsChannel } from "../channels/stripe-subscriptions.channel.ts";
 import type { BillingWebhookOrganizationRepository } from "../repositories/billing-webhook-organization.repository.ts";
 import type { BillingWebhookSubscriptionRepository } from "../repositories/billing-webhook-subscription.repository.ts";
-import { readSeatInvoice } from "../rules/seat-invoice.rules.ts";
 import { BestEffortService } from "./best-effort.service.ts";
 import { BillingCheckoutCompletionService } from "./billing-checkout-completion.service.ts";
 import {
@@ -19,6 +18,7 @@ import {
   type LicenseRenewalHandler,
 } from "./billing-license-webhook.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import { BillingSeatInvoicePaidService } from "./billing-seat-invoice-paid.service.ts";
 import type { CheckoutBillingRoles } from "./billing-starter-role.service.ts";
 import {
   BillingSubscriptionLifecycleService,
@@ -27,6 +27,7 @@ import {
 import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
 import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
+import type { SeatPurchaseService } from "./seat-purchase.service.ts";
 import type { SubscriptionItemCalculatorService } from "./subscription-item-calculator.service.ts";
 
 const logger = createLogger("langwatch:billing:webhookService");
@@ -119,6 +120,8 @@ type WebhookServiceOptions = {
   overPlan?: Pick<OverPlanService, "downgraded">;
   /** Ops hear about a second paid seat checkout; absent, nobody does. */
   duplicates?: DuplicateSubscriptionAlerts;
+  /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
+  seatPurchases?: Pick<SeatPurchaseService, "settle">;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -132,7 +135,7 @@ export class EEWebhookService implements WebhookService {
   private readonly bestEffort = BestEffortService.create();
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
-  private readonly seatInvoices?: Pick<BillingLifecycleAnnouncerService, "seatInvoicePaid">;
+  private readonly seatInvoices: BillingSeatInvoicePaidService;
 
   private constructor({
     subscriptionRepository,
@@ -150,6 +153,7 @@ export class EEWebhookService implements WebhookService {
     recovery,
     overPlan,
     duplicates,
+    seatPurchases,
   }: WebhookServiceOptions) {
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
@@ -163,7 +167,11 @@ export class EEWebhookService implements WebhookService {
     this.host = host;
     this.connectedBilling = connectedBilling;
     this.recovery = recovery;
-    this.seatInvoices = announcer;
+    this.seatInvoices = BillingSeatInvoicePaidService.create({
+      organizations: organizationRepository,
+      ...(seatPurchases ? { seatPurchases } : {}),
+      ...(announcer ? { announcer } : {}),
+    });
     this.checkout = BillingCheckoutCompletionService.create({
       subscriptionRepository,
       organizationRepository,
@@ -260,7 +268,7 @@ export class EEWebhookService implements WebhookService {
       if (renewal.outcome === "handled") return renewal.result;
       // Both paid events of one invoice arrive; only the write that closes the case mails.
       await this.recovery?.invoicePaid({ invoice: recoveryInvoiceOf(event.data.object) });
-      if (event.type === "invoice.paid") await this.announceSeatInvoicePaid(event.data.object);
+      if (event.type === "invoice.paid") await this.seatInvoices.invoicePaid(event.data.object);
       return event.type === "invoice.paid" ? { status: "ok" } : null;
     }
     if (event.type === "invoice.voided") {
@@ -270,24 +278,6 @@ export class EEWebhookService implements WebhookService {
     // Still payable, so the case stays open: no plan back without payment.
     if (event.type === "invoice.marked_uncollectible") return { status: "ok" };
     return null;
-  }
-
-  /** A paid seat or mid-period change invoice may carry a seat a role change waits on (§9). */
-  private async announceSeatInvoicePaid(invoice: Stripe.Invoice): Promise<void> {
-    const forSeats =
-      invoice.billing_reason === "subscription_update" ||
-      readSeatInvoice(invoice.metadata).seatInvoice;
-    if (!this.seatInvoices || !forSeats) return;
-    const customerId =
-      typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id;
-    const organization = customerId
-      ? await this.organizationRepository.findByStripeCustomerId(customerId)
-      : null;
-    if (!organization || !invoice.id) return;
-    await this.seatInvoices.seatInvoicePaid({
-      organizationId: organization.id,
-      invoiceId: invoice.id,
-    });
   }
 
   private async routeConnectedInvoiceFinalized(

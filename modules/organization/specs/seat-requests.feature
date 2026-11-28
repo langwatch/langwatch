@@ -686,6 +686,48 @@ Feature: Seat requests when an organization is over its seat limit
       Then it refuses with seat_request_not_found, buys no seat and the new request stays open
 
     @unit
+    Scenario: A paid seat invoice approves the waiting request with no tab open
+      Given an approval is waiting on its Stripe page
+      And the administrator closed the tab
+      When billing announces that the seat invoice was paid
+      Then "lena@acme.example" is a full member and the seat request is approved in the approver's name
+      And a paid fact naming another payment approves nothing
+
+    @unit
+    Scenario: The administrator's return after the paid fact answers approved and buys nothing
+      Given billing's paid fact approved the request
+      When the administrator comes back to the window
+      Then the answer is approved and the payment is not settled again
+      And a paid fact after the administrator's return changes nothing
+
+    @unit
+    Scenario: A paid fact and the administrator's return at once approve once
+      Given an approval is waiting on its Stripe page
+      When billing's paid fact approves it while the administrator's return is settling
+      Then the request is approved once and the return answers approved
+
+    @unit
+    Scenario: A paid fact for a request answered meanwhile approves nothing and keeps the seat
+      Given an approval is waiting on its Stripe page
+      And an administrator declines the request
+      When billing announces that the seat invoice was paid
+      Then nothing is approved and the bought seat stays free for the next approval
+
+    @unit
+    Scenario: A paid fact whose payment still reads open is delivered again
+      Given an approval is waiting on its Stripe page
+      When billing announces the payment but still reads it open
+      Then the fact is refused so eventing delivers it again
+      And the seat request stays open
+
+    @unit @integration
+    Scenario: The approval waiting on a payment is found by that payment
+      Given an approval with a seat kept its payment for a week
+      When billing's paid fact names that payment
+      Then the approval is found by it, and by no other organization or payment
+      And once approved it keeps its outcome for the rest of the week
+
+    @unit
     Scenario: A held Lite Member with no Lite seat free is refused without buying a full seat
       Given "hana@acme.example" is a held Lite Member with an open seat request
       And no Lite seat is free, whether or not a full seat is

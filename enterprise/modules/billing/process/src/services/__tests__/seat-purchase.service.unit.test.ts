@@ -16,6 +16,7 @@ import type { SeatEventSubscriptionRepository } from "../../repositories/seat-ev
 import type { BillingSubscription } from "../../rules/billing-stripe-shapes.rules.ts";
 import { SEAT_INVOICE_LIFETIME_SECONDS } from "../../rules/seat-invoice.rules.ts";
 import { SeatEventSubscriptionService } from "../seat-event-subscription.service.ts";
+import { SeatInvoiceExpiryService } from "../seat-invoice-expiry.service.ts";
 import { SeatPurchaseService, type SeatCheckoutOpener } from "../seat-purchase.service.ts";
 import { StripeCustomerCurrencyService } from "../stripe-customer-currency.service.ts";
 import { StripeErrorTranslatorService } from "../stripe-error-translator.service.ts";
@@ -498,6 +499,51 @@ describe("SeatPurchaseService", () => {
       expect(subscriptions.reactivateWithSeats).toHaveBeenCalledWith(
         expect.objectContaining({ id: "sub_db_1", maxMembers: 3 }),
       );
+    });
+
+    /** @scenario "The paid callback, the return and the paid fact raise the seat line once" */
+    it("raises the line once however many times the paid seat invoice is settled", async () => {
+      seedInvoice("paid");
+
+      expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
+        status: "paid",
+      });
+      // Stripe now bills the 3 seats the first settle raised the line to.
+      stripeSubscriptions.seed({ subscription: seatSubscription(3) });
+      for (const _later of ["return", "paid fact"]) {
+        expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
+          status: "paid",
+        });
+      }
+
+      expect(stripeSubscriptions.updates).toHaveLength(1);
+      expect(stripeInvoices.seatCharges).toEqual([]);
+    });
+
+    /** @scenario "A paid seat invoice raises the seat line with no tab and no waiting change" */
+    it("raises the line to the seats the invoice itself names, whatever the caller says", async () => {
+      seedInvoice("paid");
+
+      await service.settle({ organizationId: ORG, payment: { ...invoice, seats: 9 } });
+
+      expect(stripeSubscriptions.updates).toEqual([
+        {
+          subscriptionId: "sub_stripe_1",
+          change: { items: [{ id: "si_seat", quantity: 3 }], prorationBehavior: "none" },
+        },
+      ]);
+    });
+
+    /** @scenario "A seat invoice voided by the schedule answers over and adds no seat" */
+    it("fails a seat invoice the expiry pass voided, adding no seat", async () => {
+      seedInvoice("open", { created: nowSeconds() - SEAT_INVOICE_LIFETIME_SECONDS });
+      await SeatInvoiceExpiryService.create({ stripeInvoices }).voidLapsed();
+
+      expect(await service.settle({ organizationId: ORG, payment: invoice })).toEqual({
+        status: "failed",
+      });
+      expect(stripeSubscriptions.updates).toEqual([]);
+      expect(subscriptions.reactivateWithSeats).not.toHaveBeenCalled();
     });
 
     /** @scenario "A seat change Stripe held before seat invoices settles once Stripe applies it" */

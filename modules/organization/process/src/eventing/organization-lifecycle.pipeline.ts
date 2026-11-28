@@ -98,6 +98,7 @@ export type BillingFactsApplier = Pick<
   | "approvePaymentPendingInvites"
   | "cancelPaymentPendingInvites"
   | "applySeatPaymentPaid"
+  | "approvePaidSeatRequest"
   | "failSeatPaymentsAbandoned"
 >;
 
@@ -290,6 +291,24 @@ export function buildOrganizationLifecyclePipeline({
         billingFacts.applySeatPaymentPaid({
           organizationId,
           payment: { kind: "invoice", invoiceId },
+        }),
+    })
+    .withPeerSubscriber("organizationBillingSeatInvoicePaidApproval", {
+      eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
+      data: seatInvoicePaidEventDataSchema,
+      handle: ({ organizationId, invoiceId }) =>
+        billingFacts.approvePaidSeatRequest({
+          organizationId,
+          payment: { kind: "invoice", invoiceId },
+        }),
+    })
+    .withPeerSubscriber("organizationBillingSeatCheckoutPaidApproval", {
+      eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
+      data: seatCheckoutPaidEventDataSchema,
+      handle: ({ organizationId, subscriptionId }) =>
+        billingFacts.approvePaidSeatRequest({
+          organizationId,
+          payment: { kind: "checkout", subscriptionId },
         }),
     })
     .withPeerSubscriber("organizationBillingSeatCheckoutsAbandoned", {

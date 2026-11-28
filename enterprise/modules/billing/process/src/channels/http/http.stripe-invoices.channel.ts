@@ -108,7 +108,26 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
       .filter((invoice) => invoice.metadata?.[SEAT_INVOICE_SUBSCRIPTION_KEY] === subscriptionId)
       .map(detailOf);
   }
+
+  async findOpenSeatInvoicesBefore({
+    createdBefore,
+  }: {
+    createdBefore: number;
+  }): Promise<BillingInvoiceDetail[]> {
+    const open = await this.stripe.invoices
+      .list({ status: "open", created: { lte: createdBefore }, limit: 100 })
+      .autoPagingToArray({ limit: OPEN_SEAT_INVOICE_SCAN_LIMIT });
+    return open
+      .filter(
+        (invoice) =>
+          invoice.created <= createdBefore && readSeatInvoice(invoice.metadata).seatInvoice,
+      )
+      .map(detailOf);
+  }
 }
+
+/** Seat invoices void within a day, so a pass never meets more than a few open ones. */
+const OPEN_SEAT_INVOICE_SCAN_LIMIT = 1000;
 
 /** A decline or a payment waiting on the customer: the invoice stays open for them to pay. */
 function isCardRefusal(error: unknown): boolean {

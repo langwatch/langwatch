@@ -38,6 +38,11 @@ export abstract class StripeInvoicesChannel {
     description: string;
   }): Promise<BillingInvoiceDetail>;
 
+  /** Every customer's open seat invoices issued at or before `createdBefore` (epoch seconds). */
+  abstract findOpenSeatInvoicesBefore(input: {
+    createdBefore: number;
+  }): Promise<BillingInvoiceDetail[]>;
+
   /** The customer's open seat invoices for the subscription, newest first. */
   abstract findOpenSeatInvoices(input: {
     customerId: string;

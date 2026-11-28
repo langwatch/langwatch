@@ -146,6 +146,47 @@ Feature: Adding a seat with a role change
       Then the subscription bills 3 full seats, with no second charge
       And the change is paid
 
+    @unit @integration
+    Scenario: A paid seat invoice raises the seat line with no tab and no waiting change
+      Given the seat invoice waits on its payment page
+      And no browser tab, role change or approval ever asks about it again
+      When the customer pays it and Stripe tells billing the invoice was paid
+      Then billing raises the seat line to the seats the invoice names, with no proration
+      And only then announces that the seat invoice was paid
+      And Stripe delivering it again, or a late return, raises nothing more
+
+    @unit
+    Scenario: The paid callback, the return and the paid fact raise the seat line once
+      Given the seat invoice was paid
+      When the paid callback, the member drawer and the paid fact each settle it
+      Then the subscription bills 3 full seats, raised once
+
+    @unit
+    Scenario: A paid seat invoice whose seat line is busy is delivered again
+      Given another seat change holds the seat line
+      When Stripe tells billing the seat invoice was paid
+      Then billing answers an error so Stripe delivers it again
+      And nothing is announced until the line is raised
+
+    @unit @integration
+    Scenario: An open seat invoice past its lifetime is voided by the schedule
+      Given a seat invoice is still open 23 hours after it was issued
+      And nobody comes back to ask about it
+      When the seat invoice expiry pass runs
+      Then the invoice is voided so it can no longer be paid
+      And seat invoices still within their day, paid ones and other invoices are left alone
+
+    @unit
+    Scenario: The seat invoice expiry runs every 15 minutes
+      Then billing's worker runs the seat invoice expiry pass every 15 minutes
+
+    @unit @integration
+    Scenario: A seat invoice voided by the schedule answers over and adds no seat
+      Given the expiry pass voided a lapsed seat invoice
+      When I come back to the member drawer
+      Then the change has failed
+      And the subscription still bills 2 full seats
+
     @unit
     Scenario: A seat invoice left unpaid for a day is voided
       Given the seat invoice is still open 23 hours after it was issued

@@ -4,7 +4,7 @@ import {
   type SeatPaymentStatus,
   type SeatPurchase,
 } from "@langwatch/enterprise-billing-contract";
-import { HandledError, ValidationError } from "@langwatch/handled-error";
+import { HandledError } from "@langwatch/handled-error";
 import type { SignInIdpKind } from "@langwatch/identity-contract";
 import type { Logger } from "@langwatch/observability";
 import {
@@ -28,6 +28,7 @@ import type { SeatApprovalPaymentRepository } from "../repositories/seat-approva
 import type { SeatRequestRepository } from "../repositories/seat-request.repository.ts";
 import type { SeatApprovalPlan } from "../rules/seat-approval-path.rules.ts";
 import { seatRequestReasonWords } from "../rules/seat-request-reason.rules.ts";
+import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
 import type {
   AccessNoticeApproval,
   AccessNoticeRecipient,
@@ -37,6 +38,7 @@ import type {
   OrganizationSeatLicense,
   OrganizationPlanUser,
 } from "./organization-seat-license.service.ts";
+import { SeatApprovalPaymentService } from "./seat-approval-payment.service.ts";
 import { SeatRequestApprovalService } from "./seat-request-approval.service.ts";
 import { SeatRequestContactService } from "./seat-request-contact.service.ts";
 import { SeatRequestNoticeService } from "./seat-request-notice.service.ts";
@@ -132,12 +134,19 @@ export class SeatRequestService {
     this.notice = SeatRequestNoticeService.create(dependencies);
     this.contacts = SeatRequestContactService.create(dependencies);
     this.standing = SeatRequestStandingService.create(dependencies);
+    this.payment = SeatApprovalPaymentService.create({
+      ...dependencies,
+      paysPerSeat: async (input) =>
+        (await this.notice.approvalOf(input)).path.kind === "stripe_seats",
+      approve: (input) => this.approve(input),
+    });
   }
 
   private readonly approval: SeatRequestApprovalService;
   private readonly notice: SeatRequestNoticeService;
   private readonly contacts: SeatRequestContactService;
   private readonly standing: SeatRequestStandingService;
+  private readonly payment: SeatApprovalPaymentService;
 
   /**
    * Opens a request when an admission asked for a full seat and was left Lite or held (ruling
@@ -282,49 +291,13 @@ export class SeatRequestService {
     return resolved;
   }
 
-  /**
-   * Approve that buys the one full seat it needs where the organization pays per seat in Stripe.
-   * The purchase runs under the approval's claim, so one request buys at most one seat; a seat
-   * bought for an approval that then fails stays free for the next one.
-   */
+  /** Approve that buys the one full seat it needs where the organization pays per seat. */
   async approveWithSeat(input: {
     organizationId: string;
     seatRequestId: string;
     by: OrganizationPlanUser;
   }): Promise<SeatApprovalWithSeat> {
-    const { organizationId } = input;
-    const { openedAt } = await this.dependencies.requests.getOpen({
-      organizationId,
-      id: input.seatRequestId,
-    });
-    const bought: { purchase?: SeatPurchase } = {};
-    const buySeat = async () => {
-      const { path } = await this.notice.approvalOf({ organizationId });
-      if (path.kind !== "stripe_seats") return false;
-      bought.purchase = await this.dependencies.peers.addFullSeat({
-        organizationId,
-        customerEmail: input.by.email ?? null,
-      });
-      return bought.purchase.status === "added";
-    };
-    try {
-      // The opening the payment reference names, so a replaced one is never approved for it.
-      const { outcome } = await this.approve({ ...input, buySeat, openedAt });
-      return { status: "approved", outcome, seatAdded: bought.purchase !== undefined };
-    } catch (error) {
-      const { purchase } = bought;
-      const refused = HandledError.isHandled(error) && error.code === "member_seat_limit_reached";
-      if (refused && purchase?.status === "payment_required") {
-        const opening = { organizationId, seatRequestId: input.seatRequestId, openedAt };
-        await this.dependencies.payments.save({ ...opening, payment: purchase.payment });
-        return {
-          status: "payment_required",
-          url: purchase.url,
-          paymentRef: JSON.stringify({ openedAt }),
-        };
-      }
-      throw error;
-    }
+    return this.payment.approveWithSeat(input);
   }
 
   /** After the Stripe page: approves once the seat is paid; waiting while the page is open. */
@@ -334,24 +307,12 @@ export class SeatRequestService {
     paymentRef: string;
     by: OrganizationPlanUser;
   }): Promise<SeatApprovalCompletion> {
-    const { organizationId, seatRequestId, by } = input;
-    const { openedAt } = parsePaymentRef(input.paymentRef);
-    const request = await this.dependencies.requests.getOpen({ organizationId, id: seatRequestId });
-    // A payment opened before a decline and a new ask never approves the new opening.
-    if (request.openedAt !== openedAt) throw new SeatRequestNotFoundError(seatRequestId);
-    // Only the payment this opening's approval kept is settled, whatever the reference names.
-    const [payment] = await this.dependencies.payments.find({
-      organizationId,
-      seatRequestId,
-      openedAt,
-    });
-    if (!payment) throw new ValidationError(UNKNOWN_PAYMENT_REF);
-    const { status } = await this.dependencies.peers.settleSeatPayment({ organizationId, payment });
-    if (status === "open") return { status: "waiting" };
-    if (status === "failed") return { status: "failed" };
-    // The claim names the opening too, so one declined and reopened meanwhile stays open.
-    const { outcome } = await this.approve({ organizationId, seatRequestId, by, openedAt });
-    return { status: "approved", outcome };
+    return this.payment.complete(input);
+  }
+
+  /** Billing's paid fact for a seat payment: the approval waiting on it completes. */
+  async paymentPaid(input: { organizationId: string; payment: SeatPaymentRef }): Promise<void> {
+    return this.payment.paymentPaid(input);
   }
 
   /**
@@ -455,19 +416,4 @@ export class SeatRequestService {
       });
     return row ? { name: row.user.name, email: row.user.email?.toLowerCase() ?? null } : undefined;
   }
-}
-
-const UNKNOWN_PAYMENT_REF = "The seat payment reference is not one this approval handed out";
-
-/** The opening the reference `approveWithSeat` handed out names; anything else is refused. */
-function parsePaymentRef(paymentRef: string): { openedAt: number } {
-  let candidate: { openedAt?: unknown } | null;
-  try {
-    candidate = JSON.parse(paymentRef);
-  } catch {
-    throw new ValidationError(UNKNOWN_PAYMENT_REF);
-  }
-  const openedAt = candidate?.openedAt;
-  if (typeof openedAt !== "number") throw new ValidationError(UNKNOWN_PAYMENT_REF);
-  return { openedAt };
 }

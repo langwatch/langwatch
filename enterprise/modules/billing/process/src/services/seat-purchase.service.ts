@@ -357,7 +357,8 @@ export class SeatPurchaseService {
 
   /**
    * A paid seat invoice raises the seat line to the seats it bought, once: a line already there
-   * only syncs the row. An unpaid one stays open until its lifetime ends, then is voided.
+   * only syncs the row. Billing's paid callback, the browser and organization's paid fact all
+   * settle here. An unpaid one stays open until its lifetime ends, then is voided.
    */
   private async settleInvoice({
     organizationId,
@@ -388,7 +389,14 @@ export class SeatPurchaseService {
       await this.dependencies.stripeInvoices.voidInvoice({ invoiceId });
       return { status: "failed" };
     }
-    return this.settlePaid({ organizationId, target, seats, isSeatInvoice: purpose !== null });
+    // The invoice's own metadata names the seats it bought, whoever asks to settle it.
+    const bought = purpose?.seats ?? seats;
+    return this.settlePaid({
+      organizationId,
+      target,
+      seats: bought,
+      isSeatInvoice: purpose !== null,
+    });
   }
 
   /** A paid invoice: the line already bills its seats, or this raises it (seat invoices only). */

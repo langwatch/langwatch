@@ -132,6 +132,10 @@ import { ResourceLimitAlertService } from "../services/resource-limit-alert.serv
 import { RetentionStorageBillingService } from "../services/retention-storage-billing.service.ts";
 import { SeatEventSubscriptionService } from "../services/seat-event-subscription.service.ts";
 import {
+  type SeatInvoiceExpiryOutcome,
+  SeatInvoiceExpiryService,
+} from "../services/seat-invoice-expiry.service.ts";
+import {
   type SeatLineRepairOutcome,
   SeatLineRepairService,
 } from "../services/seat-line-repair.service.ts";
@@ -224,6 +228,7 @@ type SubscriptionDoor = Readonly<{
   subscriptions: BillingSubscriptionService;
   seatPurchases: SeatPurchaseService;
   seatLines: SeatLineRepairService;
+  seatInvoices: SeatInvoiceExpiryService;
   blockedSeatChanges: BlockedSeatChangeService | undefined;
   seatEvents: Pick<SeatEventSubscriptionService, "billedSeats">;
   developerSeats: DeveloperSeatService;
@@ -601,12 +606,23 @@ export class BillingModule
       bankDetails: () => config.bankDetails ?? null,
     });
     const seats = ConnectedSeatChangeService.create({ repository, invoicing, licensing });
+    const subscriptions =
+      subscription && isSaas
+        ? BillingModule.#composeSubscriptions({
+            subscription,
+            stripe,
+            nodeEnvironment,
+            repositories,
+            seatsInUse: licensing,
+          })
+        : void 0;
 
     return new BillingModule({
       ...gate,
       lifecycle,
       stripeWebhook: webhook
         ? BillingModule.#composeStripeWebhook({
+            seatPurchases: subscriptions?.seatPurchases,
             webhook,
             isSaas,
             stripe,
@@ -622,16 +638,7 @@ export class BillingModule
           })
         : BillingModule.#undispatchedWebhook(),
       paymentRecovery,
-      subscriptions:
-        subscription && isSaas
-          ? BillingModule.#composeSubscriptions({
-              subscription,
-              stripe,
-              nodeEnvironment,
-              repositories,
-              seatsInUse: licensing,
-            })
-          : void 0,
+      subscriptions,
       connected: {
         billing,
         seats,
@@ -734,6 +741,7 @@ export class BillingModule
         subscriptions: repositories.seatEventSubscriptions,
         prices,
       }),
+      seatInvoices: SeatInvoiceExpiryService.create({ stripeInvoices: stripe.channels.invoices }),
       blockedSeatChanges: subscription.fixedMail
         ? BlockedSeatChangeService.create({
             changes: repositories.blockedSeatChanges,
@@ -987,7 +995,10 @@ export class BillingModule
     paymentRecovery,
     overPlan,
     duplicates,
+    seatPurchases,
   }: {
+    /** Settles a paid seat invoice itself; absent where no subscription door is composed. */
+    seatPurchases: Pick<SeatPurchaseService, "settle"> | undefined;
     paymentRecovery: PaymentRecoveryService | undefined;
     overPlan: OverPlanService | undefined;
     /** Ops hear about a second paid seat checkout; absent, nobody does. */
@@ -1036,6 +1047,7 @@ export class BillingModule
       ...(paymentRecovery ? { recovery: paymentRecovery } : {}),
       ...(overPlan ? { overPlan } : {}),
       ...(duplicates ? { duplicates } : {}),
+      ...(seatPurchases ? { seatPurchases } : {}),
     });
     return StripeWebhookReceiptService.create({
       dispatchesEvents: () => isSaas,
@@ -1538,6 +1550,12 @@ export class BillingModule
   async repairSeatLines(): Promise<SeatLineRepairOutcome> {
     if (!this.#subscriptions) return { repaired: 0, pending: 0, failed: 0, flagged: 0 };
     return this.#subscriptions.seatLines.repairSeatLines();
+  }
+
+  /** Voids seat invoices left unpaid past their lifetime; nothing where no subscription door is composed. */
+  async voidLapsedSeatInvoices(): Promise<SeatInvoiceExpiryOutcome> {
+    if (!this.#subscriptions) return { voided: 0, failed: 0 };
+    return this.#subscriptions.seatInvoices.voidLapsed();
   }
 
   /** Sends each open recovery case's notice that is due; nothing where recovery is not composed. */
