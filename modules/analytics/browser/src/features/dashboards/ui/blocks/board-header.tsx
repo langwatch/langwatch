@@ -198,7 +198,7 @@ function BoardDescription({
   if (!onDescribe) {
     if (!description) return null;
     return (
-      <Text textStyle="bodySm" color="fg.muted" truncate minWidth={0}>
+      <Text textStyle="bodySm" color="fg.muted" flex={1} minWidth={0} overflowWrap="anywhere">
         {description}
       </Text>
     );
@@ -210,6 +210,12 @@ function BoardDescription({
       size="sm"
       height="auto"
       paddingX={0}
+      flex={1}
+      minWidth={0}
+      justifyContent="flex-start"
+      whiteSpace="normal"
+      textAlign="start"
+      overflowWrap="anywhere"
       fontWeight="normal"
       textStyle="bodySm"
       color="fg.muted"
