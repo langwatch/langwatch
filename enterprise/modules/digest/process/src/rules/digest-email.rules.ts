@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /** What one person's weekly email says: the rows' input read off the week, and the email's props. */
+import type { DigestTemplateId } from "@langwatch/enterprise-digest-contract";
 import type { UsageStats } from "@langwatch/entitlement-contract";
 import type {
+  DigestTracesWeekProps,
   DigestWeekEvaluator,
   DigestWeekFoldedRow,
   DigestWeekProps,
   DigestWeekRow,
 } from "@langwatch/mail";
 
+import type { DigestArm } from "./digest-arm.rules.ts";
 import {
   type DigestFoldedRow,
   type DigestRow,
@@ -17,6 +20,7 @@ import {
   type DigestRowsMode,
   type DigestRowsProject,
   selectDigestRows,
+  tracedProjectsBusiestFirst,
 } from "./digest-rows.rules.ts";
 import {
   BASELINE_WEEKS,
@@ -31,8 +35,10 @@ import {
   weeksBefore,
 } from "./digest-week.rules.ts";
 
-/** The one template's props, typed by `@langwatch/mail`'s own props type. */
-export type DigestTemplateProps = Readonly<{ templateId: "digest-week"; props: DigestWeekProps }>;
+/** Either version's props (ADR-004), typed by `@langwatch/mail`'s own props types. */
+export type DigestTemplateProps =
+  | Readonly<{ templateId: "digest-week"; props: DigestWeekProps }>
+  | Readonly<{ templateId: "digest-traces-week"; props: DigestTracesWeekProps }>;
 
 /** A visible project's name and the slug its links are built on, read when the email is built. */
 export type DigestProjectName = Readonly<{ name: string; slug: string }>;
@@ -55,6 +61,52 @@ export type OrganizationWeek = Readonly<{
   /** The reader's own coding-agent fold; no other member's is ever read into their week. */
   codingAgents: UserWeekState | null;
 }>;
+
+/** What every link into the app carries, beside the campaign, version and arm, for PostHog. */
+const DIGEST_LINK_TAGS = { utm_source: "langwatch", utm_medium: "email" } as const;
+
+/** The weekly send's campaign, or a staff test's, whose clicks count for neither version. */
+export type DigestCampaign = "weekly-digest" | "weekly-digest-test";
+
+/**
+ * Where a link's tags come from (ADR-004): the send's campaign, the email's version, and the
+ * person's arm, which clicks are compared by: an A person with no traced project gets the feed.
+ */
+type DigestLinkSource = Readonly<{
+  campaign: DigestCampaign;
+  templateId: DigestTemplateId;
+  arm: DigestArm;
+}>;
+
+/**
+ * A link into the app tagged with its send's campaign, the email's version and the person's arm
+ * (ADR-004), its query and #fragment kept. Opt-out and preferences links never come through here.
+ */
+export function withDigestTags({
+  url,
+  campaign,
+  templateId,
+  arm,
+}: DigestLinkSource & { url: string }): string {
+  const hashAt = url.indexOf("#");
+  const address = hashAt === -1 ? url : url.slice(0, hashAt);
+  const fragment = hashAt === -1 ? "" : url.slice(hashAt);
+  const tags = new URLSearchParams({
+    ...DIGEST_LINK_TAGS,
+    utm_campaign: campaign,
+    utm_content: templateId,
+    utm_term: arm,
+  });
+  return `${address}${address.includes("?") ? "&" : "?"}${tags.toString()}${fragment}`;
+}
+
+/** A path on the deployment's origin, tagged as `withDigestTags` tags it. */
+type AppLink = (path?: string) => string;
+
+const appLinks =
+  ({ baseUrl, ...source }: DigestLinkSource & { baseUrl: string }): AppLink =>
+  (path = "") =>
+    withDigestTags({ url: `${baseUrl}${path}`, ...source });
 
 /** Multiplied before dividing, so 900 of 1,000 reads exactly 90. */
 const percentOf = ({ part, whole }: { part: number; whole: number }): number =>
@@ -200,7 +252,7 @@ export function evaluatorOf(evaluatorType: string): DigestWeekEvaluator {
 type RowContext = Readonly<{
   week: OrganizationWeek;
   projects: ReadonlyMap<string, DigestProjectName>;
-  baseUrl: string;
+  link: AppLink;
   now: number;
 }>;
 
@@ -212,7 +264,7 @@ function foldableMailRows({
   row: DigestFoldedRow;
   context: RowContext;
 }): DigestWeekFoldedRow[] {
-  const { week, projects, baseUrl, now } = context;
+  const { week, projects, link, now } = context;
   if (row.kind === "plan") {
     const usage = week.planUsage;
     if (!usage) return [];
@@ -223,33 +275,33 @@ function foldableMailRows({
         limit: usage.limit,
         daysLeft: daysUntilNextMonth(now),
         resetsOn: nextMonthLabel(now),
-        url: `${baseUrl}/settings/usage`,
-        upgradeUrl: `${baseUrl}/settings/subscription`,
+        url: link("/settings/usage"),
+        upgradeUrl: link("/settings/subscription"),
       },
     ];
   }
   if (row.kind === "coding") {
-    return week.codingAgents ? codingRows({ user: week.codingAgents, baseUrl }) : [];
+    return week.codingAgents ? codingRows({ user: week.codingAgents, link }) : [];
   }
   const project = projects.get(row.projectId);
   if (!project) return [];
   if (row.kind === "traces") {
     const fold = week.projects.find(({ projectId }) => projectId === row.projectId);
-    return fold ? [tracesRow({ week, fold, project, baseUrl })] : [];
+    return fold ? [tracesRow({ week, fold, project, link })] : [];
   }
-  return [projectRow({ row, project, baseUrl })];
+  return [projectRow({ row, project, link })];
 }
 
 function projectRow({
   row,
   project,
-  baseUrl,
+  link,
 }: {
   row: Extract<DigestFoldedRow, { kind: "scenarios" | "evals" | "quiet" | "setup" }>;
   project: DigestProjectName;
-  baseUrl: string;
+  link: AppLink;
 }): DigestWeekFoldedRow {
-  const projectUrl = `${baseUrl}/${project.slug}`;
+  const projectUrl = (path: string) => link(`/${project.slug}${path}`);
   switch (row.kind) {
     case "scenarios":
       return {
@@ -259,7 +311,7 @@ function projectRow({
         runs: row.week.total,
         failed: row.week.failed,
         baselineFailurePercent: percentOf({ part: row.baseline.failed, whole: row.baseline.total }),
-        url: `${projectUrl}/simulations/scenarios`,
+        url: projectUrl("/simulations/scenarios"),
       };
     case "evals":
       return {
@@ -273,28 +325,22 @@ function projectRow({
           part: row.baseline.total - row.baseline.failed,
           whole: row.baseline.total,
         }),
-        url: `${projectUrl}/online-evaluations`,
+        url: projectUrl("/online-evaluations"),
       };
     case "quiet":
       return {
         kind: "quiet",
         projectName: project.name,
         previousTraces: row.previousTraces,
-        url: `${projectUrl}/traces`,
+        url: projectUrl("/traces"),
       };
     case "setup":
-      return { kind: "setup", projectName: project.name, url: `${projectUrl}/online-evaluations` };
+      return { kind: "setup", projectName: project.name, url: projectUrl("/online-evaluations") };
   }
 }
 
 /** The reader's own coding agents: counts only, never what they cost. */
-function codingRows({
-  user,
-  baseUrl,
-}: {
-  user: UserWeekState;
-  baseUrl: string;
-}): DigestWeekFoldedRow[] {
+function codingRows({ user, link }: { user: UserWeekState; link: AppLink }): DigestWeekFoldedRow[] {
   const totals = userWeekTotals(user);
   if (totals.sessions === 0) return [];
   const [topRepository] = Object.entries(user.repositories).toSorted(
@@ -308,10 +354,10 @@ function codingRows({
       ...(totals.commits > 0 ? { commits: totals.commits } : {}),
       ...(totals.pullRequests > 0 ? { pullRequests: totals.pullRequests } : {}),
       ...(topRepository && topRepository[1] > 0
-        ? { topRepository: { name: topRepository[0], sessions: topRepository[1] } }
+        ? { topRepository: { name: topRepository[0] } }
         : {}),
       totalsAtLeast: totals.atLeast,
-      url: baseUrl,
+      url: link(),
     },
   ];
 }
@@ -320,12 +366,12 @@ function tracesRow({
   week,
   fold,
   project,
-  baseUrl,
+  link,
 }: {
   week: OrganizationWeek;
   fold: ProjectWeek;
   project: DigestProjectName;
-  baseUrl: string;
+  link: AppLink;
 }): DigestWeekFoldedRow {
   const previous = week.previousTraces.get(fold.projectId);
   const [topModel] = Object.entries(fold.models).toSorted(([, left], [, right]) => right - left);
@@ -338,7 +384,7 @@ function tracesRow({
     costUsd: fold.costUsd,
     p95Milliseconds: Math.round(fold.p95Ms),
     ...(topModel ? { topModel: { name: topModel[0], traces: topModel[1] } } : {}),
-    url: `${baseUrl}/${project.slug}/traces`,
+    url: link(`/${project.slug}/traces`),
   };
 }
 
@@ -350,7 +396,7 @@ function mailRows({ row, context }: { row: DigestRow; context: RowContext }): Di
     {
       kind: "new",
       projectName: project.name,
-      url: `${context.baseUrl}/${project.slug}/simulations/scenarios`,
+      url: context.link(`/${project.slug}/simulations/scenarios`),
     },
   ];
 }
@@ -368,6 +414,8 @@ export function buildDigestWeekProps({
   organizationName,
   projects,
   baseUrl,
+  campaign,
+  arm,
   preferencesUrl,
   now,
 }: {
@@ -377,6 +425,9 @@ export function buildDigestWeekProps({
   organizationName: string | null;
   projects: ReadonlyMap<string, DigestProjectName>;
   baseUrl: string;
+  campaign: DigestCampaign;
+  /** The reader's arm, tagged on every link whichever version they get. */
+  arm: DigestArm;
   /** The email-preferences page the footer link opens. */
   preferencesUrl: string;
   now: number;
@@ -386,7 +437,8 @@ export function buildDigestWeekProps({
     projects: readWeek.projects.filter(({ projectId }) => projects.has(projectId)),
   };
   const selection = selectDigestRows(digestRowsInput({ week, admin, mode }));
-  const context: RowContext = { week, projects, baseUrl, now };
+  const link = appLinks({ baseUrl, campaign, arm, templateId: "digest-week" });
+  const context: RowContext = { week, projects, link, now };
   const rows = selection.shown.flatMap((row) => mailRows({ row, context }));
   if (!rows.some((row) => row.kind !== "new")) return undefined;
   const withTraces = week.projects.filter(({ traces }) => traces > 0);
@@ -404,10 +456,85 @@ export function buildDigestWeekProps({
       ? {
           organizationTraces: {
             traces: withTraces.reduce((total, { traces }) => total + traces, 0),
-            projects: withTraces.length,
           },
         }
       : {}),
-    everythingUrl: baseUrl,
+    everythingUrl: link(),
+  };
+}
+
+/** How many top models and evaluators the simple stats email lists. */
+const SIMPLE_STATS_TOP = 3;
+
+/** Each evaluator's share of passed checks this week, custom ones together, most checked first. */
+function passRatesOf(fold: ProjectWeek): DigestTracesWeekProps["evaluations"] {
+  const byName = new Map<string, { evaluator: DigestWeekEvaluator; checks: DigestRowCounts }>();
+  for (const [evaluatorType, outcomes] of Object.entries(fold.evaluators)) {
+    const evaluator = evaluatorOf(evaluatorType);
+    const key = evaluator.kind === "custom" ? "custom" : `catalogue:${evaluator.name}`;
+    const checks = addCounts(byName.get(key)?.checks ?? NO_COUNTS, checksOf(outcomes));
+    byName.set(key, { evaluator, checks });
+  }
+  return [...byName.values()]
+    .filter(({ checks }) => checks.total > 0)
+    .toSorted((left, right) => right.checks.total - left.checks.total)
+    .slice(0, SIMPLE_STATS_TOP)
+    .map(({ evaluator, checks }) => ({
+      evaluator,
+      passRatePercent: percentOf({ part: checks.total - checks.failed, whole: checks.total }),
+    }));
+}
+
+/**
+ * Version A's props (`@langwatch/mail` digest-traces-week.tsx, ADR-004): the reader's busiest
+ * visible project's week, the project the feed's traces row is about, its links built on the
+ * deployment's origin; none when no named project had a trace this week.
+ */
+export function buildDigestTracesWeekProps({
+  week,
+  organizationName,
+  projects,
+  baseUrl,
+  campaign,
+  arm,
+  preferencesUrl,
+}: {
+  week: OrganizationWeek;
+  organizationName: string | null;
+  projects: ReadonlyMap<string, DigestProjectName>;
+  baseUrl: string;
+  campaign: DigestCampaign;
+  arm: DigestArm;
+  /** The email-preferences page the footer link opens. */
+  preferencesUrl: string;
+}): DigestTracesWeekProps | undefined {
+  const [busiest] = tracedProjectsBusiestFirst(
+    week.projects
+      .filter(({ projectId }) => projects.has(projectId))
+      .map((fold) => ({ fold, traces: fold.traces, scenarios: runsOf(fold.scenarios) })),
+  );
+  const project = busiest ? projects.get(busiest.fold.projectId) : undefined;
+  if (!busiest || !project) return undefined;
+  const { fold } = busiest;
+  const previous = week.previousTraces.get(fold.projectId);
+  const link = appLinks({ baseUrl, campaign, arm, templateId: "digest-traces-week" });
+  return {
+    weekLabel: weekLabel(week.isoWeek),
+    preferencesUrl,
+    organizationName,
+    projectName: project.name,
+    traces: fold.traces,
+    ...(previous === undefined ? {} : { previousTraces: previous }),
+    errors: fold.errors,
+    costUsd: fold.costUsd,
+    tokens: Math.round(fold.tokens),
+    p50Milliseconds: Math.round(fold.p50Ms),
+    p95Milliseconds: Math.round(fold.p95Ms),
+    topModels: Object.entries(fold.models)
+      .toSorted(([, left], [, right]) => right - left)
+      .slice(0, SIMPLE_STATS_TOP)
+      .map(([name, traces]) => ({ name, traces })),
+    evaluations: passRatesOf(fold),
+    tracesUrl: link(`/${project.slug}/traces`),
   };
 }

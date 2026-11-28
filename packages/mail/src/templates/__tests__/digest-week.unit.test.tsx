@@ -10,7 +10,12 @@ import {
   rowCopy,
   type RowCopy,
 } from "../digest-week-rows.ts";
-import { type DigestWeekProps, digestWeekProps, digestWeekTemplate } from "../digest-week.tsx";
+import {
+  type DigestWeekProps,
+  digestWeekProps,
+  digestWeekRowSchema,
+  digestWeekTemplate,
+} from "../digest-week.tsx";
 import { renderMailTemplate } from "../registry.ts";
 
 const fixture = (name: string): DigestWeekProps => {
@@ -61,22 +66,23 @@ describe("the weekly digest's rows", () => {
         "new",
       ]);
       expect(alsoThisWeek(props).lead).toBe(
-        "4,330 traces across 2 projects and faithfulness eval held steady at 96% passed.",
+        "4,330 traces across your projects and faithfulness eval held steady at 96% passed.",
       );
     });
   });
 
   describe("given the flooded organisation", () => {
     /** @scenario "A flooded organization's admin sees the plan first and at most two buttons" */
-    it("leads with the plan, a button to raise the limit and a link to choose what to keep", () => {
+    it("leads with the plan and a button to upgrade it, never a prompt to sample", () => {
       const props = fixture("flooded organisation, admin");
       const copies = props.rows.map(rowCopy);
 
       expect(copies[0]).toMatchObject({
         title: "You have used 94% of this month's traces",
-        button: { label: "Raise the limit" },
-        link: { before: "or ", label: "choose which traces to keep" },
+        button: { label: "Upgrade your plan" },
       });
+      expect(copies[0]?.link).toBeUndefined();
+      expect(JSON.stringify(copies)).not.toMatch(/sampl|traces to keep/i);
       expect(props.rows).toHaveLength(5);
       expect(buttonSlots(copies).filter((slot) => slot !== null)).toHaveLength(2);
       expect(digestWeekSubject(props)).toBe("You have used 94% of this month's traces");
@@ -90,7 +96,7 @@ describe("the weekly digest's rows", () => {
       expect(also.folded.map((row) => row.label)).toEqual([
         "Checkout agent sent 412,800 traces, up from 378,700 last week",
       ]);
-      expect(also.lead).toBe("659,750 traces across 5 projects and 2 evals held steady.");
+      expect(also.lead).toBe("659,750 traces across your projects and 2 evals held steady.");
       const { html } = await renderMailTemplate(digestWeekTemplate, props);
       expect(html).not.toContain("Test conversations before you ship");
       expect(html).not.toContain("first scenario");
@@ -174,9 +180,80 @@ describe("the coding-agent row", () => {
       .map(rowCopy);
 
     expect(capped?.context).toBe(
-      "At least 41.2M tokens, 23 commits and 7 pull requests, 38 of the sessions in northwind/storefront.",
+      "At least 23 commits and 7 pull requests. Busiest repository: northwind/storefront.",
     );
     expect(plain?.context).not.toContain("at least");
+  });
+
+  describe("given a coding row with no commits and no pull requests", () => {
+    const tokensOnly = ({ totalsAtLeast }: { totalsAtLeast: boolean }): RowCopy =>
+      rowCopy(
+        digestWeekRowSchema.parse({
+          kind: "coding",
+          sessions: 12,
+          tokens: 41_200_000,
+          totalsAtLeast,
+          url: "https://app.langwatch.ai",
+        }),
+      );
+
+    /** @scenario "A coding-agent row never shows cost" */
+    it("reads its tokens as the work done, with no cost", () => {
+      const { title, context } = tokensOnly({ totalsAtLeast: false });
+
+      expect(context).toBe("41.2M tokens.");
+      for (const text of [title, context]) {
+        expect(text).not.toContain("$");
+        expect(text).not.toMatch(/cost/i);
+      }
+    });
+
+    /** @scenario "A person's week past its series cap reads its totals as floors" */
+    it("reads its tokens as a floor when the series cap was hit", () => {
+      const { context } = tokensOnly({ totalsAtLeast: true });
+
+      expect(context).toBe("At least 41.2M tokens.");
+      expect(context).not.toContain("$");
+      expect(context).not.toMatch(/cost/i);
+    });
+  });
+});
+
+describe("the weekly digest's words", () => {
+  const everyFixture = digestWeekTemplate.fixtures.map((each) => digestWeekProps.parse(each.props));
+  const numbersIn = (text: string): number => text.match(/\d[\d,.]*/g)?.length ?? 0;
+
+  /** @scenario "Row lines read like a person wrote them" */
+  it("keeps semicolons and 'N of M' counts out, and at most two numbers in a context line", async () => {
+    for (const props of everyFixture) {
+      const copies = [...props.rows, ...props.folded].map(rowCopy);
+      const also = alsoThisWeek(props);
+      for (const text of [
+        ...copies.flatMap((copy) => [copy.title, copy.context]),
+        also.lead ?? "",
+        digestWeekPreview(props),
+      ]) {
+        expect(text).not.toContain(";");
+      }
+      for (const copy of copies) {
+        expect(copy.context).not.toMatch(/\d of [\d,.]+/);
+        expect(numbersIn(copy.context)).toBeLessThanOrEqual(2);
+      }
+      const { html } = await renderMailTemplate(digestWeekTemplate, props);
+      expect(html).not.toMatch(/<\/a>; /);
+    }
+  });
+
+  /** @scenario "A New row stands out with a solid orange chip" */
+  it("gives the New chip a solid brand-orange fill, white text and a soft glow", async () => {
+    const { html } = await renderMailTemplate(
+      digestWeekTemplate,
+      fixture("thin organisation, admin"),
+    );
+
+    expect(html).toMatch(
+      /background-color:#f56b1a;color:#ffffff;[^"]*box-shadow:0 0 8px [^"]*">New</,
+    );
   });
 });
 

@@ -19,23 +19,19 @@ export interface DigestReviewEntry {
   notSentBecause?: string;
 }
 
-const whatSendsToday = (templateId: string): DigestVersion => ({
-  label: "Version A: what sends today",
-  templateId,
-});
-
 /**
- * The digest that sends (digest-rows.rules.ts in enterprise/modules/digest/process picks its
- * rows): one email a week per person per organisation. Keep this list in step with the sender.
+ * The digest that sends: one email a week per person per organisation, in one of two versions
+ * by person (digest-arm.rules.ts in enterprise/modules/digest/process, ADR-004). Keep this list
+ * in step with the sender.
  */
 export const DIGEST_REVIEW: readonly DigestReviewEntry[] = [
   {
     templateId: "digest-week",
     whoGetsThis:
-      "Every member, once a week for each organisation: up to five rows from their own data (the plan for admins, scenario and eval moves, quiet projects, setup, their own coding agents, the busiest project's traces, then one New row). Sent only when a row besides New has something to say.",
+      "Every member, once a week for each organisation, when the feed has a row besides New to show. Half of them, always the same half, get version A, their busiest project's week in numbers, when a project had traces; everyone else gets version B, up to five rows from their own data (the plan for admins, scenario and eval moves, quiet projects, setup, their own coding agents, the busiest project's traces, then one New row).",
     notFilledToday: [],
-    versionA: whatSendsToday("digest-week"),
-    versionB: null,
+    versionA: { label: "Version A: simple stats", templateId: "digest-traces-week" },
+    versionB: { label: "Version B: the feed", templateId: "digest-week" },
   },
 ];
 
@@ -116,7 +112,7 @@ export const buildDigestReview = async ({
       });
       return {
         templateId: entry.templateId,
-        title: versionA.cards[0]?.title ?? entry.templateId,
+        title: templates.find(({ id }) => id === entry.templateId)?.title ?? entry.templateId,
         whoGetsThis: entry.whoGetsThis,
         notFilledToday: entry.notFilledToday.map(describeNotFilled),
         notSentBecause: entry.notSentBecause ?? null,

@@ -12,6 +12,7 @@ import type { RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import {
   ADMIN,
   emailOf,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
@@ -42,11 +43,15 @@ const sendIn = ({ userId, organizationId }: { userId: string; organizationId: st
   digest.carryOut({ userId, organizationId, isoWeek: SENT_WEEK });
 
 /** The busiest project's trace count an email shows in its traces row, shown or folded. */
-const tracesOf = (mail: RenderedDigestMail): number | undefined =>
-  [...mail.props.rows, ...mail.props.folded].find((row) => row.kind === "traces")?.traces;
+const tracesOf = (mail: RenderedDigestMail): number | undefined => {
+  const feed = feedPropsOf(mail);
+  return [...(feed?.rows ?? []), ...(feed?.folded ?? [])].find((row) => row.kind === "traces")
+    ?.traces;
+};
 
 /** The kinds of the rows an email shows, in order. */
-const kindsOf = (mail: RenderedDigestMail | undefined) => mail?.props.rows.map((row) => row.kind);
+const kindsOf = (mail: RenderedDigestMail | undefined) =>
+  feedPropsOf(mail)?.rows.map((row) => row.kind);
 
 /** The send intents asked so far, waited for since the plan's requests become intents async. */
 async function asked(expected: number) {

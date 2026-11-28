@@ -2,8 +2,11 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** The weekly digest's one template: a feed of rows picked from the person's week. */
-export const DIGEST_TEMPLATE_IDS = ["digest-week"] as const;
+/**
+ * The weekly digest's two versions (ADR-004): the feed of rows picked from the person's week,
+ * and the simple stats email of their busiest project's week.
+ */
+export const DIGEST_TEMPLATE_IDS = ["digest-week", "digest-traces-week"] as const;
 export const digestTemplateIdSchema = z.enum(DIGEST_TEMPLATE_IDS);
 export type DigestTemplateId = z.infer<typeof digestTemplateIdSchema>;
 

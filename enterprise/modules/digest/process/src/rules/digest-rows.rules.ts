@@ -167,11 +167,20 @@ const biggestFirst = (moves: MovedRow[]): DigestRow[] =>
 const isRegression = (row: DigestRow): boolean =>
   (row.kind === "scenarios" || row.kind === "evals") && row.direction === "worse";
 
+type Ranked = Pick<DigestRowsProject, "traces" | "scenarios">;
+
 /** The busiest project first: by traces, then by scenario runs. */
-const busiestFirst = (projects: readonly DigestRowsProject[]) =>
+const busiestFirst = <Project extends Ranked>(projects: readonly Project[]): Project[] =>
   projects.toSorted(
     (left, right) => right.traces - left.traces || right.scenarios.total - left.scenarios.total,
   );
+
+/** Projects with a trace this week, busiest first: the first is the traces row's (ADR-004). */
+export function tracedProjectsBusiestFirst<Project extends Ranked>(
+  projects: readonly Project[],
+): Project[] {
+  return busiestFirst(projects).filter(({ traces }) => traces > 0);
+}
 
 /**
  * Every row with something to say, highest priority first: the plan (admins only), regressions,
@@ -194,7 +203,7 @@ function rankedRows(input: DigestRowsInput): DigestRow[] {
         : [],
     )
     .toSorted((left, right) => right.previousTraces - left.previousTraces);
-  const busiest = busiestFirst(projects).find(({ traces }) => traces > 0);
+  const [busiest] = tracedProjectsBusiestFirst(projects);
   const evaluated = projects.some(({ evaluationRuns }) => evaluationRuns > 0);
   const minSessions = every ? 1 : DIGEST_ROW_THRESHOLDS.codingAgentSessions;
   return [

@@ -25,11 +25,11 @@ const percent = z.number().min(0).max(100);
 const projectName = z.string().min(1);
 const direction = z.enum(["worse", "better"]).describe("Which way the rate moved");
 /** A catalogue evaluator by name, or the organisation's custom ones, whose type holds an id. */
-const evaluator = z.discriminatedUnion("kind", [
+export const digestEvaluatorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("catalogue"), name: z.string().min(1) }),
   z.object({ kind: z.literal("custom") }),
 ]);
-export type DigestWeekEvaluator = z.infer<typeof evaluator>;
+export type DigestWeekEvaluator = z.infer<typeof digestEvaluatorSchema>;
 
 const planRow = z.object({
   kind: z.literal("plan"),
@@ -37,7 +37,7 @@ const planRow = z.object({
   limit: positive.describe("Traces the plan includes a month"),
   daysLeft: count.describe("Days until the month's count resets"),
   resetsOn: z.string().min(1).describe("When the count resets, e.g. Dec 1"),
-  url: link.describe("Where to choose which traces to keep"),
+  url: link.describe("Where the month's usage shows"),
   upgradeUrl: link,
 });
 
@@ -55,7 +55,7 @@ const evalsRow = z.object({
   kind: z.literal("evals"),
   direction,
   projectName,
-  evaluator,
+  evaluator: digestEvaluatorSchema,
   checks: positive.describe("Passed or failed this week"),
   failed: count,
   baselinePassPercent: percent.describe("Checks-weighted, over the four weeks before"),
@@ -77,7 +77,7 @@ const codingRow = z.object({
   tokens: count,
   commits: count.optional().describe("Absent when the agent reports none"),
   pullRequests: count.optional(),
-  topRepository: z.object({ name: z.string().min(1), sessions: positive }).optional(),
+  topRepository: z.object({ name: z.string().min(1) }).optional(),
   totalsAtLeast: z
     .boolean()
     .describe("The week held more metric series than it keeps, so each total is a floor"),
@@ -122,10 +122,10 @@ export const digestWeekProps = z.object({
   rows: z.array(digestWeekRowSchema).min(1).describe("Shown in this order, already capped"),
   folded: z.array(digestWeekFoldedRowSchema).describe("Cut by the cap, named in the last line"),
   steadyEvals: z
-    .array(z.object({ evaluator, passRatePercent: percent }))
+    .array(z.object({ evaluator: digestEvaluatorSchema, passRatePercent: percent }))
     .describe("Evals that ran enough and held their rate"),
   organizationTraces: z
-    .object({ traces: count, projects: z.number().int().min(2) })
+    .object({ traces: count })
     .optional()
     .describe("Every visible project's traces, when more than one had any"),
   everythingUrl: link,
@@ -142,7 +142,7 @@ const CHIP_COLOURS: Readonly<Record<DigestWeekRow["kind"], string>> = {
   setup: "#15925a",
   coding: "#7c4dff",
   traces: "#2b5fd9",
-  new: "#7a869a",
+  new: light.detail,
 };
 
 /**
@@ -191,7 +191,7 @@ const AlsoThisWeek = (props: DigestWeekProps) => {
       {also.folded.map((row, index) => (
         <span key={row.href + row.label}>
           <InlineLink href={row.href}>{row.label}</InlineLink>
-          {index === also.folded.length - 1 ? ". " : "; "}
+          {index === also.folded.length - 1 ? ". " : ", "}
         </span>
       ))}
       <InlineLink href={props.everythingUrl}>{also.everything}</InlineLink>
@@ -235,7 +235,8 @@ export const DigestWeek = (props: DigestWeekProps) => {
                   <Chip
                     label={CHIP_LABELS[copy.kind]}
                     colour={CHIP_COLOURS[copy.kind]}
-                    solid={copy.needsYou}
+                    solid={copy.needsYou || copy.kind === "new"}
+                    glow={copy.kind === "new"}
                     {...(CHIP_DARK_COLOURS.has(copy.kind)
                       ? { darkClass: chipDarkClass(copy.kind) }
                       : {})}
@@ -259,10 +260,15 @@ export const DigestWeek = (props: DigestWeekProps) => {
 };
 
 const BASE = "https://app.langwatch.ai";
+/** The tags the digest's rules add to every link into the app, for a feed reader (ADR-004). */
+const TAGS =
+  "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=digest-week" +
+  "&utm_term=feed";
+const app = (path = ""): string => `${BASE}${path}?${TAGS}`;
 const common = {
   weekLabel: "Nov 16 to 22",
   preferencesUrl: `${BASE}/settings/profile#email-preferences`,
-  everythingUrl: BASE,
+  everythingUrl: app(),
 } as const;
 
 /** The three organisation shapes the digest is checked against; the parity test rebuilds them. */
@@ -270,7 +276,7 @@ const thin: DigestWeekProps = {
   ...common,
   organizationName: "Oakridge Studio",
   rows: [
-    { kind: "setup", projectName: "Docs helper", url: `${BASE}/docs-helper/online-evaluations` },
+    { kind: "setup", projectName: "Docs helper", url: app("/docs-helper/online-evaluations") },
     {
       kind: "traces",
       projectName: "Docs helper",
@@ -280,9 +286,9 @@ const thin: DigestWeekProps = {
       costUsd: 0.41,
       p95Milliseconds: 2_600,
       topModel: { name: "gpt-5-mini", traces: 31 },
-      url: `${BASE}/docs-helper/traces`,
+      url: app("/docs-helper/traces"),
     },
-    { kind: "new", projectName: "Docs helper", url: `${BASE}/docs-helper/simulations/scenarios` },
+    { kind: "new", projectName: "Docs helper", url: app("/docs-helper/simulations/scenarios") },
   ],
   folded: [],
   steadyEvals: [],
@@ -299,7 +305,7 @@ const moderate: DigestWeekProps = {
       runs: 48,
       failed: 9,
       baselineFailurePercent: 6,
-      url: `${BASE}/support-agent/simulations/scenarios`,
+      url: app("/support-agent/simulations/scenarios"),
     },
     {
       kind: "evals",
@@ -309,13 +315,13 @@ const moderate: DigestWeekProps = {
       checks: 380,
       failed: 72,
       baselinePassPercent: 93,
-      url: `${BASE}/support-agent/online-evaluations`,
+      url: app("/support-agent/online-evaluations"),
     },
     {
       kind: "quiet",
       projectName: "Order search",
       previousTraces: 640,
-      url: `${BASE}/order-search/traces`,
+      url: app("/order-search/traces"),
     },
     {
       kind: "traces",
@@ -326,17 +332,17 @@ const moderate: DigestWeekProps = {
       costUsd: 41.2,
       p95Milliseconds: 3_400,
       topModel: { name: "gpt-5-mini", traces: 3_020 },
-      url: `${BASE}/support-agent/traces`,
+      url: app("/support-agent/traces"),
     },
     {
       kind: "new",
       projectName: "Returns helper",
-      url: `${BASE}/returns-helper/simulations/scenarios`,
+      url: app("/returns-helper/simulations/scenarios"),
     },
   ],
   folded: [],
   steadyEvals: [{ evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 96 }],
-  organizationTraces: { traces: 4_330, projects: 2 },
+  organizationTraces: { traces: 4_330 },
 };
 
 const floodedPlan = {
@@ -345,8 +351,8 @@ const floodedPlan = {
   limit: 1_000_000,
   daysLeft: 8,
   resetsOn: "Dec 1",
-  url: `${BASE}/settings/usage`,
-  upgradeUrl: `${BASE}/settings/subscription`,
+  url: app("/settings/usage"),
+  upgradeUrl: app("/settings/subscription"),
 } as const;
 
 const floodedScenarios = {
@@ -356,7 +362,7 @@ const floodedScenarios = {
   runs: 240,
   failed: 74,
   baselineFailurePercent: 9,
-  url: `${BASE}/checkout-agent/simulations/scenarios`,
+  url: app("/checkout-agent/simulations/scenarios"),
 } as const;
 
 const floodedEvals = {
@@ -367,14 +373,14 @@ const floodedEvals = {
   checks: 12_600,
   failed: 1_512,
   baselinePassPercent: 98,
-  url: `${BASE}/checkout-agent/online-evaluations`,
+  url: app("/checkout-agent/online-evaluations"),
 } as const;
 
 const floodedQuiet = {
   kind: "quiet",
   projectName: "Internal search",
   previousTraces: 2_140,
-  url: `${BASE}/internal-search/traces`,
+  url: app("/internal-search/traces"),
 } as const;
 
 const floodedCoding = {
@@ -383,9 +389,9 @@ const floodedCoding = {
   tokens: 41_200_000,
   commits: 23,
   pullRequests: 7,
-  topRepository: { name: "quillmark/checkout-service", sessions: 38 },
+  topRepository: { name: "quillmark/checkout-service" },
   totalsAtLeast: false,
-  url: BASE,
+  url: app(),
 } as const;
 
 const floodedTraces = {
@@ -397,7 +403,7 @@ const floodedTraces = {
   costUsd: 3_912.55,
   p95Milliseconds: 6_800,
   topModel: { name: "gpt-5", traces: 251_300 },
-  url: `${BASE}/checkout-agent/traces`,
+  url: app("/checkout-agent/traces"),
 } as const;
 
 const floodedAlso: Pick<DigestWeekProps, "steadyEvals" | "organizationTraces"> = {
@@ -405,7 +411,7 @@ const floodedAlso: Pick<DigestWeekProps, "steadyEvals" | "organizationTraces"> =
     { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 96 },
     { evaluator: { kind: "catalogue", name: "pii detection" }, passRatePercent: 99 },
   ],
-  organizationTraces: { traces: 659_750, projects: 5 },
+  organizationTraces: { traces: 659_750 },
 };
 
 /** The fixtures the digest's parity test rebuilds from organisation weeks through its own rules. */
@@ -458,7 +464,7 @@ export const digestWeekTemplate = defineTemplate({
           runs: 200,
           failed: 8,
           baselineFailurePercent: 19,
-          url: `${BASE}/checkout-agent/simulations/scenarios`,
+          url: app("/checkout-agent/simulations/scenarios"),
         },
       ],
       folded: [],
@@ -477,7 +483,7 @@ export const digestWeekTemplate = defineTemplate({
       rows: [
         {
           ...floodedCoding,
-          topRepository: { name: "northwind/storefront", sessions: 38 },
+          topRepository: { name: "northwind/storefront" },
           totalsAtLeast: true,
         },
       ],

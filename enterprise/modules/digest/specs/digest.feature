@@ -39,7 +39,7 @@ Feature: Weekly digest emails
   Scenario: A flooded organization's admin sees the plan first and at most two buttons
     Given an organization at 94% of its plan with failing scenarios, a dropped eval, a quiet project and a heavy coding-agent week
     When an admin's email is built
-    Then it shows five rows, the plan first with "Raise the limit" and, after a plain "or", a "choose which traces to keep" link
+    Then it shows five rows, the plan first with "Upgrade your plan" and no prompt to sample traces
     And no more than two rows carry a button
 
   @unit
@@ -114,7 +114,7 @@ Feature: Weekly digest emails
   Scenario: A coding-agent row never shows cost
     Given a member with 5 or more coding-agent sessions this week, which cost money
     When their email is built
-    Then their coding-agent row shows sessions, tokens, and commits, pull requests and a top repository when reported
+    Then their coding-agent row shows sessions, commits and pull requests (tokens when neither is reported) and a top repository when reported
     And neither the row, the subject nor the preview shows "$" or a cost
     And 4 sessions show no row
 
@@ -123,6 +123,19 @@ Feature: Weekly digest emails
     Given a member whose coding-agent sessions this week ran in three repositories
     When their coding-agent row is built
     Then its top repository is the one with the most sessions
+
+  @unit
+  Scenario: Row lines read like a person wrote them
+    Given every weekly digest the studio shows
+    When its rows and its Also line are written
+    Then no title, context line, Also line or preview has a semicolon
+    And no context line counts "N of M" or carries more than two numbers
+
+  @unit
+  Scenario: A New row stands out with a solid orange chip
+    Given an email with a New row
+    When it is rendered
+    Then the New chip is filled with the brand orange, with white text and a soft glow
 
   @unit
   Scenario: Every weekly digest says why it arrived, whatever the reader's role
@@ -458,6 +471,85 @@ Feature: Weekly digest emails
     When a digest email is sent
     Then every link in it points at /api/digest/c/ with a token
     And no token carries the target address
+
+  # The A/B test (ADR-004): half get the simple stats email, half the feed
+
+  @unit
+  Scenario: A person always gets the same digest version, and people split about evenly
+    Given a person's id
+    When their version is picked again, in any week and for any organization
+    Then it is the same version each time
+    And of two thousand people, close to half get each version
+
+  @unit @integration
+  Scenario: A simple-stats person with a traced project is sent the simple stats email
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And their busiest visible project had traces this week
+    When their week is sent
+    Then they receive the simple stats email about that project
+    And the send records "digest-traces-week"
+
+  @unit @integration
+  Scenario: A simple-stats person with no traced project is sent the feed
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And none of their visible projects had traces this week
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @integration
+  Scenario: An opted-out simple-stats person gets no email
+    Given the send is armed and a simple-stats member whose busiest project had traces
+    And the member has opted out of the digest
+    When their week is sent
+    Then no email goes out and no send is recorded
+
+  @integration
+  Scenario: A feed person is sent the feed
+    Given the send is armed and a member in the feed half whose busiest project had traces
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version, and opt-out links do not
+    Given a week built as the feed email and as the simple stats email
+    Then every link into LangWatch carries utm_source=langwatch, utm_medium=email, utm_campaign=weekly-digest, utm_content naming the template and utm_term naming the person's arm
+    And a link that had a query or a #fragment keeps both
+    And the email-preferences link and the one-click unsubscribe carry no tag
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version and the person's arm
+    Given a member in the simple-stats half none of whose visible projects had traces
+    When their week is sent as the feed email
+    Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
+
+  @integration
+  Scenario: A staff test send is always the feed
+    Given a member in the simple-stats half whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then the test is the feed email
+
+  @unit @integration
+  Scenario: A staff test send's links carry the test campaign
+    Given a member whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then every link into LangWatch carries utm_campaign=weekly-digest-test
+    And it still carries utm_content and utm_term, but staff clicks count for no version
+
+  @unit
+  Scenario: The simple stats email shows one project's week and never asks to sample
+    Given a busy project's week
+    When the simple stats email is rendered
+    Then it shows the project's traces, errors, cost, tokens, latency, top models and pass rates
+    And no word in it asks the reader to sample or to choose which traces to keep
+    And its footer says "You get this because you're in" the organization
+
+  @unit
+  Scenario: The simple stats email says when no evaluator recorded a pass or fail
+    Given a project's week whose evaluators only gave scores or labels
+    When the simple stats email is rendered
+    Then it says "No evaluator recorded a pass or fail this week." and lists no pass rate
 
   # Unsubscribe and clicks
 
