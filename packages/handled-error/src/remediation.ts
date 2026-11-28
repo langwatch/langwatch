@@ -33,6 +33,18 @@ const registry = {
       "A key that reads exactly one project, such as a project API key, needs none: it defaults to that project",
     ],
   },
+  billing_facts_unavailable: {
+    tips: [
+      "Read billing facts from the LangWatch Cloud deployment that bills the organization",
+      "On Cloud, check that the Stripe secret key is configured when the price catalogue is refused",
+    ],
+  },
+  billing_price_catalogue_too_large: {
+    tips: [
+      "Archive retired prices in the Stripe dashboard to bring the catalogue under the read's cap",
+      "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",
@@ -1450,6 +1462,11 @@ const registry = {
   },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
+  },
+  staff_webhook_not_allowed: {
+    tips: [
+      "Use an email or Slack destination, or ask a member of the organization to add the webhook",
+    ],
   },
   staff_access_audit_unavailable: {
     tips: ["Try again in a moment"],

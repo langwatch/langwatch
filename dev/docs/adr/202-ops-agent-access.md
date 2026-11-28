@@ -100,10 +100,13 @@ cannot reach any customer route.
   let through.
 - Customer-facing creator fields on evaluators, monitors, datasets and triggers do not exist, so
   "LangWatch Support" shows in the audit log rather than on every object.
-- The standing database paths are a gap: an agent running on a machine that holds production
-  database credentials can skip this flow. Until agents run without those credentials,
-  `org:content` and `org:support` stay off in production and only `ops:read` and `org:metadata`
-  are used. Closing that path has its own follow-up issue.
+- The standing database paths are closed. AWS root keys were removed on 2026-11-10; production
+  AWS access now goes through SSO or the Laze vault, and each use needs an approval. Production
+  reads go through the staff access API or the audited ops functions. The
+  `ops_agent_access_enabled` flag is on in production, and `org:content` and `org:support` are in
+  use there since 2026-11-27.
+- Break-glass access still needs only one approver. A second-person approval has its own
+  follow-up issue.
 
 ## References
 
@@ -168,3 +171,10 @@ an agent that asked twice left two cards with no way to close one.
   data out, so both rest on the operator's approval and the spend tick like every other write
   outside datasets. The only routes a staff key never reaches are those declared
   `.withConfirmation`, which remove or switch off a record. Every write stays audited as before.
+
+## Amendment 2026-11-27: no webhooks for staff keys
+
+A route that can point a delivery at a URL the caller names declares `.sendsToUrl({ when })`, and
+the gate refuses a staff key whose request matches with `staff_webhook_not_allowed`, trailed like
+every refusal: trigger create and update to a webhook are refused, email and Slack stay allowed. A
+`.withConfirmation({ when })` route is refused only when its `when` holds for the request.

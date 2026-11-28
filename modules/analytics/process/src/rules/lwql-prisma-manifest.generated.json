@@ -16026,6 +16026,15 @@
           "documentation": ""
         },
         {
+          "name": "shortenedAtByCategory",
+          "columnName": "shortenedAtByCategory",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Per category, the latest change that kept fewer days; null on rows folded before it existed."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "Float",

@@ -7,8 +7,11 @@
  * @see specs/licensing/role-change-seat.feature
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RestHost } from "@langwatch/api/rest";
@@ -324,7 +327,17 @@ describe.skipIf(!goPresent)(
       await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
       const { port: receiverPort } = receiver.address() as AddressInfo;
 
-      sim = spawn("go", ["run", "-tags", "dev", "./cmd/service", "paymentsim"], {
+      // Built apart from the start: a cold CI build outlasts the start deadline.
+      const binary = path.join(mkdtempSync(path.join(tmpdir(), "paymentsim-")), "service");
+      const build = spawnSync("go", ["build", "-tags", "dev", "-o", binary, "./cmd/service"], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        timeout: 480_000,
+      });
+      if (build.status !== 0) {
+        throw new Error(`paymentsim did not build: ${build.stderr || build.error?.message}`);
+      }
+      sim = spawn(binary, ["paymentsim"], {
         cwd: REPO_ROOT,
         detached: true,
         stdio: "ignore",
@@ -348,10 +361,9 @@ describe.skipIf(!goPresent)(
       }
       // Every delivery is driven by hand, so each case controls its order and signature.
       await control("/webhooks/hold", { body: { held: true } });
-    }, 180_000);
+    }, 660_000);
 
     afterAll(async () => {
-      // `go run` leaves the built binary as a child: the group goes down together.
       if (sim?.pid) process.kill(-sim.pid, "SIGTERM");
       await new Promise((resolve) => (receiver ? receiver.close(resolve) : resolve(undefined)));
     });

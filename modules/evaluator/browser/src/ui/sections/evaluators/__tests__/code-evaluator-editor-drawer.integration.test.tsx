@@ -138,20 +138,15 @@ describe("CodeEvaluatorEditorDrawer", () => {
         // is pressed, then names the requirement and puts the cursor on the name.
         expect(screen.getByTestId("save-code-evaluator")).toBeEnabled();
         expect(screen.queryByTestId("code-evaluator-disabled-reason")).not.toBeInTheDocument();
-        // Let the drawer settle its initial focus first,
-        // or it can take the cursor back after the click.
-        await waitFor(() =>
-          expect(screen.getByRole("dialog")).toContainElement(
-            document.activeElement as HTMLElement,
-          ),
-        );
+        // The drawer takes focus a tick after it opens; a click before that would lose the cursor
+        // to it, which no person can do.
+        await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
 
         fireEvent.click(screen.getByTestId("save-code-evaluator"));
 
         expect(await screen.findByTestId("code-evaluator-disabled-reason")).toHaveTextContent(
           "Add a name to create the evaluator.",
         );
-        // The drawer's own focus handling can land after the click, so wait for the cursor.
         await waitFor(() => expect(screen.getByTestId("code-evaluator-name")).toHaveFocus());
 
         // Filling the name satisfies it: the message clears as the author types.
