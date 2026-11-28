@@ -5,12 +5,12 @@
  */
 
 import {
-  CONNECTOR_SECRET_NAME_PATTERN,
   CONNECTOR_SECRET_NAMES_MAX,
   CONNECTOR_SETUP_SECRETS_MAX_BYTES,
   STATE_MAX_BYTES,
 } from "@langwatch/agent-contract";
 import type { ConnectorBlockData, RunParameterValues } from "@langwatch/scenario-contract";
+import { SECRET_NAME_PATTERN } from "@langwatch/secret-contract";
 import { LATEST_SPEC_VERSION } from "@langwatch/workflow-contract";
 
 import { REDACTED_PLACEHOLDER } from "./scenario-secret-reference.rules.ts";
@@ -280,7 +280,7 @@ export function connectorSetupAnswer({
   // Over the cap no secret is handed on, but the state is kept so teardown can still clean up.
   const overCap = secretMapOverCap(named);
   const names = named.map(([name]) => name);
-  const badNames = names.filter((name) => !CONNECTOR_SECRET_NAME_PATTERN.test(name));
+  const badNames = names.filter((name) => !SECRET_NAME_PATTERN.test(name));
   const clashes = names.filter((name) => projectSecretNames.includes(name));
   const isSecretMap =
     secrets === undefined ||

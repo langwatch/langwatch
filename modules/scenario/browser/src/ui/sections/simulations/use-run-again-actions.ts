@@ -1,7 +1,7 @@
 /**
  * Running the same scenario again from the run detail drawer: straight
- * against the remembered target, or through the modal, opened on the run's
- * own target, when there is none.
+ * against the remembered target, or through the modal when there is none.
+ * A connector run's modal opens on its own connector.
  */
 
 import { createLogger } from "@langwatch/observability/browser";
@@ -17,12 +17,7 @@ import { useScenarioTarget } from "../use-scenario-target.ts";
 
 const logger = createLogger("langwatch:scenario:run-again");
 
-/** A connector run offers no keep data (scenario-run-hooks.feature), nor does a targetless run. */
-function offersKeepData({ runTarget }: { runTarget?: TargetValue }): boolean {
-  return Boolean(runTarget) && runTarget?.type !== "connector";
-}
-
-/** The modal opens on the remembered target, else on the run's own. */
+/** The modal opens on the remembered target; a connector run falls back to its own connector. */
 function firstTarget({
   persistedTarget,
   runTarget,
@@ -30,7 +25,8 @@ function firstTarget({
   persistedTarget?: TargetValue;
   runTarget?: TargetValue;
 }): TargetValue {
-  return persistedTarget ?? runTarget ?? null;
+  if (runTarget?.type === "connector") return persistedTarget ?? runTarget;
+  return persistedTarget ?? null;
 }
 
 export function useRunAgainActions({
@@ -43,7 +39,7 @@ export function useRunAgainActions({
   scenarioId: string | undefined;
   projectId: string | undefined;
   projectSlug: string | undefined;
-  /** The target this run was pointed at; the modal opens on it and keep data reruns it. */
+  /** The run's own target: keep data reruns it, and a connector run's modal opens on it. */
   runTarget?: TargetValue;
   /** Where a finished run goes; the drawer's runs-list navigation when absent. */
   runCallbacks?: RunSettledCallbacks;
@@ -80,13 +76,12 @@ export function useRunAgainActions({
   );
 
   // Keep data rides this one run alone: never remembered with the target, never saved to a plan.
-  const rerunKeepingData = useCallback(() => {
+  const handleRunAgainKeepingData = useCallback(() => {
     if (!scenarioId || !runTarget) return;
     runScenario({ scenarioId, target: runTarget, keepData: true }).catch((error: unknown) => {
       logger.error({ error }, "Failed to rerun scenario keeping its data");
     });
   }, [scenarioId, runTarget, runScenario]);
-  const handleRunAgainKeepingData = offersKeepData({ runTarget }) ? rerunKeepingData : null;
 
   const handleRunAgainClick = useCallback(() => {
     if (hasPersistedTarget && persistedTarget) {

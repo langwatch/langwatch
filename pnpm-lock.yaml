@@ -1430,6 +1430,9 @@ importers:
       '@langwatch/scenario-process':
         specifier: workspace:*
         version: link:../../modules/scenario/process
+      '@langwatch/secret-contract':
+        specifier: workspace:*
+        version: link:../../modules/secret/contract
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../packages/time
@@ -5047,6 +5050,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/secret-contract':
+        specifier: workspace:*
+        version: link:../../secret/contract
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time

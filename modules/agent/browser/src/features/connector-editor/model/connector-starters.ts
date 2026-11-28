@@ -10,7 +10,7 @@ export type ConnectorBlockKind = "setup" | "call" | "teardown";
 export const CALL_STARTER = `class Code:
     def __call__(self, input: dict):
         # input["message"]: the user's message this turn
-        # input["history"]: the earlier messages, each {"role": ..., "content": ...}
+        # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
         # input["state"]: what setup returned; input["rows"]: the fixtures dataset's rows
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME

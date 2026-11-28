@@ -265,9 +265,10 @@ Feature: Scenario run hooks: setup and teardown
       And the run offers no "Rerun and keep data"
 
     @integration
-    Scenario: A connector run offers no "Rerun and keep data"
+    Scenario: A connector run offers "Rerun and keep data"
       Given a finished run on a connector agent whose teardown ran
-      Then the run offers no "Rerun and keep data"
+      When the person picks "Rerun and keep data"
+      Then the run is queued again against that connector agent with keep data
 
     @unit @unimplemented
     Scenario: Keep data is never saved to a plan
@@ -525,6 +526,12 @@ Feature: Scenario run hooks: setup and teardown
       When the person presses "Run again" on the run
       Then the run modal opens on that connector agent
       And running it goes against the connector agent
+
+    @integration
+    Scenario: Running again from a run on any other agent type opens the modal with no target chosen
+      Given a finished run on a connected agent and no target remembered for the scenario
+      When the person presses "Run again" on the run
+      Then the run modal opens with no target chosen
 
     @unit
     Scenario: A connector agent whose fixtures dataset was deleted fails setup before any block runs

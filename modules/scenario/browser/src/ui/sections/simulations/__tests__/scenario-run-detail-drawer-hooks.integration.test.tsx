@@ -394,20 +394,37 @@ describe("<ScenarioRunDetailDrawer/> setup and teardown", () => {
   });
 
   describe("given a run on a connector agent with a teardown", () => {
-    /** @scenario 'A connector run offers no "Rerun and keep data"' */
-    it("offers no keep-data rerun, though the run can be run again", async () => {
+    /** @scenario 'A connector run offers "Rerun and keep data"' */
+    it("reruns against the same connector with keep data from the actions menu", async () => {
       const user = userEvent.setup();
       mocks.runState = buildRunState({
         targetType: "connector",
         hooks: { setup: SETUP_OK, teardown: { status: "ok", durationMs: 200 } },
       });
+      mocks.runScenario.mockResolvedValue(undefined);
 
       renderDrawer();
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByText("Rerun and keep data"));
 
-      expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
-      const more = screen.queryByRole("button", { name: "More actions" });
-      if (more) await user.click(more);
-      expect(screen.queryByText("Rerun and keep data")).toBeNull();
+      expect(mocks.runScenario).toHaveBeenCalledWith({
+        scenarioId: "scenario_1",
+        target: { type: "connector", id: "agent_shop" },
+        keepData: true,
+      });
+    });
+  });
+
+  describe("given a finished run on a connected agent and no target remembered for the scenario", () => {
+    /** @scenario "Running again from a run on any other agent type opens the modal with no target chosen" */
+    it("opens the run modal with no target chosen", async () => {
+      const user = userEvent.setup();
+      mocks.runState = buildRunState({ targetType: "connected" });
+
+      renderDrawer();
+      await user.click(screen.getByRole("button", { name: "Run again" }));
+
+      expect(mocks.runModalProps).toMatchObject({ open: true, initialTarget: null });
     });
   });
 

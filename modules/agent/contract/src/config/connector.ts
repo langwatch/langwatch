@@ -5,6 +5,7 @@
  */
 
 import type { Named } from "@langwatch/module";
+import { SECRET_NAME_PATTERN } from "@langwatch/secret-contract";
 import { z } from "zod";
 
 import { MAX_CALL_TIMEOUT_MS } from "../connected-agent.constants.ts";
@@ -19,9 +20,6 @@ export const CONNECTOR_BLOCK_MAX_BYTES = 64 * 1024;
 export const CONNECTOR_ROWS_MAX_BYTES = 64 * 1024;
 /** All the secret values a setup block returns for its run, together, in bytes. */
 export const CONNECTOR_SETUP_SECRETS_MAX_BYTES = 64 * 1024;
-
-/** SECRET_NAME_PATTERN in the secret contract, which this package does not depend on. */
-export const CONNECTOR_SECRET_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 
 /** The most project secrets one connector may name; the prefetch refuses more before any read. */
 export const CONNECTOR_SECRET_NAMES_MAX = 50;
@@ -64,7 +62,7 @@ const connectorAgentConfigSchemaDefinition = z.object({
       z
         .string()
         .regex(
-          CONNECTOR_SECRET_NAME_PATTERN,
+          SECRET_NAME_PATTERN,
           "A secret name is capital letters, digits and underscores, starting with a letter.",
         ),
     )
