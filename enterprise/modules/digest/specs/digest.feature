@@ -498,7 +498,7 @@ Feature: Weekly digest emails
     And the send records "digest-week"
 
   @integration
-  Scenario: A simple-stats person whose feed would not be sent gets no email
+  Scenario: An opted-out simple-stats person gets no email
     Given the send is armed and a simple-stats member whose busiest project had traces
     And the member has opted out of the digest
     When their week is sent

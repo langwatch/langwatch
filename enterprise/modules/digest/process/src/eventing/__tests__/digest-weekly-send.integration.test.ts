@@ -588,7 +588,7 @@ describe("the digest's A/B test (ADR-004)", () => {
   });
 
   describe("when a simple-stats member with a traced project has opted out", () => {
-    /** @scenario "A simple-stats person whose feed would not be sent gets no email" */
+    /** @scenario "An opted-out simple-stats person gets no email" */
     it("mails them nothing and records no send", async () => {
       expect(digestArm({ userId: STATS_MEMBER })).toBe("simple-stats");
       traced();

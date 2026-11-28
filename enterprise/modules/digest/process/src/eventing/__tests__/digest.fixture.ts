@@ -237,11 +237,10 @@ export function installDigest(
 ) {
   // The concrete twins, so a test can read which send an opt-out came from, and what was sent.
   const audience = MemoryDigestAudienceRepository.create();
-  const sendRecords = MemoryDigestSendRepository.create();
   const repositories = {
     ...MemoryDigestRepositories.create(),
     audience,
-    sends: sendRecords,
+    sends: MemoryDigestSendRepository.create(),
   };
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({

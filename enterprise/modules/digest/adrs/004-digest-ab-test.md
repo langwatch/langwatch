@@ -30,7 +30,7 @@ differ between the halves, and clicks that can be counted per version.
   `DigestSend.templateId` records the version that went out.
 - **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm, and
   tag their links `utm_campaign=weekly-digest-test`, so a staff click counts for neither version.
-- **Clicks via UTM tags.** Every link into the app in both versions carries
+- **Clicks via UTM tags.** Every link into the app in both versions of the weekly send carries
   `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=<templateId>`
   (`withDigestTags`, `rules/digest-email.rules.ts`), keeping any query and #fragment. The
   unsubscribe and email-preferences links carry none. PostHog's pageview already records the URL,

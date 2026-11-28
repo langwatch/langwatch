@@ -18,10 +18,12 @@ describe("digestArm()", () => {
     });
 
     /** @scenario "A person always gets the same digest version, and people split about evenly" */
-    it("gives the same id the same version, however the id string was built", () => {
-      const built = ["user", "member"].join("-");
+    it("gives each id the same version every time", () => {
+      const ids = Array.from({ length: 200 }, (_, index) => `person-${index}`);
 
-      expect(digestArm({ userId: built })).toBe(digestArm({ userId: "user-member" }));
+      for (const userId of ids) {
+        expect(digestArm({ userId })).toBe(digestArm({ userId }));
+      }
     });
   });
 
