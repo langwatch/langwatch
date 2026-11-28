@@ -48,6 +48,7 @@ const guardrailSelect = {
   checkType: true,
   parameters: true,
   evaluatorLabel: true,
+  mappings: true,
 } as const;
 
 /** Switching a monitor on clears a pause it recorded itself. */

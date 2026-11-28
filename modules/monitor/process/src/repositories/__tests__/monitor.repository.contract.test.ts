@@ -154,17 +154,24 @@ function contractCases(backend: Backend): void {
       ).resolves.toEqual([]);
     });
 
-    it("lists only the enabled guardrails whose evaluator was named", async () => {
+    /** @scenario "the gateway hands the monitor's mappings to the guardrail check" */
+    it("lists only the enabled guardrails whose evaluator was named, with their mappings", async () => {
       const evaluatorId = backend.evaluatorId();
-      const guardrail = await backend
-        .repository()
-        .create(creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      const mappings = {
+        mapping: { question: { source: "input" as const } },
+        expansions: [],
+      };
+      const guardrail = await backend.repository().create({
+        ...creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }),
+        mappings,
+      });
 
       const found = await backend
         .repository()
         .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
 
       expect(found.map((row) => row.id)).toEqual([guardrail.id]);
+      expect(found[0]?.mappings).toEqual(mappings);
     });
 
     it("asks nothing when the caller named no evaluator", async () => {

@@ -108,6 +108,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           checkType: row.checkType,
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
+          mappings: row.mappings ?? null,
         }),
       );
   }

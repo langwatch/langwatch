@@ -9,6 +9,8 @@ import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
+import { guardrailDispatchDataOf } from "../../../rules/guardrail-dispatch-data.rules.ts";
+
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
 /** Mirrors evaluations-legacy.rest.ts, so guardrail costs share the ledger's id prefix. */
@@ -61,7 +63,11 @@ export class EvaluationGuardrailCheckService {
         work: this.runner.runEvaluation({
           projectId: input.projectId,
           evaluatorType: input.evaluatorType,
-          data: { type: "default", data: input.data },
+          data: guardrailDispatchDataOf({
+            evaluatorType: input.evaluatorType,
+            data: input.data,
+            mappings: input.mappings,
+          }),
           settings: input.settings,
           signal,
           guardrailDirection: input.direction,

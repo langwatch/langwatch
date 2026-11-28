@@ -17,7 +17,6 @@ import {
 import { EvaluatorNotFoundError, TraceNotEvaluatableError } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
-  isCodeEvaluatorCheckType,
   isLlmJudgeEvaluator,
   type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
@@ -36,6 +35,7 @@ import {
   findUnavailability,
   unavailableEvaluatorMessage,
 } from "../rules/evaluator-availability-service.rules.ts";
+import { isPassThroughEvaluatorType } from "../rules/guardrail-dispatch-data.rules.ts";
 
 // Evaluations need full access to trace data — no user-facing redaction.
 /** The three redactions a trace read honours. */
@@ -118,11 +118,7 @@ export class EvaluationDataService {
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
     // Workflow/code/custom evaluators pass data through as-is
-    if (
-      evaluatorType.startsWith("custom/") ||
-      evaluatorType === "workflow" ||
-      isCodeEvaluatorCheckType(evaluatorType)
-    ) {
+    if (isPassThroughEvaluatorType(evaluatorType)) {
       return { type: "custom", data };
     }
 

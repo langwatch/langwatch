@@ -162,6 +162,27 @@ Feature: Guardrails wrap every gateway dispatch
       Given one guardrail blocked and cancelled another
       Then the blocking evaluator's cost is recorded as a GUARDRAIL cost after the verdict
 
+    @unit
+    Scenario: a code evaluator guardrail runs with the variables its monitor maps
+      Given a guardrail whose monitor runs a code evaluator declaring a "question" variable
+      And the monitor maps "question" from the trace input
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs on the code evaluator path, not as a built-in evaluator
+      And it receives "question" as "hello", next to input and output
+      Because a code evaluator dispatched as a built-in one is never found and the guardrail fails by its mode
+
+    @unit
+    Scenario: a built-in evaluator guardrail keeps the input and output fields
+      Given a guardrail whose monitor runs a built-in evaluator
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs as a built-in evaluator over input "hello" and an empty output
+
+    @unit
+    Scenario: the gateway hands the monitor's mappings to the guardrail check
+      Given a guardrail whose monitor maps "question" from the trace input
+      When the gateway checks a request
+      Then the guardrail check receives the monitor's mappings
+
   Rule: Guardrail results appear in gateway logs and Observability
 
     @integration @unimplemented

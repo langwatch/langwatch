@@ -97,6 +97,67 @@ describe("EvaluationGuardrailCheckService", () => {
     });
   });
 
+  describe("when the guardrail runs a code, workflow or custom evaluator", () => {
+    const mappings = {
+      mapping: {
+        question: { source: "input" },
+        answer: { source: "output" },
+        sources: { source: "contexts" },
+      },
+      expansions: [],
+    };
+
+    /** @scenario "a code evaluator guardrail runs with the variables its monitor maps" */
+    it.each(["code/evaluator_1", "custom/workflow_1", "workflow"])(
+      "dispatches %s on the custom path with the mapped variables",
+      async (evaluatorType) => {
+        const { service, runEvaluation } = serviceRunning(async () => failing);
+
+        await service.check({ ...checkInput, evaluatorType, mappings });
+
+        expect(runEvaluation).toHaveBeenCalledWith(
+          expect.objectContaining({
+            evaluatorType,
+            data: {
+              type: "custom",
+              data: { input: "hello", output: "", question: "hello", answer: "" },
+            },
+          }),
+        );
+      },
+    );
+
+    it("passes input and output when the monitor maps nothing", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({ ...checkInput, evaluatorType: "code/evaluator_1", mappings: null });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "custom", data: { input: "hello", output: "" } },
+        }),
+      );
+    });
+  });
+
+  describe("when the guardrail runs a built-in evaluator", () => {
+    /** @scenario "a built-in evaluator guardrail keeps the input and output fields" */
+    it("dispatches it on the built-in path over input and output", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        mappings: { mapping: { question: { source: "input" } }, expansions: [] },
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "default", data: { input: "hello", output: "" } },
+        }),
+      );
+    });
+  });
+
   describe("when the check names its direction", () => {
     /** @scenario "A guardrail passes its direction to the evaluation" */
     it.each(["request", "response", "stream_chunk"] as const)(

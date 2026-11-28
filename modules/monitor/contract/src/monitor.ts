@@ -144,6 +144,8 @@ const enabledGuardrailMonitorSchemaDefinition = z
     parameters: z.json(),
     /** The evaluator's deploy label the guardrail runs; null runs the monitor's own settings. */
     evaluatorLabel: z.string().nullish(),
+    /** How the evaluator's variables map to the call; a guardrail reads only input and output. */
+    mappings: z.json().nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<

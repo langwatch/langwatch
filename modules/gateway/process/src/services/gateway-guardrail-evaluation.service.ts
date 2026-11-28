@@ -316,6 +316,7 @@ export class GatewayGuardrailEvaluationService {
         evaluatorType: monitor.checkType,
         settings: (monitor.parameters ?? {}) as Record<string, unknown>,
         data,
+        mappings: monitor.mappings,
         direction,
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
         signal,
