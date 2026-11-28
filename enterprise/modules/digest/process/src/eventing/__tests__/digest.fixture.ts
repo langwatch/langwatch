@@ -35,7 +35,7 @@ import {
   type IntentContext,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
@@ -82,13 +82,23 @@ export const PROJECT = "project-1";
 /** A second organization, with its own project and members once a test gives it some. */
 export const OTHER_ORGANIZATION = "org-2";
 export const OTHER_PROJECT = "project-2";
-export const ADMIN = "user-admin";
+// The organization's three members are all in the feed's arm (digest-arm.rules.ts, ADR-004), so
+// a test of the feed gets the feed; STATS_MEMBER is in the simple stats arm.
+export const ADMIN = "user-admin-1";
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
 export const OPERATOR = "user-operator";
+export const STATS_MEMBER = "user-stats-reader";
 export const BASE_URL = "https://app.example.test";
 /** Each person's address, as the user module would answer it. */
 export const emailOf = (userId: string) => `${userId}@example.test`;
+
+/** A sent email's feed props; a test of the feed fails by name on the simple stats email. */
+export function feedPropsOf(mail: RenderedDigestMail | undefined): DigestWeekProps | undefined {
+  if (mail === undefined) return undefined;
+  if (mail.templateId !== "digest-week") throw new Error(`not the feed: ${mail.templateId}`);
+  return mail.props;
+}
 /** A wake after Monday 08:00 UTC of 2026-W47: the sendable week is 2026-W46. */
 export const WAKE_AT = Date.parse("2026-11-16T09:00:00Z");
 export const NEXT_WAKE_AT = WAKE_AT + 60 * 60 * 1000;

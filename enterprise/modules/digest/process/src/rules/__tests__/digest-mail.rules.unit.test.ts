@@ -4,7 +4,11 @@
  * notification sends, and refused here, before any claim, when either schema refuses it.
  * @see enterprise/modules/digest/specs/digest.feature
  */
-import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
+import {
+  type DigestTracesWeekProps,
+  type DigestWeekProps,
+  ReactEmailMailRenderer,
+} from "@langwatch/mail";
 import { describe, expect, it } from "vitest";
 
 import type { DigestMail } from "../../channels/digest-mail.channel.ts";
@@ -35,7 +39,26 @@ const PLAN_ROW: DigestWeekProps = {
 
 const renderer = ReactEmailMailRenderer.create();
 
-function mail(overrides: Partial<DigestMail> = {}): DigestMail {
+/** A busy project's week, as the simple stats version (ADR-004) is sent it. */
+const SIMPLE_STATS: DigestTracesWeekProps = {
+  weekLabel: "Nov 9 to 15",
+  preferencesUrl: ONE_CLICK,
+  organizationName: "Acme",
+  projectName: "Support bot",
+  traces: 1_200,
+  errors: 12,
+  costUsd: 3.5,
+  tokens: 50_000,
+  p50Milliseconds: 400,
+  p95Milliseconds: 2_400,
+  topModels: [{ name: "gpt-5", traces: 700 }],
+  evaluations: [],
+  tracesUrl: "https://app.example.test/support-bot/traces",
+};
+
+type Envelope = Partial<Omit<DigestMail, "templateId" | "props">> & { props?: DigestWeekProps };
+
+function mail(overrides: Envelope = {}): DigestMail {
   return {
     to: "member@example.test",
     templateId: "digest-week",
@@ -96,6 +119,22 @@ describe("renderDigestMail", () => {
 
       expect(rendered.email.subject.startsWith("[Test] ")).toBe(true);
       expect(rendered.email).not.toHaveProperty("idempotencyKey");
+    });
+  });
+
+  describe("when the email is the simple stats version", () => {
+    /** @scenario "A simple-stats person with a traced project is sent the simple stats email" */
+    it("renders it with its own template, under the organization's prefix", async () => {
+      const simpleStats: DigestMail = {
+        ...mail({ organizationName: "Acme" }),
+        templateId: "digest-traces-week",
+        props: SIMPLE_STATS,
+      };
+
+      const rendered = await renderDigestMail({ mail: simpleStats, renderer });
+
+      expect(rendered.email.subject).toBe("Acme: Support bot sent 1,200 traces this week");
+      expect(rendered.email.html).toContain("Open the traces");
     });
   });
 

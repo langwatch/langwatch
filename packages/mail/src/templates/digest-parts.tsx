@@ -207,6 +207,9 @@ export const formatUsd = (value: number): string =>
 
 export const formatPercent = (value: number): string => `${Math.round(value)}%`;
 
+export const formatLatency = (milliseconds: number): string =>
+  milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(1)} s`;
+
 /** Multiplied before dividing, so 900 of 1,000 reads exactly 90. */
 export const percentOf = ({ part, whole }: { part: number; whole: number }): number =>
   whole > 0 ? (part * 100) / whole : 0;

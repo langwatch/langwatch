@@ -24,6 +24,7 @@ export type {
   DigestWeekProps,
   DigestWeekRow,
 } from "./templates/digest-week.tsx";
+export type { DigestTracesWeekProps } from "./templates/digest-traces-week.tsx";
 export { ReactEmailMailRenderer } from "./adapters/react-email.render.adapter.ts";
 export {
   renderTriggerDigestEmail,

@@ -2,6 +2,7 @@ import { addressConfirmationEmailTemplate } from "./address-confirmation-email.t
 import { automationLimitEmailTemplate } from "./automation-limit-email.tsx";
 import { budgetIncreaseRequestEmailTemplate } from "./budget-increase-request-email.tsx";
 import { connectedStatementEmailTemplate } from "./connected-statement-email.tsx";
+import { digestTracesWeekTemplate } from "./digest-traces-week.tsx";
 import { digestWeekTemplate } from "./digest-week.tsx";
 import { inviteEmailTemplate } from "./invite-email.tsx";
 import { inviteReRequestEmailTemplate } from "./invite-re-request-email.tsx";
@@ -64,6 +65,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   monitorAutoPausedEmailTemplate,
   triggerDigestEmailTemplate,
   digestWeekTemplate,
+  digestTracesWeekTemplate,
 ];
 
 export { defineTemplate, propsFormSchema, renderMailTemplate } from "./registry.ts";

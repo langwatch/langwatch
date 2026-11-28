@@ -40,6 +40,7 @@ const OPS_MANAGE_PERMISSION = "ops:manage";
 
 const TEMPLATE_LABELS: Record<DigestTemplateId, string> = {
   "digest-week": "Weekly digest",
+  "digest-traces-week": "Weekly digest, simple stats",
 };
 
 /** The choices for a person's test, in the order offered; "auto" is the weekly send's own pick. */

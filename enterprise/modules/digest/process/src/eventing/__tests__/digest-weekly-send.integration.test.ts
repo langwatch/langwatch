@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import type { DigestTokenCall } from "@langwatch/enterprise-digest-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { digestArm } from "../../rules/digest-arm.rules.ts";
 import { isoWeekOf } from "../../rules/digest-week.rules.ts";
 import {
   ATTEMPT_LIMITS,
@@ -22,6 +23,7 @@ import {
   DIGEST_SECRET,
   digestWorld,
   emailOf,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
@@ -31,6 +33,7 @@ import {
   OTHER_MEMBER,
   PROJECT,
   SENT_WEEK,
+  STATS_MEMBER,
   WAKE_AT,
 } from "./digest.fixture.ts";
 
@@ -42,6 +45,8 @@ const mondayAt = (hour: number) => Date.UTC(2026, 10, 16, hour);
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The address the public pages count a caller as. */
 const CALLER = "203.0.113.7";
+/** What every link into the app carries beside its version (ADR-004). */
+const TAGS = "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest";
 
 let digest: InstalledDigest;
 
@@ -382,7 +387,7 @@ describe("the weekly digest send", () => {
 
       expect(recipients()).toEqual([emailOf(ADMIN)]);
       const [mail] = digest.mail;
-      expect(mail?.props.rows).toEqual([
+      expect(feedPropsOf(mail)?.rows).toEqual([
         expect.objectContaining({ kind: "plan", used: 900, limit: 1_000 }),
       ]);
       expect(mail?.email.subject).toBe("Acme: You have used 90% of this month's traces");
@@ -419,7 +424,7 @@ describe("the weekly digest send", () => {
       expect(recipients()).toEqual([emailOf(MEMBER)]);
       const [mail] = digest.mail;
       expect(mail?.templateId).toBe("digest-week");
-      expect(mail?.props.rows).toEqual([
+      expect(feedPropsOf(mail)?.rows).toEqual([
         {
           kind: "coding",
           sessions: 5,
@@ -428,7 +433,7 @@ describe("the weekly digest send", () => {
           pullRequests: 1,
           topRepository: { name: "acme/api", sessions: 3 },
           totalsAtLeast: false,
-          url: BASE_URL,
+          url: `${BASE_URL}?${TAGS}&utm_content=digest-week`,
         },
       ]);
       expect(mail?.props.weekLabel).toBe("Nov 9 to 15");
@@ -505,6 +510,122 @@ describe("the weekly digest send", () => {
       await carryOutAll(await planAndCollect({ expected: 3 }));
 
       expect(recipients()).toEqual([ADMIN, OTHER_MEMBER].map(emailOf).toSorted());
+    });
+  });
+});
+
+describe("the digest's A/B test (ADR-004)", () => {
+  /** The busiest visible project's week as analytics answers it. */
+  const traced = () =>
+    digest.world.traceNumbers.set(`${PROJECT}:${SENT_WEEK}`, {
+      traces: 1_500,
+      errors: 30,
+      tokens: 2_000_000,
+      costUsd: 12.5,
+      p50Ms: 420,
+      p95Ms: 3_100,
+      models: { "gpt-5": 900 },
+    });
+  const claims = () => vi.spyOn(digest.repositories.sends, "claim");
+
+  beforeEach(async () => {
+    await arm();
+    digest.world.members = [
+      ...digest.world.members,
+      { userId: STATS_MEMBER, role: "MEMBER", disabledAt: null },
+    ];
+    digest.world.users = [...digest.world.users, STATS_MEMBER];
+  });
+
+  describe("when a simple-stats member's busiest project had traces", () => {
+    /** @scenario "A simple-stats person with a traced project is sent the simple stats email" */
+    it("mails them the simple stats email about it, and records digest-traces-week", async () => {
+      traced();
+      const claim = claims();
+
+      await sendFor({ userId: STATS_MEMBER, isoWeek: SENT_WEEK });
+
+      expect(digestArm({ userId: STATS_MEMBER })).toBe("simple-stats");
+      const [mail] = digest.mail;
+      expect(mail).toMatchObject({
+        to: emailOf(STATS_MEMBER),
+        templateId: "digest-traces-week",
+        props: { projectName: "Support bot", traces: 1_500, errors: 30, tokens: 2_000_000 },
+      });
+      expect(mail?.email.subject).toBe("Acme: Support bot sent 1,500 traces this week");
+      expect(claim).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: STATS_MEMBER, templateId: "digest-traces-week" }),
+      );
+    });
+
+    /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
+    it("tags its link into the app with its version, and neither opt-out link", async () => {
+      traced();
+
+      await sendFor({ userId: STATS_MEMBER, isoWeek: SENT_WEEK });
+
+      const [mail] = digest.mail;
+      expect(mail?.props).toMatchObject({
+        tracesUrl: `${BASE_URL}/support-bot/traces?${TAGS}&utm_content=digest-traces-week`,
+        preferencesUrl: `${BASE_URL}/settings/profile#email-preferences`,
+      });
+      expect(mail?.oneClickUnsubscribeUrl).not.toContain("utm_");
+      expect(mail?.email.unsubscribe?.url).not.toContain("utm_");
+    });
+  });
+
+  describe("when no visible project of a simple-stats member had traces", () => {
+    /** @scenario "A simple-stats person with no traced project is sent the feed" */
+    it("mails them the feed, and records digest-week", async () => {
+      everyoneNearTheLimit();
+      const claim = claims();
+
+      await sendFor({ userId: STATS_MEMBER, isoWeek: SENT_WEEK });
+
+      const [mail] = digest.mail;
+      expect(mail?.templateId).toBe("digest-week");
+      expect(feedPropsOf(mail)?.rows.map((row) => row.kind)).toEqual(["plan"]);
+      expect(claim).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: STATS_MEMBER, templateId: "digest-week" }),
+      );
+    });
+  });
+
+  describe("when a feed member's busiest project had traces", () => {
+    /** @scenario "A feed person is sent the feed" */
+    it("mails them the feed with its traces row, and records digest-week", async () => {
+      traced();
+      const claim = claims();
+
+      await sendFor({ userId: MEMBER, isoWeek: SENT_WEEK });
+
+      expect(digestArm({ userId: MEMBER })).toBe("feed");
+      const [mail] = digest.mail;
+      expect(mail?.templateId).toBe("digest-week");
+      expect(feedPropsOf(mail)?.rows.map((row) => row.kind)).toContain("traces");
+      expect(claim).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: MEMBER, templateId: "digest-week" }),
+      );
+    });
+  });
+
+  describe("when staff test a simple-stats member's email", () => {
+    /** @scenario "A staff test send is always the feed" */
+    it("sends the operator the feed", async () => {
+      traced();
+
+      await digest.sendTest({
+        organizationId: ORGANIZATION,
+        userId: STATS_MEMBER,
+        operatorId: OPERATOR,
+      });
+
+      expect(digest.mail).toHaveLength(1);
+      expect(digest.mail[0]).toMatchObject({
+        to: emailOf(OPERATOR),
+        templateId: "digest-week",
+        test: true,
+      });
     });
   });
 });

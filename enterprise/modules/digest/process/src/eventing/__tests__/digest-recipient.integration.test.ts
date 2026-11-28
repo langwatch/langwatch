@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN,
   emailOf,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
@@ -96,9 +97,10 @@ describe("a member's send", () => {
 
       await sendFor({ userId: ADMIN });
 
-      expect(digest.mail.flatMap((mail) => mail.props.rows.map((row) => row.kind))).not.toContain(
-        "plan",
+      const kinds = digest.mail.flatMap(
+        (mail) => feedPropsOf(mail)?.rows.map((row) => row.kind) ?? [],
       );
+      expect(kinds).not.toContain("plan");
     });
   });
 
@@ -117,7 +119,7 @@ describe("a member's send", () => {
       await sendFor({ userId: OTHER_MEMBER });
 
       expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(OTHER_MEMBER)]);
-      expect(digest.mail[0]?.props.rows).toEqual([
+      expect(feedPropsOf(digest.mail[0])?.rows).toEqual([
         expect.objectContaining({
           kind: "scenarios",
           direction: "worse",

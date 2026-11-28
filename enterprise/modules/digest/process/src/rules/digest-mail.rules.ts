@@ -16,8 +16,8 @@ export const DIGEST_UNSUBSCRIBE_PATH = "/api/digest/unsubscribe";
  */
 export const DIGEST_EMAIL_PREFERENCES_PATH = "/settings/profile#email-preferences";
 
-/** The digest's own render on `@langwatch/mail`'s `MailRender`: its one template. */
-export type DigestMailRender = Pick<MailRender, "renderDigestWeek">;
+/** The digest's own renders on `@langwatch/mail`'s `MailRender`: its two versions (ADR-004). */
+export type DigestMailRender = Pick<MailRender, "renderDigestWeek" | "renderDigestTracesWeek">;
 
 /**
  * Renders a composed digest email and parses notification's command: everything short of the
@@ -31,7 +31,10 @@ export async function renderDigestMail({
   mail: DigestMail;
   renderer: DigestMailRender;
 }): Promise<RenderedDigestMail> {
-  const { subject: templateSubject, html } = await renderer.renderDigestWeek(mail.props);
+  const { subject: templateSubject, html } =
+    mail.templateId === "digest-week"
+      ? await renderer.renderDigestWeek(mail.props)
+      : await renderer.renderDigestTracesWeek(mail.props);
   // A person in several organizations gets one email per organization: the name tells them apart.
   const subject = mail.organizationName
     ? `${mail.organizationName}: ${templateSubject}`

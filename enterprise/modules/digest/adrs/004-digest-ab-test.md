@@ -1,0 +1,43 @@
+# ADR-004: The weekly digest is an A/B test of two versions
+
+**Status:** Accepted (2026-11-28)
+
+**Behavioural contract:** [Weekly digest emails](../specs/digest.feature), "The A/B test"
+
+**Amends:** [ADR-003](./003-one-feed-email.md) (one template becomes two, by person)
+
+## Context
+
+ADR-003 replaced the old per-person template pick with one feed email. Before rolling the feed out
+to everyone, the product owners want to know whether it earns more clicks than the old "simple
+stats" email: one project's week in numbers. That needs a stable split, eligibility that does not
+differ between the halves, and clicks that can be counted per version.
+
+## Decision
+
+- **Arm by person.** `digestArm({ userId })` (`rules/digest-arm.rules.ts`): the first byte of the
+  user id's SHA-256, even for `simple-stats`, odd for `feed`. Stable across weeks and organizations,
+  with nothing stored.
+- **Version A is `digest-traces-week`**, the old traces template restored on today's frame: the
+  reader's busiest visible project this week (the same project as the feed's traces row), its
+  traces against last week, errors, cost, tokens, p50 and p95 latency, top three models and the
+  pass rates of up to three evaluators (custom ones together). The old 1,000-trace floor is gone.
+  Its footer is the feed's role-neutral reason. No text asks the reader to sample traces.
+- **Version B is `digest-week`**, the feed of ADR-003, unchanged.
+- **One eligibility.** A person is sent anything only when the feed would be sent. Then a
+  `simple-stats` person with a traced visible project gets A; everyone else gets B.
+  `DigestSend.templateId` records the version that went out.
+- **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm.
+- **Clicks via UTM tags.** Every link into the app in both versions carries
+  `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest&utm_content=<templateId>`
+  (`withDigestTags`, `rules/digest-email.rules.ts`), keeping any query and #fragment. The
+  unsubscribe and email-preferences links carry none. PostHog's pageview already records the URL,
+  so no tracking code was added.
+
+## Consequences
+
+- A `simple-stats` person with no traced project gets the feed, so the A half is a little smaller
+  than half of all sends. Compare clicks per send of each `templateId`, not raw counts.
+- A person's arm never changes; a rerun with fresh halves hashes a salt with the id.
+- The mail studio's Weekly digests tab shows A beside B.
+- Out of scope: tracked redirects (links stay direct) and a metrics view of the split.

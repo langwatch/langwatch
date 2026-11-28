@@ -472,6 +472,59 @@ Feature: Weekly digest emails
     Then every link in it points at /api/digest/c/ with a token
     And no token carries the target address
 
+  # The A/B test (ADR-004): half get the simple stats email, half the feed
+
+  @unit
+  Scenario: A person always gets the same digest version, and people split about evenly
+    Given a person's id
+    When their version is picked again, in any week and for any organization
+    Then it is the same version each time
+    And of two thousand people, close to half get each version
+
+  @unit @integration
+  Scenario: A simple-stats person with a traced project is sent the simple stats email
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And their busiest visible project had traces this week
+    When their week is sent
+    Then they receive the simple stats email about that project
+    And the send records "digest-traces-week"
+
+  @unit @integration
+  Scenario: A simple-stats person with no traced project is sent the feed
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And none of their visible projects had traces this week
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @integration
+  Scenario: A feed person is sent the feed
+    Given the send is armed and a member in the feed half whose busiest project had traces
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version, and opt-out links do not
+    Given a week built as the feed email and as the simple stats email
+    Then every link into LangWatch carries utm_source=langwatch, utm_medium=email, utm_campaign=weekly-digest and utm_content naming the template
+    And a link that had a query or a #fragment keeps both
+    And the email-preferences link and the one-click unsubscribe carry no tag
+
+  @integration
+  Scenario: A staff test send is always the feed
+    Given a member in the simple-stats half whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then the test is the feed email
+
+  @unit
+  Scenario: The simple stats email shows one project's week and never asks to sample
+    Given a busy project's week
+    When the simple stats email is rendered
+    Then it shows the project's traces, errors, cost, tokens, latency, top models and eval pass rates
+    And no word in it asks the reader to sample or to choose which traces to keep
+    And its footer says "You get this because you're in" the organization
+
   # Unsubscribe and clicks
 
   @integration

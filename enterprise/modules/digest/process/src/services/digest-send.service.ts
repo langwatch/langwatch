@@ -29,7 +29,9 @@ import type {
 } from "../eventing/digest-send.events.ts";
 import type { DigestAudienceRepository } from "../repositories/digest-audience.repository.ts";
 import type { DigestSendRepository } from "../repositories/digest-send.repository.ts";
+import { type DigestArm, digestArm } from "../rules/digest-arm.rules.ts";
 import {
+  buildDigestTracesWeekProps,
   buildDigestWeekProps,
   digestMessageId,
   type DigestProjectName,
@@ -224,6 +226,7 @@ export class DigestSendService {
       member: { userId, admin: membership.admin },
       recipient: { userId, sendId: digestSendKey(sendKey) },
       template: "auto",
+      arm: digestArm({ userId }),
     });
     if (!composed) return skip("no row has anything to show");
     // Rendered and checked before the claim: a refusal fails this attempt and leaves the week
@@ -293,6 +296,8 @@ export class DigestSendService {
       member,
       recipient: { userId: recipientId, sendId: `test:${isoWeek}` },
       template,
+      // A staff test shows the feed whatever the member's arm: the rows are what it reviews.
+      arm: "feed",
     });
     if (!composed) throw new DigestNothingToSendError(userId);
     await this.deps.mail.send(
@@ -401,37 +406,51 @@ export class DigestSendService {
     return identities.filter(({ id }) => decided.projects.get(id) === true);
   }
 
-  /** The member's rows (or every row, for a staff test) as props; the unsubscribe is the recipient's. */
+  /**
+   * The member's rows (or every row, for a staff test) as props; the unsubscribe is the
+   * recipient's. Sent only when the feed would be, so both arms keep one eligibility (ADR-004);
+   * the simple-stats arm then gets version A when a visible project had traces.
+   */
   async #compose({
     memberWeek: { week, projects },
     member,
     recipient,
     template,
+    arm,
   }: {
     memberWeek: MemberWeek;
     member: Member;
     recipient: Readonly<{ userId: string; sendId: string }>;
     template: DigestTestTemplate;
+    arm: DigestArm;
   }): Promise<Composed | null> {
     const baseUrl = this.#baseUrl();
     const organizationName =
       (await this.deps.organizations.findProvisioningSummary(week.organizationId))?.name ?? null;
-    const props = buildDigestWeekProps({
+    const preferencesUrl = `${baseUrl}${DIGEST_EMAIL_PREFERENCES_PATH}`;
+    const feed = buildDigestWeekProps({
       week,
       admin: member.admin,
       mode: template,
       organizationName,
       projects,
       baseUrl,
-      preferencesUrl: `${baseUrl}${DIGEST_EMAIL_PREFERENCES_PATH}`,
+      preferencesUrl,
       now: this.deps.now(),
     });
-    if (!props) return null;
+    if (!feed) return null;
+    const simpleStats =
+      arm === "simple-stats"
+        ? buildDigestTracesWeekProps({ week, organizationName, projects, baseUrl, preferencesUrl })
+        : undefined;
     // The footer opens the person's email preferences; the signed link is only the one-click header.
     const oneClick = `${baseUrl}${DIGEST_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(
       this.deps.unsubscribes.token(recipient),
     )}`;
-    return { template: { templateId: "digest-week", props }, oneClick, organizationName };
+    const chosen: DigestTemplateProps = simpleStats
+      ? { templateId: "digest-traces-week", props: simpleStats }
+      : { templateId: "digest-week", props: feed };
+    return { template: chosen, oneClick, organizationName };
   }
 
   #baseUrl(): string {
