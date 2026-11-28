@@ -12,7 +12,7 @@ import {
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { Prisma } from "@langwatch/prisma-client/generated";
-import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
+import { raceOnOneRowAfterRead, type RacePause } from "@langwatch/test-harness/row-lock-race";
 import { Temporal, type Instant } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -89,15 +89,30 @@ describe.skipIf(!DB_URL)("PrismaLicenseRenewalClaimRepository", () => {
       const invoiceId = `${run}_stale_race`;
       const stale = tokenOf(await claim(invoiceId, now));
       const takeoverAt = later(LEASE_MS + 1);
-      const takeOver = (tx: Prisma.TransactionClient) =>
-        PrismaLicenseRenewalClaimRepository.create(tx).claim({
+      const takeOver = async (tx: Prisma.TransactionClient, pause: RacePause) => {
+        const delegate = tx.licenseRenewalClaim;
+        let reads = 0;
+        const database = {
+          $executeRaw: tx.$executeRaw.bind(tx),
+          licenseRenewalClaim: {
+            createMany: delegate.createMany.bind(delegate),
+            findUnique: async (...args: Parameters<typeof delegate.findUnique>) => {
+              const row = await delegate.findUnique(...args);
+              reads += 1;
+              if (reads === 1) await pause();
+              return row;
+            },
+          },
+        } as unknown as Parameters<typeof PrismaLicenseRenewalClaimRepository.create>[0];
+        return PrismaLicenseRenewalClaimRepository.create(database).claim({
           stripeInvoiceId: invoiceId,
           stripeSubscriptionId: "sub_license",
           now: takeoverAt,
           leaseMs: LEASE_MS,
         });
+      };
 
-      const answers = await raceOnOneRow({
+      const answers = await raceOnOneRowAfterRead({
         prisma: connection.client,
         table: "LicenseRenewalClaim",
         first: takeOver,
