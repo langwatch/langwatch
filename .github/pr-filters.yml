@@ -41,6 +41,7 @@ app:
   - ".github/actions/prepare-generated-files/**"
   - ".github/actions/setup-pnpm-node/**"
   - "cmd/waitcontainers/**"
+  - "cmd/paymentsim/**"
   - "tools/waitcontainers/**"
   - "specs/**"
   - "charts/langwatch/tests/**"

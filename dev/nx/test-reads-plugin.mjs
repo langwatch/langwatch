@@ -115,6 +115,7 @@ export const reads = {
     "docs/pricing.mdx",
     "cmd/paymentsim/**/*",
     "services/sims/paymentsim/**/*",
+    "services/sims/simconsole/**/*",
     "pkg/**/*",
     "*/go.{mod,sum}",
     "go.work",
