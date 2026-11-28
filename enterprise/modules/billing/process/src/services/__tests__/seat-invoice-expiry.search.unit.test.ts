@@ -119,6 +119,7 @@ describe("SeatInvoiceExpiryService over Stripe's search", () => {
   });
 
   describe("given more stale seat invoices than one search page", () => {
+    /** @scenario "Stale seat invoices across several search pages are all voided" */
     it("asks for every page and voids each stale seat invoice across them", async () => {
       const stale = Array.from({ length: PAGE * 2 + 30 }, (_, index) =>
         openInvoice({

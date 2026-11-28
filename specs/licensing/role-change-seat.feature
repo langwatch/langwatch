@@ -185,6 +185,13 @@ Feature: Adding a seat with a role change
       And no other customer's invoice is touched
 
     @unit
+    Scenario: Stale seat invoices across several search pages are all voided
+      Given more seat invoices past their lifetime than one search page holds
+      When the seat invoice expiry pass runs
+      Then it asks for every page of the search
+      And every stale seat invoice is voided
+
+    @unit
     Scenario: A paid seat payment hands back the purpose its purchase kept on it
       Given a seat purchase kept what its change needs on the seat invoice or the seat checkout
       When Stripe reports the payment paid
