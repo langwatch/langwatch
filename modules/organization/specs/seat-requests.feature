@@ -694,6 +694,16 @@ Feature: Seat requests when an organization is over its seat limit
       And a paid fact naming another payment approves nothing
 
     @unit
+    Scenario: A paid seat checkout approves the waiting request with no tab open
+      Given an approval is waiting on its Stripe checkout page
+      And the administrator closed the tab
+      When billing announces that the seat checkout was paid
+      Then "lena@acme.example" is a full member and the seat request is approved in the approver's name
+      And the approver's rights are not asked again, because the seat is already paid for
+      And the administrator's return after it, or at the same time, answers approved and buys nothing
+      And a paid fact after the administrator's return changes nothing
+
+    @unit
     Scenario: The administrator's return after the paid fact answers approved and buys nothing
       Given billing's paid fact approved the request
       When the administrator comes back to the window

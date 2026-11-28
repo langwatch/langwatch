@@ -65,6 +65,8 @@ export const STRIPE_SEAT_PLAN: Partial<Plan> = {
 /** How billing answers a seat purchase: added at once, or a Stripe page the customer finishes. */
 export type SeatBilling = {
   purchase: "added" | "payment_required";
+  /** The Stripe page a purchase needing the customer opens: a hosted invoice or a checkout. */
+  page?: "invoice" | "checkout";
   /** How the Stripe page stands when the approval is completed. */
   payment: "paid" | "open" | "failed";
   purchases: number;
@@ -136,6 +138,13 @@ export async function application(
           if (seatBilling.purchase === "added") {
             addSeat();
             return { status: "added" as const };
+          }
+          if (seatBilling.page === "checkout") {
+            return {
+              status: "payment_required" as const,
+              payment: { kind: "checkout" as const, subscriptionId: "sub_seat" },
+              url: "https://checkout.stripe.example/cs_seat",
+            };
           }
           return {
             status: "payment_required" as const,

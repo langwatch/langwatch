@@ -136,3 +136,90 @@ describe("given an approval waiting on its Stripe page", () => {
     });
   });
 });
+
+describe("given an approval waiting on its Stripe checkout page", () => {
+  const PAID_CHECKOUT = { kind: "checkout", subscriptionId: "sub_seat" } as const;
+
+  /** Lena's request, with Ada's approval waiting on a seat checkout. */
+  async function checkoutWaiting() {
+    const context = await application({ isSaas: true, plan: STRIPE_SEAT_PLAN });
+    const lena = context.liteMember({ email: "lena@acme.example" });
+    await context.app.requestSeatAccess(scope, lena.caller);
+    const [request] = await context.openRequests();
+    const seatRequestId = request!.id;
+    context.seatBilling.purchase = "payment_required";
+    context.seatBilling.page = "checkout";
+    const waiting = await context.app.approveSeatRequestWithSeat({ ...scope, seatRequestId }, ADA);
+    if (waiting.status !== "payment_required") throw new Error("expected a Stripe page");
+    /** Stripe's checkout raised the plan by the seat it sold. */
+    const checkoutPaid = () => {
+      context.state.plan = { ...context.state.plan, maxMembers: context.state.plan.maxMembers + 1 };
+    };
+    return { ...context, lena, seatRequestId, paymentRef: waiting.paymentRef, checkoutPaid };
+  }
+
+  describe("when the checkout is paid and no tab ever comes back", () => {
+    /** @scenario "A paid seat checkout approves the waiting request with no tab open" */
+    it("approves the request in the approver's name with no settle and no rights asked", async () => {
+      const { app, lena, membershipOf, openRequests, seatBilling, mail, checkoutPaid } =
+        await checkoutWaiting();
+      checkoutPaid();
+
+      await app.approvePaidSeatRequest({ ...scope, payment: PAID_CHECKOUT });
+
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
+      expect(await openRequests()).toEqual([]);
+      expect(seatBilling.settled).toEqual([]);
+      expect(seatBilling.purchases).toBe(1);
+      expect(mail.answers.map((each) => each.outcome)).toEqual(["approved"]);
+    });
+  });
+
+  describe("when the administrator comes back after the paid checkout approved it", () => {
+    /** @scenario "A paid seat checkout approves the waiting request with no tab open" */
+    it("answers approved and settles nothing", async () => {
+      const { app, seatRequestId, paymentRef, seatBilling, checkoutPaid } = await checkoutWaiting();
+      checkoutPaid();
+      await app.approvePaidSeatRequest({ ...scope, payment: PAID_CHECKOUT });
+
+      const done = await app.completeSeatApproval({ ...scope, seatRequestId, paymentRef }, ADA);
+
+      expect(done).toEqual({ status: "approved", outcome: "promoted" });
+      expect(seatBilling.settled).toEqual([]);
+      expect(seatBilling.purchases).toBe(1);
+    });
+  });
+
+  describe("when the administrator's return approved it before the paid checkout", () => {
+    /** @scenario "A paid seat checkout approves the waiting request with no tab open" */
+    it("lets the paid checkout change nothing", async () => {
+      const { app, lena, seatRequestId, paymentRef, seatBilling, membershipOf } =
+        await checkoutWaiting();
+      const done = await app.completeSeatApproval({ ...scope, seatRequestId, paymentRef }, ADA);
+      expect(done).toEqual({ status: "approved", outcome: "promoted" });
+
+      await app.approvePaidSeatRequest({ ...scope, payment: PAID_CHECKOUT });
+
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
+      expect(seatBilling.settled).toHaveLength(1);
+      expect(seatBilling.purchases).toBe(1);
+    });
+  });
+
+  describe("when the paid checkout approves while the administrator's return is settling", () => {
+    /** @scenario "A paid seat checkout approves the waiting request with no tab open" */
+    it("approves once and answers the return approved", async () => {
+      const { app, lena, seatRequestId, paymentRef, seatBilling, membershipOf, openRequests } =
+        await checkoutWaiting();
+      seatBilling.duringSettle = () =>
+        app.approvePaidSeatRequest({ ...scope, payment: PAID_CHECKOUT });
+
+      const done = await app.completeSeatApproval({ ...scope, seatRequestId, paymentRef }, ADA);
+
+      expect(done).toEqual({ status: "approved", outcome: "promoted" });
+      expect(membershipOf(lena.userId)?.role).toBe(OrganizationUserRole.MEMBER);
+      expect(await openRequests()).toEqual([]);
+      expect(seatBilling.purchases).toBe(1);
+    });
+  });
+});
