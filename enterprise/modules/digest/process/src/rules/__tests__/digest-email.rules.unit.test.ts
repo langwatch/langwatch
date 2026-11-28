@@ -499,6 +499,25 @@ describe("buildDigestTracesWeekProps()", () => {
     });
   });
 
+  describe("when the busiest project's evaluators only gave scores or labels", () => {
+    /** @scenario "The simple stats email says when no evaluator recorded a pass or fail" */
+    it("lists no pass rate, as none had a check to pass or fail", () => {
+      const scoreOnly = week({
+        projects: [
+          fold({
+            traces: 400,
+            evaluators: {
+              "ragas/faithfulness": { runs: 12, passed: 0, failed: 0 },
+              "custom/evaluator_abc": { runs: 5, passed: 0, failed: 0 },
+            },
+          }),
+        ],
+      });
+
+      expect(statsFor(scoreOnly)?.evaluations).toEqual([]);
+    });
+  });
+
   describe("when no project traced this week", () => {
     /** @scenario "A simple-stats person with no traced project is sent the feed" */
     it("builds no simple stats email", () => {

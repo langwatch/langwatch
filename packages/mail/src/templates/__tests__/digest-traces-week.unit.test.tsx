@@ -46,14 +46,15 @@ describe("the simple stats weekly digest (ADR-004 version A)", () => {
     });
   });
 
-  describe("given a week with no evaluation results", () => {
+  describe("given a week with no evaluator pass or fail", () => {
+    /** @scenario "The simple stats email says when no evaluator recorded a pass or fail" */
     it("shows one muted line and no Evaluations table", async () => {
       const { text } = await renderMailTemplate(
         digestTracesWeekTemplate,
         fixture("small project, no evaluations"),
       );
 
-      expect(text).toContain("No evaluation results this week.");
+      expect(text).toContain("No evaluator recorded a pass or fail this week.");
       expect(text).not.toContain("Pass rate");
     });
   });

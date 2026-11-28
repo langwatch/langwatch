@@ -112,7 +112,7 @@ export const DigestTracesWeek = (props: DigestTracesWeekProps) => {
         }))}
       />
       {evaluations.length === 0 ? (
-        <Muted>No evaluation results this week.</Muted>
+        <Muted>No evaluator recorded a pass or fail this week.</Muted>
       ) : (
         <DataTable
           columns={[

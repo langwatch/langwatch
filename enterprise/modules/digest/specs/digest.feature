@@ -546,6 +546,12 @@ Feature: Weekly digest emails
     And no word in it asks the reader to sample or to choose which traces to keep
     And its footer says "You get this because you're in" the organization
 
+  @unit
+  Scenario: The simple stats email says when no evaluator recorded a pass or fail
+    Given a project's week whose evaluators only gave scores or labels
+    When the simple stats email is rendered
+    Then it says "No evaluator recorded a pass or fail this week." and lists no pass rate
+
   # Unsubscribe and clicks
 
   @integration
