@@ -1,0 +1,40 @@
+# Posts one of the commit statuses main requires from the job that decides it,
+# so the check turns green or red when that job ends rather than when the whole
+# workflow does. pr.yml's ci-complete posts the same status again at the end.
+# Only pull request and merge queue runs post; a fork's token cannot write
+# statuses, so that run warns and ci-complete's result still holds.
+name: post-required-status
+description: Post a required commit status from the job's own result.
+
+inputs:
+  context:
+    description: The status name main requires, such as typecheck or build.
+    required: true
+  status:
+    description: The job's status so far, `${{ job.status }}`.
+    required: true
+
+outputs:
+  result:
+    description: The status as posted, success or failure.
+    value: ${{ steps.post.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - name: Post the status
+      id: post
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CONTEXT: ${{ inputs.context }}
+        STATUS: ${{ inputs.status }}
+        EVENT: ${{ github.event_name }}
+        SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        case "$STATUS" in success) state=success ;; *) state=failure ;; esac
+        echo "result=$state" >> "$GITHUB_OUTPUT"
+        case "$EVENT" in pull_request | merge_group) ;; *) exit 0 ;; esac
+        gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context="$CONTEXT" \
+          -f description="$GITHUB_JOB: $STATUS" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null \
+          || echo "::warning::could not post $CONTEXT (a fork's token cannot write statuses)"

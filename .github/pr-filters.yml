@@ -37,6 +37,7 @@ app:
   - ".github/actions/apt-ubuntu-sources/**"
   - ".github/actions/detect-changes/**"
   - ".github/actions/nx-remote-cache/**"
+  - ".github/actions/post-required-status/**"
   - ".github/actions/prepare-generated-files/**"
   - ".github/actions/setup-pnpm-node/**"
   - "cmd/waitcontainers/**"
