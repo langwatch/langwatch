@@ -67,7 +67,7 @@ var fullSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // PRReviewBot reports every drift of the PR Review Bot workflow from
 // specs/ci/pr-review-bot.feature: the waits for ci-complete and every other check, the
 // skip gate, trigger types, concurrency, full-SHA pinning, the permissions block, and the
-// Laze wake step's key scope.
+// Laze wake comment.
 func PRReviewBot(repoRoot string) ([]string, error) {
 	workflow, err := ciscan.Load(repoRoot, PRReviewBotWorkflow)
 	if err != nil {
@@ -277,31 +277,23 @@ func botOrderProblems(steps []ciscan.Step, waits int) []string {
 	return nil
 }
 
-// prReviewBotWakeEndpoint is where the wake step posts; the guard finds that step by it.
-const prReviewBotWakeEndpoint = "https://laze.so/api/agents/me/messages"
-
-// prReviewBotWakeKey is the secret the wake step posts with.
-const prReviewBotWakeKey = "LAZE_WAKE_KEY"
-
-// prReviewBotWakeSkip is the wake script's first line: with no key it exits 0 before posting.
-const prReviewBotWakeSkip = `[ -n "$LAZE_WAKE_KEY" ] || { echo "LAZE_WAKE_KEY not set; skipping wake"; exit 0; }`
+// prReviewBotWakeCommand is how the wake step posts; the guard finds that step by it.
+const prReviewBotWakeCommand = "gh pr comment"
 
 // prReviewBotWakeTimeoutMax bounds the wake step's timeout-minutes, so a hung post
 // cannot hold up the review.
 const prReviewBotWakeTimeoutMax = 5
 
-// secretsDumpPattern matches toJSON(secrets), which hands a step every secret; GitHub
-// expression functions are case-insensitive.
-var secretsDumpPattern = regexp.MustCompile(`(?i)tojson\(\s*secrets\s*\)`)
+// prReviewBotWakeMention opens the wake comment; the bot's Laze watch wakes on it.
+const prReviewBotWakeMention = "@langwatch-pr-review-bot review at"
 
-// prReviewBotWakeMention is the plain-text Laze mention that wakes the bot.
-const prReviewBotWakeMention = "@LangWatch PR Review Bot"
+// prReviewBotRetiredWakeKey is the Laze key the wake step used to post with; the
+// comment needs only the job's own token, so no step may be handed it again.
+const prReviewBotRetiredWakeKey = "LAZE_WAKE_KEY"
 
-// prReviewBotWake checks the step that wakes the Laze review bot: it posts after
-// the wait and before the bot, mentions the bot, skips in its script when the key
-// is empty, cannot fail or hang the job, and alone is handed the key. Steps share
-// a runner, so this is defense in depth for a chat:post key, not isolation from
-// the bot's LLM agent and its shell over untrusted PR content.
+// prReviewBotWake checks the step that wakes the Laze review bot: it comments
+// after the wait and before the bot, mentions the bot, cannot fail or hang the
+// job, and nothing in the workflow still references the retired Laze key.
 func prReviewBotWake(workflow *ciscan.Workflow) []string {
 	job, ok := workflow.Jobs[prReviewBotReviewJob]
 	if !ok { // prReviewBotGates reports a missing job
@@ -309,17 +301,17 @@ func prReviewBotWake(workflow *ciscan.Workflow) []string {
 	}
 
 	wake := slices.IndexFunc(job.Steps, func(step ciscan.Step) bool {
-		return strings.Contains(step.Run, prReviewBotWakeEndpoint)
+		return strings.Contains(step.Run, prReviewBotWakeCommand)
 	})
 	if wake < 0 {
 		return []string{fmt.Sprintf(
-			"%s review job has no step posting to %s to wake the Laze review bot", PRReviewBotWorkflow, prReviewBotWakeEndpoint)}
+			"%s review job has no step running %s to wake the Laze review bot", PRReviewBotWorkflow, prReviewBotWakeCommand)}
 	}
 
 	problems := wakeOrderProblems(job.Steps, wake)
 	problems = append(problems, wakeStepProblems(job.Steps[wake])...)
 
-	return append(problems, wakeKeyLeaks(workflow, job, wake)...)
+	return append(problems, retiredWakeKeyReferences(workflow)...)
 }
 
 // wakeOrderProblems requires the wake after the wait and before the bot. A
@@ -341,111 +333,59 @@ func wakeOrderProblems(steps []ciscan.Step, wake int) []string {
 	return nil
 }
 
-// wakeStepProblems reports a wake step that can fail or hang the job, skips the
-// wrong way, mentions nobody, or does not carry the key itself.
+// wakeStepProblems reports a wake step that can fail or hang the job, or mentions nobody.
 func wakeStepProblems(step ciscan.Step) []string {
 	var problems []string
 	if fmt.Sprint(step.ContinueOnError) != "true" {
 		problems = append(problems, fmt.Sprintf(
-			"%s review job's wake step does not set continue-on-error: true, so a Laze outage would fail the review", PRReviewBotWorkflow))
+			"%s review job's wake step does not set continue-on-error: true, so a failed comment would fail the review", PRReviewBotWorkflow))
 	}
 	if limit, ok := minutes(step.TimeoutMinutes); !ok || limit > prReviewBotWakeTimeoutMax {
 		problems = append(problems, fmt.Sprintf(
 			"%s review job's wake step has no whole-number timeout-minutes of at most %d, so a hung post holds up the review",
 			PRReviewBotWorkflow, prReviewBotWakeTimeoutMax))
 	}
-	if strings.Contains(step.If, prReviewBotWakeKey) {
-		problems = append(problems, fmt.Sprintf(
-			"%s review job's wake step gates on %s in its `if:`: the key belongs in the step's own env, which an `if:` cannot see, so the skip goes in the script",
-			PRReviewBotWorkflow, prReviewBotWakeKey))
-	}
-	if first, _, _ := strings.Cut(strings.TrimSpace(step.Run), "\n"); strings.TrimSpace(first) != prReviewBotWakeSkip {
-		problems = append(problems, fmt.Sprintf(
-			"%s review job's wake step script does not open with the empty-key skip, so an empty key fails the post instead of skipping it; write the skip exactly as: %s",
-			PRReviewBotWorkflow, prReviewBotWakeSkip))
-	}
 	if !strings.Contains(step.Run, prReviewBotWakeMention) {
 		problems = append(problems, fmt.Sprintf(
-			"%s review job's wake message does not mention %s, so Laze wakes nobody", PRReviewBotWorkflow, prReviewBotWakeMention))
-	}
-	if !strings.Contains(step.Env[prReviewBotWakeKey], "secrets."+prReviewBotWakeKey) {
-		problems = append(problems, fmt.Sprintf(
-			"%s review job's wake step does not set %s from secrets.%s in its own env",
-			PRReviewBotWorkflow, prReviewBotWakeKey, prReviewBotWakeKey))
+			"%s review job's wake comment does not contain %q, so it wakes nobody", PRReviewBotWorkflow, prReviewBotWakeMention))
 	}
 
 	return problems
 }
 
-// wakeKeyLeaks reports every place outside the wake step that is handed the key:
-// the workflow or job env, another step's env, `with:`, `run:` or `if:`, and any
-// env or step in the workflow passing toJSON(secrets).
-func wakeKeyLeaks(workflow *ciscan.Workflow, job ciscan.Job, wake int) []string {
+// retiredWakeKeyReferences reports the workflow env, and every job env or step,
+// that still names the retired Laze key.
+func retiredWakeKeyReferences(workflow *ciscan.Workflow) []string {
 	var problems []string
-	if envCarriesWakeKey(workflow.Env) {
+	if envNamesRetiredWakeKey(workflow.Env) {
 		problems = append(problems, fmt.Sprintf(
-			"%s workflow env carries %s, so every step, the bot's included, can read it", PRReviewBotWorkflow, prReviewBotWakeKey))
-	}
-	if envCarriesWakeKey(job.Env) {
-		problems = append(problems, fmt.Sprintf(
-			"%s review job env carries %s, so every step, the bot's included, can read it", PRReviewBotWorkflow, prReviewBotWakeKey))
-	}
-	for i := range job.Steps {
-		step := &job.Steps[i]
-		if i == wake || !stepIsHandedWakeKey(step) {
-			continue
-		}
-		problems = append(problems, fmt.Sprintf(
-			"%s review job's step %q is handed %s; only the wake step's env may carry it",
-			PRReviewBotWorkflow, stepLabel(step, i), prReviewBotWakeKey))
-	}
-
-	return append(problems, secretsDumps(workflow)...)
-}
-
-// stepIsHandedWakeKey reports whether a step's env, `with:`, `run:` or `if:` names the key.
-// The bare name also catches the index form, secrets['LAZE_WAKE_KEY'].
-func stepIsHandedWakeKey(step *ciscan.Step) bool {
-	return envCarriesWakeKey(step.Env) ||
-		strings.Contains(fmt.Sprint(step.With), prReviewBotWakeKey) ||
-		strings.Contains(step.Run, prReviewBotWakeKey) ||
-		strings.Contains(step.If, prReviewBotWakeKey)
-}
-
-// secretsDumps reports the workflow env, and every job env or step, passing toJSON(secrets).
-func secretsDumps(workflow *ciscan.Workflow) []string {
-	var problems []string
-	if secretsDumpPattern.MatchString(fmt.Sprint(workflow.Env)) {
-		problems = append(problems, fmt.Sprintf(
-			"%s workflow env passes toJSON(secrets), which hands every step every secret, %s included",
-			PRReviewBotWorkflow, prReviewBotWakeKey))
+			"%s workflow env references %s; the wake comment needs no Laze key", PRReviewBotWorkflow, prReviewBotRetiredWakeKey))
 	}
 	for _, name := range slices.Sorted(maps.Keys(workflow.Jobs)) {
 		job := workflow.Jobs[name]
-		if secretsDumpPattern.MatchString(fmt.Sprint(job.Env)) {
+		if envNamesRetiredWakeKey(job.Env) {
 			problems = append(problems, fmt.Sprintf(
-				"%s job %q env passes toJSON(secrets), which hands every step of the job every secret, %s included",
-				PRReviewBotWorkflow, name, prReviewBotWakeKey))
+				"%s job %q env references %s; the wake comment needs no Laze key", PRReviewBotWorkflow, name, prReviewBotRetiredWakeKey))
 		}
-		steps := job.Steps
-		for i := range steps {
-			step := &steps[i]
-			if !secretsDumpPattern.MatchString(step.Run + "\n" + step.If + "\n" + fmt.Sprint(step.Env) + "\n" + fmt.Sprint(step.With)) {
+		for i := range job.Steps {
+			step := &job.Steps[i]
+			if !envNamesRetiredWakeKey(step.Env) &&
+				!strings.Contains(step.Run+"\n"+step.If+"\n"+fmt.Sprint(step.With), prReviewBotRetiredWakeKey) {
 				continue
 			}
 			problems = append(problems, fmt.Sprintf(
-				"%s job %q step %q passes toJSON(secrets), which hands it every secret, %s included",
-				PRReviewBotWorkflow, name, stepLabel(step, i), prReviewBotWakeKey))
+				"%s job %q step %q references %s; the wake comment needs no Laze key",
+				PRReviewBotWorkflow, name, stepLabel(step, i), prReviewBotRetiredWakeKey))
 		}
 	}
 
 	return problems
 }
 
-// envCarriesWakeKey reports whether an env block names the wake key or passes its secret.
-func envCarriesWakeKey(env map[string]string) bool {
+// envNamesRetiredWakeKey reports whether an env block names the retired key or passes its secret.
+func envNamesRetiredWakeKey(env map[string]string) bool {
 	for name, value := range env {
-		if name == prReviewBotWakeKey || strings.Contains(value, prReviewBotWakeKey) {
+		if name == prReviewBotRetiredWakeKey || strings.Contains(value, prReviewBotRetiredWakeKey) {
 			return true
 		}
 	}

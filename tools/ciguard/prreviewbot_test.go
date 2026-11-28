@@ -39,17 +39,10 @@ const prReviewBotWakeStep = `      - name: Wake the Laze review bot
         continue-on-error: true
         timeout-minutes: 2
         env:
-          LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          [ -n "$LAZE_WAKE_KEY" ] || { echo "LAZE_WAKE_KEY not set; skipping wake"; exit 0; }
-          jq -n --arg c "channel_000000DS08HpOve0vz6RzGSu0ZAC8" \
-            --arg t "@LangWatch PR Review Bot review langwatch/langwatch#${PR_NUMBER} at ${HEAD_SHA:0:7}" \
-            '{channel: $c, body: $t}' |
-            curl -fsS -X POST https://laze.so/api/agents/me/messages \
-              -H "Authorization: Bearer ${LAZE_WAKE_KEY}" \
-              -H "Content-Type: application/json" --data-binary @-
+        run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "@langwatch-pr-review-bot review at ${HEAD_SHA:0:7}"
 `
 
 // goodPRReviewBotWorkflow mirrors the review job of .github/workflows/pr.yml as
@@ -753,9 +746,6 @@ func TestPRReviewBotRejectsAReviewJobWithoutTimeout(t *testing.T) {
 	assert.Contains(t, strings.Join(problems, "\n"), "review job has no whole-number timeout-minutes")
 }
 
-// prReviewBotWakeKeyLine is the wake step's own env entry for the secret.
-const prReviewBotWakeKeyLine = "          LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n"
-
 // reviewBotProblems runs the guard on a mutated good workflow; it fails the test when the
 // mutation did not apply.
 func reviewBotProblems(t *testing.T, broken string) string {
@@ -782,34 +772,7 @@ func TestPRReviewBotWakesAfterTheWaitAndBeforeTheBot(t *testing.T) {
 		},
 		"missing": {
 			broken: strings.Replace(goodPRReviewBotWorkflow, prReviewBotWakeStep, "", 1),
-			want:   "has no step posting to https://laze.so/api/agents/me/messages",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			assert.Contains(t, reviewBotProblems(t, tc.broken), tc.want)
-		})
-	}
-}
-
-// A step's `if:` cannot read that step's own env, so the skip has to live in the script.
-// @scenario "The Laze wake skips when its secret is empty"
-func TestPRReviewBotWakeSkipsInItsScript(t *testing.T) {
-	skip := `[ -n "$LAZE_WAKE_KEY" ] || { echo "LAZE_WAKE_KEY not set; skipping wake"; exit 0; }`
-	cases := map[string]struct{ broken, want string }{
-		"no skip line": {
-			broken: strings.Replace(goodPRReviewBotWorkflow, "          "+skip+"\n", "", 1),
-			want:   "write the skip exactly as: " + skip,
-		},
-		"another shape": {
-			broken: strings.Replace(goodPRReviewBotWorkflow, skip, `if [ -z "$LAZE_WAKE_KEY" ]; then exit 0; fi`, 1),
-			want:   "write the skip exactly as: " + skip,
-		},
-		"if on the key": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"      - name: Wake the Laze review bot\n",
-				"      - name: Wake the Laze review bot\n        if: env.LAZE_WAKE_KEY != ''\n", 1),
-			want: "an `if:` cannot see",
+			want:   "has no step running gh pr comment",
 		},
 	}
 	for name, tc := range cases {
@@ -851,94 +814,37 @@ func TestPRReviewBotWakeHasAShortTimeout(t *testing.T) {
 	}
 }
 
-// Defense in depth, not isolation: steps share a runner, so this keeps the chat:post key out
-// of every env, input and script but the wake step's.
-// @scenario "The Laze wake key is scoped to the wake step"
-func TestPRReviewBotScopesTheWakeKeyToTheWakeStep(t *testing.T) {
-	keyOnTheJob := strings.Replace(goodPRReviewBotWorkflow, prReviewBotWakeKeyLine, "", 1)
-	keyOnTheJob = strings.Replace(keyOnTheJob, "    steps:\n",
-		"    env:\n      LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n    steps:\n", 1)
-	cases := map[string]struct {
-		broken string
-		want   []string
-	}{
-		"job env, as pr.yml had it": {
-			broken: keyOnTheJob,
-			want:   []string{"job env carries LAZE_WAKE_KEY", "own env"},
+// The bot's Laze watch wakes only on a comment that mentions it.
+// @scenario "The Laze wake comment mentions the review bot"
+func TestPRReviewBotWakeMentionsTheBot(t *testing.T) {
+	broken := strings.Replace(goodPRReviewBotWorkflow, `"@langwatch-pr-review-bot review at `, `"review at `, 1)
+
+	assert.Contains(t, reviewBotProblems(t, broken), `does not contain "@langwatch-pr-review-bot review at"`)
+}
+
+// @scenario "The Laze wake needs no Laze key"
+func TestPRReviewBotRejectsTheRetiredWakeKey(t *testing.T) {
+	keyLine := "          LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n"
+	cases := map[string]struct{ broken, want string }{
+		"wake step env": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, "          GH_TOKEN: ${{ github.token }}\n", keyLine, 1),
+			want:   `job "review" step "Wake the Laze review bot" references LAZE_WAKE_KEY`,
 		},
 		"workflow env": {
 			broken: strings.Replace(goodPRReviewBotWorkflow, "jobs:\n",
 				"env:\n  LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n\njobs:\n", 1),
-			want: []string{"workflow env carries LAZE_WAKE_KEY"},
+			want: "workflow env references LAZE_WAKE_KEY",
 		},
-		"bot step env": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"        with:\n          slack_notify:",
-				"        env:\n"+prReviewBotWakeKeyLine+"        with:\n          slack_notify:", 1),
-			want: []string{"langwatch/langwatch-pr-review-bot@", "is handed LAZE_WAKE_KEY"},
+		"job env": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, "    steps:\n",
+				"    env:\n      LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n    steps:\n", 1),
+			want: `job "review" env references LAZE_WAKE_KEY`,
 		},
 		"bot step input": {
 			broken: strings.Replace(goodPRReviewBotWorkflow,
 				"          slack_notify: \"false\"\n",
-				"          slack_notify: \"false\"\n          laze_key: ${{ secrets.LAZE_WAKE_KEY }}\n", 1),
-			want: []string{"langwatch/langwatch-pr-review-bot@", "is handed LAZE_WAKE_KEY"},
-		},
-		"another step's script": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"          go-version-file: go.work\n",
-				"          go-version-file: go.work\n      - run: echo '${{ secrets.LAZE_WAKE_KEY }}'\n", 1),
-			want: []string{`"echo '${{ secrets.LAZE_WAKE_KEY }}'" is handed LAZE_WAKE_KEY`},
-		},
-		"another step's script, index form": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"          go-version-file: go.work\n",
-				"          go-version-file: go.work\n      - run: echo '${{ secrets['LAZE_WAKE_KEY'] }}'\n", 1),
-			want: []string{`"echo '${{ secrets['LAZE_WAKE_KEY'] }}'" is handed LAZE_WAKE_KEY`},
-		},
-		"another step's if": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"      - uses: langwatch/langwatch-pr-review-bot@",
-				"      - if: secrets.LAZE_WAKE_KEY != ''\n        uses: langwatch/langwatch-pr-review-bot@", 1),
-			want: []string{"langwatch/langwatch-pr-review-bot@", "is handed LAZE_WAKE_KEY"},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			problems := reviewBotProblems(t, tc.broken)
-			for _, want := range tc.want {
-				assert.Contains(t, problems, want)
-			}
-		})
-	}
-}
-
-// toJSON(secrets) hands a step, or every step under an env, every secret, the wake key included.
-// @scenario "The Laze wake key is scoped to the wake step"
-func TestPRReviewBotRejectsAStepPassingEverySecret(t *testing.T) {
-	cases := map[string]struct{ broken, want string }{
-		"another job's script": {
-			broken: goodPRReviewBotWorkflow + `  dump:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo '${{ toJSON(secrets) }}'
-`,
-			want: `job "dump" step "echo '${{ toJSON(secrets) }}'" passes toJSON(secrets)`,
-		},
-		"another job's env": {
-			broken: goodPRReviewBotWorkflow + `  dump:
-    runs-on: ubuntu-latest
-    env:
-      ALL: ${{ toJSON(secrets) }}
-    steps:
-      - run: echo hi
-`,
-			want: `job "dump" env passes toJSON(secrets)`,
-		},
-		"the bot's input": {
-			broken: strings.Replace(goodPRReviewBotWorkflow,
-				"          slack_notify: \"false\"\n",
-				"          slack_notify: \"false\"\n          all: ${{ tojson( secrets ) }}\n", 1),
-			want: `job "review" step "langwatch/langwatch-pr-review-bot@`,
+				"          slack_notify: \"false\"\n          laze_key: ${{ secrets['LAZE_WAKE_KEY'] }}\n", 1),
+			want: `step "langwatch/langwatch-pr-review-bot@`,
 		},
 	}
 	for name, tc := range cases {
@@ -946,15 +852,7 @@ func TestPRReviewBotRejectsAStepPassingEverySecret(t *testing.T) {
 			problems := reviewBotProblems(t, tc.broken)
 
 			assert.Contains(t, problems, tc.want)
-			assert.Contains(t, problems, "passes toJSON(secrets)")
+			assert.Contains(t, problems, "the wake comment needs no Laze key")
 		})
 	}
-}
-
-// Laze mentions are plain text; without one the bot is never woken.
-// @scenario "The Laze wake message mentions the review bot"
-func TestPRReviewBotWakeMentionsTheBot(t *testing.T) {
-	broken := strings.Replace(goodPRReviewBotWorkflow, `"@LangWatch PR Review Bot review `, `"review `, 1)
-
-	assert.Contains(t, reviewBotProblems(t, broken), "does not mention @LangWatch PR Review Bot")
 }
