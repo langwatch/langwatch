@@ -93,11 +93,9 @@ export class EvaluatorExecutionService {
       bySlug: true,
     });
     if (pinned !== null) return { evaluator, version: pinned };
-    const latest = await this.options.repository.latestVersionNumbers({
-      projectId: input.projectId,
-      ids: [evaluator.id],
-    });
-    return { evaluator, version: latest.get(evaluator.id) ?? null };
+    // One read of the latest version row, so the config that runs is the version recorded.
+    const latest = await this.options.versions.atLabelOrLatest({ evaluator, label: null });
+    return { evaluator: latest, version: latest.version ?? null };
   }
 
   private async resolveWorkflow({
