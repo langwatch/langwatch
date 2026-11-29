@@ -135,7 +135,9 @@ func reviewJobProblems(workflow *ciscan.Workflow) []string {
 func reviewSafetyProblems(workflow *ciscan.Workflow, raw string) []string {
 	var problems []string
 	for _, name := range workflow.JobNames() {
-		for _, step := range workflow.Jobs[name].Steps {
+		steps := workflow.Jobs[name].Steps
+		for i := range steps {
+			step := &steps[i]
 			if strings.HasPrefix(step.Uses, "actions/checkout@") || gitCheckout.MatchString(step.Run) {
 				problems = append(problems, fmt.Sprintf("%s: job %s checks out code; the review gate must only read the reviews", ReviewGateFile, name))
 			}
