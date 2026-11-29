@@ -160,7 +160,7 @@ describe("GatewayA2aTargetService save-time address check", () => {
         expect(await announced()).toHaveLength(announcedBefore);
       });
 
-      it("edits a target without checking URLs the edit does not send", async () => {
+      it("re-checks the stored URLs on an edit that does not send them", async () => {
         const { targets } = observed();
         const saved = await targets.create({ ...base, projectId: "p1", name: "billing" });
         const resolve = vi.mocked(dns.resolve);
@@ -174,7 +174,94 @@ describe("GatewayA2aTargetService save-time address check", () => {
             agentName: "Renamed",
           }),
         ).resolves.toMatchObject({ agentName: "Renamed" });
-        expect(resolve).not.toHaveBeenCalled();
+        expect(resolve).toHaveBeenCalledWith("billing.acme.test", "A");
+      });
+    });
+
+    describe("when a target saved before the check names a non-public address", () => {
+      const LEGACY_URL = "http://169.254.169.254/latest/meta-data/";
+
+      /** A row written straight to the store, as rows saved before the check were. */
+      async function legacy({
+        field,
+        blocked,
+      }: {
+        field: "cardUrl" | "upstreamUrl";
+        blocked: boolean;
+      }) {
+        const repository = MemoryGatewayA2aTargetRepository.create();
+        const row = await repository.create({
+          ...base,
+          projectId: "p1",
+          name: "legacy",
+          [field]: LEGACY_URL,
+          blocked,
+          blockReason: blocked ? "unsafe address" : null,
+        });
+        const targets = service({ repository, destinationPolicy: strict });
+        const ref = { id: row.id, organizationId: base.organizationId, actorUserId: "user_1" };
+        return { targets, row, ref };
+      }
+
+      const refusedFor = (field: string) => ({
+        code: "gateway_a2a_target_destination_refused",
+        meta: { field, refusal: "metadata_endpoint" },
+      });
+
+      describe.each(["cardUrl", "upstreamUrl"] as const)("when its %s is the bad one", (field) => {
+        /** @scenario "a target saved before the address check cannot be revived by an edit" */
+        it("refuses to unblock it, at the organization and at the project", async () => {
+          const { targets, row, ref } = await legacy({ field, blocked: true });
+
+          await expect(
+            targets.setBlocked({ ...ref, blocked: false, blockReason: null }),
+          ).rejects.toMatchObject(refusedFor(field));
+          await expect(
+            targets.setBlockedForProject({
+              ...ref,
+              projectId: "p1",
+              blocked: false,
+              blockReason: null,
+            }),
+          ).rejects.toMatchObject(refusedFor(field));
+          expect(await targets.list(base.organizationId)).toEqual([row]);
+        });
+
+        /** @scenario "a target saved before the address check cannot be revived by an edit" */
+        it.each([
+          ["a rename", { agentName: "Renamed" }, false],
+          ["a header change", { upstreamHeaders: { "X-Agent-Tenant": "t1" } }, false],
+          ["an allow-list change", { allowedVirtualKeyIds: ["vk_1"] }, false],
+          ["an unblock inside an edit", { blocked: false }, true],
+        ])("refuses %s while the target is live", async (_edit, edit, startsBlocked) => {
+          const { targets, row, ref } = await legacy({ field, blocked: startsBlocked });
+
+          await expect(targets.update({ ...ref, ...edit })).rejects.toMatchObject(
+            refusedFor(field),
+          );
+          expect(await targets.list(base.organizationId)).toEqual([row]);
+        });
+
+        /** @scenario "a target saved before the address check cannot be revived by an edit" */
+        it("still lets an admin block it, and edit it while it stays blocked", async () => {
+          const { targets, ref } = await legacy({ field, blocked: false });
+
+          await expect(
+            targets.setBlocked({ ...ref, blocked: true, blockReason: "unsafe address" }),
+          ).resolves.toMatchObject({ blocked: true });
+          await expect(targets.update({ ...ref, agentName: "Quarantined" })).resolves.toMatchObject(
+            { agentName: "Quarantined", blocked: true },
+          );
+        });
+
+        /** @scenario "a target saved before the address check cannot be revived by an edit" */
+        it("saves an edit that replaces the bad URL and unblocks it", async () => {
+          const { targets, ref } = await legacy({ field, blocked: true });
+
+          await expect(
+            targets.update({ ...ref, [field]: base[field], blocked: false, blockReason: null }),
+          ).resolves.toMatchObject({ [field]: base[field], blocked: false });
+        });
       });
     });
 

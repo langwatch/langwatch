@@ -76,6 +76,14 @@ Feature: A2A proxy on the gateway
     And on a deployment that refuses them, a host it allows by name is saved though it resolves to a private address
 
   @unit
+  Scenario: a target saved before the address check cannot be revived by an edit
+    Given a target saved before the save-time check whose upstream or Agent Card URL names a non-public address
+    When an admin unblocks it, or edits it in any way that leaves it unblocked, such as a rename, a header change or an allow-list change
+    Then the edit is refused with the same message as a new target with that URL
+    And the target is left as it was
+    And an admin may still block it, edit it while it stays blocked, or replace the URL and unblock it
+
+  @unit
   Scenario: the target's saved upstream headers never follow its upstream to a new origin
     Given the target "billing" has saved upstream headers
     When an admin moves its upstream URL to another scheme, host or port without sending headers

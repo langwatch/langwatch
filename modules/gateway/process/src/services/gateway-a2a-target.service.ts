@@ -81,8 +81,8 @@ export class GatewayA2aTargetService {
 
   /** Refuses, before anything is written, a URL the gateway would refuse to dial. */
   private async assertDestinations(urls: {
-    cardUrl?: string;
-    upstreamUrl?: string;
+    cardUrl: string | undefined;
+    upstreamUrl: string | undefined;
   }): Promise<void> {
     for (const field of ["cardUrl", "upstreamUrl"] as const) {
       const url = urls[field];
@@ -226,7 +226,7 @@ export class GatewayA2aTargetService {
     const parsed = updateGatewayA2aTargetInputSchema.parse(input);
     const before = await this.repository.findById(parsed);
     if (!before) throw new GatewayA2aTargetNotFoundError();
-    await this.assertDestinations(parsed);
+    await this.assertDestinations(destinationsToCheck({ before, edit: parsed }));
     if (
       headersLeftBehind({
         before,
@@ -314,6 +314,27 @@ export class GatewayA2aTargetService {
       input.blocked ? "gateway.a2a_target.blocked" : "gateway.a2a_target.unblocked",
     );
   }
+}
+
+/**
+ * The URLs an edit must pass: those it sends, plus the stored ones whenever the target ends up
+ * live, so a row saved before the check cannot be unblocked or edited back into the bundle.
+ * Blocking stays open, since it is how an admin takes such a row out of service.
+ */
+function destinationsToCheck({
+  before,
+  edit,
+}: {
+  before: GatewayA2aTargetResource;
+  edit: UpdateGatewayA2aTargetInput;
+}): { cardUrl: string | undefined; upstreamUrl: string | undefined } {
+  if (edit.blocked ?? before.blocked) {
+    return { cardUrl: edit.cardUrl, upstreamUrl: edit.upstreamUrl };
+  }
+  return {
+    cardUrl: edit.cardUrl ?? before.cardUrl,
+    upstreamUrl: edit.upstreamUrl ?? before.upstreamUrl,
+  };
 }
 
 /** The edit to write: a URL move keeping saved headers lands only on the upstream it checked. */
