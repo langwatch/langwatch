@@ -62,6 +62,20 @@ Feature: A2A proxy on the gateway
     And the gateway leaves such a target out of the configuration
 
   @unit
+  Scenario: a target URL that reaches a non-public address is refused at save time
+    Given the deployment refuses calls to non-public addresses
+    When an admin creates or edits a target whose upstream or Agent Card URL names a cloud metadata endpoint, a loopback, private or link-local address in any spelling, a name that resolves to one, or a name that does not resolve
+    Then the target is refused with a message that names the URL and why
+    And nothing is stored, announced or audited
+
+  @unit
+  Scenario: the save-time address check follows the deployment outbound policy
+    Given a deployment that allows calls to non-public addresses
+    Then a target whose URLs name a private address is saved
+    And a target whose URL names a cloud metadata endpoint is still refused
+    And on a deployment that refuses them, a host it allows by name is saved though it resolves to a private address
+
+  @unit
   Scenario: the target's saved upstream headers never follow its upstream to a new origin
     Given the target "billing" has saved upstream headers
     When an admin moves its upstream URL to another scheme, host or port without sending headers

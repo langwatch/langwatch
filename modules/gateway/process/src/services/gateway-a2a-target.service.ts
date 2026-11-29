@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 
 import {
+  createSsrfUrlValidator,
+  egressRefusalReason,
+  type SsrfPolicy,
+  type SsrfUrlValidator,
+} from "@langwatch/egress";
+import {
+  GatewayA2aTargetDestinationRefusedError,
   GatewayA2aTargetHeadersNeedReplacingError,
   GatewayA2aTargetNameTakenError,
   GatewayA2aTargetNotFoundError,
@@ -43,6 +50,8 @@ type GatewayA2aTargetServiceDependencies = {
   /** Where a project-scoped target's project is checked against the target's organization. */
   projects: Pick<ProjectApi, "findWithTeam">;
   transactions: GatewayTransactionRepository;
+  /** The outbound address policy the gateway dials targets under, checked here at save time. */
+  destinationPolicy: Pick<SsrfPolicy, "blockLocal" | "allowedHosts">;
 };
 
 /** The A2A target registry: one name per scope (org-wide or one project). */
@@ -56,6 +65,7 @@ export class GatewayA2aTargetService {
   private readonly auditLog: GatewayAuditRepository;
   private readonly projects: Pick<ProjectApi, "findWithTeam">;
   private readonly transactions: GatewayTransactionRepository;
+  private readonly validateDestination: SsrfUrlValidator;
 
   private constructor(input: GatewayA2aTargetServiceDependencies) {
     this.repository = input.repository;
@@ -63,6 +73,30 @@ export class GatewayA2aTargetService {
     this.auditLog = input.auditLog;
     this.projects = input.projects;
     this.transactions = input.transactions;
+    this.validateDestination = createSsrfUrlValidator({
+      blockLocal: input.destinationPolicy.blockLocal,
+      allowedHosts: input.destinationPolicy.allowedHosts,
+    });
+  }
+
+  /** Refuses, before anything is written, a URL the gateway would refuse to dial. */
+  private async assertDestinations(urls: {
+    cardUrl?: string;
+    upstreamUrl?: string;
+  }): Promise<void> {
+    for (const field of ["cardUrl", "upstreamUrl"] as const) {
+      const url = urls[field];
+      if (url === undefined) continue;
+      await this.validateDestination(url).catch((error: unknown) => {
+        const refusal = egressRefusalReason(error);
+        if (refusal === undefined || !(error instanceof Error)) throw error;
+        throw new GatewayA2aTargetDestinationRefusedError({
+          field,
+          refusal,
+          detail: error.message,
+        });
+      });
+    }
   }
 
   /**
@@ -167,6 +201,7 @@ export class GatewayA2aTargetService {
       const project = await this.projects.findWithTeam(parsed.projectId);
       assertProjectInOrganization({ project, organizationId: parsed.organizationId });
     }
+    await this.assertDestinations(parsed);
     const existing = await this.repository.findAll(parsed.organizationId, { headers: false });
     if (existing.some((t) => t.name === parsed.name && t.projectId === parsed.projectId)) {
       throw new GatewayA2aTargetNameTakenError(parsed.name);
@@ -191,6 +226,7 @@ export class GatewayA2aTargetService {
     const parsed = updateGatewayA2aTargetInputSchema.parse(input);
     const before = await this.repository.findById(parsed);
     if (!before) throw new GatewayA2aTargetNotFoundError();
+    await this.assertDestinations(parsed);
     if (
       headersLeftBehind({
         before,

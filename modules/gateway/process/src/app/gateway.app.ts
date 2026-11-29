@@ -805,6 +805,8 @@ type GatewayControlPlaneOptions = Readonly<{
   virtualKeyPepper: string | undefined;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
+  /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
+  destinationPolicy: Readonly<{ blockLocal: boolean; allowedHosts: string[] }>;
 }>;
 
 type GatewayControlPlane = GatewayAppDependencies &
@@ -885,6 +887,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       auditLog: repositories.audit,
       projects,
       transactions: repositories.transactions,
+      destinationPolicy: options.destinationPolicy,
     }),
     budgetSpend,
     changeEvents: changes,
@@ -1221,6 +1224,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
       governanceSignals: governanceEvents,
+      destinationPolicy: {
+        blockLocal: setup.config?.blockLocalHttpCalls ?? false,
+        allowedHosts: setup.config?.allowedProxyHosts ?? [],
+      },
     });
     // `settlementGraceMs` owns the parse, the bound and the warning on the raw
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
