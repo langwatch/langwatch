@@ -387,6 +387,38 @@ describe("given the memory monitor repository", () => {
     evaluatorId: () => "evaluator_memory",
     workflowEvaluator: () => workflowEvaluator,
   });
+
+  describe("when a seeded guardrail is saved again on the same evaluator", () => {
+    it("keeps the workflow its seeded evaluator holds", async () => {
+      const saved = {
+        id: "monitor_seeded",
+        projectId: "project_memory_a",
+        name: "Seeded",
+        checkType: "workflow",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: workflowEvaluator.id,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: "seeded",
+      };
+      const monitor = await MemoryMonitorRepository.create({ evaluators }).create(saved);
+      const seeded = MemoryMonitorRepository.create({
+        seed: [{ ...monitor, evaluator: evaluators[1] ?? null }],
+      });
+
+      await seeded.update({ ...saved, name: "Seeded again" });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: [workflowEvaluator.id],
+      });
+      expect(found.map((row) => row.workflowId)).toEqual([workflowEvaluator.workflowId]);
+    });
+  });
 });
 
 class AllowTestQueries extends PrismaQueryGuard {

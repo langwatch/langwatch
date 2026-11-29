@@ -236,7 +236,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }),
       ...(input.evaluatorId === undefined
         ? {}
-        : { evaluatorId: input.evaluatorId, evaluator: this.#evaluatorFor(input.evaluatorId) }),
+        : {
+            evaluatorId: input.evaluatorId,
+            evaluator:
+              this.#evaluatorFor(input.evaluatorId) ??
+              (row.evaluator?.id === input.evaluatorId ? row.evaluator : null),
+          }),
       ...(input.level === undefined ? {} : { level: input.level }),
       ...(input.threadIdleTimeout === undefined
         ? {}
