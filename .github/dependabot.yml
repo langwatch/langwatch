@@ -10,13 +10,13 @@ version: 2
 #   - Runs weekly (Monday) instead of daily, so version churn arrives as one
 #     predictable batch rather than a daily trickle.
 #   - Coordinated dependency families that release in lockstep (@aws-sdk/*,
-#     @opentelemetry/*, @ai-sdk/*, @copilotkit/*, vitest, react, ...) are each
+#     @opentelemetry/*, @ai-sdk/*, vitest, react, ...) are each
 #     grouped into ONE PR via `patterns`. Since ADR-076 the repo is a single
 #     pnpm workspace, so one npm entry at `/` covers every JS project and a
 #     family (or any shared dependency) is bumped across all of them together
 #     instead of one PR per project per dependency.
 #     This also closed a coverage gap: while the repo had six install roots,
-#     only three of them were listed here, so skills/, agentic-e2e-tests/,
+#     only three of them were listed here, so skills/ and dev/tests/agentic-e2e/,
 #     packages/* was never scanned at all.
 #   - Everything left over is caught by a `minor-and-patch` group, so the long
 #     tail of trivial version bumps is a single PR. Major bumps of ungrouped
@@ -34,6 +34,17 @@ version: 2
 #     The only floor on a security fix is the package managers' own 7-day
 #     minimum-release-age / exclude-newer gate, which is a deliberate
 #     supply-chain safeguard and is intentionally left in place.
+#
+#   - gomod, docker and github-actions: one entry each, listing every
+#     directory, with one group matching "*" (majors included), so a schedule
+#     tick opens one PR per ecosystem. Each Dependabot PR starts 12 to 20
+#     workflow runs: on 2026-11-25 one tick opened or updated 32 branches and
+#     queued 319 runs, 60% of the runner queue, and main waited 3+ hours.
+#   - open-pull-requests-limit stays low (5 for npm and uv, 2 or 3 for the
+#     rest) for the same reason. The limit counts version updates only;
+#     security updates keep their own allowance.
+#   - docker lists only directories that contain a Dockerfile: the ecosystem
+#     does not recurse, so a directory with none scans nothing.
 updates:
   - package-ecosystem: "npm"
     # The workspace root. dependabot reads pnpm-workspace.yaml and covers
@@ -42,7 +53,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 50
+    open-pull-requests-limit: 5
     cooldown:
       default-days: 8
     ignore:
@@ -66,10 +77,6 @@ updates:
         patterns:
           - "@opentelemetry/*"
           - "import-in-the-middle"
-      copilotkit:
-        applies-to: version-updates
-        patterns:
-          - "@copilotkit/*"
       vitest:
         applies-to: version-updates
         patterns:
@@ -117,12 +124,14 @@ updates:
           - "minor"
           - "patch"
 
+  # The root pyproject.toml is a uv workspace (sdks/python, packages/ksuid-python)
+  # with one lock at the root, so members must NOT also be listed individually.
   - package-ecosystem: "uv"
-    directory: "/sdks/python"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 50
+    open-pull-requests-limit: 5
     cooldown:
       default-days: 8
     groups:
@@ -149,7 +158,7 @@ updates:
   # alerts, two of them critical, with zero dependabot PRs raised in the
   # project's history. A lock that never moves also drifts far enough that a
   # single security bump stops resolving cleanly, which is how the backlog
-  # became self-sustaining. Same shape as /sdks/python above.
+  # became self-sustaining. Same shape as the workspace root entry above.
   #
   # Deliberately NOT covering /mcp/typescript. Its uv.lock exists only to
   # typecheck Python fixture files under tests/fixtures/ for the MCP server's
@@ -163,7 +172,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 50
+    open-pull-requests-limit: 5
     cooldown:
       default-days: 8
     groups:
@@ -171,13 +180,6 @@ updates:
         applies-to: version-updates
         patterns:
           - "langchain*"
-      arize:
-        # arize-phoenix today; grouped pre-emptively because upstream ships
-        # sibling packages (arize-phoenix-otel/-evals/-client) that release in
-        # step with it and would otherwise fragment the same way once used.
-        applies-to: version-updates
-        patterns:
-          - "arize*"
       minor-and-patch:
         applies-to: version-updates
         patterns:
@@ -186,27 +188,63 @@ updates:
           - "minor"
           - "patch"
 
-  - package-ecosystem: "docker"
-    directory: "/"
+  # Every go.mod in one entry: Dependabot scans a module, not the go.work tying
+  # them together, so each module is listed. One group across all of them
+  # makes a schedule tick open one Go PR, not one per module.
+  - package-ecosystem: "gomod"
+    directories:
+      - "/cmd"
+      - "/pkg"
+      - "/services"
+      - "/tools"
+      - "/infra/clickhouse-serverless"
+      - "/sdks/go"
+      - "/sdks/go/client"
+      - "/sdks/go/e2e"
+      - "/sdks/go/examples"
+      - "/sdks/go/instrumentation/anthropic"
+      - "/sdks/go/instrumentation/azureopenai"
+      - "/sdks/go/instrumentation/bedrock"
+      - "/sdks/go/instrumentation/genkit"
+      - "/sdks/go/instrumentation/googlegenai"
+      - "/sdks/go/instrumentation/gopenai"
+      - "/sdks/go/instrumentation/ollama"
+      - "/sdks/go/instrumentation/openai"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 50
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 8
     groups:
-      minor-and-patch:
+      go:
         applies-to: version-updates
         patterns:
           - "*"
-        update-types:
-          - "minor"
-          - "patch"
+
+  # Docker ecosystem does not recurse: it only scans Dockerfiles that live
+  # directly in a named directory, so each directory with one is listed. One
+  # group across them opens one image PR.
+  - package-ecosystem: "docker"
+    directories:
+      - "/infra/docker"
+      - "/infra/clickhouse-serverless"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 2
+    groups:
+      docker:
+        applies-to: version-updates
+        patterns:
+          - "*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 50
+    open-pull-requests-limit: 2
     groups:
       github-actions:
         applies-to: version-updates

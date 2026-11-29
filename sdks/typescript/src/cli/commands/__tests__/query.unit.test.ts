@@ -1,13 +1,10 @@
 /**
- * `langwatch query "<sql>" -o json` — runs a LangWatchQL statement through the
- * REST door and prints the rows on the CLI output port. Driven through the
- * REAL command tree (`buildProgram`), same shape as `whoami-json.unit.test.ts`,
- * so the port's own resolution and serialization are exercised, not stubbed.
- *
- * Feature: specs/typescript-sdk/cli-cross-project-access.feature
- * Rule: A headless coding agent runs a query from the CLI
+ * `langwatch query` through the REAL command tree (`buildProgram`), so flag parsing, the output
+ * port's resolution and serialization are exercised. @see specs/analytics/lwql-cli-query.feature
+ * @see specs/typescript-sdk/cli-cross-project-access.feature
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { QueryApiError } from "@/client-sdk/services/query/query-api.service";
 
 const queryMock = vi.fn();
@@ -124,17 +121,40 @@ describe("given a QueryApiService that returns rows", () => {
     });
 
     /** @scenario "langwatch query -o json prints the rows and exits 0" */
-    it("prints exactly one JSON array of the returned rows", async () => {
+    it("prints exactly one JSON object holding the returned rows", async () => {
       await runQuery(["SELECT count(*) AS count", "-o", "json"]);
 
       expect(stdout).toHaveLength(1);
-      expect(JSON.parse(stdout[0]!)).toEqual(RUN_RESULT.rows);
+      expect(JSON.parse(stdout[0]!)).toMatchObject({ rows: RUN_RESULT.rows });
     });
 
     /** @scenario "langwatch query -o json prints the rows and exits 0" */
     it("exits 0", async () => {
       await runQuery(["SELECT count(*) AS count", "-o", "json"]);
 
+      expect(exited).toEqual([]);
+    });
+  });
+
+  describe("when the user runs langwatch query -f json", () => {
+    const printed = async (argv: string[]): Promise<string> => {
+      const chunks: string[] = [];
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+        chunks.push(String(chunk));
+        return true;
+      });
+      await runQuery(argv);
+      write.mockRestore();
+      return chunks.join("");
+    };
+
+    /** @scenario "The format flag has the same short spelling as every other command" */
+    it("prints the rows as JSON, the same as --format json", async () => {
+      const short = await printed(["SELECT count(*) AS count", "-f", "json"]);
+      const long = await printed(["SELECT count(*) AS count", "--format", "json"]);
+
+      expect(JSON.parse(short).rows).toEqual(RUN_RESULT.rows);
+      expect(short).toBe(long);
       expect(exited).toEqual([]);
     });
   });

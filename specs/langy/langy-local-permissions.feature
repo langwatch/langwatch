@@ -385,6 +385,22 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And the target of a redirect is still checked
 
     @unit
+    Scenario: A redirect into /dev/null is not a path outside the folder
+      When Langy runs a command that sends output to /dev/null or reads input from it, as in "git status 2>/dev/null", ">/dev/null", "&>/dev/null" or "</dev/null"
+      Then the command is not refused for leaving the folder
+      And a redirect to any other path outside the folder is still refused
+      And /dev/null given to a command as an argument, not as a redirect, is still checked as a path
+
+    @unit
+    Scenario: The script of sed or awk and the pattern of grep are not judged paths
+      When Langy runs "sed -n '/HEAD branch/s/.*: //p'", an awk program or a grep pattern that starts with a slash
+      Then the script or pattern is read as the command's own words
+      And the command is not refused for leaving the folder
+      And every file the command is given, including a sed or grep script file, is still checked
+      And when an option gives the script or pattern (-e, -f, --regexp=), no operand is read as one
+      And a redirect target is always checked as a path, except /dev/null
+
+    @unit
     Scenario: A refusal names the argument it judged a path
       When a command is refused for naming a path outside the folder
       Then the refusal names the argument it read as a path
@@ -434,7 +450,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
     Scenario: Skipping records my consent and stops the cards
       Given a permission card
       When I choose to skip all permission checks for this session
-      Then the choice is recorded in the conversation
+      Then the switch shows my choice from the first click and keeps it
+      And a refused choice puts the switch back and says why
+      And the choice is recorded in the conversation
       And the terminal reads that permission checks are off for this session
       And later commands run without a card
 

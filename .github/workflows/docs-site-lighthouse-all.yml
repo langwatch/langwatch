@@ -1,0 +1,141 @@
+name: docs-site-lighthouse-all
+
+# Lighthouse (desktop and mobile) and the static search checks on every
+# published docs page, merged into the run summary and an artifact, nightly and
+# on demand. Informational: never a gate, no aggregator, not required, so it
+# does not run on pull requests (20 jobs a push).
+# The budgets gate only the representative pages in docs-site.yml's audit job.
+# Each page runs once; a page under 0.9 runs twice more and reports the median:
+# one run on a shared runner swings a page's TBT from 0 to over a second.
+# Same scripts: run.ts --all-pages --shard, then all-pages.ts merges the shards.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-lighthouse-all-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm-node
+        with:
+          install: "@langwatch/docs-site..."
+      - name: Restore content-addressed docs caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/docs/node_modules/.cache/docs-site
+          key: docs-site-docs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            docs-site-docs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      # Measure the site production ships: the same encoders as docs-site.yml's build, which give
+      # every video a poster and preload="none". Restore only: the deploy build saves the cache.
+      - uses: ./.github/actions/docs-media-encoders
+        with:
+          save: "false"
+      - uses: ./.github/actions/playwright-chromium
+      - name: Build the documentation under /docs
+        env:
+          # Signs the star count read, which GitHub refuses from shared runner addresses.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter @langwatch/docs-site build --base-path /docs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: docs-site-lighthouse-all-build
+          path: apps/docs/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # About 780 pages x 2 devices at roughly 7 s a page (two at a time on four
+  # cores, measured on ubuntu-latest): 10 shards per device is about 9 minutes
+  # of Lighthouse each. The shard count is in the matrix and in --shard.
+  lighthouse:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        form-factor: [desktop, mobile]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    name: lighthouse (${{ matrix.form-factor }} ${{ matrix.shard }}/10)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm-node
+        with:
+          install: "@langwatch/docs-site..."
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: docs-site-lighthouse-all-build
+          path: apps/docs/dist
+      - uses: ./.github/actions/playwright-chromium
+      - name: Lighthouse on this shard's pages
+        run: >-
+          pnpm --filter @langwatch/docs-site audit:site
+          --out-dir dist --base-path /docs
+          --all-pages --shard ${{ matrix.shard }}/10
+          --form-factors ${{ matrix.form-factor }} --runs 1 --concurrency 2
+          --recheck-below 0.9
+          --skip-static --report-only
+          --report-dir "$RUNNER_TEMP/docs-audit"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: docs-lighthouse-all-${{ matrix.form-factor }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/docs-audit/audit-report.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Runs when a shard failed too: the report names the pages it did not get.
+  report:
+    needs: [build, lighthouse]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm-node
+        with:
+          install: "@langwatch/docs-site..."
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: docs-site-lighthouse-all-build
+          path: apps/docs/dist
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: docs-lighthouse-all-*-*
+          path: ${{ runner.temp }}/shards
+      - name: Merge the shards and check search on every page
+        working-directory: apps/docs
+        env:
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          node src/site/audit/all-pages.ts
+          --out-dir dist --base-path /docs
+          --shards-dir "$RUNNER_TEMP/shards"
+          --report-dir "$RUNNER_TEMP/docs-lighthouse-all"
+          --summary "$GITHUB_STEP_SUMMARY"
+          --commit "$COMMIT" --full-report-url "$RUN_URL"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: docs-lighthouse-all-report
+          path: ${{ runner.temp }}/docs-lighthouse-all
+          if-no-files-found: error
+          retention-days: 14

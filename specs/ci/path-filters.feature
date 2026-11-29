@@ -68,10 +68,37 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Given a workflow declares "paths" under "push" but not under "pull_request"
     Then the path-filter guard does not treat it as filtered
 
-  Scenario: CodeQL skips docs-only PRs
-    When a PR changes only files in docs/, .claude/, specs/, or markdown files
+  # upgradelab's coverage test reads TypeScript module files, so go-ci's Go-only
+  # filter skipped it on a pull request that declared a step in one.
+  @unit
+  Scenario: A pull request declaring a migration step runs upgradelab's coverage test
+    Given go-ci's upgradelab filter lists every path that declares a step, and the path-filter guard's R1 holds "on.pull_request.paths" to it
+    And the changes job outputs that filter as "upgradelab"
+    When a pull request changes only a module file that declares a step
+    Then the upgradelab job runs "go test ./tools/upgradelab/..."
+
+  @unit
+  Scenario: A step-declaring path missing from go-ci's upgradelab filter is reported
+    When go-ci's upgradelab filter leaves out a step-declaring path
+    Then the upgradelab-trigger guard names the path
+
+  @unit
+  Scenario: A changes job that does not output the upgradelab filter is reported
+    When the changes job has no "upgradelab" output read from the filter step
+    Then the upgradelab-trigger guard fails, because the upgradelab job would read an empty value and never run
+
+  @unit
+  Scenario: An upgradelab job that skips while the full test job also skips is reported
+    Given the full test job runs only when Go changed and the pull request is not a draft
+    When the upgradelab job's if stops negating the test job's own if, or stops running the upgradelab tests
+    Then the upgradelab-trigger guard fails, because a draft touching Go and a module file would run the coverage test nowhere
+
+  @unit
+  Scenario: CodeQL on a pull request runs only for workflow, auth and billing changes
+    When a PR changes no file under .github/ and no auth or billing code
     Then codeql.yml does not run its analysis
     And its aggregator still reports success for the required check
+    And the push to main and the nightly run analyse the whole tree
 
   Scenario: Push to main always runs all workflows
     When a commit is pushed to the main branch
@@ -130,3 +157,71 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Given every required check is a "-complete" aggregator on an always-run workflow
     When any combination of files is changed in a PR
     Then every required status check receives a result
+
+  # ============================================================================
+  # The gate never under-reports
+  # ============================================================================
+  #
+  # GitHub's list-files API stops at 3,000 files. On #7536 (42,596 files) it
+  # answered each workflow with a different subset: e2e saw app files on the
+  # same head where langwatch-app-ci saw none and skipped typecheck. A skipped
+  # job reports through its aggregator as a pass, so a short list is a silent
+  # green rather than a red check.
+
+  @unit
+  Scenario: A pull request's changed paths are its own commits, diffed from the merge base
+    Given a pull_request run of the change detector on a branch that is behind main
+    When it chooses where to read the changed paths from
+    Then it diffs the merge base of the base and head commits against the head commit
+    And commits that reached main after the branch was cut do not count as changed
+    And it does not ask the files API
+
+  @unit
+  Scenario: Git lists every changed path in the gate's lean checkout
+    Given a sparse, blobless, depth-one checkout of a pull request's merge commit
+    And the pull request changes more than 3,000 files, one of them renamed
+    When the base commit is fetched at depth one and diffed against the merge commit without renames
+    Then every changed path is listed, the renamed file under both its names
+    And no file content has to be downloaded to list them
+
+  @unit
+  Scenario: A pull_request_target run diffs the head commit by SHA with git
+    Given a pull_request_target run of the change detector in a lean checkout of the base branch
+    When it chooses where to read the changed paths from
+    Then it fetches the base and head commits by SHA as objects only, deepening until they share a merge base
+    And it diffs the merge base against the head commit with git, past 3,000 files as below them
+    And nothing from the pull request is checked out, built or run
+    And every untrusted value reaches the step through its environment, never inlined into the script
+
+  @unit
+  Scenario: A pull_request_target run that cannot diff by SHA runs everything
+    Given a pull_request_target run of the change detector
+    When the head cannot be fetched, no merge base appears within the depth cap, or a commit id is malformed
+    Then every filter is forced true
+
+  @unit
+  Scenario: Git pathspecs select the same changed paths as dorny's picomatch
+    Given the filters of every pull_request and pull_request_target caller of the change detector
+    When every tracked path, look-alikes of the patterns and paths beneath literal patterns are matched
+    Then the git pathspecs select exactly the paths dorny's picomatch selects with dot files included
+
+  @unit
+  Scenario: A pull request filter may use neither braces nor negation
+    Given a workflow triggered by pull_request or pull_request_target declares a change-detector filter
+    When an entry uses braces or starts with "!"
+    Then the path-filter guard fails and names the entry
+    And the change detector refuses the filter at run time by forcing every filter true
+
+  @unit
+  Scenario: A push in diff mode is diffed with git and every other event runs everything
+    When a push arrives at a workflow that asked for push-strategy "diff"
+    Then the change detector diffs the push against its before-commit with git
+    And a push without that strategy, a merge queue entry, a schedule or a manual run forces every filter true
+
+  @unit
+  Scenario: A workflow that calls dorny/paths-filter directly reads pull requests with git
+    Given a workflow step uses dorny/paths-filter outside the change detector
+    When that step can run on a pull_request event
+    Then it passes an empty token, which makes the filter diff with git
+    And it diffs from the first parent of the pull request's merge commit, not the event's base commit
+    And commits that reached main after the branch was cut do not count as changed

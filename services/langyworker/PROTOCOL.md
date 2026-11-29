@@ -30,7 +30,7 @@ U+2028/U+2029). stdout carries protocol lines ONLY. All logging goes to stderr.
 ## Commands (manager -> wrapper)
 
 ```json
-{"type":"turn","turnId":"t1","prompt":"...","system":"...","resumeToken":"..."}
+{"type":"turn","turnId":"t1","prompt":"...","system":"...","resumeToken":"...","images":[{"name":"pasted-7bd830.png","mediaType":"image/png","data":"<base64>"}]}
 {"type":"abort","turnId":"t1"}
 {"type":"shutdown_imminent","deadlineMs":1755800000000}
 {"type":"ping"}
@@ -40,7 +40,13 @@ U+2028/U+2029). stdout carries protocol lines ONLY. All logging goes to stderr.
   prompt for this and following turns (the system prompt is recomposed as
   persona + AGENTS.md + this turn's `system` before every prompt).
   `resumeToken` (optional) is prepended to the prompt as a clearly labeled
-  context seed. **A `turn` received while another turn is running aborts the
+  context seed. `images` (optional) are the turn's attached images: `mediaType`
+  is one of `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `data` is the
+  raw base64 bytes with no `data:` prefix, `name` is for display only. The
+  manager allows at most 4 images of 5 MiB each, so a turn line can be about
+  27 MiB; the wrapper hands them to pi's `prompt()` as image input on the turn's
+  first prompt only (guided continuations carry none), and drops a malformed
+  entry rather than the turn. Image data is never logged. **A `turn` received while another turn is running aborts the
   running turn first**: the old turn reaches its `turn_done` aborted terminal
   before the new turn's `turn_started` is emitted.
 - `abort`: abort the named turn. If `turnId` does not match the running turn
@@ -74,6 +80,8 @@ Per turn, all tagged with the turn's `turnId`:
 {"type":"tool_end","turnId":"t1","id":"call_1","name":"bash","input":{"command":"ls"},"isError":false,"output":"full output"}
 {"type":"plan","turnId":"t1","items":[{"content":"Find the slowest traces","status":"in_progress"}]}
 {"type":"guided_turn","turnId":"t1","event":"guided_turn_continued","segment":1,"missing":["the branch line","the first scenario card"]}
+{"type":"retrying","turnId":"t1","attempt":2,"maxAttempts":5,"delayMs":2140}
+{"type":"retry_settled","turnId":"t1"}
 ```
 
 Event payload shapes follow pi's native session events: `delta` and `reasoning`
@@ -99,6 +107,16 @@ of their own and a small cap over the turn. `missing` names what the turn owed,
 in the guard's own words (line and card names, never the model's text). The
 manager logs it under the event name and draws no frame for it. The wrapper's
 stderr is not read by the manager, so this event is the guard's only sink.
+
+`retrying` says a model call failed for a transient reason (an overloaded
+provider, a dropped stream, a network error, a 5xx or a 429) and is made again
+after `delayMs` (`model-retry.ts`). `attempt` counts retries from 1 up to
+`maxAttempts`. The failed assistant message is dropped and the same call is made
+against the conversation as it stands, so a tool call that already ran is never
+run again. `retry_settled` follows once the retries end: a retried call answers,
+the last retry fails, or the turn is stopped during a wait. The manager shows
+the pair as the panel's status line ("Retrying (2 of 5)", then cleared). When the
+last retry fails, the turn ends with `turn_done` `error` as before.
 
 Terminal (the LAST line ever emitted for a `turnId`; nothing follows it):
 
@@ -141,22 +159,22 @@ Terminal (the LAST line ever emitted for a `turnId`; nothing follows it):
 ```ts
 type LangyWorkerConfig = {
   model: {
-    id: string;                                  // model id sent to the API
+    id: string; // model id sent to the API
     api: "openai-completions" | "openai-responses" | "anthropic-messages";
-    baseUrlEnv: string;                          // env var NAME holding the base URL (e.g. "OPENAI_BASE_URL")
-    apiKeyEnv: string;                           // env var NAME holding the API key (e.g. "OPENAI_API_KEY")
+    baseUrlEnv: string; // env var NAME holding the base URL (e.g. "OPENAI_BASE_URL")
+    apiKeyEnv: string; // env var NAME holding the API key (e.g. "OPENAI_API_KEY")
     reasoning?: boolean;
-    contextWindow?: number;                      // default 128000
-    maxTokens?: number;                          // default 16384
-    compat?: Record<string, unknown>;            // pi compat flags verbatim (supportsStore, supportsReasoningEffort, ...)
+    contextWindow?: number; // default 128000
+    maxTokens?: number; // default 16384
+    compat?: Record<string, unknown>; // pi compat flags verbatim (supportsStore, supportsReasoningEffort, ...)
     // Any additional keys are passed through verbatim into the generated pi
     // model entry (name, headers, samplingParams, thinkingLevelMap, ...).
   };
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-  personaPrompt: string;                         // first system-prompt section
-  agentsFilePath: string;                        // absolute path, usually $HOME/AGENTS.md
-  skillsDir?: string;                            // dir of <name>/SKILL.md skills for the `skill` tool
-  sessionDir: string;                            // pi session JSONL storage dir
+  personaPrompt: string; // first system-prompt section
+  agentsFilePath: string; // absolute path, usually $HOME/AGENTS.md
+  skillsDir?: string; // dir of <name>/SKILL.md skills for the `skill` tool
+  sessionDir: string; // pi session JSONL storage dir
 };
 ```
 

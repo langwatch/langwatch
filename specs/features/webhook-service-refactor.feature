@@ -37,6 +37,7 @@ Feature: Stripe webhook billing event handling
     When the checkout completed event arrives
     Then the subscription is still activated
     And trial subscriptions are still cancelled
+    And the failure is raised so Stripe redelivers the event
 
   @unit
   Scenario: Checkout succeeds even when invite approval fails
@@ -45,6 +46,7 @@ Feature: Stripe webhook billing event handling
     When the checkout completed event arrives
     Then the subscription is still activated
     And trial subscriptions are still cancelled
+    And the failure is raised so Stripe redelivers the event
 
   @unit
   Scenario: Checkout succeeds without an invite approval mechanism
@@ -75,9 +77,9 @@ Feature: Stripe webhook billing event handling
   Scenario: Upgrade to a seat-event plan migrates old subscriptions
     Given a subscription on a seat-event plan that has not yet been activated
     When the invoice payment succeeded event arrives
-    Then old tiered subscriptions are migrated atomically
+    Then old tiered subscriptions are cancelled in our records once Stripe has cancelled them
     And the corresponding Stripe subscriptions are cancelled with proration
-    And failures to cancel old Stripe subscriptions are logged but do not block the handler
+    And a failure to cancel an old Stripe subscription fails the delivery so Stripe sends it again
 
   # --- Invoice payment failed ---
 

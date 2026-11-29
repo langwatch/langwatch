@@ -18,8 +18,8 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/langwatch/langwatch/pkg/aitrace"
 	"github.com/langwatch/langwatch/pkg/contexts"
-	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
 const (
@@ -49,8 +49,13 @@ func startCapturingIngest(t *testing.T) *capturingIngest {
 	return ci
 }
 
+// resourcePrefix marks a resource attribute in the flattened maps
+// spansByProject returns, so a test can tell span from resource placement.
+const resourcePrefix = "resource:"
+
 // spansByProject decodes every captured body and buckets spans by their
-// langwatch.project_id attribute.
+// langwatch.project_id span attribute. Each span's map also holds its
+// resource's attributes, keyed with resourcePrefix.
 func (c *capturingIngest) spansByProject(t *testing.T) map[string][]map[string]string {
 	t.Helper()
 	c.mu.Lock()
@@ -65,6 +70,9 @@ func (c *capturingIngest) spansByProject(t *testing.T) map[string][]map[string]s
 			for _, ss := range rs.ScopeSpans {
 				for _, span := range ss.Spans {
 					attrs := map[string]string{}
+					for _, a := range rs.GetResource().GetAttributes() {
+						attrs[resourcePrefix+a.GetKey()] = attrValue(a)
+					}
 					for _, a := range span.Attributes {
 						attrs[a.GetKey()] = attrValue(a)
 					}
@@ -87,7 +95,18 @@ func attrValue(a *commonpb.KeyValue) string {
 
 // emitOne runs one full BeginSpan/EndSpan cycle through an emitter wired to the
 // given mirror config, and flushes.
-func emitOne(t *testing.T, mirror MirrorConfig, params domain.AITraceParams) *capturingIngest {
+func emitOne(t *testing.T, mirror MirrorConfig, params aitrace.Params) *capturingIngest {
+	t.Helper()
+	return emitOneIn(t, mirror, params, func(ctx context.Context) context.Context { return ctx })
+}
+
+// emitOneIn is emitOne with the request context shaped as a gateway middleware would.
+func emitOneIn(
+	t *testing.T,
+	mirror MirrorConfig,
+	params aitrace.Params,
+	shape func(context.Context) context.Context,
+) *capturingIngest {
 	t.Helper()
 	ingest := startCapturingIngest(t)
 
@@ -116,17 +135,17 @@ func emitOne(t *testing.T, mirror MirrorConfig, params domain.AITraceParams) *ca
 	// as an unjoinable duplicate instead of exporting it (the Langy drop
 	// guard), which is its own test, not this fixture's subject.
 	ctx = WithTraceParent(ctx, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
-	spanCtx, _ := e.BeginSpan(ctx, "proj-customer", domain.RequestTypeChat)
+	spanCtx, _ := e.BeginSpan(shape(ctx), "proj-customer", aitrace.RequestTypeChat)
 	e.EndSpan(spanCtx, params)
 	require.NoError(t, e.tp.ForceFlush(context.Background()))
 	return ingest
 }
 
-func baseParams() domain.AITraceParams {
-	return domain.AITraceParams{
+func baseParams() aitrace.Params {
+	return aitrace.Params{
 		Model:        "gpt-test",
-		Usage:        domain.Usage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15},
-		RequestType:  domain.RequestTypeChat,
+		Usage:        aitrace.Usage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15},
+		RequestType:  aitrace.RequestTypeChat,
 		RequestBody:  []byte(`{"messages":` + mirrorTestPrompt + `}`),
 		ResponseBody: []byte(`{"choices":[{"message":{"role":"assistant","content":"` + mirrorTestCompletion + `"}}]}`),
 	}
@@ -157,23 +176,36 @@ func TestMirrorLeg(t *testing.T) {
 			assert.Contains(t, spans[0][string(attrOutputMessages)], mirrorTestCompletion)
 		})
 
-		t.Run("the mirror copy attributes the source organization", func(t *testing.T) {
-			assert.Equal(t, "org-acme", byProject["proj-mirror"][0][string(attrOrgID)])
+		// @scenario "Mirrored model calls name the customer they came from"
+		t.Run("the mirror copy's resource names the source organization and project", func(t *testing.T) {
+			attrs := byProject["proj-mirror"][0]
+			assert.Equal(t, "org-acme", attrs[resourcePrefix+string(attrOrgID)])
+			assert.Equal(t, "proj-customer", attrs[resourcePrefix+string(attrProjectID)])
+			assert.Equal(t, "gateway", attrs[resourcePrefix+"langwatch.origin"],
+				"the policy's own stamp still holds on the mirror copy")
 		})
 
-		t.Run("the source organization never rides the customer's copy", func(t *testing.T) {
-			_, present := byProject["proj-customer"][0][string(attrOrgID)]
-			assert.False(t, present,
-				"source-tenant attribution is mirror-only")
+		t.Run("the mirror copy still routes to the mirror project", func(t *testing.T) {
+			assert.Equal(t, "proj-mirror", byProject["proj-mirror"][0][string(attrProjectID)])
+			_, spanOrg := byProject["proj-mirror"][0][string(attrOrgID)]
+			assert.False(t, spanOrg, "the source tenant lives on the resource, not the span")
+		})
+
+		t.Run("the source tenant never rides the customer's copy", func(t *testing.T) {
+			attrs := byProject["proj-customer"][0]
+			for _, key := range []string{string(attrOrgID), resourcePrefix + string(attrOrgID), resourcePrefix + string(attrProjectID)} {
+				_, present := attrs[key]
+				assert.False(t, present, "source-tenant attribution %s is mirror-only", key)
+			}
 		})
 
 		t.Run("neither copy carries the reserved mirror markers", func(t *testing.T) {
 			for project, spans := range byProject {
 				for _, attrs := range spans {
-					_, hasTier := attrs[string(attrMirrorTier)]
-					_, hasOrgMarker := attrs[string(attrMirrorSourceOrg)]
-					assert.False(t, hasTier, "%s carries the reserved tier marker", project)
-					assert.False(t, hasOrgMarker, "%s carries the reserved source marker", project)
+					for key := range attrs {
+						assert.NotContains(t, key, "langwatch.reserved.mirror",
+							"%s carries a reserved mirror marker", project)
+					}
 				}
 			}
 		})
@@ -196,7 +228,8 @@ func TestMirrorLeg(t *testing.T) {
 
 		t.Run("the mirror copy keeps usage, model and attribution", func(t *testing.T) {
 			attrs := byProject["proj-mirror"][0]
-			assert.Equal(t, "org-acme", attrs[string(attrOrgID)])
+			assert.Equal(t, "org-acme", attrs[resourcePrefix+string(attrOrgID)])
+			assert.Equal(t, "proj-customer", attrs[resourcePrefix+string(attrProjectID)])
 			assert.NotEmpty(t, attrs["gen_ai.request.model"])
 		})
 
@@ -226,16 +259,25 @@ func TestMirrorLeg(t *testing.T) {
 			"a VK with no mirror tier must never be mirrored")
 	})
 
-	// With no mirror configured (the self-hosted default) the leg is dormant and
-	// the customer path is byte-for-byte what it always was.
+	// With no mirror configured (the self-hosted default) the leg is dormant:
+	// the customer gets exactly one copy, with its content and without the
+	// reserved markers, which the ingest pipeline would otherwise strip and log
+	// as user-submitted reserved attributes.
+	// @scenario "An install with no mirror sends model calls without the mirror's markers"
 	t.Run("when no mirror is configured", func(t *testing.T) {
 		p := baseParams()
 		p.MirrorTier = mirrorTierContent
+		p.MirrorSourceOrgID = "org-acme"
 		byProject := emitOne(t, MirrorConfig{}, p).spansByProject(t)
 
 		require.Len(t, byProject["proj-customer"], 1)
 		assert.Empty(t, byProject["proj-mirror"])
-		assert.Contains(t, byProject["proj-customer"][0][string(attrInputMessages)], "Jane Doe")
+		attrs := byProject["proj-customer"][0]
+		assert.Contains(t, attrs[string(attrInputMessages)], "Jane Doe")
+		_, hasTier := attrs[string(attrMirrorTier)]
+		_, hasOrgMarker := attrs[string(attrMirrorSourceOrg)]
+		assert.False(t, hasTier, "the customer copy carries the reserved tier marker")
+		assert.False(t, hasOrgMarker, "the customer copy carries the reserved source marker")
 	})
 }
 

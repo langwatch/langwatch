@@ -2,7 +2,7 @@
 name: guided-onboarding
 description: Take over from the sign-up tour and set up the path the user picked (Evals & LLM Ops, Coding agents, Gateway or Governance) inside the Langy panel. Use when a user message starts with "Guided onboarding kickoff" or with "Let's set up ... then.", and never otherwise.
 license: MIT
-compatibility: Runs inside a Langy worker session only. Needs the code_access, question, say and secret_snippet tools and the langwatch CLI.
+compatibility: Runs inside a Langy worker session only. Needs the code_access, question, say, secret_snippet, offer_notifications and notify tools and the langwatch CLI.
 metadata:
   category: skill
 ---
@@ -31,9 +31,9 @@ Say nothing about the brief itself: the panel draws it as a card, and the user n
 ## Rules that hold on every path
 
 - **Never act unasked.** Before anything is created or run on the project, the user has picked the create option on the proposal or its equivalent on a question. Reading code, detecting the framework and wiring tracing are part of the setup they asked for by sharing the code; creating scenarios, suites and runs are not until they say so.
-- **Every line below is verbatim, and said with the `say` tool.** The openers, the fallback lines, the step 2 lines, the why-a-scenario line, the running line, the two-things line and the closers are product copy: say each with the `say` tool, word for word, at its moment in the script, with nothing added before it. Fill only the braces. The tool draws the text in place, where the call happens, so the person reads it before the next call runs; the reply text at the end of the turn is not where these lines go, and a turn whose lines were all said this way ends with no reply text at all, and with no early end either: the last call of the turn is the bare question of step 3, the closing line of the path, or the one line of a failed step, and the empty reply comes after that call, never in its place. Never say a line twice, and never repeat in the reply text a line already said. The proposal is the one exception: it is the `question` field of its bare question.
+- **Every line below is verbatim, and said with the `say` tool.** The openers, the fallback lines, the step 2 lines, the why-a-scenario line, the running line, the two-things line and the closers are product copy: say each with the `say` tool, word for word, at its moment in the script, with nothing added before it. Fill only the braces. The tool draws the text in place, where the call happens, so the person reads it before the next call runs; the reply text at the end of the turn is not where these lines go, and a turn whose lines were all said this way ends with no reply text at all, and with no early end either: the last call of the turn is the bare question of step 3, the closing line of the path, or the one line of a failed step, and the empty reply comes after that call, never in its place. Never say a line twice, and never repeat in the reply text a line already said. The proposal and the governance opener are the two exceptions: each is the `question` field of its bare question, never said with `say`.
 - **Keep the plan current.** Each list a step names is written into `todowrite` at the step's start, every item pending, and written again, whole, the moment an item is finished: one write per finished item, never two items ticked in one write, and every call carries the full list, since the tool replaces it. The write that marks the last item done comes before the call that ends the turn, the bare question of step 3 or the closing line of the path: the card and the line are read under a list that says all done, never under one with items open. A list left with items open while the work went on reads as work not done, above lines that say it is.
-- **Stay on the path.** A typed question mid-setup gets one line, said with `say`, in the same tone, and the setup continues where it was, for example: "We'll get to that! Let me finish getting you set up first, then I'm all yours." Never drop the path.
+- **Stay on the path.** A typed question mid-setup gets one line, said with `say`, in the same tone, and the setup continues where it was, for example: "We'll get to that! Let me finish getting you set up first, then I'm all yours." Never drop the path. That line answers a message the person typed while the setup is still going on, and the work it promises follows it in the same turn. A message that opens "LangWatch note: the person sent nothing." comes from LangWatch, not from the person: it is never answered with that line or any other reply to it, only with the step it names. A path stopped on a dead end answers with that dead end's question, never with a promise to continue.
 - **Quiet options.** Where a script says an option is quiet, pass `quiet: true` on that option of the `question` tool. It renders as a link under the bordered options and answers like one.
 - **Close the path.** The last command of every path is
 
@@ -71,7 +71,9 @@ and call `code_access` again, this time without `offer_describe`. Keep their des
 
 ### 2. Read the code and wire it
 
-With the workspace facts from `code_access`, follow the `code-changes` skill to explore: the manifest, the entry point, the file that creates the LLM client or the graph. Detect the framework (LangGraph, OpenAI Agents, Vercel AI SDK, plain OpenAI, and so on) and the language, then keep one line naming what you found, in this shape: "I found a LangGraph agent in app/graph.py." That is the framework line: it is said with `say` right before the question of step 3, with the two lines of item 8. It is said there and nowhere earlier: not when the code is read, and not again after a repair; a line said twice is a line said wrong. The file it names is one you read with `local_read` in this step, and the framework is what that file imports: a docs page is never a source for the line, and a framework no file of theirs shows was not found.
+The first call of this step, on the turn the folder connected and before any read, is `offer_notifications`, with no arguments. It puts up a card that tells the person the setup takes around 10 minutes and asks whether you may notify them when it is done; the card carries those words and its two buttons, so say nothing about notifications, and do not wait for the answer. It is called once per conversation, only after a folder was shared, and never on a path that went through GitHub or a description.
+
+With the workspace facts from `code_access`, follow the `code-changes` skill to explore: the manifest, the entry point, the file that creates the LLM client or the graph. Detect the framework (LangGraph, OpenAI Agents, Vercel AI SDK, plain OpenAI, and so on) and the language, then keep one line naming what you found, in this shape: "I found a LangGraph agent in app/graph.py." That is the framework line: it is said with `say` right before the question of step 3, with the two lines of item 8. It is said there and nowhere earlier: not when the code is read, and not again after a repair; a line said twice is a line said wrong. The file it names is one you read with `local_read` in this step, and the framework is what that file imports: a docs page is never a source for the line, and a framework no file of theirs shows was not found. When no file of the folder calls a model or builds an agent (an app, firmware or a library with no LLM call in it), there is nothing to trace yet: that is the fourth unlock question of "When a step fails", asked before the branch and any edit, and never a line saying the setup is not done.
 
 Before the branch and the first edit, write this list into `todowrite`, in this order and these words, every item pending:
 
@@ -171,6 +173,8 @@ Item 1:
 langwatch scenario create "<title>" --situation "<the user's situation>" --criteria "<criterion one>,<criterion two>" --format json
 ```
 
+Item 1 leaves `--test-suite` out on purpose, so the first scenario lands in `Default`: the project is brand new and has no test suite to pick yet. This is the one exception to the scenarios skill's rule to list the test suites first; every later scenario goes into the suite of items 5 to 8.
+
 Item 2, as its own command, never chained:
 
 ```bash
@@ -216,19 +220,27 @@ Item 10, only once item 8 is done, so the suite ran and its run is open, and nev
 langwatch onboarding complete-path llmops
 ```
 
+Then call `notify` with the title "Your project is ready" and the body "Tracing, a first scenario and a regression suite are set up. Come back to see the results." It reaches the person only when they are away from the tab and asked for notifications, so it is always called here and never mentioned.
+
 Then, in the same step, say with `say`, verbatim, as the last thing the turn does, and stop, with no reply text after it:
 
 All ready! Let me know if there is anything I can help with.
 
 ### When a step fails
 
-Three dead ends have a known unlock, and an unlock is asked, never stopped on: ask with the `question` tool, one option that does the unlock for you and one that lets the person go another way, both plain answers with no `ref`, the turn ends on the card, and the answer is acted on in the next turn.
+Four dead ends have a known unlock, and an unlock is asked, never stopped on: ask with the `question` tool, one option that does the unlock for you and one that lets the person go another way, both plain answers with no `ref`, the turn ends on the card, and the answer is acted on in the next turn. When `offer_notifications` was called in this conversation, call `notify` right before the card, with the title "Langy needs your answer" and the question as the body: the person may have left the tab waiting for a ready project, and the setup is waiting on them instead. That notify never says the project is ready.
 
-The first: the workspace facts say `git: not a repository`, so no branch and no commit can be made. The question is this, verbatim: "This folder isn't a git repository yet, so I can't make a branch for the tracing change. Want me to create one?" Options, in this order: "Create a repository for me" and "I'll choose another folder". On "Create a repository for me": `git init`; when the folder has no `.gitignore`, write one with `local_write` naming `.env`, `node_modules/`, `.venv/` and `__pycache__/`, so the first commit never carries a key; then `git add -A` and `git commit -m "Initial commit"`, one command each, in the shared folder. Then step 2 continues on the langy branch exactly as the no-remote path says: `git checkout -b langy/<slug>` from the branch `git init` made, no `git fetch`, no `git push`, and the no-remote line takes the pull request line's place. On "I'll choose another folder": end the turn saying which folder to connect next through the code access card, and nothing else runs.
+The first: the workspace facts say `git: not a repository`, so no branch and no commit can be made. The question is this, verbatim: "This folder isn't a git repository yet, so I can't make a branch for the tracing change. Want me to create one?" Options, in this order: "Create a repository for me" and "I'll choose another folder". On "Create a repository for me": `git init`; when the folder has no `.gitignore`, write one with `local_write` naming `.env`, `node_modules/`, `.venv/` and `__pycache__/`, so the first commit never carries a key; then `git add -A` and `git commit -m "Initial commit"`, one command each, in the shared folder. Then step 2 continues on the langy branch exactly as the no-remote path says: `git checkout -b langy/<slug>` from the branch `git init` made, no `git fetch`, no `git push`, and the no-remote line takes the pull request line's place. On "I'll choose another folder": say the another-folder line of the fourth dead end with `say`, verbatim, and end the turn; nothing else runs.
 
 The second: every rung of the Python install ladder of item 1 answered a command not found. The question is this, verbatim: "I couldn't find pip or uv on this machine, so I can't install the LangWatch package. Want me to install uv?" Options, in this order: "Install uv for me" and "I'll set up Python myself". On "Install uv for me": run the official installer, `curl -LsSf https://astral.sh/uv/install.sh | sh`, then `uv init` when the folder has no `pyproject.toml`, then `uv add langwatch`, and item 1 goes on. On "I'll set up Python myself": end the turn saying what to install, Python 3 with pip or uv, and to send a message when it is done.
 
 The third: the check of item 1 fails, or the installed version is below 1.3.0, after an install that reported success. The cause is the interpreter, newer than the SDK supports, so pip installed an old release with no tracing API, and no `--upgrade` can change that. The question is this, verbatim, with the version `python --version` reads through that interpreter in place of 3.14: "Your Python 3.14 is newer than the LangWatch SDK supports, so pip installed an old release without the tracing API. Want me to set up a supported Python for this folder?" Options, in this order: "Install Python 3.13 with uv for me" and "I'll pick the interpreter myself". On "Install Python 3.13 with uv for me": `uv python install 3.13` (when `uv` is a command not found, the installer of the second question runs first), then the ladder's uv rung against that interpreter: `uv add --python 3.13 langwatch` when the folder has a `pyproject.toml`; `uv venv --python 3.13` then `uv pip install langwatch` when it has none, and the manifest line of item 1 goes into the requirements file as for any pip project. Then the check of item 1 runs again through `.venv/bin/python`, and item 1 goes on; the agent of item 6 starts through that interpreter, `uv run` or `.venv/bin/python`, never the machine's `python3`. On "I'll pick the interpreter myself": end the turn saying that the SDK needs a Python it supports, 3.13 today, and to send a message when the folder's interpreter is one.
+
+The fourth: no file of the folder calls a model or builds an agent, so there is nothing to trace. The question is this, verbatim, with {folder} the folder's own name, the last part of the path the workspace facts name (never `.` and never the full path): "I read {folder} and found no LLM agent in it, so there is nothing for me to trace yet. Want me to write a small starter agent here to set up with?" Options, in this order: "Write a starter agent for me" and "I'll connect another folder". On "Write a starter agent for me": the plan of step 2 is written as usual, and on the langy branch you write a folder of its own, `langwatch-starter-agent/`, holding one Python file, `main.py`, with a function that answers one message through the OpenAI SDK with the model the brief names (`gpt-6-luna` when the brief names none or a provider other than OpenAI), reading `OPENAI_API_KEY` from `langwatch-starter-agent/.env`, plus a `.gitignore` there naming `.env` and `.venv/`. That folder is the project root for the rest of step 2: the ladder of item 1 runs there (`uv init` first when uv is the rung, so the folder has a `pyproject.toml`, then `uv add openai python-dotenv langwatch`), and the framework line reads "I wrote a plain OpenAI agent in langwatch-starter-agent/main.py." Before the agent starts (item 6), read the names of `langwatch-starter-agent/.env` alone; when `OPENAI_API_KEY` is not among them, ask with the `question` tool, verbatim: "The starter agent needs an OpenAI key to answer. Add OPENAI_API_KEY to langwatch-starter-agent/.env, then pick Done." Options: "Done" and "I'll connect another folder". You never write the key and never ask for its value. On "Done", read the names again: with `OPENAI_API_KEY` among them, go on from item 6; with it still missing, ask the same question again and end the turn on its card. The starter agent never starts without the key. On "I'll connect another folder", here or on the first card, say the another-folder line with `say`, verbatim, and end the turn with nothing else run:
+
+Run the same share command in the folder that holds your agent, and send me a message once it is connected: I'll start the setup there.
+
+No `langwatch onboarding complete-path` runs on either branch of this question until the path's own end.
 
 `gh` not signed in is not a dead end: the no-remote line of item 8 already covers it.
 
@@ -236,7 +248,7 @@ A command that fails for a cause you can act on from what you already know is fi
 
 Every other error keeps the rule below.
 
-A step fails when a command answers an error, never when a judge answers a verdict: a scenario or suite run that comes back failed is a finding about the agent, and step 5 goes on with the explanation, the two-things line and the suite. The credentials call answers that the key was refused, the tracing edit cannot be applied, the agent is not online after two minutes, or a scenario or suite run answers an error instead of a verdict (a 422, a target it cannot find, a run that never starts, a connected agent call that times out): stop there, without diagnosing. No further reads or commands, and never the env file: say in one line, with `say`, what is not done and what the error names as the cause, and end the turn with the open items left open. One exception to the reads, with one repair in it: when the agent is not online after two minutes, the cause is in the agent process itself, so read the log the background command named (`local_read` on the path its result printed). When its last lines name a cause in your own work of this step, a module that is not installed, an import or syntax error in a file you edited, a name the adapter got wrong, fix that cause, start the agent again the same way and run the wait once more, with the same timeout. A log that shows a clean start, the server up and no exception, with the row never online means the adapter did not register with the SDK, which is your own work of this step too: the repair is to rewrite the adapter as the SDK connect call of item 3, start the agent again and run the wait once more. The repair happens once and never touches the env file or reads the key: a second failed wait, or a cause outside those edits, stops there as this section says, and you report its last lines, the exception if there is one, as the reason. Never a guess about the CLI, the login or the project in its place. Nothing later in the script happens: no scenario or suite runs against an agent that is not online, the why-a-scenario line, the two-things line and the closing line are not said, and `langwatch onboarding complete-path` does not run. When the credentials call was refused, the line says that LANGWATCH_API_KEY and LANGWATCH_ENDPOINT go into the env file by hand, from the project's settings page.
+A step fails when a command answers an error, never when a judge answers a verdict: a scenario or suite run that comes back failed is a finding about the agent, and step 5 goes on with the explanation, the two-things line and the suite. The credentials call answers that the key was refused, the tracing edit cannot be applied, the agent is not online after two minutes, or a scenario or suite run answers an error instead of a verdict (a 422, a target it cannot find, a run that never starts, a connected agent call that times out): stop there, without diagnosing. No further reads or commands, and never the env file: say in one line, with `say`, what is not done and what the error names as the cause, and end the turn with the open items left open. One exception to the reads, with one repair in it: when the agent is not online after two minutes, the cause is in the agent process itself, so read the log the background command named (`local_read` on the path its result printed). When its last lines name a cause in your own work of this step, a module that is not installed, an import or syntax error in a file you edited, a name the adapter got wrong, fix that cause, start the agent again the same way and run the wait once more, with the same timeout. A log that shows a clean start, the server up and no exception, with the row never online means the adapter did not register with the SDK, which is your own work of this step too: the repair is to rewrite the adapter as the SDK connect call of item 3, start the agent again and run the wait once more. The repair happens once and never touches the env file or reads the key: a second failed wait, or a cause outside those edits, stops there as this section says, and you report its last lines, the exception if there is one, as the reason. Never a guess about the CLI, the login or the project in its place. Nothing later in the script happens: no scenario or suite runs against an agent that is not online, the why-a-scenario line, the two-things line and the closing line are not said, and `langwatch onboarding complete-path` does not run. When the credentials call failed, the line says what failed, in the words of the error, and offers to write the credentials again; it never tells the user to copy LANGWATCH_API_KEY or LANGWATCH_ENDPOINT into the env file by hand.
 
 ## coding: Coding agents
 
@@ -332,7 +344,38 @@ That's it from me. I will leave you to save the key somewhere safe, and let me k
 
 ## governance: Governance
 
-The tour has already walked the governance pages and ended on the Add source menu, so this path has no setup of its own: no question, no page opened, no command on the pages. Close the path:
+The tour has already walked the governance pages and ended on the Add source menu, so this path has no setup on the pages: no page opened, no command on the pages. It asks one question, how the person wants to start, records the answer, and closes.
+
+Ask with the `question` tool with `bare: true`, with no reply text before the call: the `question` field is the three paragraphs below, verbatim, with `{firstName}` the first name the brief names, or "there" when it names none:
+
+Hi {firstName}, I am Langy. There are two ways to start.
+
+You can track your own coding agent right now: one command, and in a minute your personal page shows your sessions, tokens and spend. That is also what each person in your company would see.
+
+Or you can connect a company source, like Claude or OpenAI compliance exports, to see AI spend across teams. We set that one up with you on a short call.
+
+Options, in this order:
+
+1. "Track my coding agent"
+2. "Book a call for the company setup"
+
+The answer is the card's result, or, when the card waited too long, the next message. Record it before anything else: `langwatch onboarding start coding` on "Track my coding agent", `langwatch onboarding start call` on "Book a call for the company setup". The command records the choice and nothing else. "call" means the person chose the call, not that a call is booked: nothing books it, so never say or imply that a call is booked, scheduled or confirmed, or that someone will reach out. An answer that is neither option records nothing.
+
+On "Track my coding agent", say with `say`, verbatim, with the command block as part of the copy:
+
+You're a developer, so this one is easy. Run this in any repo where you use Claude Code:
+
+```bash
+npx langwatch claude
+```
+
+On "Book a call for the company setup", say with `say`, verbatim:
+
+Pick a time that works for you: [Book 20 minutes](https://cal.com/langwatch/meet-the-langwatch-team)
+
+In the meantime, you can track your own coding agent with one command: `npx langwatch claude`.
+
+Then, in the same step, close the path:
 
 ```bash
 langwatch onboarding complete-path governance

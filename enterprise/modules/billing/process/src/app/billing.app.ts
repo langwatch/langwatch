@@ -1,0 +1,1619 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+
+import { AuthzApi, PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
+import {
+  AmbiguousSubscriptionError,
+  BillingApi,
+  billingBrowserConfig,
+  billingConfig,
+  BillingPriceCatalogue,
+  billingSecrets,
+  stripePricesFile,
+  type BillingServerConfig,
+  type BillingAuditRecordedEventData,
+  type BillingStaff,
+  type BillingDisplayInvoice,
+  type BlockedSeatChangeAttempt,
+  type ConnectedAddCommitRequest,
+  type DeveloperSeatQuote,
+  type DeveloperSeats,
+  type Currency,
+  type SubscribablePlan,
+  type SubscriptionBillingInterval,
+  type CurrencyRequest,
+  type DetectedCurrency,
+  type PaymentRecoveryDetails,
+  type PaymentRecoveryPayLink,
+  type PaymentRecoverySummary,
+  type ConnectedBillingAccountView,
+  type ConnectedBillingOverview,
+  ConnectedBillingUnavailableError,
+  type ConnectedCreditGrantView,
+  type ConnectedOnboardRequest,
+  type ConnectedRenewRequest,
+  getStripeEnvironmentFromNodeEnv,
+  type RenewalCompletion,
+  type ReportUsageForMonthCommandData,
+  type ResourceLimitNotifierInput,
+  type RetentionStorageOutcome,
+  type RetentionStorageReport,
+  SeatBillingUnavailableError,
+  type SeatOffer,
+  type SeatPayment,
+  type SeatPaymentStatus,
+  type SeatPurchase,
+  type SeatPurchasePurpose,
+  type SubscriptionPlanInput,
+  type SubscriptionWrite,
+  type BillingPricingModel,
+  type BillingStripePriceFact,
+  type BillingSubscriptionCount,
+  type OrganizationBillingFacts,
+} from "@langwatch/enterprise-billing-contract";
+import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
+import type {
+  EventingCommands,
+  EventingCommandSender,
+  EventingParticipation,
+} from "@langwatch/eventing";
+import { NotFoundError } from "@langwatch/handled-error";
+import { NotificationService as NotificationApi } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
+import type { FeatureSetup } from "@langwatch/process";
+import { Temporal } from "@langwatch/time";
+
+import type { BillingFixedEmailChannel } from "../channels/billing-fixed-email.channel.ts";
+import type { BillingStripeChannels } from "../channels/billing-stripe.channels.ts";
+import type { BillingSubscriptionNotifier } from "../channels/billing-subscription-notifier.channel.ts";
+import type { BillingWebhookHost } from "../channels/billing-webhook-host.channel.ts";
+import type { BillingChannels } from "../channels/billing.channels.ts";
+import type { ConnectedStatementMailChannel } from "../channels/connected-statement-mail.channel.ts";
+import type { PaymentRecoveryEmailChannel } from "../channels/payment-recovery-email.channel.ts";
+import { SlackBillingSubscriptionNotifierChannel } from "../channels/slack/slack.billing-subscription-notifier.channel.ts";
+import { SlackBillingWebhookHostChannel } from "../channels/slack/slack.billing-webhook-host.channel.ts";
+import type { StripeSubscriptionsChannel } from "../channels/stripe-subscriptions.channel.ts";
+import type { BillingLifecyclePipeline } from "../eventing/billing-lifecycle.pipeline.ts";
+import {
+  type BillingReportingDefinition,
+  BillingReportingPipeline,
+} from "../eventing/billing-reporting.pipeline.ts";
+import type { ConnectedBillingPipeline } from "../eventing/connected-billing.pipeline.ts";
+import { ConnectedBillingOverviewService } from "../features/connected-billing/services/connected-billing-overview.service.ts";
+import { ConnectedBillingTickService } from "../features/connected-billing/services/connected-billing-tick.service.ts";
+import { ConnectedBillingService } from "../features/connected-billing/services/connected-billing.service.ts";
+import { ConnectedCustomerFactsService } from "../features/connected-billing/services/connected-customer-facts.service.ts";
+import { ConnectedMonthlyStatementService } from "../features/connected-billing/services/connected-monthly-statement.service.ts";
+import { ConnectedSeatChangeService } from "../features/connected-billing/services/connected-seat-change.service.ts";
+import { ConnectedUsageCeilingService } from "../features/connected-billing/services/connected-usage-ceiling.service.ts";
+import { LicensePurchaseDeliveryService } from "../features/license-purchase/services/license-purchase-delivery.service.ts";
+import { LicensePurchaseService } from "../features/license-purchase/services/license-purchase.service.ts";
+import { LicenseRenewalService } from "../features/license-purchase/services/license-renewal.service.ts";
+import { LicensingLicenseGeneratorService } from "../features/license-purchase/services/licensing-license-generator.service.ts";
+import type { BillingRepositories } from "../repositories/billing.repositories.ts";
+import { priceLineOf } from "../rules/price-line.rules.ts";
+import { isStripeTestModeKey } from "../rules/stripe-mode.rules.ts";
+import {
+  duplicateSubscriptionCooldown,
+  planLimitCooldown,
+  planLimitInFlight,
+  resourceLimitCooldown,
+} from "../services/billing-alert-cooldown.service.ts";
+import { BillingErrorReporterService } from "../services/billing-error-reporter.service.ts";
+import type { LicensePurchaseHandler } from "../services/billing-license-webhook.service.ts";
+import { BillingLifecycleAnnouncerService } from "../services/billing-lifecycle-announcer.service.ts";
+import { BillingOpsFactsService } from "../services/billing-ops-facts.service.ts";
+import type { CheckoutBillingRoles } from "../services/billing-starter-role.service.ts";
+import { StripeWebhookReceiptService } from "../services/billing-stripe-webhook-receipt.service.ts";
+import { EEWebhookService } from "../services/billing-stripe-webhook.service.ts";
+import { NotificationService as BillingUsageNoticeService } from "../services/billing-usage-notice.service.ts";
+import { BlockedSeatChangeService } from "../services/blocked-seat-change.service.ts";
+import { CurrencyService } from "../services/currency.service.ts";
+import { CustomerService } from "../services/customer.service.ts";
+import {
+  DeveloperSeatService,
+  type DevelopersInUseCounter,
+} from "../services/developer-seat.service.ts";
+import {
+  type DuplicateSubscriptionAlerts,
+  DuplicateSubscriptionAlertService,
+  NO_DUPLICATE_SUBSCRIPTION_ALERTS,
+} from "../services/duplicate-subscription-alert.service.ts";
+import { InstantEvalSpendQueryService } from "../services/instant-eval-spend-query.service.ts";
+import { LivePlanSlotService } from "../services/live-plan-slot.service.ts";
+import { OrganizationPricingService } from "../services/organization-pricing.service.ts";
+import { OverPlanService } from "../services/over-plan.service.ts";
+import {
+  PaymentRecoveryService,
+  type PaymentRecoverySweepOutcome,
+} from "../services/payment-recovery.service.ts";
+import { PiiRedactionSpendQueryService } from "../services/pii-redaction-spend-query.service.ts";
+import { PlanLimitAlertService } from "../services/plan-limit-alert.service.ts";
+import { SaaSPlanProviderService } from "../services/plan-provider.service.ts";
+import { ResourceLimitAlertService } from "../services/resource-limit-alert.service.ts";
+import { RetentionStorageBillingService } from "../services/retention-storage-billing.service.ts";
+import { SeatEventSubscriptionService } from "../services/seat-event-subscription.service.ts";
+import {
+  type SeatInvoiceExpiryOutcome,
+  SeatInvoiceExpiryService,
+} from "../services/seat-invoice-expiry.service.ts";
+import {
+  type SeatLineRepairOutcome,
+  SeatLineRepairService,
+} from "../services/seat-line-repair.service.ts";
+import { SeatPurchaseService } from "../services/seat-purchase.service.ts";
+import { StripeCustomerCurrencyService } from "../services/stripe-customer-currency.service.ts";
+import { StripeErrorTranslatorService } from "../services/stripe-error-translator.service.ts";
+import { SubscriptionItemCalculatorService } from "../services/subscription-item-calculator.service.ts";
+import {
+  BillingSubscriptionService,
+  type SeatsInUseCounter,
+} from "../services/subscription.service.ts";
+import { UsageLimitOrganizationService } from "../services/usage-limit-organization.service.ts";
+import {
+  StripeUsageReportingBuilder,
+  type UsageReportingService,
+} from "../services/usage-reporting.service.ts";
+import { UsageWarningService } from "../services/usage-warning.service.ts";
+import type { BillingStripeWebhookApi } from "../transport/billing-stripe-webhook.rest.ts";
+import type { BillingCurrencyApi } from "../transport/currency.trpc.ts";
+import type { BillingSubscriber, BillingSubscriptionApi } from "../transport/subscription.trpc.ts";
+
+const logger = createLogger("langwatch:billing:app");
+
+/** Main's `env.BASE_HOST ?? "https://app.langwatch.ai"` for the usage link. */
+const DEFAULT_PUBLIC_BASE_URL = "https://app.langwatch.ai";
+
+type BillingSetup = FeatureSetup<
+  typeof BillingModule.dependencies,
+  BillingServerConfig,
+  BillingRepositories,
+  BillingChannels
+>;
+
+/** The license registry's view of a customer's terms and seats. */
+type ConnectedLicensing = Pick<
+  LicensingApi,
+  | "getContractTerms"
+  | "raiseContractCommit"
+  | "getConnectedSeats"
+  | "findSeatChanges"
+  | "countFullSeatsInUse"
+  | "countDevelopersInUse"
+>;
+
+/** The peers connected billing reads and gates through, each only as wide as it is used. */
+export type ConnectedBillingPeers = Readonly<{
+  licensing: ConnectedLicensing;
+  authorization: Pick<AuthzApi, "can">;
+}>;
+
+/** Where the plan-limit stamp goes: billing's fact, which organization applies (R42). */
+type PlanLimitStamps = Pick<BillingLifecycleAnnouncerService, "planLimitAlertSent">;
+
+/** Billing's Stripe, built once per deployment that holds the key. */
+type BillingStripe = Readonly<{
+  channels: BillingStripeChannels;
+}>;
+
+type StripeWebhookComposition = Readonly<{
+  host: BillingWebhookHost;
+  /** Main's licence purchase: signs, records, mails and announces; absent without the key. */
+  licensePurchase?: LicensePurchaseHandler;
+  /** Delivers a renewed licence subscription's next term, as a purchase is; absent without the key. */
+  licenseRenewal?: Pick<LicensePurchaseService, "mintRenewal" | "sendRenewal">;
+  /** Clears a trial's licence once its subscription activates; licensing owns it. */
+  licenses: Pick<LicensingApi, "removeLicense" | "getLicenseStatus">;
+  /** Failed payment recovery's mail and links; absent, a failed renewal opens no case. */
+  recovery?: PaymentRecoveryComposition;
+}>;
+
+type PaymentRecoveryComposition = Readonly<{
+  emails: PaymentRecoveryEmailChannel;
+  publicBaseUrl: string;
+  /** Billing role holders are told too; absent, admins only. */
+  billingMembers?: Pick<AuthzApi, "listBillingMembers">;
+}>;
+
+type SubscriptionComposition = Readonly<{
+  notifier: BillingSubscriptionNotifier;
+  /** Abandoned checkouts' held invitations close from billing's fact (R42). */
+  facts: Pick<BillingLifecycleAnnouncerService, "seatCheckoutsAbandoned" | "audited">;
+  /** Ops hear about an organization with more than one active subscription; absent, nobody does. */
+  duplicates?: DuplicateSubscriptionAlerts;
+  /** The once-per-admin email after a refused seat change; absent, nobody is told. */
+  fixedMail?: Readonly<{ emails: BillingFixedEmailChannel; publicBaseUrl: string }>;
+}>;
+
+type SubscriptionDoor = Readonly<{
+  customers: CustomerService;
+  subscriptions: BillingSubscriptionService;
+  seatPurchases: SeatPurchaseService;
+  seatLines: SeatLineRepairService;
+  seatInvoices: SeatInvoiceExpiryService;
+  blockedSeatChanges: BlockedSeatChangeService | undefined;
+  seatEvents: Pick<SeatEventSubscriptionService, "billedSeats">;
+  developerSeats: DeveloperSeatService;
+  retentionStorage: RetentionStorageBillingService;
+}>;
+
+type ConnectedBilling = Readonly<{
+  billing: ConnectedBillingService;
+  seats: ConnectedSeatChangeService;
+  tick: ConnectedBillingTickService;
+}>;
+
+/** Billing's ops reads; the price catalogue only where the deployment holds a Stripe key. */
+function composeOpsFacts({
+  isSaas,
+  repositories,
+  pricing,
+  stripe,
+}: {
+  isSaas: boolean;
+  repositories: Pick<BillingRepositories, "subscriptions" | "overPlan">;
+  pricing: OrganizationPricingService;
+  stripe: BillingStripe | undefined;
+}): BillingOpsFactsService {
+  return BillingOpsFactsService.create({
+    isSaas,
+    subscriptions: repositories.subscriptions,
+    overPlan: repositories.overPlan,
+    pricing,
+    ...(stripe ? { prices: stripe.channels.prices } : {}),
+    stripeErrors: StripeErrorTranslatorService.create(),
+  });
+}
+
+export class BillingModule
+  implements BillingApi, BillingStripeWebhookApi, BillingCurrencyApi, BillingSubscriptionApi
+{
+  static readonly contract = BillingApi;
+  static readonly dependencies = {
+    /** The commit and the contract budget live on the license, not here. */
+    licensing: LicensingApi,
+    /** The platform-operator grant the admin console commands are checked against. */
+    authorization: AuthzApi,
+    /** Where the usage-limit warning is written down, and read back so it goes once a month. */
+    notifications: NotificationApi,
+  };
+  static readonly config = billingConfig;
+  static readonly publicConfig = billingBrowserConfig.project;
+  static readonly secrets = {
+    stripeSecretKey: billingSecrets.stripeSecretKey,
+    stripeWebhookSecret: billingSecrets.stripeWebhookSecret,
+    internalSlackPlanLimitWebhook: billingSecrets.internalSlackPlanLimitWebhook,
+    internalSlackSubscriptionsWebhook: billingSecrets.internalSlackSubscriptionsWebhook,
+    internalSlackSelfHostedWebhook: billingSecrets.internalSlackSelfHostedWebhook,
+    internalSlackSignupsWebhook: billingSecrets.internalSlackSignupsWebhook,
+  } as const;
+
+  static async create(setup: BillingSetup): Promise<BillingModule> {
+    const { channels } = setup;
+    const notices = await BillingModule.#composeNotices(setup);
+    // Licensing holds the signing key and refuses a purchase it cannot sign.
+    const licensePurchase = LicensePurchaseService.create({
+      generateLicense: LicensingLicenseGeneratorService.create({
+        licensing: setup.dependencies.licensing,
+      }),
+      delivery: LicensePurchaseDeliveryService.create({
+        licensing: setup.dependencies.licensing,
+        mail: channels.licenseEmail,
+        notices,
+      }),
+    });
+    // The announcer subscribes the plan-limit alert, whose stamp is the announcer's own fact.
+    const stamps: PlanLimitStamps = {
+      planLimitAlertSent: (input) => lifecycle.planLimitAlertSent(input),
+    };
+    const resourceLimitAlerts = BillingModule.#composeResourceLimitAlerts(setup, notices, stamps);
+    const lifecycle = BillingLifecycleAnnouncerService.create({
+      subscriptions: setup.repositories.subscriptions,
+      organizations: setup.repositories.organizations,
+      resourceLimitAlerts,
+      planLimitAlerts: BillingModule.#composePlanLimitAlerts(setup, notices, stamps),
+      billingOrganizations: setup.repositories.reportOrganizations,
+    });
+    const { nodeEnvironment } = setup.config;
+    const stripe = channels.stripe ? { channels: channels.stripe } : void 0;
+    return BillingModule.assemble({
+      repositories: setup.repositories,
+      config: setup.config,
+      peers: setup.dependencies,
+      billingRoles: setup.dependencies.authorization,
+      stripe,
+      usageReporting: () =>
+        StripeUsageReportingBuilder.create({
+          meters: stripe?.channels.meters,
+          nodeEnvironment,
+        }).build(),
+      statementMail: channels.statementMail,
+      usageWarnings: BillingModule.#composeUsageWarnings(setup, notices, stamps),
+      resourceLimitAlerts,
+      lifecycle,
+      webhook: {
+        host: SlackBillingWebhookHostChannel.create({ notices }),
+        licenses: setup.dependencies.licensing,
+        licensePurchase,
+        licenseRenewal: licensePurchase,
+        recovery: {
+          emails: channels.paymentRecoveryEmail,
+          publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
+          billingMembers: setup.dependencies.authorization,
+        },
+      },
+      subscription: {
+        notifier: SlackBillingSubscriptionNotifierChannel.create({ notices }),
+        facts: lifecycle,
+        duplicates: BillingModule.#composeDuplicateSubscriptionAlerts(setup, notices, stamps),
+        fixedMail: {
+          emails: channels.billingFixedEmail,
+          publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
+        },
+      },
+    });
+  }
+
+  /** Main's Slack, HubSpot and usage-limit mail notices; each Slack webhook is a secret. */
+  static async #composeNotices(setup: BillingSetup): Promise<BillingUsageNoticeService> {
+    const { config, secrets } = setup;
+    const handles = BillingModule.secrets;
+    return secrets.into(handles.stripeSecretKey, (stripeSecretKey) =>
+      secrets.into(handles.internalSlackPlanLimitWebhook, (slackPlanLimitChannel) =>
+        secrets.into(handles.internalSlackSubscriptionsWebhook, (slackSubscriptionsChannel) =>
+          secrets.into(handles.internalSlackSignupsWebhook, (slackSignupsChannel) =>
+            secrets.into(handles.internalSlackSelfHostedWebhook, (slackSelfHostedChannel) =>
+              BillingUsageNoticeService.create({
+                config: {
+                  baseHost: setup.config.publicBaseUrl,
+                  slackPlanLimitChannel,
+                  slackSignupsChannel,
+                  slackSelfHostedChannel,
+                  slackSubscriptionsChannel,
+                  stripeTestMode: isStripeTestModeKey({ secretKey: stripeSecretKey }),
+                  hubspotPortalId: config.hubspotPortalId,
+                  hubspotReachedLimitFormId: config.hubspotReachedLimitFormId,
+                  hubspotFormId: config.hubspotFormId,
+                },
+                slack: setup.channels.alerts,
+                hubspotForms: setup.channels.hubspotForms,
+                usageLimitEmail: setup.channels.usageLimitEmail,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Main's usage-limit warning as entitlement decides it, sent through notification. */
+  static #composeUsageWarnings(
+    setup: BillingSetup,
+    notices: BillingUsageNoticeService,
+    stamps: PlanLimitStamps,
+  ): UsageWarningService {
+    const { notifications } = setup.dependencies;
+    const { projects, organizations } = setup.repositories;
+    return UsageWarningService.create({
+      records: notifications,
+      organizations: UsageLimitOrganizationService.create({ organizations, projects, stamps }),
+      emails: notices,
+      baseHost: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
+    });
+  }
+
+  /** Main's resource-limit Slack alert, over the same notices and admin read as the warning. */
+  static #composeResourceLimitAlerts(
+    setup: BillingSetup,
+    notices: BillingUsageNoticeService,
+    stamps: PlanLimitStamps,
+  ): ResourceLimitAlertService {
+    const { projects, organizations } = setup.repositories;
+    const { isSaas } = setup.config;
+    return ResourceLimitAlertService.create({
+      isSaas,
+      cooldown: resourceLimitCooldown,
+      organizations: UsageLimitOrganizationService.create({ organizations, projects, stamps }),
+      plans: SaaSPlanProviderService.create({
+        subscriptions: setup.repositories.subscriptions,
+        isSaas,
+      }),
+      notices,
+      errors: BillingErrorReporterService.create(),
+    });
+  }
+
+  /** Ops' duplicate-subscription alert, over the resource-limit alert's channel and admin read. */
+  static #composeDuplicateSubscriptionAlerts(
+    setup: BillingSetup,
+    notices: BillingUsageNoticeService,
+    stamps: PlanLimitStamps,
+  ): DuplicateSubscriptionAlertService {
+    const { projects, organizations } = setup.repositories;
+    const { isSaas } = setup.config;
+    return DuplicateSubscriptionAlertService.create({
+      isSaas,
+      cooldown: duplicateSubscriptionCooldown,
+      organizations: UsageLimitOrganizationService.create({ organizations, projects, stamps }),
+      plans: SaaSPlanProviderService.create({
+        subscriptions: setup.repositories.subscriptions,
+        isSaas,
+      }),
+      notices,
+      errors: BillingErrorReporterService.create(),
+    });
+  }
+
+  /** Main's plan-limit alert, guarded in flight, by the 30-day damper and the organization's stamp. */
+  static #composePlanLimitAlerts(
+    setup: BillingSetup,
+    notices: BillingUsageNoticeService,
+    stamps: PlanLimitStamps,
+  ): PlanLimitAlertService {
+    const { projects, organizations } = setup.repositories;
+    return PlanLimitAlertService.create({
+      isSaas: setup.config.isSaas,
+      inFlight: planLimitInFlight,
+      cooldown: planLimitCooldown,
+      organizations: UsageLimitOrganizationService.create({ organizations, projects, stamps }),
+      notices,
+      errors: BillingErrorReporterService.create(),
+    });
+  }
+
+  /** The construction once the payment provider's key has resolved, or not. */
+  static assemble({
+    repositories,
+    config,
+    peers,
+    stripe,
+    usageReporting,
+    statementMail,
+    usageWarnings,
+    resourceLimitAlerts,
+    webhook,
+    subscription,
+    lifecycle,
+    billingRoles,
+  }: {
+    repositories: Pick<
+      BillingRepositories,
+      | "connectedBilling"
+      | "contractBudgets"
+      | "checkpoints"
+      | "reportOrganizations"
+      | "organizationCache"
+      | "subscriptions"
+      | "organizationPricing"
+      | "webhookSubscriptions"
+      | "webhookOrganizations"
+      | "licenseRenewalClaims"
+      | "blockedSeatChanges"
+      | "seatEventSubscriptions"
+      | "organizations"
+      | "gatewaySpend"
+      | "projects"
+      | "paymentRecovery"
+      | "overPlan"
+    >;
+    config: Pick<
+      BillingServerConfig,
+      "bankDetails" | "licensePaymentLinkId" | "isSaas" | "nodeEnvironment"
+    >;
+    peers: ConnectedBillingPeers;
+    /** Billing's Stripe; absent where the deployment holds no key, and nothing bills. */
+    stripe?: BillingStripe;
+    /** The meter LangWatch Cloud reports usage to, built on first use; it refuses without a key. */
+    usageReporting: () => UsageReportingService;
+    /** The monthly statement mail; absent, statements wait and nothing is recorded. */
+    statementMail?: ConnectedStatementMailChannel;
+    usageWarnings: UsageWarningService;
+    resourceLimitAlerts: ResourceLimitAlertService;
+    /** The Stripe callback's outside reach; absent, the callback answers 404. */
+    webhook?: StripeWebhookComposition;
+    /** Main's subscription door; absent, every `subscription.*` procedure answers not found. */
+    subscription?: SubscriptionComposition;
+    /** Records the checkout and subscription changes for peers; absent where a suite composes none. */
+    lifecycle?: BillingLifecycleAnnouncerService;
+    /** Hands the Billing role to a checkout's starter; absent where a suite composes none. */
+    billingRoles?: CheckoutBillingRoles;
+  }): BillingModule {
+    const { isSaas, nodeEnvironment } = config;
+    const repository = repositories.connectedBilling;
+    const facts = ConnectedCustomerFactsService.create({
+      licensing: peers.licensing,
+      organizations: repositories.organizations,
+      gateway: repositories.gatewaySpend,
+      contractBudgets: repositories.contractBudgets,
+      projects: repositories.projects,
+    });
+    const overview = ConnectedBillingOverviewService.create({
+      repository,
+      facts,
+      licensing: peers.licensing,
+    });
+    const subscriptionPlans = SaaSPlanProviderService.create({
+      subscriptions: repositories.subscriptions,
+      isSaas,
+    });
+    const overPlan = isSaas
+      ? OverPlanService.create({
+          marks: repositories.overPlan,
+          organizations: repositories.organizations,
+          isOnFree: async (organizationId) =>
+            (await subscriptionPlans.getActivePlan(organizationId)).free,
+          ...(lifecycle ? { facts: lifecycle } : {}),
+        })
+      : void 0;
+    const pricing = OrganizationPricingService.create(repositories.organizationPricing);
+    const gate = {
+      authorization: peers.authorization,
+      overview,
+      subscriptionPlans,
+      overPlan,
+      isSaas,
+      resourceLimitAlerts,
+      pricing,
+      opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
+      livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
+      reporting: BillingModule.#composeReporting({
+        repositories,
+        peers,
+        facts,
+        usageWarnings,
+        nodeEnvironment,
+        usageReporting: isSaas ? usageReporting : void 0,
+        stripeSubscriptions: stripe?.channels.subscriptions,
+      }),
+    };
+    if (!stripe) {
+      return new BillingModule({
+        ...gate,
+        lifecycle,
+        connected: void 0,
+        stripeWebhook: BillingModule.#undispatchedWebhook(),
+        subscriptions: void 0,
+        paymentRecovery: void 0,
+      });
+    }
+
+    const recovery = webhook?.recovery;
+    const paymentRecovery =
+      webhook && recovery && isSaas
+        ? PaymentRecoveryService.create({
+            recoveries: repositories.paymentRecovery,
+            subscriptions: repositories.webhookSubscriptions,
+            organizations: repositories.organizations,
+            ...(recovery.billingMembers ? { billingMembers: recovery.billingMembers } : {}),
+            invoices: stripe.channels.invoices,
+            emails: recovery.emails,
+            alerts: webhook.host,
+            publicBaseUrl: recovery.publicBaseUrl,
+            ...(overPlan ? { overPlan } : {}),
+          })
+        : void 0;
+
+    const invoicing = stripe.channels.connectedInvoicing;
+    const { licensing } = peers;
+    const billing = ConnectedBillingService.create({
+      repository,
+      invoicing,
+      terms: {
+        termsOf: (organizationId) => licensing.getContractTerms({ organizationId }),
+        raiseCommit: async (input) => {
+          await licensing.raiseContractCommit(input);
+        },
+      },
+      isSaas,
+      bankDetails: () => config.bankDetails ?? null,
+    });
+    const seats = ConnectedSeatChangeService.create({ repository, invoicing, licensing });
+    const subscriptions =
+      subscription && isSaas
+        ? BillingModule.#composeSubscriptions({
+            subscription,
+            stripe,
+            nodeEnvironment,
+            repositories,
+            seatsInUse: licensing,
+          })
+        : void 0;
+
+    return new BillingModule({
+      ...gate,
+      lifecycle,
+      stripeWebhook: webhook
+        ? BillingModule.#composeStripeWebhook({
+            seatPurchases: subscriptions?.seatPurchases,
+            webhook,
+            isSaas,
+            stripe,
+            nodeEnvironment,
+            repositories,
+            licensePaymentLinkId: config.licensePaymentLinkId,
+            connectedBilling: billing,
+            announcer: lifecycle,
+            billingRoles,
+            paymentRecovery,
+            overPlan,
+            duplicates: subscription?.duplicates,
+          })
+        : BillingModule.#undispatchedWebhook(),
+      paymentRecovery,
+      subscriptions,
+      connected: {
+        billing,
+        seats,
+        tick: ConnectedBillingTickService.create({
+          seats,
+          statements: statementMail
+            ? ConnectedMonthlyStatementService.create({
+                repository,
+                sources: facts,
+                mail: statementMail,
+              })
+            : void 0,
+          renewals: billing,
+          repository,
+          customers: facts,
+        }),
+      },
+    });
+  }
+
+  /** A deployment that composed no Stripe callback: every delivery answers 404. */
+  static #undispatchedWebhook(): StripeWebhookReceiptService {
+    return StripeWebhookReceiptService.create({
+      dispatchesEvents: () => false,
+      hasSigningSecret: () => false,
+      constructEvent: () => {
+        throw new Error("No Stripe callback is composed");
+      },
+      handleEvent: () => Promise.reject(new Error("No Stripe callback is composed")),
+    });
+  }
+
+  /** Main's `createSubscriptionRouter` services: customers, subscriptions and seat checkouts. */
+  static #composeSubscriptions({
+    subscription,
+    stripe,
+    nodeEnvironment,
+    repositories,
+    seatsInUse,
+  }: {
+    subscription: SubscriptionComposition;
+    stripe: Pick<BillingStripe, "channels">;
+    nodeEnvironment: string | undefined;
+    seatsInUse: SeatsInUseCounter & DevelopersInUseCounter;
+    repositories: Pick<
+      BillingRepositories,
+      "subscriptions" | "organizations" | "seatEventSubscriptions" | "blockedSeatChanges"
+    >;
+  }): SubscriptionDoor {
+    const catalogue = BillingPriceCatalogue.create(
+      getStripeEnvironmentFromNodeEnv(nodeEnvironment),
+    );
+    const { prices } = catalogue;
+    const stripeErrors = StripeErrorTranslatorService.create();
+    const { customers, subscriptions: stripeSubscriptions } = stripe.channels;
+    const seatEventService = SeatEventSubscriptionService.create({
+      stripeSubscriptions,
+      subscriptions: repositories.seatEventSubscriptions,
+      abandoned: subscription.facts,
+      prices,
+      customerCurrency: StripeCustomerCurrencyService.create({ customers, stripeErrors }),
+      duplicates: subscription.duplicates ?? NO_DUPLICATE_SUBSCRIPTION_ALERTS,
+    });
+    const customerService = CustomerService.create({
+      customers,
+      organizations: repositories.organizations,
+    });
+    const subscriptions = BillingSubscriptionService.create({
+      repository: repositories.subscriptions,
+      organizationRepository: repositories.organizations,
+      stripeSubscriptions,
+      stripeInvoices: stripe.channels.invoices,
+      itemCalculator: SubscriptionItemCalculatorService.create(prices),
+      seatEventService,
+      notifier: subscription.notifier,
+      stripeErrors,
+      seatsInUse,
+    });
+    return {
+      customers: customerService,
+      subscriptions,
+      seatPurchases: SeatPurchaseService.create({
+        seats: seatEventService,
+        stripeSubscriptions,
+        stripeInvoices: stripe.channels.invoices,
+        subscriptions: repositories.seatEventSubscriptions,
+        pricingModel: (organizationId) =>
+          repositories.organizations.findPricingModel(organizationId),
+        openCheckout: async ({ customerEmail, ...checkout }) =>
+          subscriptions.createSeatCheckout({
+            ...checkout,
+            customerId: await customerService.getOrCreateCustomerId({
+              user: { email: customerEmail },
+              organizationId: checkout.organizationId,
+            }),
+          }),
+      }),
+      seatLines: SeatLineRepairService.create({
+        stripeSubscriptions,
+        subscriptions: repositories.seatEventSubscriptions,
+        prices,
+      }),
+      seatInvoices: SeatInvoiceExpiryService.create({ stripeInvoices: stripe.channels.invoices }),
+      blockedSeatChanges: subscription.fixedMail
+        ? BlockedSeatChangeService.create({
+            changes: repositories.blockedSeatChanges,
+            organizations: repositories.organizations,
+            quote: (input) => seatEventService.quoteAddedSeats(input),
+            emails: subscription.fixedMail.emails,
+            publicBaseUrl: subscription.fixedMail.publicBaseUrl,
+          })
+        : void 0,
+      seatEvents: seatEventService,
+      developerSeats: DeveloperSeatService.create({
+        stripeSubscriptions,
+        subscriptions: repositories.seatEventSubscriptions,
+        prices,
+        unitAmountOf: (priceId) => stripePricesFile.prices[priceId]?.unitAmount ?? null,
+        seatsInUse,
+      }),
+      retentionStorage: RetentionStorageBillingService.create({
+        subscriptions: repositories.seatEventSubscriptions,
+        stripeSubscriptions,
+        meters: stripe.channels.meters,
+        prices,
+        isMeterProvisioned: catalogue.meters.RETENTION_STORAGE_GB !== undefined,
+      }),
+    };
+  }
+
+  /** The subscription door, or not found where main mounted no subscription router. */
+  get #subscriptionDoor(): SubscriptionDoor {
+    if (!this.#subscriptions) {
+      throw new NotFoundError("not_found", {
+        resource: "Subscription service",
+        id: "this deployment",
+      });
+    }
+    return this.#subscriptions;
+  }
+
+  async getOrCreateCustomerId(input: {
+    user: BillingSubscriber;
+    organizationId: string;
+  }): Promise<string> {
+    return this.#subscriptionDoor.customers.getOrCreateCustomerId(input);
+  }
+
+  async updateSubscriptionItems(input: {
+    organizationId: string;
+    plan: SubscribablePlan;
+    upgradeMembers: boolean;
+    upgradeTraces: boolean;
+    totalMembers: number;
+    totalTraces: number;
+    quotedAt?: number;
+    /** Who asked and what for, kept when the change is refused for two live subscriptions. */
+    requestedBy?: { userId: string; attempt?: BlockedSeatChangeAttempt };
+  }): Promise<{ success: boolean }> {
+    const { requestedBy, ...items } = input;
+    await this.#paymentRecovery?.assertSeatsNotHeld({
+      organizationId: items.organizationId,
+      // The seat drawer always sends upgradeMembers; only more seats than today are held.
+      adding: () => this.#addsSeats({ ...items, newTotalSeats: items.totalMembers }),
+    });
+    try {
+      return await this.#subscriptionDoor.subscriptions.updateSubscriptionItems(items);
+    } catch (error) {
+      if (requestedBy && error instanceof AmbiguousSubscriptionError) {
+        await this.#keepRefusedChange({ items, requestedBy }).catch((recordError: unknown) =>
+          logger.error(
+            { error: recordError, organizationId: items.organizationId },
+            "Refused seat change not kept",
+          ),
+        );
+      }
+      throw error;
+    }
+  }
+
+  async #keepRefusedChange({
+    items,
+    requestedBy,
+  }: {
+    items: { organizationId: string; upgradeMembers: boolean; totalMembers: number };
+    requestedBy: { userId: string; attempt?: BlockedSeatChangeAttempt };
+  }): Promise<void> {
+    if (!items.upgradeMembers) return;
+    const billed = await this.#subscriptionDoor.seatEvents.billedSeats(items.organizationId);
+    const seats = items.totalMembers - billed;
+    // Fewer seats, or as many, buy nothing, so there is no price to email the admin later.
+    if (seats <= 0) return;
+    await this.recordBlockedSeatChange({
+      organizationId: items.organizationId,
+      userId: requestedBy.userId,
+      attempt: requestedBy.attempt ?? { kind: "seat_purchase", seats },
+      seats,
+    });
+  }
+
+  async #addsSeats(input: { organizationId: string; newTotalSeats: number }): Promise<boolean> {
+    const current = await this.#subscriptionDoor.subscriptions.findLastNonCancelledSubscription(
+      input.organizationId,
+    );
+    return input.newTotalSeats > (current?.maxMembers ?? 0);
+  }
+
+  async createOrUpdateSubscription(input: {
+    organizationId: string;
+    baseUrl: string;
+    plan: SubscribablePlan;
+    membersToAdd?: number;
+    tracesToAdd?: number;
+    customerId: string;
+    currency?: Currency;
+    billingInterval?: SubscriptionBillingInterval;
+    startedByUserId?: string;
+    retentionDays?: number;
+  }): Promise<{ url: string | null }> {
+    return this.#subscriptionDoor.subscriptions.createOrUpdateSubscription(input);
+  }
+
+  async createBillingPortalSession(input: {
+    customerId: string;
+    baseUrl: string;
+    organizationId: string;
+  }): Promise<{ url: string }> {
+    return this.#subscriptionDoor.subscriptions.createBillingPortalSession(input);
+  }
+
+  async findLastNonCancelledSubscription(input: { organizationId: string }): Promise<unknown> {
+    return this.#subscriptionDoor.subscriptions.findLastNonCancelledSubscription(
+      input.organizationId,
+    );
+  }
+
+  async previewProration(input: {
+    organizationId: string;
+    newTotalSeats: number;
+  }): Promise<unknown> {
+    await this.#paymentRecovery?.assertSeatsNotHeld({
+      organizationId: input.organizationId,
+      adding: () => this.#addsSeats(input),
+    });
+    return this.#subscriptionDoor.subscriptions.previewProration(input);
+  }
+
+  async developerSeats(input: { organizationId: string }): Promise<DeveloperSeats> {
+    return this.#subscriptionDoor.developerSeats.developerSeats(input);
+  }
+
+  async previewDeveloperSeats(input: {
+    organizationId: string;
+    quantity: number;
+  }): Promise<DeveloperSeatQuote> {
+    return this.#subscriptionDoor.developerSeats.previewDeveloperSeats(input);
+  }
+
+  async setDeveloperSeats(input: {
+    organizationId: string;
+    quantity: number;
+    quotedAt?: number;
+  }): Promise<{ success: boolean }> {
+    const developerSeats = this.#subscriptionDoor.developerSeats;
+    await this.#paymentRecovery?.assertSeatsNotHeld({
+      organizationId: input.organizationId,
+      adding: async () => input.quantity > (await developerSeats.developerSeats(input)).quantity,
+    });
+    return developerSeats.setDeveloperSeats(input);
+  }
+
+  async notifyProspective(input: {
+    organizationId: string;
+    plan: SubscribablePlan;
+    customerName?: string;
+    customerEmail?: string;
+    note?: string;
+    /** The caller's own address; an account without one is refused by name. */
+    actorEmail: string | null;
+  }): Promise<unknown> {
+    return this.#subscriptionDoor.subscriptions.notifyProspective(input);
+  }
+
+  async createSeatCheckout(input: {
+    organizationId: string;
+    baseUrl: string;
+    membersToAdd: number;
+    currency?: Currency;
+    billingInterval?: SubscriptionBillingInterval;
+    customerEmail: string | null;
+    retentionDays?: number;
+  }): Promise<{ url: string | null; subscriptionId: string }> {
+    const { customerEmail, ...checkout } = input;
+    const customerId = await this.getOrCreateCustomerId({
+      user: { email: customerEmail },
+      organizationId: input.organizationId,
+    });
+    return this.#subscriptionDoor.subscriptions.createSeatCheckout({ ...checkout, customerId });
+  }
+
+  /** What one more full seat costs; nothing to sell off Cloud or without a payment provider. */
+  async seatOffer(input: { organizationId: string }): Promise<SeatOffer> {
+    if (!this.#subscriptions) return { kind: "none" };
+    return this.#subscriptions.seatPurchases.offer(input);
+  }
+
+  async addFullSeat(input: {
+    organizationId: string;
+    quotedAt?: number;
+    baseUrl: string;
+    successPath: string;
+    customerEmail: string | null;
+    purpose?: SeatPurchasePurpose;
+  }): Promise<SeatPurchase> {
+    await this.#paymentRecovery?.assertSeatsNotHeld({
+      organizationId: input.organizationId,
+      adding: () => Promise.resolve(true),
+    });
+    if (!this.#subscriptions) throw new SeatBillingUnavailableError();
+    return this.#subscriptions.seatPurchases.addFullSeat(input);
+  }
+
+  async settleSeatPayment(input: {
+    organizationId: string;
+    payment: SeatPayment;
+  }): Promise<{ status: SeatPaymentStatus }> {
+    return this.#subscriptionDoor.seatPurchases.settle(input);
+  }
+
+  assertSubscriptionWriteAllowed(input: { writes: readonly SubscriptionWrite[] }): Promise<void> {
+    return this.#livePlans.assertWriteAllowed(input);
+  }
+
+  /** Off Cloud, or where no payment provider is composed, nothing is billed for storage. */
+  async recordRetentionStorage(input: RetentionStorageReport): Promise<RetentionStorageOutcome> {
+    if (!this.#subscriptions) return { line: "skipped", reportedGbMonths: null };
+    return this.#subscriptions.retentionStorage.record(input);
+  }
+
+  async listInvoices(input: { organizationId: string }): Promise<BillingDisplayInvoice[]> {
+    return this.#subscriptionDoor.subscriptions.listInvoices(input);
+  }
+
+  /** Main's `EEWebhookService` behind the callback, over billing's own rows. */
+  static #composeStripeWebhook({
+    webhook,
+    isSaas,
+    stripe,
+    nodeEnvironment,
+    repositories,
+    licensePaymentLinkId,
+    connectedBilling,
+    announcer,
+    billingRoles,
+    paymentRecovery,
+    overPlan,
+    duplicates,
+    seatPurchases,
+  }: {
+    /** Settles a paid seat invoice itself; absent where no subscription door is composed. */
+    seatPurchases: Pick<SeatPurchaseService, "settle"> | undefined;
+    paymentRecovery: PaymentRecoveryService | undefined;
+    overPlan: OverPlanService | undefined;
+    /** Ops hear about a second paid seat checkout; absent, nobody does. */
+    duplicates: DuplicateSubscriptionAlerts | undefined;
+    announcer: BillingLifecycleAnnouncerService | undefined;
+    /** The Billing role a completed checkout hands its starter. */
+    billingRoles: CheckoutBillingRoles | undefined;
+    webhook: StripeWebhookComposition;
+    isSaas: boolean;
+    stripe: BillingStripe;
+    nodeEnvironment: string | undefined;
+    repositories: Pick<
+      BillingRepositories,
+      "webhookSubscriptions" | "webhookOrganizations" | "licenseRenewalClaims"
+    >;
+    licensePaymentLinkId: string | undefined;
+    connectedBilling: ConnectedBillingService;
+  }): StripeWebhookReceiptService {
+    const prices = BillingPriceCatalogue.create(
+      getStripeEnvironmentFromNodeEnv(nodeEnvironment),
+    ).prices;
+    const renewalIssuer = webhook.licenseRenewal;
+    const licenseRenewal =
+      licensePaymentLinkId && renewalIssuer
+        ? LicenseRenewalService.create({
+            licensePaymentLinkId,
+            subscriptions: repositories.webhookSubscriptions,
+            stripeSubscriptions: stripe.channels.subscriptions,
+            claims: repositories.licenseRenewalClaims,
+            issuer: renewalIssuer,
+          })
+        : undefined;
+    const events = EEWebhookService.create({
+      subscriptionRepository: repositories.webhookSubscriptions,
+      organizationRepository: repositories.webhookOrganizations,
+      stripeSubscriptions: stripe.channels.subscriptions,
+      itemCalculator: SubscriptionItemCalculatorService.create(prices),
+      licensePaymentLinkId,
+      licenses: webhook.licenses,
+      licensePurchaseHandler: webhook.licensePurchase,
+      ...(licenseRenewal ? { licenseRenewal } : {}),
+      host: webhook.host,
+      connectedBilling,
+      ...(billingRoles ? { billingRoles } : {}),
+      ...(announcer ? { announcer } : {}),
+      ...(paymentRecovery ? { recovery: paymentRecovery } : {}),
+      ...(overPlan ? { overPlan } : {}),
+      ...(duplicates ? { duplicates } : {}),
+      ...(seatPurchases ? { seatPurchases } : {}),
+    });
+    return StripeWebhookReceiptService.create({
+      dispatchesEvents: () => isSaas,
+      hasSigningSecret: () => stripe.channels.webhooks.isConfigured(),
+      constructEvent: (input) => stripe.channels.webhooks.constructEvent(input),
+      handleEvent: (event) => events.handleEvent(event),
+    });
+  }
+
+  /** Main mounted currency detection on LangWatch Cloud only; elsewhere the procedure is absent. */
+  detectCurrency(request: CurrencyRequest): DetectedCurrency {
+    if (!this.#isSaas) {
+      throw new NotFoundError("not_found", {
+        resource: "Currency detection",
+        id: "this deployment",
+      });
+    }
+    return CurrencyService.create().detect(request);
+  }
+
+  receiveStripeWebhook(input: {
+    rawBody: Uint8Array;
+    signature: string | undefined;
+  }): Promise<{ received: true }> {
+    return this.#stripeWebhook.receiveStripeWebhook(input);
+  }
+
+  readonly #stripeWebhook: StripeWebhookReceiptService;
+  readonly #subscriptions: SubscriptionDoor | undefined;
+  readonly #connected: ConnectedBilling | undefined;
+  readonly #authorization: Pick<AuthzApi, "can">;
+  readonly #overview: ConnectedBillingOverviewService;
+  readonly #subscriptionPlans: SaaSPlanProviderService;
+  readonly #isSaas: boolean;
+  readonly #pricing: OrganizationPricingService;
+  readonly #livePlans: LivePlanSlotService;
+  readonly #reporting: BillingReportingPipeline;
+  readonly #resourceLimitAlerts: ResourceLimitAlertService;
+  readonly #lifecycle: BillingLifecycleAnnouncerService | undefined;
+  readonly #paymentRecovery: PaymentRecoveryService | undefined;
+  readonly #overPlan: OverPlanService | undefined;
+  readonly #opsFacts: BillingOpsFactsService;
+
+  private constructor({
+    opsFacts,
+    paymentRecovery,
+    overPlan,
+    stripeWebhook,
+    subscriptions,
+    connected,
+    authorization,
+    overview,
+    subscriptionPlans,
+    isSaas,
+    pricing,
+    livePlans,
+    reporting,
+    resourceLimitAlerts,
+    lifecycle,
+  }: {
+    /** The ops reads of subscriptions and prices; each refuses off LangWatch Cloud. */
+    opsFacts: BillingOpsFactsService;
+    paymentRecovery: PaymentRecoveryService | undefined;
+    /** The over-plan state; absent off LangWatch Cloud, where no plan carries it. */
+    overPlan: OverPlanService | undefined;
+    lifecycle: BillingLifecycleAnnouncerService | undefined;
+    stripeWebhook: StripeWebhookReceiptService;
+    subscriptions: SubscriptionDoor | undefined;
+    connected: ConnectedBilling | undefined;
+    authorization: Pick<AuthzApi, "can">;
+    overview: ConnectedBillingOverviewService;
+    subscriptionPlans: SaaSPlanProviderService;
+    isSaas: boolean;
+    pricing: OrganizationPricingService;
+    livePlans: LivePlanSlotService;
+    reporting: BillingReportingPipeline;
+    resourceLimitAlerts: ResourceLimitAlertService;
+  }) {
+    this.#stripeWebhook = stripeWebhook;
+    this.#subscriptions = subscriptions;
+    this.#connected = connected;
+    this.#authorization = authorization;
+    this.#overview = overview;
+    this.#subscriptionPlans = subscriptionPlans;
+    this.#isSaas = isSaas;
+    this.#pricing = pricing;
+    this.#livePlans = livePlans;
+    this.#reporting = reporting;
+    this.#resourceLimitAlerts = resourceLimitAlerts;
+    this.#lifecycle = lifecycle;
+    this.#paymentRecovery = paymentRecovery;
+    this.#overPlan = overPlan;
+    this.#opsFacts = opsFacts;
+  }
+
+  getOrganizationBillingFacts(input: {
+    organizationId: string;
+  }): Promise<OrganizationBillingFacts> {
+    return this.#opsFacts.getOrganizationBillingFacts(input);
+  }
+
+  findSubscriptionCounts({
+    since,
+    until,
+  }: {
+    since: number;
+    until: number;
+  }): Promise<BillingSubscriptionCount[]> {
+    return this.#opsFacts.findSubscriptionCounts({
+      since: Temporal.Instant.fromEpochMilliseconds(since),
+      until: Temporal.Instant.fromEpochMilliseconds(until),
+    });
+  }
+
+  findStripePriceFacts(): Promise<BillingStripePriceFact[]> {
+    return this.#opsFacts.findStripePriceFacts();
+  }
+
+  notifyResourceLimitReached(input: ResourceLimitNotifierInput): Promise<void> {
+    return this.#resourceLimitAlerts.notifyResourceLimitReached(input);
+  }
+
+  notifySalesOfSeatRequest(input: {
+    organizationId: string;
+    organizationName: string;
+    plan: string;
+    seats: number;
+    requestedSeats: number;
+  }): Promise<{ sent: boolean }> {
+    return this.#resourceLimitAlerts.notifySalesOfSeatRequest(input);
+  }
+
+  getPricingModel(input: {
+    organizationId: string;
+  }): Promise<{ pricingModel: BillingPricingModel | null }> {
+    return this.#pricing.getPricingModel(input);
+  }
+
+  /** The pipeline `billing_lifecycle` registers, composed once by {@link create}. */
+  lifecyclePipeline(): BillingLifecyclePipeline {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+
+    return this.#lifecycle.pipeline;
+  }
+
+  /** The usage-billing catch-up for one organization, for its hand-run task (ADR-174 decision 17). */
+  async catchUpUsageBilling({
+    organizationId,
+    isDryRun = false,
+  }: {
+    organizationId: string;
+    isDryRun?: boolean;
+  }): Promise<{ usageBilled: boolean }> {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+    return this.#lifecycle.usageBillingCaughtUp({ organizationId, isDryRun });
+  }
+
+  /** The Customer.io plan resync for one organization, for the customer-io-plan-resync task. */
+  async catchUpCustomerIoPlan({
+    organizationId,
+    isDryRun = false,
+  }: {
+    organizationId: string;
+    isDryRun?: boolean;
+  }): Promise<{ members: number }> {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+    return this.#lifecycle.customerIoPlanCaughtUp({ organizationId, isDryRun });
+  }
+
+  /** Records billing's pricing-model fact, for the tiered-free-to-seat-event hand-run task. */
+  async pricingModelChanged(input: {
+    organizationId: string;
+    pricingModel: BillingPricingModel;
+  }): Promise<void> {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+    await this.#lifecycle.pricingModelChanged(input);
+  }
+
+  /** Binds the connected_billing pipeline's senders; nothing to bind off the payment provider. */
+  connectConnectedBillingCommands(commands: EventingCommands<ConnectedBillingPipeline>): void {
+    this.#connected?.billing.connect(commands);
+  }
+
+  /** Binds the lifecycle pipeline's own senders. */
+  connectLifecycleCommands(commands: EventingCommands<BillingLifecyclePipeline>): void {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+    this.#lifecycle.connect(commands);
+  }
+
+  /** The command-only pipeline `billing_reporting` registers, composed once by {@link assemble}. */
+  reportingPipeline({
+    participation,
+  }: {
+    participation: EventingParticipation;
+  }): BillingReportingDefinition {
+    return this.#reporting.buildProcessing({ participation });
+  }
+
+  /** Closes the roll-up's self re-dispatch over the registered sender. */
+  connectReporting(
+    reportUsageForMonth: EventingCommandSender<ReportUsageForMonthCommandData>,
+  ): void {
+    this.#reporting.connectSelfDispatch(async (data, options) => {
+      await reportUsageForMonth.send(data, options);
+    });
+  }
+
+  static #composeReporting({
+    repositories,
+    peers,
+    facts,
+    usageWarnings,
+    usageReporting,
+    nodeEnvironment,
+    stripeSubscriptions,
+  }: {
+    repositories: Pick<
+      BillingRepositories,
+      "checkpoints" | "reportOrganizations" | "organizationCache" | "gatewaySpend"
+    >;
+    peers: Pick<ConnectedBillingPeers, "licensing">;
+    facts: ConnectedCustomerFactsService;
+    usageWarnings: UsageWarningService;
+    usageReporting: (() => UsageReportingService) | undefined;
+    nodeEnvironment: string | undefined;
+    /** Absent where no Stripe key is held: nothing reports there, so the PII month waits. */
+    stripeSubscriptions: StripeSubscriptionsChannel | undefined;
+  }): BillingReportingPipeline {
+    const projects = {
+      findProjectIds: (organizationId: string) => facts.findProjectIds(organizationId),
+    };
+    const instantEvalSpend = InstantEvalSpendQueryService.create({
+      isSpendSourceAvailable: () => repositories.gatewaySpend.isSpendSourceAvailable(),
+      listProjectIds: ({ organizationId }) => projects.findProjectIds(organizationId),
+      sumSpendNanoUsdByRequestType: (input) =>
+        repositories.gatewaySpend.sumSpendNanoUsdByRequestType(input),
+    });
+    const piiRedactionSpend = PiiRedactionSpendQueryService.create({
+      isSpendSourceAvailable: () => repositories.gatewaySpend.isSpendSourceAvailable(),
+      listProjectIds: ({ organizationId }) => projects.findProjectIds(organizationId),
+      findPiiRedactionModelAcceptedAtMs: (input) =>
+        repositories.reportOrganizations.findPiiRedactionModelAcceptedAtMs(input),
+      sumSpendNanoUsdByRequestType: (input) =>
+        repositories.gatewaySpend.sumSpendNanoUsdByRequestType(input),
+    });
+    const catalogue = () =>
+      BillingPriceCatalogue.create(getStripeEnvironmentFromNodeEnv(nodeEnvironment));
+    const meters = () => catalogue().meters;
+    const ceiling = ConnectedUsageCeilingService.create({
+      licensing: peers.licensing,
+      gateway: repositories.gatewaySpend,
+      projects,
+    });
+    let reporter: UsageReportingService | undefined;
+
+    return BillingReportingPipeline.create({
+      usageWarnings,
+      organizations: repositories.reportOrganizations,
+      billingCheckpoints: repositories.checkpoints,
+      getUsageReportingService: () => (reporter ??= usageReporting?.()),
+      queryInstantEvalSpendTotal: (input) => instantEvalSpend.queryInstantEvalSpendTotal(input),
+      isInstantEvalMeterProvisioned: () => meters().INSTANT_EVAL_USD !== undefined,
+      queryPiiRedactionSpendTotal: (input) => piiRedactionSpend.queryPiiRedactionSpendTotal(input),
+      isPiiRedactionMeterProvisioned: () => meters().PII_REDACTION_USD !== undefined,
+      subscriptionPriceLine: async ({ stripeCustomerId, prices, billingMonth }) =>
+        stripeSubscriptions === void 0
+          ? { carried: false }
+          : priceLineOf({
+              subscriptions: await stripeSubscriptions.listCustomerSubscriptions({
+                customerId: stripeCustomerId,
+              }),
+              prices: prices.map((priceName) => ({
+                priceName,
+                priceId: catalogue().prices[priceName],
+              })),
+              billingMonth,
+            }),
+      organizationCache: repositories.organizationCache,
+      errorReporter: BillingErrorReporterService.create(),
+      connectedUsageCeiling: async (input) => {
+        const answer = await ceiling.getRemaining(input);
+        return answer.kind === "capped" ? answer.remainingUnits : null;
+      },
+    });
+  }
+
+  /** Main's composite recomputed `overrideAddingLimitations` from the impersonator. */
+  async getActiveSubscriptionPlan({
+    organizationId,
+    user,
+  }: SubscriptionPlanInput): Promise<PlanInfo> {
+    const plan = await this.#subscriptionPlans.getActivePlan(organizationId);
+    const impersonatorId = user?.impersonator?.id;
+    const state =
+      plan.free && this.#overPlan ? await this.#overPlan.getState({ organizationId }) : undefined;
+
+    return {
+      ...plan,
+      ...(state?.kind === "over_plan" ? { overPlan: state.overPlan } : {}),
+      overrideAddingLimitations:
+        !!impersonatorId &&
+        (await this.#authorization.can({
+          principal: { type: "user", id: impersonatorId },
+          permission: "ops:view",
+          scope: { type: "platform" },
+        })),
+    };
+  }
+
+  async getConnectedBillingOverview(
+    input: { organizationId: string },
+    staff: BillingStaff,
+  ): Promise<ConnectedBillingOverview> {
+    if (!this.#isSaas) throw new ConnectedBillingUnavailableError();
+    await this.#record({
+      staff,
+      action: "connectedBilling.get",
+      args: { organizationId: input.organizationId },
+      organizationId: input.organizationId,
+    });
+    return this.#overview.getOverview(input);
+  }
+
+  async onboardConnectedCustomer(
+    input: ConnectedOnboardRequest,
+    staff: BillingStaff,
+  ): Promise<ConnectedBillingAccountView> {
+    const account = await this.#connectedBilling().billing.onboard({
+      ...input,
+      termStartsAt: Temporal.Instant.from(input.termStartsAt),
+      termEndsAt: Temporal.Instant.from(input.termEndsAt),
+      operatorId: staff.id,
+    });
+    // Onboarding opens the account and its usage subscription, which the meter's rule reads.
+    await this.#lifecycle?.usageBillingChanged({ organizationId: input.organizationId });
+    await this.#record({
+      staff,
+      action: "connectedBilling.onboard",
+      args: {
+        organizationId: input.organizationId,
+        seats: input.seats,
+        commitUsdCents: input.commitUsdCents,
+        termEndsAt: input.termEndsAt,
+      },
+      organizationId: input.organizationId,
+    });
+    return this.#overview.viewAccount(account);
+  }
+
+  async addConnectedCommit(
+    input: ConnectedAddCommitRequest,
+    staff: BillingStaff,
+  ): Promise<ConnectedCreditGrantView> {
+    const grant = await this.#connectedBilling().billing.addCommit({
+      ...input,
+      operatorId: staff.id,
+    });
+    await this.#record({
+      staff,
+      action: "connectedBilling.addCommit",
+      args: { organizationId: input.organizationId, amountUsdCents: input.amountUsdCents },
+      organizationId: input.organizationId,
+    });
+    return this.#overview.viewCreditGrant(grant);
+  }
+
+  async renewConnectedTerm(
+    input: ConnectedRenewRequest,
+    staff: BillingStaff,
+  ): Promise<ConnectedBillingAccountView> {
+    const account = await this.#connectedBilling().billing.renew({
+      ...input,
+      termStartsAt: Temporal.Instant.from(input.termStartsAt),
+      termEndsAt: Temporal.Instant.from(input.termEndsAt),
+      operatorId: staff.id,
+    });
+    await this.#record({
+      staff,
+      action: "connectedBilling.renew",
+      args: {
+        organizationId: input.organizationId,
+        commitUsdCents: input.commitUsdCents,
+        termEndsAt: input.termEndsAt,
+      },
+      organizationId: input.organizationId,
+    });
+    return this.#overview.viewAccount(account);
+  }
+
+  async completeConnectedRenewalIfDue(
+    input: { organizationId: string },
+    staff: BillingStaff,
+  ): Promise<RenewalCompletion> {
+    const outcome = await this.#connectedBilling().billing.completeRenewalIfDue(input);
+    await this.#record({
+      staff,
+      action: "connectedBilling.completeRenewalIfDue",
+      args: { organizationId: input.organizationId, outcome },
+      organizationId: input.organizationId,
+    });
+    return outcome;
+  }
+
+  async markConnectedInvoicePaidOutOfBand(
+    input: { stripeInvoiceId: string },
+    staff: BillingStaff,
+  ): Promise<void> {
+    await this.#connectedBilling().billing.markPaidOutOfBand(input);
+    await this.#audited().audited({
+      tenantId: PLATFORM_TENANT_ID,
+      userId: staff.id,
+      action: "connectedBilling.markPaidOutOfBand",
+      args: { stripeInvoiceId: input.stripeInvoiceId },
+      targetKind: "invoice",
+      targetId: input.stripeInvoiceId,
+    });
+  }
+
+  async #record({
+    staff,
+    action,
+    args,
+    organizationId,
+  }: {
+    staff: BillingStaff;
+    action: string;
+    args: BillingAuditRecordedEventData["args"];
+    organizationId: string;
+  }): Promise<void> {
+    await this.#audited().audited({
+      tenantId: organizationId,
+      userId: staff.id,
+      action,
+      args,
+      targetKind: "organization",
+      targetId: organizationId,
+    });
+  }
+
+  /** Audit-log writes each admin console command's row from billing's fact (round 37 D3). */
+  #audited(): BillingLifecycleAnnouncerService {
+    if (!this.#lifecycle) {
+      throw new Error("This billing app was composed without a lifecycle pipeline");
+    }
+    return this.#lifecycle;
+  }
+
+  /** Keeps a seat change refused with `subscription_ambiguous` for the admin who tried. */
+  async recordBlockedSeatChange(input: {
+    organizationId: string;
+    userId: string;
+    attempt: BlockedSeatChangeAttempt;
+    seats: number;
+  }): Promise<{ recorded: boolean }> {
+    return { recorded: await this.#keepBlockedSeatChange(input) };
+  }
+
+  async #keepBlockedSeatChange(input: {
+    organizationId: string;
+    userId: string;
+    attempt: BlockedSeatChangeAttempt;
+    seats: number;
+  }): Promise<boolean> {
+    return (await this.#subscriptions?.blockedSeatChanges?.record(input)) ?? false;
+  }
+
+  /** A seat purchase Manage seats could not price for two live subscriptions; kept for its admin. */
+  async recordBlockedSeatPurchase(input: {
+    organizationId: string;
+    seats: number;
+    userId: string | undefined;
+  }): Promise<{ recorded: boolean }> {
+    if (!input.userId) return { recorded: false };
+    const recorded = await this.#keepBlockedSeatChange({
+      organizationId: input.organizationId,
+      userId: input.userId,
+      attempt: { kind: "seat_purchase", seats: input.seats },
+      seats: input.seats,
+    });
+    return { recorded };
+  }
+
+  /** Emails each admin whose refused seat change can be finished now; nothing where not composed. */
+  async noticeFixedBilling(): Promise<{ sent: number; waiting: number }> {
+    const changes = this.#subscriptions?.blockedSeatChanges;
+    return changes ? changes.noticeFixed() : { sent: 0, waiting: 0 };
+  }
+
+  /** Puts back seat lines Stripe refused to roll back; nothing where no subscription door is composed. */
+  async repairSeatLines(): Promise<SeatLineRepairOutcome> {
+    if (!this.#subscriptions) return { repaired: 0, pending: 0, failed: 0, flagged: 0 };
+    return this.#subscriptions.seatLines.repairSeatLines();
+  }
+
+  /** Voids seat invoices left unpaid past their lifetime; nothing where no subscription door is composed. */
+  async voidLapsedSeatInvoices(): Promise<SeatInvoiceExpiryOutcome> {
+    if (!this.#subscriptions) return { voided: 0, failed: 0 };
+    return this.#subscriptions.seatInvoices.voidLapsed();
+  }
+
+  /** Sends each open recovery case's notice that is due; nothing where recovery is not composed. */
+  async sweepPaymentRecovery(): Promise<PaymentRecoverySweepOutcome> {
+    // The over-plan marks end on the same hourly pass; a mark only records what the plan read
+    // already answers, so a late end hides nothing.
+    const overPlan = await this.#overPlan?.sweep();
+    if (!this.#paymentRecovery) return { notified: 0, closed: 0, failed: overPlan?.failed ?? 0 };
+    const recovery = await this.#paymentRecovery.sweep();
+    return { ...recovery, failed: recovery.failed + (overPlan?.failed ?? 0) };
+  }
+
+  async paymentRecovery(input: { organizationId: string }): Promise<PaymentRecoverySummary> {
+    if (!this.#paymentRecovery) return { state: "none" };
+    return this.#paymentRecovery.summary(input);
+  }
+
+  async paymentRecoveryDetails(input: { organizationId: string }): Promise<PaymentRecoveryDetails> {
+    if (!this.#paymentRecovery) {
+      return {
+        state: "none",
+        startedAt: null,
+        accessStopsAt: null,
+        invoiceNumber: null,
+        amountDue: null,
+        currency: null,
+        card: null,
+      };
+    }
+    return this.#paymentRecovery.details(input);
+  }
+
+  async paymentRecoveryPayLink(input: { organizationId: string }): Promise<PaymentRecoveryPayLink> {
+    if (!this.#paymentRecovery) {
+      return { url: `${DEFAULT_PUBLIC_BASE_URL}/settings/subscription`, isFallback: true };
+    }
+    return this.#paymentRecovery.payLink(input);
+  }
+
+  /** Every row it reads and every invoice it raises is Cloud's: an install runs nothing. */
+  async invoicePendingSeatChanges(): Promise<void> {
+    if (!this.#isSaas) return;
+    await this.#connectedBilling().seats.invoicePendingSeatChanges();
+  }
+
+  /** Every row it reads and every invoice it raises is Cloud's: an install runs nothing. */
+  async runConnectedBillingTick(): Promise<void> {
+    if (!this.#isSaas) return;
+    await this.#connectedBilling().tick.run();
+  }
+
+  /** Off Cloud nothing is invoiced; on Cloud a missing payment key is a deployment fault. */
+  #connectedBilling(): ConnectedBilling {
+    if (this.#connected) return this.#connected;
+    if (!this.#isSaas) throw new ConnectedBillingUnavailableError();
+
+    throw new Error("Connected billing needs the payment provider's secret key.");
+  }
+}

@@ -103,6 +103,14 @@ export const goErrorCodes = {
    */
   config_invalid: { service: "config" },
   /**
+   * ErrConnectCredentialPending — means the license authenticated but its
+   * managed key is still being provisioned. It is not a refusal: a retry a few
+   * seconds later succeeds, so the gateway never remembers it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_credential_pending: { service: "aigateway", httpStatus: 503 },
+  /**
    * ErrConnectInstanceRequired — means a license token arrived without the
    * X-LangWatch-Instance header. A license is bound to one install, so the
    * token alone identifies nothing.
@@ -260,6 +268,13 @@ export const goErrorCodes = {
    */
   invalid_dataset: { service: "nlpgo", httpStatus: 400 },
   /**
+   * ErrInvalidImages — signals a turn whose attached images break the limits
+   * in turnimage.go (count, media type, base64 payload, size).
+   *
+   * @source services/langyagent/domain/errors.go
+   */
+  invalid_images: { service: "langyagent", httpStatus: 422 },
+  /**
    * ErrInvalidWorkflow — signals a malformed workflow JSON (cycles, unknown
    * node ids on edges, column-length mismatches in a dataset).
    *
@@ -270,9 +285,28 @@ export const goErrorCodes = {
    * ErrJSONPathNoMatch — signals an HTTP block's output_path matched no
    * element of the upstream response.
    *
+   * Also produced as a workflow NodeError type, so this one entry is the copy
+   * for both the HTTP failure and the node error event. Its node sites are
+   * among the @source files below.
+   *
+   * @source services/nlpgo/app/engine/engine.go
    * @source services/nlpgo/domain/errors.go
    */
   jsonpath_no_match: { service: "nlpgo", httpStatus: 422 },
+  /**
+   * ErrProviderKeyRejected — marks a key the provider refused on a status
+   * other than 401 or 403.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_key_rejected: { service: "langyagent" },
+  /**
+   * ErrProviderOutOfCredit — marks a provider account with no credit or quota
+   * left.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_out_of_credit: { service: "langyagent" },
   /**
    * llmUpstreamErrorCode — marks a failed mediated LLM call whose response
    * body was NOT the gateway's typed herr envelope — a provider-native error
@@ -377,6 +411,11 @@ export const goErrorCodes = {
    * deployment map is missing, or the provider does not implement the
    * operation. Terminal, and the remediation is in the customer's model
    * provider settings rather than in the request.
+   *
+   * The answer carries a "problem" in its meta, one of the ConfigProblem*
+   * values below, naming which of those it was. The copy the customer reads is
+   * chosen from it, because "add your API key" and "add a deployment mapping"
+   * are different instructions.
    *
    * @source services/aigateway/domain/errors.go
    */
@@ -559,6 +598,15 @@ export const goErrorCodes = {
    * @source services/aigateway/domain/errors.go
    */
   virtual_key_revoked: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrVoiceBrokerUnavailable — means this gateway cannot take another
+   * brokered call right now: it is draining, or it already supervises as many
+   * calls as it is configured to hold. Nothing was booked and nothing was
+   * created.
+   *
+   * @source services/aigateway/domain/voice_broker.go
+   */
+  voice_broker_unavailable: { service: "aigateway", httpStatus: 503 },
   /**
    * ErrWorkerNotReady — signals a freshly spawned worker did not become ready
    * within LANGY_READINESS_TIMEOUT_MS.
