@@ -39,10 +39,12 @@ function serviceWith({
   runs,
   failureMode = "FAIL_CLOSED",
   mappings,
+  workflowId,
 }: {
   runs: Record<string, Run>;
   failureMode?: string;
   mappings?: EnabledGuardrailMonitor["mappings"];
+  workflowId?: string;
 }) {
   const names = Object.keys(runs);
   const signals: Record<string, AbortSignal | undefined> = {};
@@ -59,6 +61,7 @@ function serviceWith({
           checkType: name,
           parameters: {},
           ...(mappings === undefined ? {} : { mappings }),
+          ...(workflowId === undefined ? {} : { workflowId }),
         })),
     }),
     evaluations: createApiFixture<EvaluationApi>({
@@ -253,6 +256,31 @@ describe("GatewayGuardrailEvaluationService", () => {
       });
 
       expect(seen.map((input) => input.mappings)).toEqual([mappings]);
+    });
+  });
+
+  describe("when the guardrail's monitor runs a saved workflow evaluator", () => {
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("hands the monitor's workflow to the guardrail check", async () => {
+      const seen: GuardrailCheckInput[] = [];
+      const { service } = serviceWith({
+        workflowId: "workflow_1",
+        runs: {
+          workflow: async (input) => {
+            seen.push(input);
+            return passing;
+          },
+        },
+      });
+
+      await service.check({
+        projectId: PROJECT_ID,
+        guardrailIds: ["gr-workflow"],
+        direction: "request",
+        content: { messages: "hello" },
+      });
+
+      expect(seen.map((input) => input.workflowId)).toEqual(["workflow_1"]);
     });
   });
 

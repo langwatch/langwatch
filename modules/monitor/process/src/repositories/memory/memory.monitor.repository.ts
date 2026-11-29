@@ -1,3 +1,4 @@
+import type { Evaluator } from "@langwatch/evaluator-contract";
 /**
  * The monitor rows, in memory, answering exactly what the Prisma repository
  * answers: the same ordering, project scoping, and canonical mappings, and
@@ -39,13 +40,21 @@ type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
+  #evaluators: readonly Evaluator[] = [];
 
   private constructor() {}
 
-  /** `seed` holds the rows a fixture or a contract test needs to already exist. */
-  static create({ seed = [] }: { seed?: readonly StoredMonitor[] } = {}): MemoryMonitorRepository {
+  /** `seed` holds the rows that already exist; `evaluators`, the rows a write joins to. */
+  static create({
+    seed = [],
+    evaluators = [],
+  }: {
+    seed?: readonly StoredMonitor[];
+    evaluators?: readonly Evaluator[];
+  } = {}): MemoryMonitorRepository {
     const repository = new MemoryMonitorRepository();
     repository.#rows = seed.map((monitor) => structuredClone(monitor));
+    repository.#evaluators = evaluators;
     return repository;
   }
 
@@ -306,7 +315,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
 
-    this.#rows.push({ ...monitor, evaluator: null });
+    const evaluator = this.#evaluators.find((candidate) => candidate.id === monitor.evaluatorId);
+    this.#rows.push({ ...monitor, evaluator: evaluator ? structuredClone(evaluator) : null });
 
     return structuredClone(monitor);
   }

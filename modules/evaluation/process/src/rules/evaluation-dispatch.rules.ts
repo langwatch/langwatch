@@ -1,3 +1,11 @@
+import { isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
+
+/** Code, workflow and custom evaluators take the variables they declare, not built-in fields. */
+export const isPassThroughEvaluatorType = (evaluatorType: string): boolean =>
+  evaluatorType.startsWith("custom/") ||
+  evaluatorType === "workflow" ||
+  isCodeEvaluatorCheckType(evaluatorType);
+
 /**
  * Translates a legacy 2-slot pairwise payload (`candidate_a_id` /
  * `candidate_a_output` / ... `candidate_b_*`) into the N-way `candidates` shape

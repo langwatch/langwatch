@@ -195,6 +195,19 @@ Feature: Guardrails wrap every gateway dispatch
       When the gateway checks a request
       Then the guardrail check receives the monitor's mappings
 
+    @unit @integration
+    Scenario: the gateway hands a workflow evaluator's saved workflow to the guardrail check
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the guardrail check receives the evaluator's workflow
+      And a guardrail on any other evaluator receives no workflow
+
+    @unit
+    Scenario: a guardrail pinned to a label runs the workflow saved at that label
+      Given a guardrail pinned to a label of a workflow evaluator
+      When the gateway reads the project's guardrails
+      Then the guardrail carries the workflow the evaluator holds at that label
+
   Rule: Guardrail results appear in gateway logs and Observability
 
     @integration @unimplemented

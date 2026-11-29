@@ -2,10 +2,15 @@
  * @vitest-environment node
  * Spec: specs/ai-gateway/guardrails.feature (code and workflow guardrails)
  */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -27,12 +32,9 @@ function guardrailsOverTheRealRunner() {
     result: passing,
   }));
   const deps: EvaluationExecutionDeps = {
-    runs: { findTraceEvaluations: async () => [] },
-    authz: { authorizeInternal: unused("authz.authorizeInternal") },
-    traces: {
-      readTracesWithSpans: unused("traces.readTracesWithSpans"),
-      readThreadsTraces: unused("traces.readThreadsTraces"),
-    },
+    runs: MemoryEvaluationRunRepository.create(),
+    authz: createApiFixture<AuthzApi>({}),
+    traces: createApiFixture<TraceApi>({}),
     spanDigest: {
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
@@ -41,8 +43,8 @@ function guardrailsOverTheRealRunner() {
     langevalsClient: { evaluate: unused("langevalsClient.evaluate") },
     evaluators: createApiFixture<EvaluatorApi>({ executeCode }),
     workflowExecutor: { run: runWorkflow },
-    judges: { judge: unused("judges.judge") },
-    decisionModels: { resolveDecisionModel: unused("decisionModels.resolveDecisionModel") },
+    judges: createApiFixture<InstantEvalJudgeApi>({}),
+    decisionModels: createApiFixture<ModelProviderApi>({}),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),

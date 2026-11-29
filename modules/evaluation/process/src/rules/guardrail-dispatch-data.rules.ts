@@ -1,13 +1,8 @@
 import { migrateLegacyMappings } from "@langwatch/dataset-contract";
 import type { EvaluationDispatchData } from "@langwatch/evaluation-contract";
-import { isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
-/** Code, workflow and custom evaluators take the variables they declare, not built-in fields. */
-export const isPassThroughEvaluatorType = (evaluatorType: string): boolean =>
-  evaluatorType.startsWith("custom/") ||
-  evaluatorType === "workflow" ||
-  isCodeEvaluatorCheckType(evaluatorType);
+import { isPassThroughEvaluatorType } from "./evaluation-dispatch.rules.ts";
 
 const IN_FLIGHT_SOURCES = ["input", "output"] as const;
 
@@ -42,7 +37,7 @@ export function guardrailDispatchDataOf({
 /** A stored monitor mapping in its current shape; legacy `{ field: "trace.input" }` is migrated. */
 function canonicalMappingsOf(mappings: unknown): unknown {
   if (mappings === null || typeof mappings !== "object" || Array.isArray(mappings)) return null;
-  if ("mapping" in mappings) return mappings;
+  if (isPlainRecord((mappings as { mapping?: unknown }).mapping)) return mappings;
 
   return migrateLegacyMappings(
     Object.fromEntries(
@@ -51,4 +46,8 @@ function canonicalMappingsOf(mappings: unknown): unknown {
       ),
     ),
   );
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

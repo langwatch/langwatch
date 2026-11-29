@@ -70,11 +70,19 @@ export class FakeMonitorEvaluators {
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
+  /** The workflow each evaluator holds at a deploy label, as `labelledWorkflows[id][label]`. */
+  readonly labelledWorkflows: Record<string, Record<string, string>> = {};
+
   async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
     const config = this.labelled[input.evaluator.id]?.[input.label];
-    return config === undefined
-      ? input.evaluator
-      : evaluatorSchema.parse({ ...input.evaluator, config });
+    const workflowId = this.labelledWorkflows[input.evaluator.id]?.[input.label];
+    if (config === undefined && workflowId === undefined) return input.evaluator;
+
+    return evaluatorSchema.parse({
+      ...input.evaluator,
+      ...(config === undefined ? {} : { config }),
+      ...(workflowId === undefined ? {} : { type: "workflow", workflowId }),
+    });
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
