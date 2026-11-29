@@ -1,11 +1,11 @@
 import type { TriggerMatchRecordedEventData } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { isTraceOlderThanMaxAge } from "@langwatch/trace-contract";
 
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import {
-  isStaleEvaluatedTrace,
   isStaleEvaluationEvent,
   isTerminalEvaluationStatus,
 } from "../rules/evaluation-match-dedup.rules.ts";
@@ -70,7 +70,7 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
-  if (isStaleEvaluatedTrace({ trace: traceSummary, now })) return;
+  if (isTraceOlderThanMaxAge({ trace: traceSummary, now })) return;
   let recorded = 0;
   for (const trigger of triggers) {
     // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
