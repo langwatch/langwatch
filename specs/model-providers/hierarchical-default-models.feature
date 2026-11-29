@@ -92,3 +92,9 @@ Feature: Hierarchical default models across organization, team, and project
     Given a provider or default whose scopes name teams in two different organizations
     When it is saved
     Then the save is refused as an invalid model provider
+
+  @unit
+  Scenario: A refused default-models save says why
+    Given a default-models save that the server refuses as invalid
+    When the refusal is explained to the user
+    Then the message shows the reason the server gave

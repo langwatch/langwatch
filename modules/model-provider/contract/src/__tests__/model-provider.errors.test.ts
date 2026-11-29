@@ -217,6 +217,7 @@ describe("model provider handled errors", () => {
     }).not.toThrow();
   });
 
+  /** @scenario "A refused default-models save says why" */
   it("shows the reason a default-models save was refused, not the generic validation copy", () => {
     const reason = "Pick at least one model.";
     const { title, description } = explainSerializedError(
