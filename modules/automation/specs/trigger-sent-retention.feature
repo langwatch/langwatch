@@ -13,6 +13,8 @@ Feature: Trigger-sent retention
   incident goes once both its fire and its resolution are past retention, except
   the latest row of its trigger and graph: the next incident's fire digest
   chains from it, so pruning it would repeat an earlier digest and its claims.
+  Only a newer resolved row counts: an open claim may still be dropped, and the
+  digest would then fall back to the row the prune removed.
 
   @unit
   Scenario: The trigger-sent prune wakes once a day and asks for one prune
@@ -26,7 +28,7 @@ Feature: Trigger-sent retention
     Given more expired fire rows than one run may delete
     When the prune intent runs
     Then each delete asks for at most five thousand rows
-    And the run stops once it reaches its cap
+    And the run stops once it reaches its cap of two hundred thousand rows
     And it prunes its own delivered outbox rows older than a week
 
   @unit
@@ -73,6 +75,19 @@ Feature: Trigger-sent retention
     Given a graph alert whose three incidents were all opened and resolved over ninety days ago
     When the prune runs
     Then the two older incidents are gone and the latest one remains
+
+  @integration
+  Scenario: A resolved incident stays while the only newer row is an open claim
+    Given a graph alert incident resolved over ninety days ago
+    And a newer incident of the same alert still holding its open claim
+    When the prune runs
+    Then both rows remain
+
+  @unit
+  Scenario: The memory twin keeps a resolved incident while only an open claim is newer
+    Given a memory store whose old resolved incident is followed only by an open one
+    When the prune intent runs
+    Then both incidents and their fire rows remain
 
   @unit
   Scenario: The memory twin keeps a trigger's latest graph-alert row however old

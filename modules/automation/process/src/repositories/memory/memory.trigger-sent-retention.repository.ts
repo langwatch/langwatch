@@ -26,6 +26,7 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
             (other) =>
               other.triggerId === fire.triggerId &&
               other.customGraphId === fire.customGraphId &&
+              other.resolvedAt !== null &&
               (other.createdAt.getTime() > fire.createdAt.getTime() ||
                 (other.createdAt.getTime() === fire.createdAt.getTime() && other.id > fire.id)),
           ),
@@ -53,7 +54,8 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
               (other) =>
                 other.triggerId === incident.triggerId &&
                 other.customGraphId === incident.customGraphId &&
-                other.projectId === incident.projectId,
+                other.projectId === incident.projectId &&
+                other.resolvedAt !== null,
             ),
           cutoff,
         }),
@@ -64,8 +66,8 @@ export class MemoryTriggerSentRetentionRepository extends TriggerSentRetentionRe
 
 /**
  * The Prisma delete's rule: a row with no custom graph (trace or report fire) by its fire time; a
- * graph incident once resolved before it, and only while a newer row of its trigger and graph
- * exists, which the next fire digest chains from.
+ * graph incident once resolved before it, and only while a newer resolved row of its trigger and
+ * graph exists, which the next fire digest chains from; an open claim may still be dropped.
  */
 function expired(row: {
   createdAt: number;

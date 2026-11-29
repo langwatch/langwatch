@@ -10,10 +10,13 @@ import { describe, expect, it } from "vitest";
 import { automationProcessDefinition } from "../../__tests__/fixtures/pipeline-test-harness.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerSentRetentionRepository } from "../../repositories/memory/memory.trigger-sent-retention.repository.ts";
+import { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-retention.repository.ts";
 import { pruneTriggerSent } from "../trigger-sent-retention.intent.ts";
 import {
+  TRIGGER_SENT_PRUNE_BATCH_SIZE,
   TRIGGER_SENT_PRUNE_INTENT,
   TRIGGER_SENT_PRUNE_INTERVAL_MS,
+  TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN,
   TRIGGER_SENT_RETENTION_PROCESS_NAME,
 } from "../trigger-sent-retention.process.ts";
 
@@ -108,16 +111,28 @@ async function dispatchedPruneRow(store: InMemoryProcessStore, dispatchedAt: num
 }
 
 /** Wakes the registered process manager and runs the intent it emits, as the outbox would. */
+/** A table with more expired rows than any run reaches: every batch comes back full. */
+class EndlessExpiredRows extends TriggerSentRetentionRepository {
+  readonly limits: number[] = [];
+
+  async deleteExpiredBatch({ limit }: { limit: number }): Promise<number> {
+    this.limits.push(limit);
+    return limit;
+  }
+}
+
 async function wakeAndRun({
   memory,
   processStore,
+  triggerSentRetention = MemoryTriggerSentRetentionRepository.create(memory),
 }: {
   memory: MemoryAutomationStore;
   processStore: InMemoryProcessStore;
+  triggerSentRetention?: TriggerSentRetentionRepository;
 }) {
   const definition = automationProcessDefinition({
     name: TRIGGER_SENT_RETENTION_PROCESS_NAME,
-    triggerSentRetention: MemoryTriggerSentRetentionRepository.create(memory),
+    triggerSentRetention,
     retention: processStore,
   });
   const wake = definition.config.onWake!(
@@ -216,7 +231,64 @@ describe("the TriggerSent retention process manager", () => {
     });
   });
 
+  describe("given a table with more expired rows than the registered cap", () => {
+    /** @scenario "The trigger-sent prune deletes in bounded batches up to a cap per run" */
+    it("asks five thousand rows a statement and two hundred thousand in all", async () => {
+      const table = new EndlessExpiredRows();
+
+      await wakeAndRun({
+        memory: MemoryAutomationStore.create(),
+        processStore: InMemoryProcessStore.createForTesting(),
+        triggerSentRetention: table,
+      });
+
+      expect(TRIGGER_SENT_PRUNE_BATCH_SIZE).toBe(5_000);
+      expect(TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN).toBe(200_000);
+      expect(table.limits[0]).toBe(5_000);
+      expect(Math.max(...table.limits)).toBe(5_000);
+      expect(table.limits.reduce((sum, limit) => sum + limit, 0)).toBe(200_000);
+    });
+  });
+
   describe("given rows of every age and state, fewer than one batch", () => {
+    /** @scenario "The memory twin keeps a resolved incident while only an open claim is newer" */
+    it("keeps the resolved incident when the only newer row is an open claim", async () => {
+      const memory = MemoryAutomationStore.create();
+      const rows = [
+        { id: "claimed-resolved", created: 120, resolved: 110 as number | null },
+        { id: "claimed-open", created: 5, resolved: null },
+      ];
+      for (const row of rows) {
+        memory.graphTriggerSent.push({
+          id: row.id,
+          triggerId: "trigger-claimed",
+          projectId: "project-1",
+          customGraphId: "graph-1",
+          source: undefined,
+          createdAt: daysAgo(row.created),
+          resolvedAt: row.resolved === null ? null : daysAgo(row.resolved),
+        });
+        memory.fires.push({
+          id: `fire-${row.id}`,
+          triggerId: "trigger-claimed",
+          projectId: "project-1",
+          customGraphId: "graph-1",
+          createdAt: new Date(daysAgo(row.created).epochMilliseconds),
+          resolvedAt:
+            row.resolved === null ? null : new Date(daysAgo(row.resolved).epochMilliseconds),
+        });
+      }
+
+      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+
+      expect(remaining(memory)).toEqual([
+        "claimed-open",
+        "claimed-resolved",
+        "fire-claimed-open",
+        "fire-claimed-resolved",
+      ]);
+    });
+
     /** @scenario "The memory twin keeps a trigger's latest graph-alert row however old" */
     it("keeps the latest incident of a trigger whose incidents all resolved long ago", async () => {
       const memory = MemoryAutomationStore.create();

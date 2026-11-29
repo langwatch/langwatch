@@ -140,6 +140,39 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       },
       select: { id: true },
     });
+    await database().customGraph.create({
+      data: { id: rowId("claimed-graph"), projectId, name: namespace, graph: {}, filters: {} },
+      select: { id: true },
+    });
+    await database().trigger.create({
+      data: {
+        id: rowId("claimed-trigger"),
+        projectId,
+        name: `${namespace}-claimed`,
+        action: "SEND_EMAIL",
+        actionParams: {},
+        filters: {},
+        lastRunAt: 0,
+        customGraphId: rowId("claimed-graph"),
+      },
+      select: { id: true },
+    });
+    await seed("claimed-resolved", {
+      traceId: null,
+      createdAt: daysAgo(120),
+      resolvedAt: daysAgo(110),
+      openIncidentKey: null,
+      trigger: rowId("claimed-trigger"),
+      graph: rowId("claimed-graph"),
+    });
+    await seed("claimed-open", {
+      traceId: null,
+      createdAt: daysAgo(5),
+      resolvedAt: null,
+      openIncidentKey: `graph-alert:${rowId("claimed-trigger")}`,
+      trigger: rowId("claimed-trigger"),
+      graph: rowId("claimed-graph"),
+    });
     for (const [name, created, resolved] of [
       ["quiet-oldest", 150, 140],
       ["quiet-older", 130, 125],
@@ -262,6 +295,14 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
 
     expect(left).not.toContain("graph-resolved-old");
     expect(left).toContain("graph-resolved-recently");
+  });
+
+  /** @scenario "A resolved incident stays while the only newer row is an open claim" */
+  it("keeps the old resolved incident when the only newer row is an open claim", async () => {
+    const left = await remaining();
+
+    expect(left).toContain("claimed-resolved");
+    expect(left).toContain("claimed-open");
   });
 
   /** @scenario "A trigger whose incidents are all past retention keeps its latest one" */
