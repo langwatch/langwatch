@@ -8,10 +8,12 @@ Feature: The required review check reflects a real review
   # other check on its head passed and posts APPROVE or REQUEST_CHANGES.
   #
   # Two workflows turn that verdict into the check:
-  # - review-gate.yml ("review event") starts on each submitted review and only
+  # - review-gate.yml ("review gate") starts on each submitted review and only
   #   succeeds. Its job is not named "review", so a comment review from CodeRabbit
   #   or a person never turns the required check red, and it holds no token.
-  # - review-check.yml starts on workflow_run when "review event" completes.
+  #   Its name stays "review gate", the name GitHub registered the file under,
+  #   so review-check.yml's workflow_run filter matches it.
+  # - review-check.yml starts on workflow_run when "review gate" completes.
   #   workflow_run always runs the file from main, so a pull request cannot change
   #   the verdict by editing it. It posts the "review" check run on the head itself
   #   with GITHUB_TOKEN, which makes it a GitHub Actions check.
@@ -44,7 +46,7 @@ Feature: The required review check reflects a real review
 
   @unit
   Scenario: A missing or unchained review workflow is reported
-    When review-gate.yml or review-check.yml is missing, review-check.yml does not chain on "review event"
+    When review-gate.yml or review-check.yml is missing, review-check.yml does not chain on "review gate"
     And review-check.yml's script does not read the run's head commit and the Laze bot
     Then the review-gate guard fails, because nothing would post the required check from a real review
 

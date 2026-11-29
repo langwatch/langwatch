@@ -15,7 +15,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/ciscan"
 )
 
-const goodReviewEvent = `name: review event
+const goodReviewEvent = `name: review gate
 on:
   pull_request_review:
     types: [submitted]
@@ -30,7 +30,7 @@ jobs:
 const goodReviewCheck = `name: review check
 on:
   workflow_run:
-    workflows: [review event]
+    workflows: [review gate]
     types: [completed]
 permissions: {}
 jobs:
@@ -138,11 +138,11 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 			reviewGateProblems(t, reviewFiles(map[string]string{rel: ""})))
 	}
 
-	renamed := replaced(t, goodReviewEvent, "name: review event", "name: reviews")
-	onlyProblem(t, map[string]string{ReviewEventFile: renamed}, `must be named "review event"`)
+	renamed := replaced(t, goodReviewEvent, "name: review gate", "name: reviews")
+	onlyProblem(t, map[string]string{ReviewEventFile: renamed}, `must be named "review gate"`)
 
-	unchained := replaced(t, goodReviewCheck, "[review event]", "[ci]")
-	onlyProblem(t, map[string]string{ReviewCheckFile: unchained}, "must list workflows [review event] and types [completed]")
+	unchained := replaced(t, goodReviewCheck, "[review gate]", "[ci]")
+	onlyProblem(t, map[string]string{ReviewCheckFile: unchained}, "must list workflows [review gate] and types [completed]")
 
 	unpinned := replaced(t, goodReviewCheck, "github.event.workflow_run.head_sha", "github.sha")
 	onlyProblem(t, map[string]string{ReviewCheckFile: unpinned}, "HEAD_SHA to ${{ github.event.workflow_run.head_sha }}")

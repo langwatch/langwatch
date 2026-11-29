@@ -1,6 +1,6 @@
 # Starts review-check.yml on each submitted review. It does nothing itself,
 # so a comment review never turns a check red. Spec: specs/ci/review-gate.feature
-name: review event
+name: review gate
 
 on:
   pull_request_review:

@@ -27,7 +27,7 @@ const (
 	ReviewCheck = "review"
 	// ReviewBot is the Laze review bot whose approval of the head passes it.
 	ReviewBot         = "laze-agents[bot]"
-	reviewEventName   = "review event"
+	reviewEventName   = "review gate"
 	reviewHeadSHA     = "${{ github.event.workflow_run.head_sha }}"
 	reviewEventOnly   = "pull_request_review"
 	reviewVerdictOnly = "workflow_run"
