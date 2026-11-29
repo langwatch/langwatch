@@ -209,6 +209,7 @@ describe("EvaluatorService", () => {
       name: "Exact",
       checkType: "langevals/exact_match",
       settings: { case_sensitive: true },
+      version: null,
     });
   });
 

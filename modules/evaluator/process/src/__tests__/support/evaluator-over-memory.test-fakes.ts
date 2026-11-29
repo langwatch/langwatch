@@ -24,8 +24,10 @@ function unreachable(what: string): () => never {
   };
 }
 
-/** `EvaluatorApi` as the evaluator module answers it, with versions and labels in memory. */
-export function evaluatorOverMemory(): EvaluatorApi {
+/** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
+export function evaluatorOverMemory({
+  workflows = {},
+}: { workflows?: Partial<WorkflowApi> } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
     archiveLinkedWorkflow: unreachable("a linked workflow"),
@@ -46,6 +48,7 @@ export function evaluatorOverMemory(): EvaluatorApi {
         workflows: createApiFixture<WorkflowApi>({
           assertInProject: async () => void 0,
           setWorkflowFlags: async () => void 0,
+          ...workflows,
         }),
         modelProviders: createApiFixture<ModelProviderApi>(),
         projects: createApiFixture<ProjectApi>({

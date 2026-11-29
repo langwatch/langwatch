@@ -255,6 +255,7 @@ describe("given an evaluate call names a saved evaluator", () => {
         name: "My judge",
         checkType: "custom/workflow-1",
         requiredFields: ["input"],
+        version: 3,
       };
     },
   });
@@ -272,6 +273,7 @@ describe("given an evaluate call names a saved evaluator", () => {
           settings: {},
           name: "My judge",
           evaluatorId: "evaluator-1",
+          evaluatorVersion: 3,
           requiredFields: ["input"],
         });
       } finally {

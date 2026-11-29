@@ -206,6 +206,24 @@ describe("evaluator deploy labels", () => {
     const latestByLabel = await app.getById({ id: "evaluator_1", projectId, label: "latest" });
     expect(latestByLabel.version).toBe(3);
   });
+
+  /** @scenario A saved code evaluator called at a label runs the code of that version */
+  it("names the version that runs: the pinned one, else the latest", async () => {
+    const { app } = setup({ canDeploy: true });
+    await evaluatorWithVersions(app, 3);
+    await app.assignLabel({
+      projectId,
+      evaluatorId: "evaluator_1",
+      label: "production",
+      version: 2,
+    });
+
+    const versionAt = async (idOrSlug: string) =>
+      (await app.resolveForExecution({ projectId, idOrSlug })).version;
+    expect(await versionAt("toxicity:production")).toBe(2);
+    expect(await versionAt("toxicity:1")).toBe(1);
+    expect(await versionAt("toxicity")).toBe(3);
+  });
 });
 
 describe("the evaluator a monitor runs", () => {

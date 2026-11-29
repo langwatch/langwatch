@@ -77,6 +77,19 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     Then the reported result records evaluator version 4
 
   @integration
+  Scenario: A saved code evaluator called at a label runs the code of that version
+    Given a code evaluator with two versions of its code, its "production" label on version 1
+    When the evaluate door names it as "evaluators/<slug>:production", as an evaluation or a guardrail
+    Then the code of version 1 runs, not the latest
+    And named with no label or version, the latest code runs
+
+  @integration
+  Scenario: A saved evaluator called through the evaluate door records the version it ran
+    Given a saved evaluator whose address resolves to version 2
+    When the evaluate door runs it
+    Then the reported result records evaluator version 2
+
+  @integration
   Scenario: The monitor and evaluator modules together run and record the labelled version
     Given an evaluator with version 1 on "langevals/exact_match" and version 2 on "langevals/toxicity"
     And a monitor on it, pinned to a label on version 1 or following the latest

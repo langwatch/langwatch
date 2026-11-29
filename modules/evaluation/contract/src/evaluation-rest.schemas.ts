@@ -31,6 +31,8 @@ export type SavedEvaluatorResolution = Readonly<{
   name: string;
   evaluatorId: string;
   requiredFields?: string[] | undefined;
+  /** The version that runs: the pinned one, else the latest; null when it has none. */
+  evaluatorVersion: number | null;
 }>;
 
 /** One row addressed by the slug it carries inside a project. */
@@ -47,6 +49,8 @@ export type RunEvaluatorInput = Readonly<{
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
   workflowId?: string | null;
+  /** The version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
