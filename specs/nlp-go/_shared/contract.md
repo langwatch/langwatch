@@ -27,13 +27,13 @@
 
 ## 2. Service layout
 
-| Component                    | Repo             | Path                                                                        |
-| ---------------------------- | ---------------- | --------------------------------------------------------------------------- |
-| Go NLP service (sole engine) | `langwatch`      | `services/nlpgo/` (a subcommand of `cmd/service/main.go`)                   |
-| Self-hosted NLP image        | `langwatch`      | `infra/docker/Dockerfile.langwatch_nlp` (Go binary + slim stdlib `python3`) |
-| Helm                         | `langwatch`      | `charts/langwatch/templates/langwatch_nlp/` (single Go container)           |
-| BDD specs                    | `langwatch`      | `specs/nlp-go/`                                                             |
-| Production Lambda artifact   | `langwatch-saas` | `infrastructure/langwatch_nlp_lambda.tf` + saas runtime packaging           |
+| Component                    | Repo             | Path                                                                                    |
+| ---------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| Go NLP service (sole engine) | `langwatch`      | `services/nlpgo/` (a subcommand of `cmd/service/main.go`)                               |
+| Self-hosted NLP image        | `langwatch`      | `infra/docker/Dockerfile.go-services`, target `nlp` (Go binary + slim stdlib `python3`) |
+| Helm                         | `langwatch`      | `charts/langwatch/templates/langwatch_nlp/` (single Go container)                       |
+| BDD specs                    | `langwatch`      | `specs/nlp-go/`                                                                         |
+| Production Lambda artifact   | `langwatch-saas` | `infrastructure/langwatch_nlp_lambda.tf` + saas runtime packaging                       |
 
 The Python `langwatch_nlp/` directory has been **deleted**. The Go service mirrors `services/aigateway/` patterns: chi/v5 router, structured logging, env hydration, `pkg/lifecycle` graceful shutdown, OTel via the shared provider, panic recovery middleware.
 
@@ -54,15 +54,15 @@ In both **Lambda** (production) and **pod** (k8s/self-hosted) we run **one Go pr
                                  |  per code-block node, transient:
                                  v
                  +------------------------------------+
-                 | python3 runner.py  (stdlib only)    |
-                 |  embedded in the binary, exits      |
-                 |  when the node completes            |
+                 | python3 -c <runner>  (stdlib only)  |
+                 |  source from the binary, never on   |
+                 |  disk; exits with the node          |
                  +------------------------------------+
 ```
 
 - **Port assignments (local & in-pod):** app=5560, **nlpgo=5561** (it inherits the port the Python service used so callers and `LANGWATCH_NLP_SERVICE` are unchanged), aigateway=5563. On Lambda nlpgo binds `$PORT` (8080).
 - **No `NLPGO_BYPASS`.** There is no Python service to fall back to. The lever and the dual-process entry script are removed.
-- nlpgo no longer manages any child lifecycle. The code-block `python3` subprocess is owned per-invocation by the code-block executor (timeout + process-group kill), not by the service lifecycle.
+- nlpgo no longer manages any long-lived child. The code-block `python3` subprocess is owned per-invocation by the code-block executor (timeout, process-group kill and a sweep for processes that detached from it), not by the service lifecycle. The process does mark itself `PR_SET_CHILD_SUBREAPER` so those detached processes reparent to it and can be killed — see §7.
 
 **Path prefix:** `/go/*` (e.g. `/go/studio/execute_sync`, `/go/studio/execute`, `/go/proxy/v1/...`). The TS app always routes to `/go/*`; there is no legacy non-prefixed path. The prefix is retained as a stable routing key (kept to avoid a needless churn of the `LANGWATCH_NLP_SERVICE` contract and saas wiring). Any non-`/go/` request to nlpgo returns a typed 502 "go-only mode" so a misrouted caller fails loudly.
 
@@ -124,9 +124,12 @@ Server-Sent Events. Event shapes match `langwatch_nlp.studio.types.events.Studio
 
 The code block runs **arbitrary user Python**. This is the single reason the artifact ships a `python3` interpreter, and it is the only Python dependency left after `langwatch_nlp` was deleted.
 
-- The runner + a `dspy` stub are **embedded in the Go binary** via `//go:embed` at `services/nlpgo/app/engine/blocks/codeblock/{runner.py,fake_dspy.py}`. The executor materializes them to a temp dir on first use. Nothing extra is copied into the image.
-- For each code-block invocation, the executor spawns `python3 runner.py <result_path>` as a transient subprocess (default interpreter `python3` from PATH, override `NLPGO_ENGINE_SANDBOX_PYTHON`; the unprefixed `SANDBOX_PYTHON` both runtime images set is honored as a deployed alias — see §15), feeds the user code + JSON inputs over stdin, and reads a JSON result file.
-- Hard wall-clock timeout enforced from Go via `context.WithTimeout` + process-group SIGKILL (`NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS`, default 600). The `NLPGO_ENGINE_` prefix is not optional: `EngineConfig` is mounted on the root config with `env:"NLPGO_ENGINE"` and `pkg/config.Hydrate` chains nested `env` tags with `_`, so the bare leaf name is read by nothing.
+- The runner + a `dspy` stub are **embedded in the Go binary** via `//go:embed` at `services/nlpgo/app/engine/blocks/codeblock/{runner.py,fake_dspy.py}`. Neither is ever written to the filesystem: the runner goes to the interpreter as `python3 -s -c <source>` and the stub rides in the payload, so no execution loads code from a path user code can write. Nothing extra is copied into the image.
+- For each code-block invocation, the executor spawns that transient subprocess (default interpreter `python3` from PATH, override `NLPGO_ENGINE_SANDBOX_PYTHON`; the unprefixed `SANDBOX_PYTHON` both runtime images set is honored as a deployed alias — see §15), answers the interpreter's request for the user code + JSON inputs over the payload channel, and reads a JSON result file.
+- Each invocation works in a directory of its own, with a random name inside a per-process root under `TMPDIR` that carries no read permission, so one execution cannot list the root to find another's. The directory is removed when the invocation ends.
+- **One invocation cannot read another's process.** The interpreter is handed nothing of the run at `exec`: no payload on a descriptor, no credential or directory in its variables, no path on its command line. Each of those is readable from `/proc` by a process running as the same user, and a descriptor can be cloned there in the moment before the runner makes itself non-dumpable (`PR_SET_DUMPABLE 0`), which a handshake cannot undo. Once hidden, the runner asks for its payload over an abstract unix socket and the engine answers by the pid `SO_PEERCRED` reports for the connecting process: one payload, to that interpreter, once, and an ask from any other process is answered with nothing. A platform with no such socket (a developer's macOS checkout) reads the payload from stdin instead; where the socket exists and cannot be bound, the executor refuses to be built rather than serving over stdin. Its own stderr file is unlinked and lives in the scratch root, so a cloned descriptor carries neither a name nor the run's directory. The engine sets the same flag on itself. AWS Lambda's seccomp refuses that prctl (EPERM), so the image also ships the engine, the Lambda Web Adapter and the interpreter **execute-only** (mode 0711): a process that execs a file its user cannot read is made non-dumpable by the kernel itself, with no syscall to refuse. Lambda must read an extension to start it, so `/opt/extensions/lambda-adapter` is a small readable launcher (`cmd/lambdaextension`): it drops `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` from its environment, which the adapter never needs, and execs the real adapter, kept execute-only at `/opt/lwa/lambda-adapter` under the same file name it registers as. The engine then checks the outcome once at start-up, in one of two modes: **strict** when nothing a code block could read holds what it must not, or **disabled** otherwise; no setting runs code blocks without it. Disabled means one of: the engine's own `/proc` files are readable (the prctl was refused and its binary is readable); the prctl was refused and the interpreter is readable, so the runner cannot hide a run; or another process this user can read carries an ambient cloud credential (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AZURE_CLIENT_SECRET`), which on Lambda is the adapter. Every code block then returns an error naming the exposure, the start-up record `nlpgo_code_block_hide_mode` names it at warn, and other blocks keep working. The runner checks its own outcome too: after the prctl, a runner that is still readable fails the run. Where the platform also refuses `PR_SET_CHILD_SUBREAPER` (Lambda does), orphans cannot be adopted and swept, so the engine asks the runner to keep the run in its process group: before any user code the runner installs a seccomp filter that refuses `setsid` and `setpgid` (and every non-native syscall ABI), and killing the group at the end of the run then kills everything the run started. The engine probes once at start-up whether the platform lets it install that filter. AWS Lambda refuses `PR_SET_NO_NEW_PRIVS`, so there the run is not confined and teardown sweeps instead: besides the group, it kills every orphan that init (or the engine's parent) adopted after the engine started and that no running execution can account for, so a process in a session of its own is gone once the run returns or times out. The platform's own processes, the web adapter among them, predate the engine and are never claimed. The start-up record names the choice (`teardown`: `group`, `confined` or `strays`). Where it holds, this keeps the pod values the allowlist withholds (database, ClickHouse and instance credentials) out of reach of a code block that goes looking. The limit: a process user code starts is a fresh `exec` and dumpable again, and it inherits the run's credential and directory, so a concurrent invocation can read those from such a child while it runs. Only a uid per invocation closes that.
+- Hard wall-clock timeout enforced from Go via `context.WithTimeout` + process-group SIGKILL (`NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS`, default 600).
+- **Nothing an invocation starts outlives it.** Every exit path — output, user-code error, timeout — kills the interpreter's process group, and a process that detached from it with `setsid` is found as a child of the engine, which marks itself `PR_SET_CHILD_SUBREAPER` so orphans reparent there instead of to PID 1. Teardown kills and reaps those too. Adoption says an execution started a process, not which one, so a process that also erased the run's token and working directory is only swept once it is older than every execution still running: sweeping one late beats killing another tenant's live helper. No capability, cgroup write, PID namespace or second UID is required, which is what keeps it working in the shipped container (non-root, all capabilities dropped, read-only root filesystem). The `NLPGO_ENGINE_` prefix is not optional: `EngineConfig` is mounted on the root config with `env:"NLPGO_ENGINE"` and `pkg/config.Hydrate` chains nested `env` tags with `_`, so the bare leaf name is read by nothing.
 - That timeout is a **ceiling**, not only a default. A code node may carry a `timeout_ms` parameter, but it can only ask for a SHORTER budget; a larger number does not win. Same rule for the three sibling blocks that call out of the process — see §15 and `specs/nlp-go/block-timeouts.feature`.
 - stdout/stderr captured and surfaced in `execution_state_change` for the node.
 - **Runner is stdlib.** `runner.py` + `fake_dspy.py` import only the Python standard library. User `import dspy` resolves to the bundled stub (Module/Prediction/Signature/InputField/OutputField/Predict); the real dspy/litellm are not present.
@@ -351,7 +354,7 @@ Two engine knobs additionally accept a bare **deployed alias**, resolved in `ser
 | Prefixed knob                     | Deployed alias       | Who sets the alias                                                        | Precedence                                         |
 | --------------------------------- | -------------------- | ------------------------------------------------------------------------- | -------------------------------------------------- |
 | `NLPGO_ENGINE_LANGWATCH_BASE_URL` | `LANGWATCH_ENDPOINT` | `charts/.../langwatch_nlp/deployment.yaml`, and terraform on every Lambda | prefixed wins; alias is trailing-slash-trimmed     |
-| `NLPGO_ENGINE_SANDBOX_PYTHON`     | `SANDBOX_PYTHON`     | `infra/docker/Dockerfile.langwatch_nlp`                                   | prefixed wins; a blank alias is not an interpreter |
+| `NLPGO_ENGINE_SANDBOX_PYTHON`     | `SANDBOX_PYTHON`     | `infra/docker/Dockerfile.go-services`                                     | prefixed wins; a blank alias is not an interpreter |
 
 ### Root knobs (bare names)
 
@@ -369,7 +372,7 @@ Two engine knobs additionally accept a bare **deployed alias**, resolved in `ser
 
 `SERVER_DRAIN_DELAY_SECONDS` exists on the shared `pkg/config.Server` struct but nlpgo never calls `lifecycle.WithDrainDelay`, so setting it here does nothing. It is left in place because the field is shared, not nlpgo's to remove.
 
-Two further variables are read straight from the process environment rather than through `Config`, and are documented here so the list is complete: `LANGWATCH_ENDPOINT` (also the customer-trace export destination — see §12) and `NLPGO_SPAN_SYNC=1` (test-only; swaps the batch span processor for a synchronous one).
+Four further variables are read straight from the process environment rather than through `Config`, and are documented here so the list is complete: `LANGWATCH_ENDPOINT` (also the customer-trace export destination — see §12), `AWS_LAMBDA_FUNCTION_NAME` and `AWS_LAMBDA_RUNTIME_API` (both set means the engine is on AWS Lambda; `cmd/root.go` `allowVisibleProcess`), and `NLPGO_SPAN_SYNC=1` (test-only; swaps the batch span processor for a synchronous one).
 
 ### Engine knobs (`NLPGO_ENGINE_` prefix)
 

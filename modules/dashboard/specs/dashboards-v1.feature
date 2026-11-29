@@ -28,8 +28,9 @@ Feature: Dashboards v1
   @integration
   Scenario: AC3 Sidebar matches the reference
     Given the release_dashboards flag is on for the project
-    When the member looks at the Dashboards product sidebar
-    Then they see "Your dashboards" with My dashboard first, then Starred when they have stars,
+    And Dashboards in every product is off
+    When the member looks at the Dashboards product sidebar at /[project]/dashboards
+    Then they see "Your dashboards" with My dashboard first, then Pinned when they have pins,
       then From LangWatch, each board with a menu
     And the sidebar shows nothing else besides Quick Search
 
@@ -50,13 +51,22 @@ Feature: Dashboards v1
     Then the Analytics entry opens /[project]/analytics
     And it carries no Legacy pill
 
+  # Product owner, 2026-11-24: the banner belongs to the page the Analytics entry lands on,
+  # which is the member's My dashboard (AC160), never to a dashboard someone named.
   @integration
-  Scenario: AC3i The Dashboards pages point back to the old Analytics
+  Scenario: AC3i The page the Analytics entry lands on points back to the old Analytics
     Given the release_dashboards flag is on for the project
     And the member holds analytics:view
-    When the member opens a Dashboards page
+    When the member opens /[project]/dashboards and lands on their My dashboard
     Then an info banner asks "Looking for the old Analytics? It is still here."
     And the banner links to /[project]/analytics
+
+  @integration
+  Scenario: AC3t No other Dashboards page shows the old-Analytics banner
+    Given the release_dashboards flag is on for the project
+    And the member holds analytics:view
+    When the member opens a named board, someone else's My dashboard, a From LangWatch board or the templates finder
+    Then no old-Analytics banner shows
 
   @integration
   Scenario: AC3j The Dashboards pages show no old-Analytics banner when they do not open
@@ -162,8 +172,8 @@ Feature: Dashboards v1
 
   @unit @unimplemented
   Scenario: AC5 Status tiles compare with the previous period
-    Given a request volume, success rate, p95 latency and total cost value for the selected period
-    And a request volume, success rate, p95 latency and total cost value for the period immediately before it
+    Given a request volume, share without an error, p95 latency and total cost value for the selected period
+    And a request volume, share without an error, p95 latency and total cost value for the period immediately before it
     When the Status widget's tile values are computed
     Then each tile carries its current value and its change versus the previous period
 
@@ -210,7 +220,7 @@ Feature: Dashboards v1
   @e2e
   Scenario: AC10 Blank board matches the reference
     Given a member creates a new dashboard
-    Then every member of the project sees it, and it is starred by nobody
+    Then every member of the project sees it, and it is pinned by nobody
     When it opens
     Then they see "Add a description"
     And they see the one empty board view: the ask bar, suggested questions and the templates
@@ -412,15 +422,15 @@ Feature: Dashboards v1
     Then the server accepts each write
 
   @unit
-  Scenario: AC26 Deleting a board removes it from every member's stars
-    Given a board starred by several members
+  Scenario: AC26 Deleting a board removes it from every member's pins
+    Given a board pinned by several members
     When a member with analytics:delete deletes it
-    Then the board is gone from every member's starred list
+    Then the board is gone from every member's pinned list
 
   # --- AC Coverage Map ---
   # AC 1: "Flag off hides the area" → Scenario: AC1 Flag off hides the area
   # AC 2: "Landing" (changed again by langwatch/tasks#911: /dashboards lands on My dashboard) -> dashboards-v2.feature Scenario: AC160 The dashboards area lands on My dashboard
-  # AC 3: "Sidebar matches the reference" (changed by langwatch/tasks#911: Your dashboards, Starred, From LangWatch; no Browse templates item) -> Scenario: AC3 Sidebar matches the reference
+  # AC 3: "Sidebar matches the reference" (changed by langwatch/tasks#911: Your dashboards, Pinned, From LangWatch; no Browse templates item) -> Scenario: AC3 Sidebar matches the reference
   # AC 3b: "The Analytics entry leads to Dashboards" -> Scenario: AC3b The Analytics entry opens Dashboards when the project can reach them
   # AC 3c: "Legacy analytics offers Dashboards" -> Scenario: AC3c The legacy Analytics page offers Dashboards when the flag is on
   # AC 3d: "Flag off shows no banner" -> Scenario: AC3d The legacy Analytics page shows no banner when the flag is off
@@ -445,4 +455,4 @@ Feature: Dashboards v1
   # AC 23: "A failing query does not take the board down" → Scenario: AC23 A failing query does not take the board down
   # AC 24: "Boards created before this change keep working" (sharpened) → Scenario: AC24 Boards created before this change keep working
   # AC 25: "Every optional source has its own call to action" → Scenario: AC25 Scenario results shows its own call to action before any row exists; Scenario: AC25 Quality signal shows its own call to action before any row exists; Scenario: AC25 User feedback shows its own call to action before any row exists; Scenario: AC25 Gateway routing shows its own call to action before any row exists; Scenario: AC25 Your coding agents shows its own call to action before any row exists
-  # AC 26: "Any member may edit any board they can see, subject to the analytics permissions" (changed by langwatch/tasks#911; scope added on 2026-10-09) -> Scenario: AC26 Any member with the edit permission can edit any board they can see; Scenario: AC26 Deleting a board removes it from every members stars
+  # AC 26: "Any member may edit any board they can see, subject to the analytics permissions" (changed by langwatch/tasks#911; scope added on 2026-10-09) -> Scenario: AC26 Any member with the edit permission can edit any board they can see; Scenario: AC26 Deleting a board removes it from every member's pins

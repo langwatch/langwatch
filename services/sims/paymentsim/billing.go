@@ -3,8 +3,13 @@ package paymentsim
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"math/big"
 	"net/http"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -78,23 +83,58 @@ func orZero(n *int64) int64 {
 	return *n
 }
 
-// usage sums a customer's meter events for eventName in [from, to).
-func (s *Server) usage(eventName, customer string, from, to int64) int64 {
-	var total int64
+// usageWindow is whose meter events to sum, and over which [from, to) period.
+type usageWindow struct {
+	customer string
+	from, to int64
+}
+
+// usage sums a customer's meter events for eventName in the window.
+func (s *Server) usage(eventName string, w usageWindow) float64 {
+	var total float64
 	for _, e := range s.st.meterEvents {
-		if e.EventName == eventName && e.Customer == customer && e.Timestamp >= from && e.Timestamp < to {
-			total += e.Value
+		if e.EventName == eventName && e.Customer == w.customer && e.Timestamp >= w.from && e.Timestamp < w.to {
+			total = addDecimal(total, e.Value)
 		}
 	}
 	return total
 }
 
-func (s *Server) meteredUsage(p *Price, customer string, from, to int64) int64 {
+// addDecimal adds two meter values as the decimals they were sent as, the way
+// Stripe sums them: 0.0001 + 1.1233 is 1.1234, not its float neighbor.
+func addDecimal(a, b float64) float64 {
+	x, _ := new(big.Rat).SetString(strconv.FormatFloat(a, 'g', -1, 64))
+	y, _ := new(big.Rat).SetString(strconv.FormatFloat(b, 'g', -1, 64))
+	sum, _ := x.Add(x, y).Float64()
+	return sum
+}
+
+// meteredAmount prices decimal usage: a per-unit price bills it exactly, rounded to
+// the cent with half a cent rounding up; tiers bill whole units. The product is
+// multiplied as decimals, since in floating point 100 x 1.005 is 100.49999.
+func meteredAmount(p *Price, used float64) int64 {
+	if p.BillingScheme != "tiered" {
+		if p.UnitAmount == nil {
+			return 0
+		}
+		amount, _ := new(big.Rat).SetString(strconv.FormatFloat(used, 'g', -1, 64))
+		amount.Mul(amount, new(big.Rat).SetInt64(*p.UnitAmount))
+		half := big.NewRat(1, 2)
+		if amount.Sign() < 0 {
+			half.Neg(half)
+		}
+		amount.Add(amount, half)
+		return new(big.Int).Quo(amount.Num(), amount.Denom()).Int64()
+	}
+	return amountFor(p, int64(math.Round(used)))
+}
+
+func (s *Server) meteredUsage(p *Price, w usageWindow) float64 {
 	if p.Recurring == nil || p.Recurring.Meter == nil {
 		return 0
 	}
 	if m := s.st.meterByID(*p.Recurring.Meter); m != nil {
-		return s.usage(m.EventName, customer, from, to)
+		return s.usage(m.EventName, w)
 	}
 	return 0
 }
@@ -217,12 +257,14 @@ func (s *Server) billPeriod(sub *Subscription, reason string, start, end, usedFr
 	inv := s.draftInvoice(sub.Customer, sub.Currency, sub.CollectionMethod, sub.DaysUntilDue, map[string]string{})
 	inv.BillingReason, inv.Subscription, inv.PeriodStart, inv.PeriodEnd = reason, ptr(sub.ID), start, end
 	for _, it := range sub.Items.Data {
-		qty, period := orZero(it.Quantity), Period{Start: start, End: end}
-		if isMetered(it.Price) {
-			qty, period = s.meteredUsage(s.st.price(it.Price.ID), sub.Customer, usedFrom, usedTo), Period{Start: usedFrom, End: usedTo}
-		}
 		full := s.st.price(it.Price.ID)
-		s.addLine(inv, &Line{Amount: amountFor(full, qty), Price: it.Price, Quantity: ptr(qty), Period: period, Subscription: ptr(sub.ID), Type: "subscription"})
+		qty, period := orZero(it.Quantity), Period{Start: start, End: end}
+		amount := amountFor(full, qty)
+		if isMetered(it.Price) {
+			used := s.meteredUsage(full, usageWindow{customer: sub.Customer, from: usedFrom, to: usedTo})
+			qty, amount, period = int64(math.Round(used)), meteredAmount(full, used), Period{Start: usedFrom, End: usedTo}
+		}
+		s.addLine(inv, &Line{Amount: amount, Price: it.Price, Quantity: ptr(qty), Period: period, Subscription: ptr(sub.ID), Type: "subscription"})
 	}
 	sub.LatestInvoice = ptr(inv.ID)
 	s.finalize(inv)
@@ -237,6 +279,7 @@ func (s *Server) draftInvoice(customer, currency, collection string, daysUntilDu
 	inv := &Invoice{
 		ID: s.st.id("in"), Object: "invoice", BillingReason: "manual", CollectionMethod: collection, Created: now,
 		Currency: currency, Customer: customer, Metadata: orEmpty(meta), PeriodStart: now, PeriodEnd: now, Status: ptr("draft"),
+		AutoAdvance: true,
 	}
 	inv.Lines = listOf([]*Line{}, false, "/v1/invoices/"+inv.ID+"/lines")
 	if collection == "send_invoice" && daysUntilDue != nil {
@@ -253,40 +296,124 @@ func (s *Server) addLine(inv *Invoice, line *Line) {
 	inv.Total, inv.AmountDue, inv.AmountRemaining = inv.Subtotal, inv.Subtotal, inv.Subtotal
 }
 
-// finalize opens a draft; a charge_automatically invoice is attempted at once.
+// finalize opens a draft; a charge_automatically invoice that advances on its
+// own is attempted at once, one with auto_advance off waits for a pay call.
 func (s *Server) finalize(inv *Invoice) {
-	now := s.now().Unix()
-	inv.Status, inv.Number = ptr("open"), ptr(fmt.Sprintf("SIM-%04d", s.st.counters["number"]+1))
-	s.st.counters["number"]++
-	inv.StatusTransitions.FinalizedAt = ptr(now)
-	inv.HostedInvoiceURL, inv.InvoicePDF = ptr(s.cfg.PublicURL+"/invoices/"+inv.ID), ptr(s.cfg.PublicURL+"/invoices/"+inv.ID+"/pdf")
-	s.emit("invoice.finalized", inv, nil)
-	if inv.CollectionMethod == "charge_automatically" {
+	s.open(inv)
+	if inv.CollectionMethod == "charge_automatically" && inv.AutoAdvance {
 		s.charge(inv)
 	}
 }
 
-// charge tries to collect inv; a failure armed for its customer declines it.
-func (s *Server) charge(inv *Invoice) bool {
+// open gives a draft its number and hosted page and fires invoice.finalized.
+func (s *Server) open(inv *Invoice) {
+	now := s.now().Unix()
+	inv.Status, inv.Number = ptr("open"), ptr(fmt.Sprintf("SIM-%04d", s.st.counters["number"]+1))
+	s.st.counters["number"]++
+	inv.StatusTransitions.FinalizedAt = ptr(now)
+	inv.HostedInvoiceURL, inv.InvoicePDF = ptr(s.cfg.PublicURL+"/invoice/"+inv.ID), ptr(s.cfg.PublicURL+"/invoice/"+inv.ID+"/pdf")
+	s.emit("invoice.finalized", inv, nil)
+}
+
+// Fault kinds a payment-failures entry arms: a plain decline, or a payment
+// left needing the customer's action (3D Secure).
+const (
+	faultDecline        = "decline"
+	faultRequiresAction = "requires_action"
+)
+
+// takeFault consumes one armed failure for customer and names its kind.
+func (s *Server) takeFault(customer string) (string, bool) {
+	n := s.st.failPayments[customer]
+	if n == 0 {
+		return "", false
+	}
+	if n > 0 {
+		s.st.failPayments[customer] = n - 1
+	}
+	if kind := s.st.failKinds[customer]; kind != "" {
+		return kind, true
+	}
+	return faultDecline, true
+}
+
+// charge tries to collect inv and answers the fault kind that stopped it, or "".
+// Paying an invoice that holds a pending update applies the update first; a
+// failure on one leaves the subscription's status alone, as Stripe does.
+func (s *Server) charge(inv *Invoice) string {
 	inv.Attempted, inv.AttemptCount = true, inv.AttemptCount+1
-	if n := s.st.failPayments[inv.Customer]; n != 0 {
-		if n > 0 {
-			s.st.failPayments[inv.Customer] = n - 1
-		}
+	pending := s.pendingSub(inv)
+	if kind, failed := s.takeFault(inv.Customer); failed {
 		s.emit("invoice.payment_failed", inv, nil)
-		s.setSubStatus(inv, "past_due")
-		return false
+		if kind == faultRequiresAction {
+			s.emit("invoice.payment_action_required", inv, nil)
+		}
+		if pending == nil {
+			s.setSubStatus(inv, "past_due")
+		}
+		return kind
+	}
+	if pending != nil {
+		s.applyPending(pending)
 	}
 	s.markPaid(inv, false)
 	s.emit("invoice.payment_succeeded", inv, nil)
 	s.setSubStatus(inv, "active")
-	return true
+	return ""
+}
+
+// pendingSub is the subscription whose pending update waits on inv, if any.
+func (s *Server) pendingSub(inv *Invoice) *Subscription {
+	if inv.Subscription == nil {
+		return nil
+	}
+	sub := s.st.subscriptions[*inv.Subscription]
+	if sub == nil || sub.PendingUpdate == nil || sub.pendingInvoice != inv.ID {
+		return nil
+	}
+	return sub
+}
+
+// applyPending moves the pending items onto sub and fires customer.subscription.updated.
+func (s *Server) applyPending(sub *Subscription) {
+	before := fields(sub)
+	sub.Items.Data = sub.PendingUpdate.SubscriptionItems
+	sub.PendingUpdate, sub.pendingInvoice = nil, ""
+	s.emit("customer.subscription.updated", sub, changed(before, fields(sub)))
+}
+
+// expirePending discards every pending update past expires_at, items unchanged,
+// and voids the invoice it waited on so it can no longer be paid.
+func (s *Server) expirePending(now int64) {
+	ids := make([]string, 0, len(s.st.subscriptions))
+	for id, sub := range s.st.subscriptions {
+		if sub.PendingUpdate != nil && sub.PendingUpdate.ExpiresAt <= now {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		s.discardPending(s.st.subscriptions[id], now)
+	}
+}
+
+func (s *Server) discardPending(sub *Subscription, now int64) {
+	before, invoiceID := fields(sub), sub.pendingInvoice
+	sub.PendingUpdate, sub.pendingInvoice = nil, ""
+	s.emit("customer.subscription.updated", sub, changed(before, fields(sub)))
+	if inv := s.st.invoice(invoiceID); inv != nil && deref(inv.Status) == "open" {
+		inv.Status, inv.StatusTransitions.VoidedAt, inv.AmountRemaining = ptr("void"), ptr(now), 0
+		s.emit("invoice.voided", inv, nil)
+	}
 }
 
 func (s *Server) markPaid(inv *Invoice, outOfBand bool) {
 	inv.Status, inv.Paid, inv.PaidOutOfBand = ptr("paid"), true, outOfBand
 	inv.AmountPaid, inv.AmountRemaining = inv.AmountDue, 0
 	inv.StatusTransitions.PaidAt = ptr(s.now().Unix())
+	if !outOfBand && inv.AmountPaid > 0 {
+		inv.PaymentIntent = ptr("pi_" + strings.TrimPrefix(inv.ID, "in_"))
+	}
 	s.emit("invoice.paid", inv, nil)
 }
 
@@ -322,6 +449,7 @@ func (s *Server) cancel(sub *Subscription) {
 func (s *Server) advance(d time.Duration) {
 	s.st.offset += d
 	now := s.now().Unix()
+	s.expirePending(now)
 	for {
 		due := s.nextDue(now)
 		if due == nil {
@@ -333,7 +461,7 @@ func (s *Server) advance(d time.Duration) {
 		}
 		before := fields(due)
 		start, end := due.CurrentPeriodEnd, addInterval(due.CurrentPeriodEnd, due.Items.Data[0].Price.Recurring)
-		usedFrom := due.CurrentPeriodStart
+		usedFrom := max(due.CurrentPeriodStart, due.usageFrom)
 		due.CurrentPeriodStart, due.CurrentPeriodEnd = start, end
 		s.emit("customer.subscription.updated", due, changed(before, fields(due)))
 		s.billPeriod(due, "subscription_cycle", start, end, usedFrom, start)
@@ -367,10 +495,7 @@ func (s *Server) completeCheckout(sess *Session) *apiError {
 		s.st.customers[cus.ID] = cus
 		sess.Customer = &cus.ID
 	}
-	if n := s.st.failPayments[*sess.Customer]; n != 0 {
-		if n > 0 {
-			s.st.failPayments[*sess.Customer] = n - 1
-		}
+	if _, failed := s.takeFault(*sess.Customer); failed {
 		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", message: "Your card was declined."}
 	}
 	items := make([]params, 0, len(sess.lines))

@@ -12,11 +12,15 @@ import {
   PRICING_MODEL_CHANGED_EVENT_TYPE,
   SEAT_CHECKOUT_PAID_EVENT_TYPE,
   SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
+  SEAT_INVOICE_PAID_EVENT_TYPE,
+  seatInvoicePaidEventDataSchema,
   planLimitAlertSentEventDataSchema,
   checkoutCurrencySelectedEventDataSchema,
   pricingModelChangedEventDataSchema,
   seatCheckoutPaidEventDataSchema,
   seatCheckoutsAbandonedEventDataSchema,
+  OVER_PLAN_CHANGED_EVENT_TYPE,
+  overPlanChangedEventDataSchema,
   checkoutCompletedEventDataSchema,
   subscriptionChangedEventDataSchema,
   subscriptionStartedEventDataSchema,
@@ -167,6 +171,32 @@ export const seatCheckoutsAbandonedEventSchema = z.object({
 });
 export type SeatCheckoutsAbandonedEvent = z.infer<typeof seatCheckoutsAbandonedEventSchema>;
 
+export const RECORD_SEAT_INVOICE_PAID_COMMAND_TYPE = "lw.billing.record_seat_invoice_paid" as const;
+export const recordSeatInvoicePaidCommandDataSchema = seatInvoicePaidEventDataSchema;
+export type RecordSeatInvoicePaidCommandData = z.infer<
+  typeof recordSeatInvoicePaidCommandDataSchema
+>;
+export const seatInvoicePaidEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(SEAT_INVOICE_PAID_EVENT_TYPE),
+  version: z.literal(BILLING_LIFECYCLE_EVENT_VERSION),
+  data: seatInvoicePaidEventDataSchema,
+});
+export type SeatInvoicePaidEvent = z.infer<typeof seatInvoicePaidEventSchema>;
+
+export const RECORD_OVER_PLAN_CHANGED_COMMAND_TYPE = "lw.billing.record_over_plan_changed" as const;
+export const recordOverPlanChangedCommandDataSchema = overPlanChangedEventDataSchema;
+export type RecordOverPlanChangedCommandData = z.infer<
+  typeof recordOverPlanChangedCommandDataSchema
+>;
+export const overPlanChangedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(OVER_PLAN_CHANGED_EVENT_TYPE),
+  version: z.literal(BILLING_LIFECYCLE_EVENT_VERSION),
+  data: overPlanChangedEventDataSchema,
+});
+export type OverPlanChangedEvent = z.infer<typeof overPlanChangedEventSchema>;
+
 export type BillingLifecycleEvent =
   | SubscriptionChangedEvent
   | SubscriptionStartedEvent
@@ -177,4 +207,6 @@ export type BillingLifecycleEvent =
   | CheckoutCurrencySelectedEvent
   | PricingModelChangedEvent
   | SeatCheckoutPaidEvent
-  | SeatCheckoutsAbandonedEvent;
+  | SeatCheckoutsAbandonedEvent
+  | SeatInvoicePaidEvent
+  | OverPlanChangedEvent;

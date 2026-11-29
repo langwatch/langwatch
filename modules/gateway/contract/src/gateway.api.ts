@@ -38,11 +38,21 @@ import type {
 import type {
   GatewayPricedSpend,
   GatewayPricedSpendResult,
+  GatewayProviderUsage,
+  GatewayProviderUsageResult,
   SpendEventRow,
   SpendEventStatus,
   SpendFilters,
   SpendUsage,
 } from "./features/spend/gateway-spend.schemas.ts";
+import type {
+  CreateGatewayA2aTargetInput,
+  GatewayA2aTargetDto,
+  SetGatewayA2aTargetBlockedInput,
+  SetProjectGatewayA2aTargetBlockedInput,
+  UpdateGatewayA2aTargetInput,
+  UpdateProjectGatewayA2aTargetInput,
+} from "./gateway-a2a-target.ts";
 import type {
   ArchiveGatewayCacheRuleInput,
   CreateGatewayCacheRuleInput,
@@ -514,8 +524,16 @@ export type GatewaySpendEventAcrossTenantsQuery = {
   statuses: readonly SpendEventStatus[];
 };
 
+/**
+ * A key found by a presented secret: `presentedPreviousSecret` when it is the one a
+ * rotation replaced.
+ */
+export type GatewayPresentedVirtualKey = GatewayVirtualKeyRecord & {
+  presentedPreviousSecret: boolean;
+};
+
 export interface GatewayInternalProtocol {
-  findVirtualKeyBySecret(secret: string): Promise<GatewayVirtualKeyRecord | null>;
+  findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null>;
   /** Resolves an `lwl_` token by the facts licensing wrote onto its managed key. */
   resolveLicenseToken(input: {
     token: string;
@@ -556,6 +574,21 @@ export interface GatewayUsageCount {
   readonly requests: number;
   readonly spendUsd: number;
   readonly firstRequestAt?: number;
+}
+
+/**
+ * One project's gateway requests on one UTC day, per virtual key and provider row, for staff
+ * investigation reads (ADR-202): ids, counts and USD only. `day` is the day's start, epoch ms.
+ */
+export interface GatewayDailyKeySpend {
+  readonly projectId: string;
+  readonly day: number;
+  readonly virtualKeyId: string;
+  /** The model provider row the gateway dispatched to; empty when unresolved. */
+  readonly providerId: string;
+  readonly requests: number;
+  readonly failedRequests: number;
+  readonly spendUsd: number;
 }
 
 /** One UTC day of the metered lane: charged requests at their latest status, nano-USD. */
@@ -684,6 +717,29 @@ export interface GatewayApi extends GatewayInternalProtocol {
   createCacheRule(input: CreateGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
   updateCacheRule(input: UpdateGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
   archiveCacheRule(input: ArchiveGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
+
+  /** Org-wide and project-scoped A2A targets; each A2A operation refuses a missing organization. */
+  listA2aTargets(organizationId: string): Promise<GatewayA2aTargetDto[]>;
+  createA2aTarget(input: CreateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  updateA2aTarget(input: UpdateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  /** The kill switch for one target: the gateway refuses calls to a blocked target. */
+  setA2aTargetBlocked(input: SetGatewayA2aTargetBlockedInput): Promise<GatewayA2aTargetDto>;
+  archiveA2aTarget(input: {
+    id: string;
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto>;
+  /** The project's own targets; org-wide ones stay with the organization. */
+  listProjectA2aTargets(input: { projectId: string }): Promise<GatewayA2aTargetDto[]>;
+  updateProjectA2aTarget(input: UpdateProjectGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  setProjectA2aTargetBlocked(
+    input: SetProjectGatewayA2aTargetBlockedInput,
+  ): Promise<GatewayA2aTargetDto>;
+  archiveProjectA2aTarget(input: {
+    id: string;
+    projectId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto>;
 
   listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
@@ -911,6 +967,12 @@ export interface GatewayApi extends GatewayInternalProtocol {
   recordPricedSpend(input: GatewayPricedSpend): Promise<GatewayPricedSpendResult>;
 
   /**
+   * Appends one call LangWatch made with stored provider credentials, rated against the model
+   * registry and debited from the project's, team's and organization's budgets (ADR-193).
+   */
+  recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult>;
+
+  /**
    * What one request type has cost these tenants, in integer nano-USD, over the
    * whole ledger or the window given. Confirmed rows only, and 0 where this
    * deployment has no spend source: an absent ledger was never written to.
@@ -954,6 +1016,12 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewaySpendDay[]>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
+  /** Requests in `[since, until)` per project, UTC day, virtual key and provider row. */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

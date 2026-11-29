@@ -6,10 +6,11 @@ import {
   type AuthzAccessBreakdownOutput,
   type AuthzGrantCaller,
 } from "@langwatch/authz-contract";
-import { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { BillingApi, type SeatPurchasePurpose } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommandSender, ProcessStore } from "@langwatch/eventing";
 import { IdentityApi } from "@langwatch/identity-contract";
+import { generate } from "@langwatch/ksuid";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import type {
@@ -26,9 +27,13 @@ import {
   AuditTrailDeniedError,
   isOrganizationApiCustomRole,
   LiteMemberViewerOnlyError,
+  OrganizationNotFoundError,
   OrganizationApi,
   type OrganizationIdPage,
+  type OrganizationOperatorSummary,
   type OrganizationIdPageInput,
+  type OrganizationOpsSnapshot,
+  type OrganizationInviteFact,
   type OrganizationUsageCount,
   type OrganizationApiCreateInvitationsInput,
   type OrganizationInviteCreated,
@@ -94,6 +99,9 @@ import {
   type OrganizationAdministrator,
   type OrganizationIntent,
   type OrganizationUserRole,
+  type MemberRoleWithSeatResult,
+  type SeatRoleChangeOutcome,
+  type PendingSeatRoleChange,
   type User,
   type FullyLoadedOrganization,
   type OrganizationWithMembersAndTheirTeams,
@@ -105,6 +113,12 @@ import {
   type OrganizationInvitedMemberIds,
   type OrganizationFounding,
   type OrganizationMemberSeats,
+  type OrganizationSeatOccupants,
+  type OrganizationApiRemoveMemberInput,
+  type OrganizationHeldSeats,
+  type OrganizationMemberRemoved,
+  type OrganizationSeatRemovalPreview,
+  type OrganizationSeatPeak,
   type LimitCheckResult,
   type LimitType,
   type ScopeGraphOrganization,
@@ -117,16 +131,28 @@ import {
   type PendingInvitationsForCaller,
   type SignUpVerdict,
   type SignInSecurityPolicy,
+  type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
   type OrganizationSeatCheckoutRedirect,
   type OrganizationAdmission,
+  type HeldMemberships,
+  type OpenSeatRequests,
+  type CompleteSeatApprovalInput,
+  type MyAccessRequest,
+  type RequestSeatAccessInput,
+  type SeatApprovalCompletion,
+  type SeatApprovalWithSeat,
+  type RecordRefusedSignInInput,
+  type RefusedSignInOutcome,
+  type SeatRequestResolved,
+  type SeatRequestScope,
 } from "@langwatch/organization-contract";
 import type * as organizationContractModule from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
-import { projectKindsHiddenFrom } from "@langwatch/project-contract";
+import { PROJECT_KIND, projectKindsHiddenFrom } from "@langwatch/project-contract";
 import { RoleApi } from "@langwatch/role-contract";
 import { internalSlackSignupsWebhook } from "@langwatch/secrets";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
@@ -144,10 +170,16 @@ import {
   buildSeatLimitPipeline,
   type SeatLimitDefinition,
 } from "../eventing/seat-limit.pipeline.ts";
+import type {
+  RecordSeatChangedCommandData,
+  RecordSeatSnapshotCommandData,
+} from "../eventing/seat-peak.events.ts";
+import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat-peak.pipeline.ts";
 import { GroupIdentityService } from "../features/group/services/group-identity.service.ts";
 import type { GroupIdentity } from "../features/group/services/group-identity.service.ts";
 import { OrganizationGroupScopeService } from "../features/group/services/organization-group-scope.service.ts";
 import { InviteCreationThrottleService } from "../features/invite/services/invite-creation-throttle.service.ts";
+import { OrganizationInviteFactsService } from "../features/invite/services/invite-facts.service.ts";
 import { InviteSeatCensusService } from "../features/invite/services/invite-seat-census.service.ts";
 import { InviteSendThrottleService } from "../features/invite/services/invite-send-throttle.service.ts";
 import { InviteService } from "../features/invite/services/invite.service.ts";
@@ -159,14 +191,18 @@ import { PersonalWorkspaceDiagnosticsService } from "../features/personal-worksp
 import type { PersonalWorkspaceDiagnostics } from "../features/personal-workspace/services/personal-workspace-diagnostics.service.ts";
 import { PersonalWorkspaceIdentityService } from "../features/personal-workspace/services/personal-workspace-identity.service.ts";
 import type { PersonalWorkspaceIdentity } from "../features/personal-workspace/services/personal-workspace-identity.service.ts";
+import type { OrganizationMembershipRepository } from "../repositories/organization-membership.repository.ts";
 import type { OrganizationSeatRepository } from "../repositories/organization-seat.repository.ts";
 import type { OrganizationRepositories } from "../repositories/organization.repositories.ts";
 import type { OrganizationTeamProject } from "../repositories/organization.repository.ts";
 import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
+import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
+import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
+import { OrganizationAccessNoticeService } from "../services/organization-access-notice.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
 import { OrganizationGrantCeilingService } from "../services/organization-grant-ceiling.service.ts";
@@ -175,14 +211,22 @@ import { OrganizationJoinRequestsService } from "../services/organization-join-r
 import type { OrganizationJoinRequests } from "../services/organization-join-requests.service.ts";
 import { OrganizationLifecycleNoticeService } from "../services/organization-lifecycle-notice.service.ts";
 import type { OrganizationLifecycleSenders } from "../services/organization-lifecycle-notice.service.ts";
+import {
+  OrganizationMemberListingService,
+  type OrganizationMemberListingPage,
+  type OrganizationMemberListingSenders,
+} from "../services/organization-member-listing.service.ts";
 import type { OrganizationGrantCache } from "../services/organization-member-role.service.ts";
 import { OrganizationMembershipService } from "../services/organization-membership.service.ts";
+import { OrganizationOperatorDirectoryService } from "../services/organization-operator-directory.service.ts";
 import { OrganizationScopeGraphService } from "../services/organization-scope-graph.service.ts";
+import { OrganizationSeatLeaseService } from "../services/organization-seat-lease.service.ts";
 import { OrganizationSeatLicenseService } from "../services/organization-seat-license.service.ts";
 import type {
   OrganizationSeatLicense,
   OrganizationPlanUser,
 } from "../services/organization-seat-license.service.ts";
+import { OrganizationSeatOccupancyService } from "../services/organization-seat-occupancy.service.ts";
 import { OrganizationSignInPolicyService } from "../services/organization-sign-in-policy.service.ts";
 import { OrganizationSignalsService } from "../services/organization-signals.service.ts";
 import type { OrganizationSignals } from "../services/organization-signals.service.ts";
@@ -190,7 +234,11 @@ import { OrganizationVisibilityService } from "../services/organization-visibili
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
+import { type SeatHoldCheckOutcome, SeatHoldService } from "../services/seat-hold.service.ts";
 import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts";
+import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
+import { SeatPeakService } from "../services/seat-peak.service.ts";
+import { SeatRequestService } from "../services/seat-request.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignupAnnouncementService } from "../services/signup-announcement.service.ts";
 import { TeamIdentityService } from "../services/team-identity.service.ts";
@@ -198,6 +246,14 @@ import type { TeamIdentity } from "../services/team-identity.service.ts";
 import type { TeamManagementApi } from "../transport/team.rest.ts";
 
 type OrganizationMemberWithUser = OrganizationWithMembersAndTheirTeams["members"][number];
+
+/** Billing's paid fact for a seat payment, with the purpose the purchase kept on it. */
+type PaidSeatFact = {
+  organizationId: string;
+  payment: SeatPaymentRef;
+  seats?: number;
+  purpose?: SeatPurchasePurpose;
+};
 
 // ---------------------------------------------------------------------------
 // What the process composes this feature's application from
@@ -240,6 +296,11 @@ type OrganizationInfrastructure = Readonly<{
   seats: OrganizationSeatLicense;
   /** The full and lite seats an organization holds, as a licence and a plan count them. */
   seatCounts: OrganizationSeatRepository;
+  /** Who held a seat in a window, for the Ops seat sharing check. */
+  seatOccupancy: OrganizationSeatOccupancyService;
+  /** The 30-day seat holds (seat-rotation.feature), shared by admission, invites and removal. */
+  seatHolds: SeatHoldService;
+  seatLease: OrganizationSeatLeaseService;
   /** The invitations this deployment administers. */
   invitations: OrganizationInvitations;
   /**
@@ -327,6 +388,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const membershipRepository = setup.repositories.membership(setup.dependencies.permissions);
     const membership = OrganizationMembershipService.create({
       repository: membershipRepository,
+      seatHolds: infrastructure.seatHolds,
+      seatRequests: setup.repositories.seatRequests,
       creations: infrastructure.lifecycle,
       workspaceNotices: infrastructure.lifecycle,
       memberNotices: infrastructure.lifecycle,
@@ -387,17 +450,60 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       ensurePersonalWorkspace: (input, by) => application.ensurePersonalWorkspace(input, by),
     });
     application.#joinRequests = infrastructure.joinRequests;
+    application.#seatRoleChanges = MemberRoleSeatPurchaseService.create({
+      changeMemberRole: (input, by) => application.changeMemberRole(input, by),
+      memberships: membershipRepository,
+      billing: setup.dependencies.billing,
+      pending: setup.repositories.pendingSeatRoleChanges,
+      memberName: async (input) => {
+        const { user } = await application.getMember(input);
+        return user.name ?? user.email ?? "A member";
+      },
+      canManage: ({ organizationId, userId }) =>
+        setup.dependencies.permissions.hasPermission({
+          userId,
+          permission: "organization:manage",
+          organizationId,
+        }),
+      newId: () => generate("seatrolechange").toString(),
+      baseUrl: setup.config.publicBaseUrl ?? "",
+    });
     application.#initialization = OrganizationInitializationService.create({
       signals: infrastructure.signals,
       lifecycle: infrastructure.lifecycle,
       createAndAssign: (input, by) => application.createAndAssign(input, by),
       ensurePersonalWorkspace: (input, by) => application.ensurePersonalWorkspace(input, by),
     });
+    application.#operatorDirectory = OrganizationOperatorDirectoryService.create({
+      organizations: setup.repositories.organization,
+      membership,
+    });
+    application.#inviteFacts = OrganizationInviteFactsService.create({
+      invites: setup.repositories.invite,
+    });
+    application.#memberListing = OrganizationMemberListingService.create({
+      organizations: setup.repositories.organization,
+    });
     application.#privateDataplanes = PrivateDataplaneRecordService.create({
       routes: setup.repositories.privateClickHouseRoutes,
       accounts: setup.repositories.privateS3Accounts,
       organizations: setup.repositories.organization,
     });
+    // The monthly seat peak (ADR-002): the service that opens, folds and reads it.
+    application.#seatPeak = SeatPeakService.create({
+      seats: setup.repositories.seats,
+      peaks: setup.repositories.seatPeak,
+      organizations: setup.repositories.organization,
+      plans: setup.dependencies.entitlement,
+    });
+    // --- seat-peak corrections (ADR-002 §6): seats moved outside organization's writes ---
+    application.#seatPeakCorrections = SeatPeakCorrectionService.create({
+      seats: setup.repositories.seats,
+      peaks: setup.repositories.seatPeak,
+      organizationIdsForMember: (input) => application.organizationIdsForMember(input),
+      changes: () => application.getSeatChangeSender(),
+    });
+    // --- end seat-peak corrections ---
     application.#signUpPolicy = SignUpPolicyService.create({
       settings: setup.config.signUp,
       repository: setup.repositories.signUpPolicy,
@@ -408,6 +514,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         const verified = await setup.dependencies.identity.verifiedEmailsOf({ userId });
         return verified.kind === "resolved" ? verified.emails.map((email) => email.value) : [];
       },
+    });
+
+    application.#seatRequests = OrganizationModule.#composeSeatRequests({
+      setup,
+      application,
+      membershipRepository,
+      membership,
+      organizations,
+      seats: infrastructure.seats,
     });
 
     return application;
@@ -428,10 +543,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const signals = OrganizationSignalsService.create({ logger, signupAnnouncements });
     const seatLimits = SeatLimitNoticeService.create({ signals });
     const invites = setup.repositories.invite;
+    const seatHolds = SeatHoldService.create({
+      memberships: setup.repositories.membership(dependencies.permissions),
+      holds: setup.repositories.seatHolds,
+    });
     const throttle = InviteSendThrottleService.create(setup.repositories.inviteRateLimit);
     const inviteService = InviteService.create({
       invites,
-      seats: InviteSeatCensusService.create(seatCounts),
+      seats: InviteSeatCensusService.create(seatCounts, seatHolds),
       plans: dependencies.entitlement,
       grants: dependencies.permissions,
       roles: dependencies.roles,
@@ -451,6 +570,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         notices: seatLimits,
       }),
       seatCounts,
+      seatOccupancy: OrganizationSeatOccupancyService.create({
+        seats: seatCounts,
+        departures: setup.repositories.departures,
+      }),
+      seatHolds,
+      seatLease: OrganizationSeatLeaseService.create(seatCounts),
       invitations: OrganizationInvitationsService.create({
         invites: inviteService,
         repository: invites,
@@ -490,6 +615,103 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     };
   }
 
+  /** Seat requests and their bounded mail (modules/organization/specs/seat-requests.feature). */
+  static #composeSeatRequests({
+    setup,
+    application,
+    membershipRepository,
+    membership,
+    organizations,
+    seats,
+  }: {
+    setup: OrganizationSetup;
+    application: OrganizationModule;
+    membershipRepository: OrganizationMembershipRepository;
+    membership: OrganizationMembershipService;
+    organizations: OrganizationEntityService;
+    seats: OrganizationSeatLicense;
+  }): SeatRequestService {
+    const { dependencies } = setup;
+    const now = () => nowInstant().epochMilliseconds;
+    const organizationName = async ({ organizationId }: { organizationId: string }) =>
+      (await organizations.getBillingProfile({ organizationId })).name;
+    const contextOf = (): SeatRequestService => seatRequests;
+    const notices = OrganizationAccessNoticeService.create({
+      notices: setup.repositories.accessNotices,
+      mail: setup.channels.accessNoticeMail,
+      push: setup.channels.accessNoticePush,
+      context: {
+        recipients: (input) => contextOf().recipients(input),
+        organizationName,
+        approval: (input) => contextOf().noticeApproval(input),
+        // Oldest first, so the organization's pushes stay on one project while it lives.
+        findPushTenants: async ({ organizationId }) =>
+          (
+            await organizations.listProjects({
+              organizationId,
+              hiddenKinds: [PROJECT_KIND.AGGREGATE],
+            })
+          )
+            .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+            .map((project) => project.id),
+      },
+      requestsUrl: setup.config.publicBaseUrl
+        ? `${setup.config.publicBaseUrl}/settings/directory?tab=people`
+        : null,
+      appUrl: setup.config.publicBaseUrl || null,
+      now,
+      newId: () => generate("accessnotice").toString(),
+      logger,
+    });
+    const seatRequests: SeatRequestService = SeatRequestService.create({
+      requests: setup.repositories.seatRequests,
+      members: membershipRepository,
+      memberships: {
+        changeMemberRole: (input) => membership.changeMemberRole(input),
+        setMemberDisabled: (input) => membership.setMemberDisabled(input),
+        findAdministrators: (input) => membership.findAdministrators(input),
+      },
+      seats,
+      notices,
+      peers: {
+        activePlan: ({ organizationId }) =>
+          dependencies.entitlement.getActivePlan({ organizationId }),
+        pricing: (input) => organizations.getPricing(input),
+        organizationName,
+        billingMembers: (input) => dependencies.permissions.listBillingMembers(input),
+        hasOpenInvite: (input) => setup.repositories.invite.hasOpenInviteForEmail(input),
+        inviteMember: async ({ organizationId, email, invitedBy }) => {
+          await application.createInvitations(
+            { organizationId, validation: "strict", invites: [{ email, role: "MEMBER" }] },
+            { id: invitedBy.id, email: invitedBy.email ?? null },
+          );
+        },
+        notifySales: (input) => dependencies.billing.notifySalesOfSeatRequest(input),
+        addFullSeat: ({ organizationId, customerEmail, purpose }) =>
+          dependencies.billing.addFullSeat({
+            organizationId,
+            baseUrl: setup.config.publicBaseUrl ?? "",
+            successPath: "/settings/directory?tab=people",
+            customerEmail,
+            purpose,
+          }),
+        settleSeatPayment: (input) => dependencies.billing.settleSeatPayment(input),
+        canAnswerSeatRequests: ({ organizationId, userId }) =>
+          dependencies.permissions.hasPermission({
+            userId,
+            permission: "seatRequests:manage",
+            organizationId,
+          }),
+      },
+      payments: setup.repositories.seatApprovalPayments,
+      isSaas: setup.config.isSaas,
+      now,
+      newId: () => generate("seatrequest").toString(),
+      logger,
+    });
+    return seatRequests;
+  }
+
   private constructor(dependencies: ServerOrganizationAppDependencies) {
     this.#dependencies = dependencies;
   }
@@ -506,8 +728,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #personalTeamScope!: PersonalTeamScopeService;
   #invitationDoor!: OrganizationInvitationDoorService;
   #joinRequests!: OrganizationJoinRequests;
+  #seatRoleChanges!: MemberRoleSeatPurchaseService;
   #initialization!: OrganizationInitializationService;
   #privateDataplanes!: PrivateDataplaneRecordService;
+  #memberListing!: OrganizationMemberListingService;
+  #operatorDirectory!: OrganizationOperatorDirectoryService;
+  #inviteFacts!: OrganizationInviteFactsService;
+  #seatRequests!: SeatRequestService;
+  #seatPeak!: SeatPeakService;
+  #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** organization_audit's sender, once registration answers with it. */
@@ -585,6 +814,92 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.membership.deleteMember({ ...input, actingUserId: by?.id ?? null });
   }
 
+  async removeMember(
+    input: OrganizationApiRemoveMemberInput,
+    by: OrganizationCaller,
+  ): Promise<OrganizationMemberRemoved> {
+    const { seatGivenToUserId, seatHandoverFailed } =
+      await this.#dependencies.membership.removeMember({
+        organizationId: input.organizationId,
+        userId: input.userId,
+        actingUserId: by.id,
+        giveSeatToUserId: input.giveSeatToUserId ?? null,
+        caller: this.#grantCaller(by),
+      });
+    return { success: true, seatGivenToUserId, seatHandoverFailed };
+  }
+
+  async getSeatRemovalPreview(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<OrganizationSeatRemovalPreview> {
+    const preview = await this.#infrastructure.seatHolds.removalPreview(input);
+    return {
+      holdsFullSeat: preview.holdsFullSeat,
+      seatFreesAt: preview.seatFreesAt ? toDate(preview.seatFreesAt) : null,
+      waiting: preview.waiting
+        ? {
+            userId: preview.waiting.userId,
+            name: preview.waiting.name,
+            email: preview.waiting.email,
+          }
+        : null,
+    };
+  }
+
+  async listHeldSeats(input: Readonly<{ organizationId: string }>): Promise<OrganizationHeldSeats> {
+    const holds = await this.#infrastructure.seatHolds.findHeld(input);
+    return {
+      heldSeats: holds.map((hold) => ({
+        userId: hold.userId,
+        name: hold.name,
+        email: hold.email,
+        seatTakenAt: toDate(hold.seatTakenAt),
+        seatFreesAt: toDate(hold.heldUntil),
+        reason: hold.reason,
+      })),
+    };
+  }
+
+  holdSeatOfDepartingMember(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<void> {
+    return this.#infrastructure.seatHolds.holdSeatOfDepartingMember(input);
+  }
+
+  async takeBackHeldSeat(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<void> {
+    await this.#infrastructure.seatHolds.takeBackHeldSeat(input);
+  }
+
+  openSeatRequestForAdmission(
+    input: Readonly<{ organizationId: string; userId: string; admission: OrganizationAdmission }>,
+  ): Promise<void> {
+    return this.#seatRequests.openForAdmission({ ...input, requestedSeat: "MEMBER" });
+  }
+
+  /**
+   * The hourly seat hold check (seat-rotation.feature): ended holds go, and the people waiting
+   * longest take the seats that freed. Answers who it admitted and which organizations failed.
+   */
+  runSeatHoldCheck(): Promise<SeatHoldCheckOutcome> {
+    return this.#dependencies.membership.runSeatHoldCheck();
+  }
+
+  acquireSeatLease(
+    input: Readonly<{ organizationId: string }>,
+  ): Promise<Readonly<{ holder: string; renewEveryMs: number }>> {
+    return this.#infrastructure.seatLease.acquire(input);
+  }
+
+  renewSeatLease(input: Readonly<{ organizationId: string; holder: string }>): Promise<boolean> {
+    return this.#infrastructure.seatLease.renew(input);
+  }
+
+  releaseSeatLease(input: Readonly<{ organizationId: string; holder: string }>): Promise<void> {
+    return this.#infrastructure.seatLease.release(input);
+  }
+
   /**
    * Frees a seat reversibly. The acting user travels whole, since the disable guard identifies the
    * operator by more than their id.
@@ -638,6 +953,34 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.signInPolicies.getSessionPolicy(input);
   }
 
+  getDocsPlaygroundPolicy(input: { organizationId: string }): Promise<DocsPlaygroundPolicy> {
+    return this.#dependencies.signInPolicies.getDocsPlaygroundPolicy(input);
+  }
+
+  /**
+   * Off records the fact api-key revokes every live docs session key on (ADR-185), so turning
+   * it on again revives none of them. The record is awaited: a lost one would leave keys live.
+   */
+  async saveDocsPlaygroundPolicy({
+    organizationId,
+    docsPlaygroundSessionsEnabled,
+    changedByUserId = null,
+  }: {
+    organizationId: string;
+    docsPlaygroundSessionsEnabled: boolean;
+    changedByUserId?: string | null;
+  }): Promise<void> {
+    await this.#dependencies.signInPolicies.saveDocsPlaygroundPolicy({
+      organizationId,
+      docsPlaygroundSessionsEnabled,
+    });
+    if (docsPlaygroundSessionsEnabled) return;
+    await this.#infrastructure.lifecycle.docsPlaygroundSessionsDisabled({
+      organizationId,
+      changedByUserId,
+    });
+  }
+
   getSignInSecurityPolicy(input: { organizationId: string }): Promise<SignInSecurityPolicy> {
     return this.#dependencies.signInPolicies.getSignInSecurityPolicy(input);
   }
@@ -682,6 +1025,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void> {
     return this.#dependencies.organizations.recordInstantEvalsOptIn(input);
+  }
+
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
+    return this.#dependencies.organizations.isPiiRedactionModelAccepted(input);
+  }
+
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    return this.#dependencies.organizations.recordPiiRedactionModelAcceptance(input);
   }
 
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {
@@ -829,7 +1183,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.membership.deleteProvisionedOrganization(input);
   }
 
-  createMembership(
+  async createMembership(
     input: Readonly<{
       organizationId: string;
       userId: string;
@@ -838,7 +1192,84 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       origin?: OrganizationJoinOrigin;
     }>,
   ): Promise<OrganizationAdmission> {
-    return this.#dependencies.membership.createMembership(input);
+    const admission = await this.#dependencies.membership.createMembership(input);
+    // The admission stands whether or not its seat request could be opened.
+    await this.#seatRequests
+      .openForAdmission({
+        organizationId: input.organizationId,
+        userId: input.userId,
+        requestedSeat: input.seat,
+        admission,
+      })
+      .catch((error: unknown) => this.#infrastructure.signals.reportError(error));
+    // A held seat is recorded when it is given (admitWaitingMember); a repeat call adds nothing.
+    if (admission.outcome === "created" && !admission.pending) {
+      this.#infrastructure.lifecycle.memberAdmitted({
+        organizationId: input.organizationId,
+        userId: input.userId,
+        role: admission.seat,
+        via: "create_membership",
+      });
+    }
+    return admission;
+  }
+
+  recordRefusedSignIn(input: RecordRefusedSignInInput): Promise<RefusedSignInOutcome> {
+    return this.#seatRequests.recordRefusedSignIn(input);
+  }
+
+  isSeatRequested(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean> {
+    return this.#seatRequests.isSeatRequested(input);
+  }
+
+  listOpenSeatRequests(input: Readonly<{ organizationId: string }>): Promise<OpenSeatRequests> {
+    return this.#seatRequests.listOpen(input);
+  }
+
+  approveSeatRequest(
+    input: SeatRequestScope,
+    by: OrganizationCaller,
+  ): Promise<SeatRequestResolved> {
+    return this.#seatRequests.approve({ ...input, by: planUserOf(by) });
+  }
+
+  declineSeatRequest(
+    input: SeatRequestScope,
+    by: OrganizationCaller,
+  ): Promise<SeatRequestResolved> {
+    return this.#seatRequests.decline({ ...input, by: planUserOf(by) });
+  }
+
+  approveSeatRequestWithSeat(
+    input: SeatRequestScope,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalWithSeat> {
+    return this.#seatRequests.approveWithSeat({ ...input, by: planUserOf(by) });
+  }
+
+  completeSeatApproval(
+    input: CompleteSeatApprovalInput,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalCompletion> {
+    return this.#seatRequests.completeSeatApproval({ ...input, by: planUserOf(by) });
+  }
+
+  requestSeatAccess(
+    input: RequestSeatAccessInput,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest> {
+    return this.#seatRequests.requestAccess({ ...input, userId: by.id });
+  }
+
+  getMyAccessRequest(
+    input: Readonly<{ organizationId: string }>,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest> {
+    return this.#seatRequests.myAccessRequest({ ...input, userId: by.id });
+  }
+
+  getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships> {
+    return this.#seatRequests.heldMemberships({ userId: by.id });
   }
 
   /**
@@ -857,6 +1288,47 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.organizations.listAllIds(input);
   }
 
+  searchForOperators(input: {
+    query: string;
+    limit: number;
+  }): Promise<OrganizationOperatorSummary[]> {
+    return this.#operatorDirectory.search(input);
+  }
+
+  findForOperators(input: {
+    organizationIds: readonly string[];
+  }): Promise<OrganizationOperatorSummary[]> {
+    return this.#operatorDirectory.find(input);
+  }
+
+  /** Ids, counts and a creation time only: the snapshot a staff investigation reads (ADR-202). */
+  async getOpsSnapshot(
+    input: Readonly<{ organizationId: string }>,
+  ): Promise<OrganizationOpsSnapshot> {
+    const { organizationId } = input;
+    const row = await this.#operatorDirectory.findRow({ organizationId });
+    if (!row) throw new OrganizationNotFoundError(organizationId);
+    const [members, invites, teams, projectIds] = await Promise.all([
+      this.listMembers({ organizationId, includeDisabled: true, limit: 1 }),
+      this.listPendingInvitations({ organizationId }),
+      this.listTeams({ organizationId, page: 1, limit: 1 }),
+      this.#dependencies.organizations.listProjectIds(organizationId),
+    ]);
+    return {
+      organizationId,
+      createdAt: row.createdAt.epochMilliseconds,
+      membersCount: members.totalCount,
+      pendingInvitesCount: invites.filter(({ displayStatus }) => displayStatus === "PENDING")
+        .length,
+      teamsCount: teams.pagination.total,
+      projectIds: projectIds.toSorted(),
+    };
+  }
+
+  findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]> {
+    return this.#inviteFacts.findFacts(input);
+  }
+
   countUsage(input: { organizationIds: readonly string[] }): Promise<OrganizationUsageCount> {
     return this.#dependencies.organizations.countUsage(input);
   }
@@ -871,17 +1343,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.signInPolicies.findBySsoDomain(input);
   }
 
-  createSsoDomainMembership(
-    input: Readonly<{ organizationId: string; userId: string }>,
-  ): Promise<"created" | "already-present"> {
-    return this.#dependencies.membership.createSsoDomainMembership(input);
-  }
-
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number> {
     return this.#dependencies.membership.countMembershipsForUser(input);
   }
 
-  organizationIdsForMember(input: { userId: string }): Promise<string[]> {
+  organizationIdsForMember(input: { userId: string; activeOnly?: boolean }): Promise<string[]> {
     return this.#dependencies.organizations.organizationIdsForMember(input);
   }
 
@@ -1055,6 +1521,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       role: OrganizationUserRole;
       teamRoleUpdates?: { teamId: string; userId: string; role: string; customRoleId?: string }[];
       planUser?: { id: string; name?: string | null; email?: string | null };
+      /** Writes only while the member's role version still reads this. */
+      expectedRoleVersion?: number;
+      /** The paid role change this write applies. */
+      roleChangeId?: string;
     }>,
     by: OrganizationCaller | null,
   ): Promise<{ teamsLeftWithoutAdmin: { id: string; name: string }[] }> {
@@ -1064,6 +1534,56 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       // No caller to answer for: nothing is held, so any grant is beyond it.
       caller: by ? this.#grantCaller(by) : { type: "anonymous" },
     });
+  }
+
+  /** A role change that needs one more full seat (role-change-seat.feature). */
+  changeMemberRoleWithSeat(
+    input: Readonly<{
+      organizationId: string;
+      userId: string;
+      role: OrganizationUserRole;
+      quotedAt?: number;
+    }>,
+    by: OrganizationCaller,
+  ): Promise<MemberRoleWithSeatResult> {
+    return this.#seatRoleChanges.changeWithSeat(input, by);
+  }
+
+  /** A seat offer refused for two live subscriptions: billing keeps it for the admin who tried. */
+  recordBlockedRoleChange(
+    input: Readonly<{ organizationId: string; userId: string; role: OrganizationUserRole }>,
+    by: OrganizationCaller,
+  ): Promise<{ recorded: boolean }> {
+    return this.#seatRoleChanges.recordBlocked(input, by);
+  }
+
+  completeSeatRoleChange(
+    input: Readonly<{ organizationId: string; changeId: string }>,
+  ): Promise<SeatRoleChangeOutcome> {
+    return this.#seatRoleChanges.complete(input);
+  }
+
+  pendingSeatRoleChange(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<PendingSeatRoleChange> {
+    return this.#seatRoleChanges.pendingFor(input);
+  }
+
+  /** Billing's paid fact for a seat payment: the role change waiting on it applies once (§9). */
+  applySeatPaymentPaid(input: Readonly<PaidSeatFact>): Promise<void> {
+    return this.#seatRoleChanges.paymentPaid(input);
+  }
+
+  /** Billing's paid fact for a seat payment: the seat request approval waiting on it completes. */
+  approvePaidSeatRequest(input: Readonly<PaidSeatFact>): Promise<void> {
+    return this.#seatRequests.paymentPaid(input);
+  }
+
+  /** Billing's fact that seat checkouts were left unpaid: the changes waiting on them failed. */
+  failSeatPaymentsAbandoned(
+    input: Readonly<{ organizationId: string; subscriptionIds: readonly string[] }>,
+  ): Promise<void> {
+    return this.#seatRoleChanges.paymentsAbandoned(input);
   }
 
   /** The organization's audit trail, one page at a time. */
@@ -1515,15 +2035,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#invitationDoor.cancelPaymentPending(input);
   }
 
+  findSeatOccupantsSince(
+    input: Readonly<{ organizationId: string; since: number }>,
+  ): Promise<OrganizationSeatOccupants> {
+    return this.#infrastructure.seatOccupancy.findSince(input);
+  }
+
   async countMemberSeats(
     input: Readonly<{ organizationId: string }>,
   ): Promise<OrganizationMemberSeats> {
-    const [fullMembers, liteMembers, developers] = await Promise.all([
-      this.#infrastructure.seatCounts.getMemberCount(input.organizationId),
-      this.#infrastructure.seatCounts.getMembersLiteCount(input.organizationId),
-      this.#infrastructure.seatCounts.getMembersDeveloperCount(input.organizationId),
-    ]);
-    return { fullMembers, liteMembers, developers };
+    return this.#infrastructure.seatCounts.countMemberSeats(input.organizationId);
   }
 
   /** organization_seat_limit: organization records the fact, billing subscribes (§9). */
@@ -1549,6 +2070,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     userId: string;
     offboardedByUserId: string | null;
     occurredAt: number;
+    heldFullSeat?: boolean;
   }): Promise<void> {
     await this.getWithAdministrators({ organizationId: input.organizationId });
     await this.#infrastructure.lifecycle.memberRemoved({
@@ -1556,6 +2078,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       userId: input.userId,
       removedByUserId: input.offboardedByUserId,
       occurredAt: input.occurredAt,
+      heldFullSeat: input.heldFullSeat,
     });
   }
 
@@ -1564,6 +2087,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     organizationId: string;
     userId: string;
     occurredAt: number;
+    heldFullSeat?: boolean;
   }): Promise<void> {
     await this.getWithAdministrators({ organizationId: input.organizationId });
     await this.#infrastructure.lifecycle.memberRemoved({
@@ -1571,6 +2095,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       userId: input.userId,
       removedByUserId: null,
       occurredAt: input.occurredAt,
+      heldFullSeat: input.heldFullSeat,
     });
   }
 
@@ -1590,6 +2115,22 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   connectLifecycle(senders: OrganizationLifecycleSenders): void {
     this.#infrastructure.lifecycle.connect(senders);
+  }
+
+  /** The member listing's sender, from the same pipeline. */
+  connectMemberListing(senders: OrganizationMemberListingSenders): void {
+    this.#memberListing.connect(senders);
+  }
+
+  /**
+   * The `organization:list-member-facts` step's page: one page of organizations' active members.
+   */
+  listMemberFactsPage(input: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<OrganizationMemberListingPage> {
+    return this.#memberListing.listPage(input);
   }
 
   /** organization_audit: audit facts committed with their change; audit-log reacts (§9). */
@@ -1613,6 +2154,54 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   ): void {
     this.#infrastructure.seatLimits.connect(commands.recordSeatLimitReached);
   }
+
+  // --- organization_seat_peak (ADR-002) ---
+
+  /** organization_seat_peak: seat changes and the opening count, folded per organization. */
+  seatPeakPipeline({ processStore }: { processStore: ProcessStore }): SeatPeakDefinition {
+    return buildSeatPeakPipeline({
+      fold: (input) => this.#seatPeak.fold(input),
+      opener: this.#seatPeak,
+      sender: () => this.getSeatChangeSender(),
+      retention: processStore,
+      corrections: this.#seatPeakCorrections,
+    });
+  }
+
+  connectSeatPeak(
+    commands: Readonly<{
+      recordSeatChanged: EventingCommandSender<RecordSeatChangedCommandData>;
+      recordSeatSnapshot: EventingCommandSender<RecordSeatSnapshotCommandData>;
+    }>,
+  ): void {
+    this.#seatPeak.connect(commands);
+  }
+
+  /** The seat-change sender for the outbox that commits changes; throws before registration. */
+  getSeatChangeSender(): Pick<
+    EventingCommandSender<RecordSeatChangedCommandData>,
+    "send" | "sendBatch"
+  > {
+    return this.#seatPeak.getChangeSender();
+  }
+
+  async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {
+    return this.#seatPeak.read({
+      organizationId: input.organizationId,
+      now: nowInstant().epochMilliseconds,
+    });
+  }
+
+  /** Opens one page of organizations' seat counts, for the opening-snapshot step. */
+  openSeatPeakPage(input: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<{ lastOrganizationId: string | null; organizations: number; opened: number }> {
+    return this.#seatPeak.openPage({ ...input, occurredAt: nowInstant().epochMilliseconds });
+  }
+
+  // --- end organization_seat_peak ---
 
   async checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,
@@ -1679,11 +2268,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       teamId: input.teamId,
     });
 
-    if (!isOrganizationApiCustomRole(input.role)) {
-      await this.#assertBuiltInTeamRoleAllowed({ organizationId, input });
-    }
-
-    await this.updateTeamMemberRole(input, by);
+    // Custom roles too: the member's seat, read by the write, must not move under it.
+    await this.#infrastructure.seats.withSeat({
+      organizationId,
+      work: async (lease) => {
+        if (!isOrganizationApiCustomRole(input.role)) {
+          await this.#assertBuiltInTeamRoleAllowed({ organizationId, input });
+        }
+        await lease.assertHeld();
+        await this.updateTeamMemberRole(input, by);
+      },
+    });
   }
 
   /**
@@ -2030,4 +2625,9 @@ class AuthzApiOrganizationGrantCache implements OrganizationGrantCache {
   invalidateOrganization(input: { organizationId: string }): Promise<void> {
     return this.authz.invalidateOrganization(input);
   }
+}
+
+/** The person behind a caller, as the seat checks name them. */
+function planUserOf(by: OrganizationCaller & { name?: string | null }): OrganizationPlanUser {
+  return { id: by.id, name: by.name ?? null, email: by.email ?? null };
 }

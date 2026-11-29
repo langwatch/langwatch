@@ -128,6 +128,19 @@ export class CannotRemoveSelfError extends HandledError {
   }
 }
 
+/** One seat payment waits per organization; another member's is still open. */
+export class SeatPaymentWaitingError extends HandledError {
+  declare readonly code: "seat_payment_waiting";
+
+  constructor() {
+    super("seat_payment_waiting", "Another seat is waiting on its payment", {
+      httpStatus: 409,
+      ...remediation("seat_payment_waiting"),
+    });
+    this.name = "SeatPaymentWaitingError";
+  }
+}
+
 /** No member seats available: plan limit reached, not a billing issue. */
 export class MemberSeatLimitReachedError extends HandledError {
   declare readonly code: "member_seat_limit_reached";
@@ -142,6 +155,33 @@ export class MemberSeatLimitReachedError extends HandledError {
       ...(options.meta ? { meta: options.meta } : {}),
     });
     this.name = "MemberSeatLimitReachedError";
+  }
+}
+
+/** A failed payment is unpaid: no new member or seat until the card is updated. */
+export class MemberAdditionsHeldForPaymentError extends HandledError {
+  declare readonly code: "member_additions_held_for_payment";
+
+  constructor() {
+    super(
+      "member_additions_held_for_payment",
+      "A payment failed. Update the card on file to add members.",
+      { httpStatus: 402, fault: "customer" },
+    );
+    this.name = "MemberAdditionsHeldForPaymentError";
+  }
+}
+
+/** Another seat change on the organization held its seat lock for the whole wait. */
+export class SeatChangeBusyError extends HandledError {
+  declare readonly code: "seat_change_busy";
+
+  constructor() {
+    super("seat_change_busy", "Another seat change is in progress. Try again in a moment.", {
+      httpStatus: 409,
+      retryable: true,
+    });
+    this.name = "SeatChangeBusyError";
   }
 }
 

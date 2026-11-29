@@ -6,8 +6,12 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
-import { modelProviderListEntrySchema } from "./model-provider-list-entry.ts";
 import {
+  modelProviderListEntrySchema,
+  modelProviderSavedEntrySchema,
+} from "./model-provider-list-entry.ts";
+import {
+  decisionModelsForScopesTrpcInputSchema,
   modelDefaultConfigDeleteTrpcInputSchema,
   modelDefaultConfigSaveTrpcInputSchema,
   modelDefaultConfigSavedSchema,
@@ -64,6 +68,14 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
   .withInput(modelProviderProjectTrpcInputSchema)
   .withOutput(z.array(z.object({ value: z.string(), label: z.string() })))
 
+  /**
+   * The decision models a Default models config on these scopes may hold: only those that run
+   * from every one of them, so an organization row never offers a key one project holds.
+   */
+  .query("listDecisionModelsForScopes")
+  .withInput(decisionModelsForScopesTrpcInputSchema)
+  .withOutput(z.array(z.object({ value: z.string(), label: z.string() })))
+
   /** Org-wide variant: every provider anywhere in the organization, env-fed rows included. */
   .query("listAllForOrganizationForFrontend")
   .withInput(modelProviderOrganizationTrpcInputSchema)
@@ -71,7 +83,7 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
 
   .mutation("update")
   .withInput(modelProviderUpdateTrpcInputSchema)
-  .withOutput(modelProviderListEntrySchema)
+  .withOutput(modelProviderSavedEntrySchema)
 
   .mutation("delete")
   .withInput(modelProviderDeleteTrpcInputSchema)

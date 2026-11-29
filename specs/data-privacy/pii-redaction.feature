@@ -39,6 +39,10 @@ Feature: Redacting personal data from traces
     Then the stored input has the name redacted
     And the analysis service was called
 
+  # Strict stores what the analysis service redacts, and that service reads
+  # capitals as evidence of a name. How a name in capitals is still found:
+  # specs/evaluators/langevals-presidio-allcaps-person-names.feature
+
   # Strict layers names and locations on top of the essential entities. If the
   # analysis service is unreachable (or simply not configured in development),
   # strict must not leave everything exposed: the native essential pass still
@@ -709,6 +713,27 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input is a long opaque token
     Then the stored input is byte-for-byte what was sent
 
+  # Finding an address used to take time that grew with the square of the
+  # value's length: the address pattern was retried from every position of a
+  # long run of letters and digits. One large span (an embedded image, a token
+  # or a hash beside an "@") held a worker for over a minute, and every other
+  # job on it waited. The address is now found in one pass, and it finds the
+  # same addresses the pattern did.
+  #
+  # Bindings: packages/redaction/src/__tests__/essentialPii.emailScan.unit.test.ts
+  @unit
+  Scenario: A large value beside an address marker does not hold up the worker
+    When a trace is ingested whose input is the largest value redaction scans,
+      one long run of letters and digits with an "@" beside it
+    Then redaction of that value finishes within a second
+
+  @unit
+  Scenario: Every address in packed text is redacted, and look-alikes are left alone
+    When a trace is ingested whose input packs addresses against each other
+      and against text that only looks like an address
+    Then each address is replaced by an address marker
+    And text with no domain ending after its "@" is left as it was
+
   # Phone numbers are the same idea again, counted in digits rather than in
   # characters: text whose longest run of digits is shorter than any phone
   # number is skipped. A trace full of version numbers, token counts and
@@ -728,4 +753,42 @@ Feature: Redacting personal data from traces
   Scenario: Numeric text that is no phone number is left alone
     When a trace is ingested whose input carries version numbers and counts but
       no run of digits long enough to be a phone number
+    Then the stored input is unchanged
+
+  # A number written the national way, with a trunk 0 or local digit groups and
+  # no country code, is not a valid US number, so the default reading misses
+  # it. The floor reads it again in the common regions (Europe, Australia,
+  # India, Brazil). Only a mobile, or a landline written with its area code
+  # and digit groups, counts; a bare run without a leading 0 never does. A
+  # mobile written without a leading 0 or bracketed area code (Spain, Italy,
+  # Portugal, India) also needs a phone word just before it: on real trace text
+  # that shape was mostly product codes, ids and table cells.
+  #
+  # Bindings: packages/redaction/src/__tests__/essentialPii.nationalPhones.unit.test.ts
+
+  @unit
+  Scenario: A phone number written without its country code is redacted
+    When a trace is ingested whose input contains mobile numbers written the
+      national way in the United Kingdom, the Netherlands, Germany, France,
+      Belgium, Spain, Italy, Portugal, Ireland, Austria, Switzerland,
+      Australia, India and Brazil
+    Then every one of them is redacted
+
+  @unit
+  Scenario: A barcode, date, timestamp or order number is not read as a national phone number
+    When a trace is ingested whose input carries barcodes, dates, timestamps,
+      invoice numbers, order numbers and decimals
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A digit group without a leading zero and no phone word nearby is left alone
+    When a trace is ingested whose input carries a nine or ten digit run in
+      groups, with no leading 0, no area code and no phone word before it
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A grouped IBAN, a VAT number, a product code or a table cell is not read as a phone number
+    When a trace is ingested whose input carries a grouped IBAN, a VAT number,
+      a code ending in a single check digit, a postal code, a log line and a
+      table of numbers
     Then the stored input is unchanged

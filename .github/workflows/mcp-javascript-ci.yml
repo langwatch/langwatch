@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   changes:
+    timeout-minutes: 5
     # Skips the whole run for a pull_request_target label other than `approved-ci`.
     # That event exists only to let `approved-ci` run a fork's PR.
     if: (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
@@ -116,6 +117,14 @@ jobs:
       - name: Build
         run: pnpm exec nx run @langwatch/mcp-server:build --outputStyle=static
 
+      # Installs the packed tarball from the public registry into an empty
+      # folder and starts stdio and HTTP mode. The tests below run inside the
+      # monorepo, where workspace links hide a dependency npm can't fetch and
+      # vitest hides a missing `require`; both shipped broken releases.
+      - name: Smoke-test the package as users install it
+        working-directory: mcp/typescript
+        run: pnpm run smoke
+
       # The vendored scenario package the scenario tests load resolves
       # `langwatch` to the workspace SDK, whose exports point at its dist.
       - name: Build the SDK
@@ -137,6 +146,7 @@ jobs:
         run: pnpm run test && pnpm run test:integration && pnpm run test:scenario
 
   mcp-javascript-complete:
+    timeout-minutes: 5
     needs: [changes, typecheck, build_and_test]
     if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
     runs-on: ubuntu-latest

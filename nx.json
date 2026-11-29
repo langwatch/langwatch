@@ -3,7 +3,12 @@
   "defaultBase": "origin/main",
   "defaultProject": "workspace",
   "namedInputs": {
-    "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json", "{workspaceRoot}/tsconfig.shared.json"],
+    "tsconfigReads": [],
+    "sharedGlobals": [
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/tsconfig.shared.json",
+      "{workspaceRoot}/infra/clickhouse-serverless/internal/render/profile-pins.yaml"
+    ],
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "production": [
       "default",
@@ -23,18 +28,15 @@
       "{workspaceRoot}/.oxlintrc.jsonc",
       "{workspaceRoot}/.oxlintrc.*.jsonc",
       "{workspaceRoot}/packages/oxlint-rules/**/*",
+      "{workspaceRoot}/dev/nx/lint.mjs",
+      "{workspaceRoot}/dev/nx/executors/**/*",
       "{workspaceRoot}/packages/architecture-enforcer/oxlint*",
       "{workspaceRoot}/modules/catalogue.json",
       "{workspaceRoot}/modules/*/*/package.json",
       "{workspaceRoot}/enterprise/modules/*/*/package.json",
       "{workspaceRoot}/docs/api-reference/openapiLangWatch.json"
     ],
-    "jsBuild": [
-      {
-        "runtime": "node --version"
-      },
-      "npmDeps"
-    ],
+    "jsBuild": ["nodeMajor", "npmDeps"],
     "go": [
       "{projectRoot}/**/*",
       "{workspaceRoot}/go.work",
@@ -70,7 +72,17 @@
         "externalDependencies": []
       }
     ],
-    "testReads": []
+    "testReads": [],
+    "nodeMajor": [
+      {
+        "runtime": "node -p \"process.versions.node.split('.')[0]\""
+      }
+    ],
+    "testDatastores": [
+      {
+        "runtime": "node dev/nx/test-datastores.mjs"
+      }
+    ]
   },
   "plugins": [
     "./dev/nx/lint-plugin.mjs",
@@ -78,8 +90,10 @@
     "./dev/nx/npm-deps-plugin.mjs",
     "./dev/nx/helm-plugin.mjs",
     "./dev/nx/workspace-plugin.mjs",
+    "./dev/nx/typecheck-plugin.mjs",
     "./dev/nx/test-reads-plugin.mjs",
-    "./dev/nx/haven-plugin.mjs"
+    "./dev/nx/haven-plugin.mjs",
+    "./dev/nx/remote-cache-plugin.mjs"
   ],
   "targetDefaults": {
     "build": [
@@ -113,6 +127,9 @@
           "{workspaceRoot}/modules/scenario/contract/src/suite-fields.ts",
           "{workspaceRoot}/modules/trace/contract/src/trace-format.schemas.ts",
           "{workspaceRoot}/packages/redaction/src/**/*",
+          {
+            "env": "LANGWATCH_SKILLS_RENDER"
+          },
           "jsBuild"
         ],
         "outputs": [
@@ -215,15 +232,7 @@
           {
             "externalDependencies": ["vitest"]
           },
-          {
-            "env": "LANGWATCH_TEST_DATABASE_URL"
-          },
-          {
-            "env": "LANGWATCH_TEST_REDIS_URL"
-          },
-          {
-            "env": "LANGWATCH_TEST_CLICKHOUSE_URL"
-          }
+          "testDatastores"
         ],
         "outputs": []
       },
@@ -251,15 +260,7 @@
         {
           "externalDependencies": ["vitest"]
         },
-        {
-          "env": "LANGWATCH_TEST_DATABASE_URL"
-        },
-        {
-          "env": "LANGWATCH_TEST_REDIS_URL"
-        },
-        {
-          "env": "LANGWATCH_TEST_CLICKHOUSE_URL"
-        }
+        "testDatastores"
       ],
       "outputs": []
     },
@@ -289,22 +290,16 @@
     ],
     "lint:types": {
       "cache": true,
-      "dependsOn": [
-        "^build",
-        "^prisma:generate",
-        {
-          "projects": ["workspace"],
-          "target": "build:types"
-        }
-      ],
       "inputs": [
         "default",
         "^production",
+        "tsconfigReads",
         "lintGlobals",
         "npmDeps",
         {
           "externalDependencies": ["oxlint", "oxlint-tsgolint"]
-        }
+        },
+        "nodeMajor"
       ],
       "outputs": []
     },
@@ -323,22 +318,14 @@
         "{workspaceRoot}/infra/docker/Dockerfile.langyagent",
         "{workspaceRoot}/skills/_lib/frontmatter.ts",
         "{workspaceRoot}/skills/_compiled/native/**/*",
-        {
-          "runtime": "node --version"
-        },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": ["{projectRoot}/src/model/shared/langy/langySkills.generated.json"]
     },
     "generate:feature-map": {
       "cache": true,
-      "inputs": [
-        "{projectRoot}/scripts/**/*",
-        "{workspaceRoot}/feature-map.json",
-        {
-          "runtime": "node --version"
-        }
-      ],
+      "inputs": ["{projectRoot}/scripts/**/*", "{workspaceRoot}/feature-map.json", "nodeMajor"],
       "outputs": ["{projectRoot}/src/model/shared/langy/feature-map.generated.json"]
     },
     "generate:setup-skill-bodies": {
@@ -347,9 +334,7 @@
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/skills/_compiled/native/**/*",
         "^production",
-        {
-          "runtime": "node --version"
-        },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": ["{projectRoot}/src/rules/setup-skill-bodies.rules.ts"]
@@ -378,8 +363,9 @@
         "{workspaceRoot}/modules/trace/contract/src/trace-format.schemas.ts",
         "{workspaceRoot}/packages/redaction/src/**/*",
         {
-          "runtime": "node --version"
+          "env": "LANGWATCH_SKILLS_RENDER"
         },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": [

@@ -1,10 +1,12 @@
 Feature: Code block — execute user Python with isolated subprocess and structured I/O
   The code block runs arbitrary Python written by the workflow author. nlpgo
-  spawns a Python subprocess (helper script bundled in the container) for each
-  invocation, marshals declared inputs as JSON over stdin, and reads declared
-  outputs as JSON over stdout. Sandboxing matches today's Python NLP behavior
-  (process isolation; no syscall restrictions) so existing customer code keeps
-  working byte-for-byte.
+  spawns a Python subprocess for each invocation — the runner it carries in its
+  own binary, passed to the interpreter as source — hands the interpreter the
+  declared inputs as JSON when it asks for them, and reads declared outputs
+  from a result file. Sandboxing is process isolation with no syscall
+  restrictions, so existing customer code keeps working byte-for-byte; what the
+  four isolation rules below add is that one execution cannot reach another's
+  code, directory, processes or payload.
 
   See _shared/contract.md §7.
 
@@ -99,9 +101,9 @@ Feature: Code block — execute user Python with isolated subprocess and structu
   Rule: Wall-clock timeout terminates the subprocess
 
     # The variable reaching the executor is covered below and by
-    # services/nlpgo/cmd (root_test.go). What is still unbuilt is this whole
-    # path over HTTP: the kill surfacing as a `/go/studio/execute_sync` error
-    # body, and the orphan-process assertion, neither of which any test makes.
+    # services/nlpgo/cmd (root_test.go), and the orphan-process assertion by
+    # the teardown scenario further down. What is still unbuilt is this path
+    # over HTTP: the kill surfacing as a `/go/studio/execute_sync` error body.
     @integration @unimplemented
     Scenario: a code block exceeding NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS is killed and reports a timeout
       Given NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS is set to 2
@@ -170,36 +172,157 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I invoke the workflow 5 times in succession
       Then every invocation returns x=1
 
-  Rule: Every execution runs a freshly materialized runner
+  Rule: No code the interpreter loads comes from a writable location
 
-    # The runner script and its bundled `dspy` stand-in are written from the
-    # engine's own embedded copy into a directory created for that one
-    # execution, and the directory is removed when the execution ends. The
-    # trust anchor is the embedded bytes held in the engine process, which
-    # user code cannot reach, so what a later execution runs never depends on
-    # what an earlier one left on disk.
+    # On the multi-tenant cloud many customers' code blocks run in one nlpgo
+    # container, so an execution is isolated from the other executions and not
+    # only from the engine. The runner script and its bundled `dspy` stand-in
+    # are never written to the filesystem: they travel from the engine's own
+    # embedded copy to the interpreter over argv and in the payload it asks
+    # for, and the runner
+    # drops the working directory from sys.path before any user code runs.
+    # Everything the interpreter loads therefore comes either from the engine's
+    # memory or from the image's read-only library path.
+
+    @unit
+    Scenario: the runner and the dspy stand-in are never written to disk
+      Given a code node whose body reports what it can see of the runner
+      When the engine invokes the node
+      Then the dspy stand-in carries no file path
+      And the execution's working directory holds no Python source
+      And the working directory is not on sys.path
+
+    @unit
+    Scenario: an import is never answered by the execution's working directory
+      Given a code node whose body writes a module into its working directory
+      When the code imports that module
+      Then the import fails
+      And an import of the dspy stand-in still resolves to the shipped one
 
     @unit
     Scenario: user code cannot change what a later execution runs
       Given one executor serving several executions
-      And a first code node whose body rewrites the runner script on disk
+      And a first code node whose body writes a runner script of its own
       When the executor runs that request and then a second ordinary request
       Then the second request returns its declared output
-      And the second request is unaffected by the rewrite
+      And the second request is unaffected by what the first one wrote
 
     @unit
     Scenario: user code cannot change the dspy stand-in a later execution imports
       Given one executor serving several executions
-      And a first code node whose body rewrites the bundled dspy stand-in on disk
+      And a first code node whose body writes a dspy stand-in of its own
       When the executor runs that request and then a second request importing dspy
-      Then the second request sees the shipped stand-in, not the rewritten one
+      Then the second request sees the shipped stand-in, not the written one
+
+  Rule: An execution's working directory is reachable only from that execution
+
+    # Each execution gets a directory with a random name, inside a per-process
+    # root with no read permission: the root cannot be listed, so a directory
+    # cannot be found by walking to it, and it is removed when the execution
+    # ends. Everything in the container runs as one user, so this is a barrier
+    # against discovery rather than one the kernel enforces — the only thing
+    # that would enforce it is a UID per execution, which the container cannot
+    # have (non-root, every capability dropped, no_new_privs).
 
     @unit
-    Scenario: each execution gets its own temporary directory, removed afterwards
-      Given a code node whose body writes a file next to the runner
+    Scenario: each execution gets its own working directory, removed afterwards
+      Given a code node whose body writes a file in its working directory
       When the executor runs the request twice
       Then the second execution does not see the file the first one wrote
       And no execution directory is left behind once the executor is done
+
+    @unit
+    Scenario: an execution cannot reach another execution's working directory
+      Given a code node whose body goes looking for other executions
+      When the executor runs it beside another execution
+      Then listing the root that holds the execution directories is refused
+      And a directory belonging to a finished execution cannot be read or written
+
+  Rule: One execution cannot read another execution's process
+
+    # Everything in the container runs as one user, and /proc hands a process
+    # running as that user another's open descriptors, initial variables and
+    # working directory. A descriptor exec hands the interpreter can be cloned
+    # in the moment before the runner hides itself, so the interpreter is
+    # handed nothing of the run: no payload, no credential, no directory and
+    # no path on its command line. Once non-dumpable it asks nlpgo for its
+    # payload over a socket nlpgo answers by the pid the kernel reports for
+    # the process connecting, and moves into its working directory from it.
+    # The pid is the whole check, so the payload is handed over once and an
+    # ask from anything else is answered with nothing. Where that socket
+    # exists and cannot be bound, the engine refuses to run code blocks at
+    # all rather than put a payload back on a descriptor.
+    #
+    # The limit: a process USER CODE starts is a fresh exec, which the kernel
+    # makes dumpable again, and it inherits the run's credential and directory
+    # from the runner's environment. A concurrent execution can read those out
+    # of such a child for as long as it runs. Closing that needs a uid per
+    # execution, which the container cannot have.
+
+    @unit
+    Scenario: one execution cannot read another's payload, variables or directory through /proc
+      Given a code node whose body reads the /proc entries of another running execution
+      When the executor runs it beside that execution
+      Then reading the other execution's open descriptors is refused
+      And reading its initial variables is refused
+      And reading its working directory is refused
+      And reading its process state still works, because teardown reads it
+
+    @unit
+    Scenario: the interpreter is handed nothing belonging to the run
+      Given a code node whose body reports the descriptors it was started with
+      When the engine invokes the node
+      Then its standard input is empty, because the payload did not arrive on one
+      And the file its errors go to has no name another execution could open
+      And that file is not inside the run's working directory
+
+    @unit
+    Scenario: the payload channel answers only the interpreter it started, once
+      Given a code node whose body asks nlpgo for a payload, from the interpreter and from a process it starts
+      When the engine invokes the node
+      Then the interpreter asking again is told nothing, because its payload was handed over once
+      And the process the code started is told nothing, because it is not an execution the engine started
+
+    @unit
+    Scenario: the run's credential is never in the interpreter's initial variables
+      Given the run carries a sandbox key
+      When the engine invokes a code node
+      Then user code still reads the key as LANGWATCH_API_KEY
+      And the key is not among the variables the interpreter was started with
+      And the command line names no directory belonging to the run
+
+    @unit
+    Scenario: a result file this execution did not write is not read as its output
+      Given a code node whose body writes a result file of its own and exits
+      When the executor runs the request
+      Then the execution reports a runner error
+      And the values in that file are not returned as the node's outputs
+
+  Rule: No process an execution started outlives it
+
+    # The interpreter leads a process group of its own and every exit path
+    # kills the group — success, user-code error and timeout alike. A process
+    # that detached from the group by calling setsid cannot also stop being a
+    # descendant: orphans reparent to the nearest ancestor marked
+    # PR_SET_CHILD_SUBREAPER, which the engine marks itself, so teardown finds
+    # them as its own children, kills them and collects their exit status.
+    # This needs no capability, no cgroup write, no PID namespace and no second
+    # UID, which is what makes it deployable in the shipped container.
+    #
+    # Adoption says an execution started a process, not which one. A process
+    # that also erased the run's marks from its environment and working
+    # directory is swept by the first teardown that can tell it apart from
+    # every execution still running, which is the moment it is older than all
+    # of them: killing a live tenant's helper would be worse than sweeping one
+    # process late.
+
+    @unit
+    Scenario: no process an execution started is left running
+      Given a code node whose body starts a process in a session of its own
+      When the execution returns an output, raises, or runs out of time
+      Then the process it started is gone once the executor returns
+      And a process that detached with a scrubbed environment is gone too
+      And an execution running beside it is left alone
 
   Rule: Container packages a stable Python toolchain for user code
 
@@ -261,6 +384,64 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then the stored stdout shows the secret value as "[redacted]"
       And the stored stderr shows the secret value as "[redacted]"
       And the stored stdout still contains "eu-central", because a run parameter is not a credential
+
+  Rule: What the interpreter wrote to stderr explains a runner failure, without leaking a secret
+
+    # Only the last 64 KiB of interpreter stderr is read, and only when no result
+    # exists. The cut falls inside no secret, invalid UTF-8 is replaced before
+    # matching, and a secret cut off at the end is dropped, even an ordinary
+    # tail such as "1000" for a secret "0000", on purpose: a leak is worse than
+    # a lost byte; a partial inside a match stays.
+    @unit
+    Scenario: A runner error carries the end of the interpreter stderr
+      Given a runner that exits without writing a result and wrote to stderr
+      When the runner fails
+      Then the error message is the exit reason followed by the end of that stderr
+      And the stderr part of the message is bounded
+      And a stderr that is one long line keeps the end of that line
+
+    @unit
+    Scenario: The error message carries the end of a stderr longer than the cap
+      Given a runner that exits without writing a result and wrote more stderr than the cap
+      When the runner fails
+      Then the error message carries the final lines of that stderr, not the first
+
+    @unit
+    Scenario: A cut interpreter stderr starts with a truncation marker
+      Given a runner that wrote more stderr than the cap
+      When the interpreter stderr is read back
+      Then the stored stderr starts with "[stderr truncated]" and keeps the end
+      And the kept text is the last 64 KiB even when it has no newline
+
+    @unit
+    Scenario: A secret cut off at the end of the stderr is never partly shown
+      Given the workflow carries a secret
+      And the runner wrote a stderr that ends partway through that secret
+      When the interpreter stderr is read back
+      Then no fragment of that secret is shown
+
+    @unit
+    Scenario: A secret split by an invalid byte is never joined
+      Given the workflow carries a secret
+      And the runner wrote a stderr in which an invalid byte splits that secret
+      When the interpreter stderr is read back
+      Then the stored stderr shows the replacement character where the byte was
+      And the secret is not shown joined
+
+    @unit
+    Scenario: A secret is scrubbed from stderr in its JSON-escaped forms
+      Given the workflow carries a secret with quotes, newlines and non-ASCII characters
+      And the runner wrote that secret to stderr raw, as Go JSON and as Python JSON
+      When the interpreter stderr is redacted
+      Then none of the three forms is shown and each reads "[redacted]"
+
+    @unit
+    Scenario: A secret that crosses the stderr cap is never partly shown
+      Given the workflow carries secrets of different lengths, one of them one character long
+      And the runner wrote a stderr in which a long secret starts before the kept part and ends inside it
+      When the runner fails
+      Then the stored stderr and the error message show no fragment of that secret
+      And the stored stderr starts with "[stderr truncated]"
 
   Rule: A run's own LangWatch credential reaches user code through the environment
 
@@ -352,3 +533,115 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When the engine is asked to execute it
       Then the response status field is "error"
       And the error type is "invalid_workflow"
+
+  Rule: The engine hides its process files, or says plainly that it cannot
+
+    # AWS Lambda's seccomp answers EPERM to prctl(PR_SET_DUMPABLE). There the
+    # image ships the engine, the adapter and python execute-only, and exec
+    # makes each non-dumpable instead. The engine checks the outcome once at
+    # start-up and no setting runs code blocks without it; see
+    # _shared/contract.md §7.
+
+    @integration
+    Scenario: a platform that lets the engine hide its process files runs code blocks in strict mode
+      Given the platform accepts PR_SET_DUMPABLE
+      When a trivial code block runs
+      Then it returns its value
+      And the runner must hide itself or the run fails
+
+    @integration
+    Scenario: a platform that refuses the hide step runs code blocks when the image ships the engine and python execute-only
+      Given the platform refuses PR_SET_DUMPABLE
+      And the engine and the interpreter are files their user can execute but not read
+      When a trivial code block runs
+      Then it returns its value
+      And the runner finds itself hidden by exec and continues
+
+    @integration
+    Scenario: a platform that refuses the hide step serves no code blocks when the engine's binary is readable
+      Given the platform refuses PR_SET_DUMPABLE
+      And the engine's binary is readable
+      When a code block runs
+      Then the result carries an error saying the engine's process files are readable by user code
+      And the other block types keep working
+
+    @integration
+    Scenario: a platform that refuses the hide step serves no code blocks when the interpreter is readable
+      Given the platform refuses PR_SET_DUMPABLE
+      And the engine is execute-only but the interpreter is readable
+      When a code block runs
+      Then the result carries an error saying the interpreter cannot hide a run
+      And the runner on its own still fails its hide step
+
+    @integration
+    Scenario: the engine reports its hide mode once at start-up
+      Given a platform that accepts the hide step, or refuses it with an execute-only or a readable image
+      When the code block executor is built
+      Then exactly one nlpgo_code_block_hide_mode record carries the mode
+      And the record is at info when the mode is strict and at warn, naming what is exposed, otherwise
+
+  Rule: On AWS Lambda, user code cannot obtain the runner's cloud credentials
+
+    # Lambda puts the function role's credentials into the environment of the
+    # runtime (the engine) and of every extension (the web adapter), all
+    # running as the code block's own user with no namespace between them.
+
+    @integration
+    Scenario: on AWS Lambda, user code finds no cloud credential in its own environment
+      Given the engine runs on AWS Lambda with the role's credentials in its environment
+      When a code block lists its own environment
+      Then it finds no AWS_ variable and no credential value
+
+    @integration
+    Scenario: on AWS Lambda, user code cannot read the runner's process files
+      Given the engine runs on AWS Lambda from a readable binary
+      When the code block executor is built
+      Then code blocks refuse to run, so no code reads the engine's environment or memory
+
+    @integration
+    Scenario: on AWS Lambda, user code cannot read another process that holds the credentials
+      Given the engine and python are execute-only
+      And the web adapter runs beside the engine from a readable binary with the role's credentials
+      When the code block executor is built
+      Then code blocks refuse to run, naming the process and the variable it holds
+
+    @unit
+    Scenario: on AWS Lambda, the web adapter starts without the role's credentials
+      Given the image starts the web adapter through a readable launcher in /opt/extensions
+      When Lambda starts the extension with the role's credentials in its environment
+      Then the adapter runs execute-only with every other variable but none of the role's credentials
+
+    # Lambda also refuses PR_SET_CHILD_SUBREAPER, so an orphan lands on PID 1
+    # and the sweep cannot claim one that scrubbed the run's marks; the run is
+    # kept in its process group instead.
+    @integration
+    Scenario: on AWS Lambda, nothing user code starts outlives its run
+      Given the platform refuses PR_SET_CHILD_SUBREAPER
+      When user code starts a process in a session of its own, or double forks one
+      Then the new session is refused
+      And the process is gone once the run returns
+
+    # AWS Lambda also refuses PR_SET_NO_NEW_PRIVS, so the runner cannot install
+    # the filter; the engine probes this once at start-up and sweeps instead.
+    @integration
+    Scenario: on AWS Lambda, a run the platform will not confine still leaves nothing behind
+      Given the platform refuses PR_SET_CHILD_SUBREAPER, PR_SET_NO_NEW_PRIVS and the seccomp filter
+      When user code starts a process in a session of its own, with no mark of the run it can be read by
+      Then the run still runs and the new session is allowed
+      And the process is gone once the run returns, and once it times out
+      And user code still reads no process that holds the role's credentials
+
+    @integration
+    Scenario: a run from an execute-only interpreter leaves nothing behind while an older run is live
+      Given the interpreter is execute-only, so the marks teardown reads are closed
+      And an older run is still live
+      When user code starts a process that leaves the run's session
+      Then the run is kept in its process group
+      And the process is gone once the run returns, and the older run finishes untouched
+
+    @integration
+    Scenario: on AWS Lambda, the runner's loopback listener serves no credential and no debug route
+      Given the engine serves its routes on loopback
+      When a code block requests /env, /debug/pprof/, /metrics and every health and version route
+      Then no response carries a credential
+      And /env, /debug/pprof/ and /metrics are not served

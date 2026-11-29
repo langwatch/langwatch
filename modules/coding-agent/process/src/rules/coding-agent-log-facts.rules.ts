@@ -1,12 +1,17 @@
 import {
   type ContributeLogFactsCommandData,
   deriveConversationKey,
+  readDeclaredSessionKey,
   deriveSessionTitleFromPrompt,
   detectCodingAgent,
   extractCodingAgentLogFacts,
+  LOG_COST_USD_MICROS_ATTRIBUTE_BY_AGENT_ID,
+  LOG_INPUT_INCLUDES_CACHE_READ_AGENT_IDS,
   LOGS_REQUIRE_SESSION_KEY_AGENT_IDS,
   normalizeEventName,
   pickDeclaredCodingAgent,
+  resourceAccountFacts,
+  SESSION_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
 } from "@langwatch/coding-agent-contract";
@@ -61,7 +66,7 @@ export function liftLogContribution({
   if (isDroppedEvent(facts["event.name"])) return IGNORED;
 
   const resourceAttributes = parseFlatAttributes(record.resourceAttributesFlatJson);
-  stampServiceVersion({ facts, resourceAttributes });
+  stampResourceIdentity({ facts, resourceAttributes });
   stampSessionTitle({ facts, attributes, traces });
   stampPromptTitleFallback({ facts, attributes });
 
@@ -72,7 +77,36 @@ export function liftLogContribution({
     facts,
   });
   if (agent === null) return IGNORED;
-  return keyContribution({ record, attributes, agent, facts });
+  restateModelCallFigures({ agent, attributes, facts });
+  return keyContribution({ record, attributes, resourceAttributes, agent, facts });
+}
+
+/**
+ * Restates an agent's declared token and cost quirks in Claude's shape, which the fold reads:
+ * input disjoint from cache reads, and cost in dollars (ADR-192).
+ */
+function restateModelCallFigures({
+  agent,
+  attributes,
+  facts,
+}: {
+  agent: string;
+  attributes: Record<string, unknown>;
+  facts: LogFacts;
+}): void {
+  if (LOG_INPUT_INCLUDES_CACHE_READ_AGENT_IDS.has(agent) && facts.input_tokens !== undefined) {
+    const input = Number(facts.input_tokens);
+    const cacheRead = Number(facts.cache_read_tokens ?? 0);
+    if (Number.isFinite(input) && Number.isFinite(cacheRead)) {
+      facts.input_tokens = Math.max(0, input - cacheRead);
+    }
+  }
+  const microsAttribute = LOG_COST_USD_MICROS_ATTRIBUTE_BY_AGENT_ID.get(agent);
+  if (microsAttribute === undefined || facts.cost_usd !== undefined) return;
+  const micros = Number(attributes[microsAttribute]);
+  if (attributes[microsAttribute] !== undefined && Number.isFinite(micros)) {
+    facts.cost_usd = micros / 1_000_000;
+  }
 }
 
 /** Bare (`hook_execution_start`) or agent-namespaced (`claude_code.hook_execution_start`). */
@@ -84,15 +118,20 @@ function isDroppedEvent(eventName: unknown): boolean {
 function keyContribution({
   record,
   attributes,
+  resourceAttributes,
   agent,
   facts,
 }: {
   record: CanonicalLogRecord;
   attributes: Record<string, unknown>;
+  resourceAttributes: Record<string, unknown> | null;
   agent: string;
   facts: LogFacts;
 }): LogContribution {
-  const sessionKey = deriveConversationKey(attributes) ?? (record.providerSessionId || null);
+  const sessionKey =
+    readDeclaredSessionKey({ attributes, resourceAttributes }) ??
+    deriveConversationKey(attributes) ??
+    (record.providerSessionId || null);
   const correlated = record.correlationSource !== "none";
   const correlationTraceId =
     correlated && record.correlationTraceId ? record.correlationTraceId : null;
@@ -120,7 +159,8 @@ function keyContribution({
   return { outcome: "contributes", contribution };
 }
 
-function stampServiceVersion({
+/** The version always rides the resource; the entrypoint does for Grok, not for Claude. */
+function stampResourceIdentity({
   facts,
   resourceAttributes,
 }: {
@@ -130,6 +170,17 @@ function stampServiceVersion({
   const serviceVersion = resourceAttributes?.["service.version"];
   if (typeof serviceVersion === "string" && serviceVersion.length > 0) {
     facts["service.version"] = serviceVersion;
+  }
+  const entrypoint = resourceAttributes?.["app.entrypoint"];
+  if (facts["app.entrypoint"] === undefined && typeof entrypoint === "string" && entrypoint) {
+    facts["app.entrypoint"] = entrypoint;
+  }
+  // A launcher names the account it runs on through the resource too; the record's own wins.
+  Object.assign(facts, resourceAccountFacts({ facts, resourceAttributes }));
+  // A launcher names its sessions through OTEL_RESOURCE_ATTRIBUTES; the record's own name wins.
+  const sessionName = resourceAttributes?.[SESSION_NAME_FACT_KEY];
+  if (facts[SESSION_NAME_FACT_KEY] === undefined && typeof sessionName === "string") {
+    if (sessionName.trim() !== "") facts[SESSION_NAME_FACT_KEY] = sessionName;
   }
 }
 

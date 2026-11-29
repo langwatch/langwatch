@@ -27,6 +27,12 @@
       "path": "../../../../packages/plans/tsconfig.build.json"
     },
     {
+      "path": "../../../../modules/organization/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
       "path": "../../../../modules/entitlement/contract/tsconfig.build.json"
     },
     {
@@ -45,10 +51,16 @@
       "path": "../../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../../../modules/data-retention/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../../packages/browser-host/tsconfig.build.json"
     },
     {
       "path": "../../../../packages/browser/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../modules/auth/client/tsconfig.build.json"
     },
     {
       "path": "../../../../packages/api/tsconfig.build.json"

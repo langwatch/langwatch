@@ -27,6 +27,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
+import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
 import { monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
@@ -71,6 +72,9 @@ function monitorWire(params: {
     updatedAt: monitor.updatedAt.toISOString(),
     autoPausedAt: monitor.autoPausedAt ? monitor.autoPausedAt.toISOString() : null,
     autoPausedReason: monitor.autoPausedReason ?? null,
+    evaluatorLabel: monitor.evaluatorLabel ?? null,
+    createdById: monitor.createdById ?? null,
+    updatedById: monitor.updatedById ?? null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
       path: monitorDrawerPath(monitor.id),
@@ -130,6 +134,7 @@ export function createMonitorsRest(): Readonly<{
       // hierarchy, so no existing caller loses access. Deletion stays on
       // `:manage` below, where the destructive line sits.
       .post("/", "postApiMonitors")
+      .spends()
       .keepsRecords()
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
@@ -141,11 +146,12 @@ export function createMonitorsRest(): Readonly<{
         description: "Create a new online evaluation monitor",
       })
       .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) =>
+      .handle(async ({ app, input, scope, actor }, project) =>
         monitorWire({
           app,
           projectSlug: project.projectSlug,
           monitor: await app.create({
+            ...monitorWriterOf(actor),
             projectId: scope.id,
             name: input.name,
             checkType: input.checkType,
@@ -159,11 +165,13 @@ export function createMonitorsRest(): Readonly<{
             ...(input.threadIdleTimeout === undefined
               ? {}
               : { threadIdleTimeout: input.threadIdleTimeout }),
+            ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
           }),
         }),
       )
 
       .patch("/:id", "patchApiMonitorsById")
+      .spends()
       .withAudit("monitors.update")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestUpdateInputSchema)
@@ -177,18 +185,19 @@ export function createMonitorsRest(): Readonly<{
         responses: notFound,
       })
       .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) => {
+      .handle(async ({ app, input, scope, actor }, project) => {
         const { id, ...changes } = input;
 
         return monitorWire({
           app,
           projectSlug: project.projectSlug,
-          monitor: await app.patch({ id, projectId: scope.id, changes }),
+          monitor: await app.patch({ id, projectId: scope.id, changes, ...monitorWriterOf(actor) }),
         });
       })
 
       // Enabling or disabling changes the monitor that already exists — an `:update`.
       .post("/:id/toggle", "postApiMonitorsByIdToggle")
+      .spends()
       .withAudit("monitors.toggle")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestToggleInputSchema)

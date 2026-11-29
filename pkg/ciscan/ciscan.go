@@ -29,6 +29,13 @@ type Step struct {
 	With map[string]any    `yaml:"with"`
 	Env  map[string]string `yaml:"env"`
 
+	// ContinueOnError is a bool or an expression string; a guard that needs a
+	// step to fail the job treats anything but a literal false as set.
+	ContinueOnError any `yaml:"continue-on-error"`
+
+	// TimeoutMinutes is a number or an expression string; nil when unset.
+	TimeoutMinutes any `yaml:"timeout-minutes"`
+
 	// UsesComment is the trailing `# <version>` comment on the `uses:` line.
 	// yaml keeps it on the node but drops it from Uses, and the pin guard needs
 	// it to assert every SHA pin documents the version it points at. Empty when
@@ -123,12 +130,21 @@ func usesLineComment(mapping *yaml.Node) string {
 // literal text rather than evaluated — a guard's job is to notice a gate
 // clause disappearing, not to re-implement GitHub's expression language.
 // Permissions is the job's own `permissions:` block, which GitHub uses to
-// replace (not merge with) the workflow-level block when present.
+// replace (not merge with) the workflow-level block when present. Needs stays
+// a yaml.Node because GitHub accepts a scalar or a list.
 type Job struct {
-	Name        string      `yaml:"name"`
-	If          string      `yaml:"if"`
-	Permissions Permissions `yaml:"permissions"`
-	Steps       []Step      `yaml:"steps"`
+	Name  string    `yaml:"name"`
+	Needs yaml.Node `yaml:"needs"`
+	If    string    `yaml:"if"`
+	// Outputs maps each job output to its expression, read as literal text.
+	Outputs map[string]string `yaml:"outputs"`
+	// TimeoutMinutes is a number or an expression string; nil when unset.
+	TimeoutMinutes any               `yaml:"timeout-minutes"`
+	Permissions    Permissions       `yaml:"permissions"`
+	Env            map[string]string `yaml:"env"`
+	// Services names the job's service containers; their settings are not modeled.
+	Services map[string]yaml.Node `yaml:"services"`
+	Steps    []Step               `yaml:"steps"`
 }
 
 // PullRequest is the `on.pull_request` trigger and the event types that fire
@@ -234,10 +250,12 @@ func (p *Permissions) UnmarshalYAML(node *yaml.Node) error {
 type Workflow struct {
 	// Path is repo-relative, so guard output is copy-pasteable.
 	Path        string
-	On          On             `yaml:"on"`
-	Permissions Permissions    `yaml:"permissions"`
-	Concurrency Concurrency    `yaml:"concurrency"`
-	Jobs        map[string]Job `yaml:"jobs"`
+	On          On          `yaml:"on"`
+	Permissions Permissions `yaml:"permissions"`
+	Concurrency Concurrency `yaml:"concurrency"`
+	// Env is the workflow-level env every step of every job can read.
+	Env  map[string]string `yaml:"env"`
+	Jobs map[string]Job    `yaml:"jobs"`
 }
 
 // WorkflowDir is where GitHub requires workflows to live.
