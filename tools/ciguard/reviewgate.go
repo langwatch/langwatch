@@ -137,17 +137,25 @@ func reviewSafetyProblems(workflow *ciscan.Workflow, raw string) []string {
 	for _, name := range workflow.JobNames() {
 		steps := workflow.Jobs[name].Steps
 		for i := range steps {
-			step := &steps[i]
-			if strings.HasPrefix(step.Uses, "actions/checkout@") || gitCheckout.MatchString(step.Run) {
-				problems = append(problems, fmt.Sprintf("%s: job %s checks out code; the review gate must only read the reviews", ReviewGateFile, name))
-			}
-			if strings.Contains(step.Run, "${{") {
-				problems = append(problems, fmt.Sprintf("%s: job %s puts an expression in a run script; pass it through env", ReviewGateFile, name))
-			}
+			problems = append(problems, reviewStepProblems(name, &steps[i])...)
 		}
 	}
 	if strings.Contains(raw, "secrets.") {
 		problems = append(problems, ReviewGateFile+": reads a secret; the review gate uses github.token only")
+	}
+
+	return problems
+}
+
+// reviewStepProblems reports a step of the gate's job that checks out code or
+// puts an expression in its run script.
+func reviewStepProblems(job string, step *ciscan.Step) []string {
+	var problems []string
+	if strings.HasPrefix(step.Uses, "actions/checkout@") || gitCheckout.MatchString(step.Run) {
+		problems = append(problems, fmt.Sprintf("%s: job %s checks out code; the review gate must only read the reviews", ReviewGateFile, job))
+	}
+	if strings.Contains(step.Run, "${{") {
+		problems = append(problems, fmt.Sprintf("%s: job %s puts an expression in a run script; pass it through env", ReviewGateFile, job))
 	}
 
 	return problems
