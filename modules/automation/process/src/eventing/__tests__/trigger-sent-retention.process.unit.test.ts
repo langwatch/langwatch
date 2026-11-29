@@ -110,7 +110,6 @@ async function dispatchedPruneRow(store: InMemoryProcessStore, dispatchedAt: num
   });
 }
 
-/** Wakes the registered process manager and runs the intent it emits, as the outbox would. */
 /** A table with more expired rows than any run reaches: every batch comes back full. */
 class EndlessExpiredRows extends TriggerSentRetentionRepository {
   readonly limits: number[] = [];
@@ -121,6 +120,7 @@ class EndlessExpiredRows extends TriggerSentRetentionRepository {
   }
 }
 
+/** Wakes the registered process manager and runs the intent it emits, as the outbox would. */
 async function wakeAndRun({
   memory,
   processStore,
