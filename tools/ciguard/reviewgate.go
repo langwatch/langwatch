@@ -19,57 +19,54 @@ import (
 // Spec: specs/ci/review-gate.feature
 
 const (
-	// ReviewGateFile is the one workflow that posts the check main's ruleset
-	// requires as "review".
-	ReviewGateFile = ".github/workflows/review-gate.yml"
-	// ReviewCheck is that check's name, the job's name GitHub reports it under.
+	// ReviewEventFile starts the verdict on each submitted review.
+	ReviewEventFile = ".github/workflows/review-gate.yml"
+	// ReviewCheckFile posts the required "review" check from main.
+	ReviewCheckFile = ".github/workflows/review-check.yml"
+	// ReviewCheck is the check main's ruleset requires.
 	ReviewCheck = "review"
 	// ReviewBot is the Laze review bot whose approval of the head passes it.
-	ReviewBot          = "laze-agents[bot]"
-	reviewEvent        = "pull_request_review"
-	reviewHeadSHA      = "github.event.pull_request.head.sha"
-	reviewAuthor       = "github.event.pull_request.user.login"
-	reviewPullRequests = "pull-requests"
+	ReviewBot         = "laze-agents[bot]"
+	reviewEventName   = "review event"
+	reviewHeadSHA     = "${{ github.event.workflow_run.head_sha }}"
+	reviewEventOnly   = "pull_request_review"
+	reviewVerdictOnly = "workflow_run"
 )
 
-// reviewTypes are the review activities that change the verdict: a new
-// review and a dismissed one.
-var reviewTypes = []string{"submitted", "dismissed"}
+// reviewCheckPermissions are all the verdict job may hold.
+var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read"}
 
-// gitCheckout matches a run line that fetches the pull request's code.
-var gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
+var (
+	gitCheckout   = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
+	secretsAccess = regexp.MustCompile(`\bsecrets\s*[.\[]`)
+)
 
-type reviewGateFile struct {
-	On map[string]yaml.Node `yaml:"on"`
+type reviewTriggers struct {
+	Name string               `yaml:"name"`
+	On   map[string]yaml.Node `yaml:"on"`
 }
 
-// ReviewGate checks that the required "review" check reflects a real review.
-// review-gate.yml starts only on pull_request_review, its "review" job pins the
-// head commit and the review bot, and it reads the reviews with a read-only
-// token and never checks out the pull request's code or reads a secret, so it
-// is safe on a fork. No other workflow posts a "review" check: one a push
-// starts would pass without any review, or go red and stop the bot's wake.
-func ReviewGate(root string) ([]string, error) {
-	if _, err := os.Stat(filepath.Join(root, ReviewGateFile)); errors.Is(err, fs.ErrNotExist) {
-		return []string{ReviewGateFile + ": missing, so nothing posts the required review check"}, nil
-	}
-	workflow, err := ciscan.Load(root, ReviewGateFile)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(filepath.Join(root, ReviewGateFile))
-	if err != nil {
-		return nil, err
-	}
-	var triggers reviewGateFile
-	if err := yaml.Unmarshal(raw, &triggers); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", ReviewGateFile, err)
-	}
+type reviewTrigger struct {
+	Types     []string `yaml:"types"`
+	Workflows []string `yaml:"workflows"`
+}
 
-	problems := reviewTriggerProblems(triggers.On)
-	problems = append(problems, reviewJobProblems(workflow)...)
-	problems = append(problems, reviewSafetyProblems(workflow, string(raw))...)
-	others, err := otherReviewChecks(root)
+// ReviewGate checks that the required "review" check comes only from
+// review-check.yml, which runs from main on each submitted review and posts it
+// from the head's verdict. No workflow has a job checked as "review".
+func ReviewGate(root string) ([]string, error) {
+	event, eventOn, problems, err := loadReviewWorkflow(root, ReviewEventFile)
+	if err != nil || event == nil {
+		return problems, err
+	}
+	check, checkOn, checkProblems, err := loadReviewWorkflow(root, ReviewCheckFile)
+	if err != nil || check == nil {
+		return checkProblems, err
+	}
+	problems = append(problems, checkProblems...)
+	problems = append(problems, reviewEventProblems(event, eventOn)...)
+	problems = append(problems, reviewCheckProblems(check, checkOn)...)
+	others, err := reviewJobs(root)
 	if err != nil {
 		return nil, err
 	}
@@ -77,105 +74,148 @@ func ReviewGate(root string) ([]string, error) {
 	return append(problems, others...), nil
 }
 
-// reviewTriggerProblems: the gate starts on a submitted or dismissed review
-// and on nothing else, a push least of all.
-func reviewTriggerProblems(on map[string]yaml.Node) []string {
+// loadReviewWorkflow reads a workflow, its raw triggers and its safety
+// problems; a missing file is a problem, not an error.
+func loadReviewWorkflow(root, rel string) (*ciscan.Workflow, reviewTriggers, []string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, rel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, reviewTriggers{}, []string{rel + ": missing, so nothing posts the required review check"}, nil
+	}
+	if err != nil {
+		return nil, reviewTriggers{}, nil, err
+	}
+	workflow, err := ciscan.Load(root, rel)
+	if err != nil {
+		return nil, reviewTriggers{}, nil, err
+	}
+	var triggers reviewTriggers
+	if err := yaml.Unmarshal(raw, &triggers); err != nil {
+		return nil, reviewTriggers{}, nil, fmt.Errorf("parse %s: %w", rel, err)
+	}
+	problems := reviewSafetyProblems(workflow)
+	if secretsAccess.Match(raw) {
+		problems = append(problems, rel+": reads a secret; the review workflows use github.token only")
+	}
+
+	return workflow, triggers, problems, nil
+}
+
+// onlyTrigger reports any trigger but want and decodes want's settings.
+func onlyTrigger(rel, want string, on map[string]yaml.Node) (reviewTrigger, []string) {
 	var problems []string
 	for _, event := range slices.Sorted(maps.Keys(on)) {
-		if event != reviewEvent {
-			problems = append(problems, fmt.Sprintf("%s: starts on %s; it must start on %s only, so a push leaves the check pending instead of passing or failing it", ReviewGateFile, event, reviewEvent))
+		if event != want {
+			problems = append(problems, fmt.Sprintf("%s: starts on %s; it must start on %s only", rel, event, want))
 		}
 	}
-	node, ok := on[reviewEvent]
+	var trigger reviewTrigger
+	node, ok := on[want]
 	if !ok {
-		return append(problems, fmt.Sprintf("%s: must start on %s", ReviewGateFile, reviewEvent))
+		return trigger, append(problems, fmt.Sprintf("%s: must start on %s", rel, want))
 	}
-	var trigger struct {
-		Types []string `yaml:"types"`
-	}
-	if err := node.Decode(&trigger); err != nil || !slices.Contains(trigger.Types, reviewTypes[0]) || !slices.Contains(trigger.Types, reviewTypes[1]) {
-		problems = append(problems, fmt.Sprintf("%s: %s must list types %s", ReviewGateFile, reviewEvent, strings.Join(reviewTypes, " and ")))
+	if err := node.Decode(&trigger); err != nil {
+		problems = append(problems, fmt.Sprintf("%s: cannot read its %s trigger: %v", rel, want, err))
 	}
 
-	return problems
+	return trigger, problems
 }
 
-// reviewJobProblems: a job checked as "review" decides from the head commit
-// and the review bot, with nothing but read access to pull requests.
-func reviewJobProblems(workflow *ciscan.Workflow) []string {
-	job, ok := workflow.Jobs[ReviewCheck]
-	if !ok || checkName(ReviewCheck, job) != ReviewCheck {
-		return []string{fmt.Sprintf("%s: needs a job %q named %q, the check main's ruleset requires", ReviewGateFile, ReviewCheck, ReviewCheck)}
+// reviewEventProblems: the trigger starts on a submitted review only and
+// holds no token, so it can never be what decides the check.
+func reviewEventProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []string {
+	trigger, problems := onlyTrigger(ReviewEventFile, reviewEventOnly, triggers.On)
+	if !slices.Equal(trigger.Types, []string{"submitted"}) {
+		problems = append(problems, fmt.Sprintf("%s: %s must list types [submitted] only", ReviewEventFile, reviewEventOnly))
 	}
-	var problems []string
-	permissions := workflow.EffectivePermissions(ReviewCheck)
-	if permissions.Shorthand != "" || len(permissions.Scopes) != 1 || permissions.Scopes[reviewPullRequests] != "read" {
-		problems = append(problems, fmt.Sprintf("%s: the review job's permissions must be exactly %s: read", ReviewGateFile, reviewPullRequests))
+	if triggers.Name != reviewEventName {
+		problems = append(problems, fmt.Sprintf("%s: must be named %q, the name review-check.yml chains on", ReviewEventFile, reviewEventName))
 	}
-	want := map[string]string{"HEAD_SHA": "${{ " + reviewHeadSHA + " }}", "AUTHOR": "${{ " + reviewAuthor + " }}", "BOT": ReviewBot}
-	pinned := slices.ContainsFunc(job.Steps, func(step ciscan.Step) bool {
-		for key, value := range want {
-			if strings.TrimSpace(step.Env[key]) != value {
-				return false
-			}
+	for _, name := range workflow.JobNames() {
+		permissions := workflow.EffectivePermissions(name)
+		if !permissions.Declared() || permissions.Shorthand != "" || len(permissions.Scopes) != 0 {
+			problems = append(problems, fmt.Sprintf("%s: job %s must have permissions: {}", ReviewEventFile, name))
 		}
-
-		return strings.TrimSpace(step.Run) != ""
-	})
-	if !pinned {
-		problems = append(problems, fmt.Sprintf("%s: the review job needs a run step whose env sets HEAD_SHA to ${{ %s }}, AUTHOR to ${{ %s }} and BOT to %s", ReviewGateFile, reviewHeadSHA, reviewAuthor, ReviewBot))
 	}
 
 	return problems
 }
 
-// reviewSafetyProblems: the gate runs for fork pull requests too, so it
-// neither checks out their code nor reads a secret, and no run line
-// interpolates an expression a pull request controls.
-func reviewSafetyProblems(workflow *ciscan.Workflow, raw string) []string {
+// reviewCheckProblems: the verdict runs from main on the trigger's runs, with
+// only the token it needs, and decides from the head commit and the bot.
+func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []string {
+	trigger, problems := onlyTrigger(ReviewCheckFile, reviewVerdictOnly, triggers.On)
+	if !slices.Equal(trigger.Workflows, []string{reviewEventName}) || !slices.Equal(trigger.Types, []string{"completed"}) {
+		problems = append(problems, fmt.Sprintf("%s: %s must list workflows [%s] and types [completed]", ReviewCheckFile, reviewVerdictOnly, reviewEventName))
+	}
+	for _, name := range workflow.JobNames() {
+		permissions := workflow.EffectivePermissions(name)
+		if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
+			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read", ReviewCheckFile, name))
+		}
+	}
+	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {
+		problems = append(problems, fmt.Sprintf("%s: needs a run step whose env sets HEAD_SHA to %s and BOT to %s and whose script reads both", ReviewCheckFile, reviewHeadSHA, ReviewBot))
+	}
+
+	return problems
+}
+
+// decidesFromHead reports a step pinned to the run's head commit and the bot.
+func decidesFromHead(job ciscan.Job) bool {
+	for i := range job.Steps {
+		step := &job.Steps[i]
+		if strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot &&
+			strings.Contains(step.Run, "$HEAD_SHA") && strings.Contains(step.Run, "$BOT") {
+			return true
+		}
+	}
+
+	return false
+}
+
+// reviewSafetyProblems: both workflows run for forks' reviews, so no step
+// uses an action, checks out code or puts an expression in its script.
+func reviewSafetyProblems(workflow *ciscan.Workflow) []string {
 	var problems []string
 	for _, name := range workflow.JobNames() {
 		steps := workflow.Jobs[name].Steps
 		for i := range steps {
-			problems = append(problems, reviewStepProblems(name, &steps[i])...)
+			problems = append(problems, reviewStepProblems(workflow.Path, name, &steps[i])...)
 		}
 	}
-	if strings.Contains(raw, "secrets.") {
-		problems = append(problems, ReviewGateFile+": reads a secret; the review gate uses github.token only")
-	}
 
 	return problems
 }
 
-// reviewStepProblems reports a step of the gate's job that checks out code or
-// puts an expression in its run script.
-func reviewStepProblems(job string, step *ciscan.Step) []string {
+// reviewStepProblems reports one step that uses an action, checks out code
+// or interpolates an expression into its run script.
+func reviewStepProblems(rel, job string, step *ciscan.Step) []string {
 	var problems []string
-	if strings.HasPrefix(step.Uses, "actions/checkout@") || gitCheckout.MatchString(step.Run) {
-		problems = append(problems, fmt.Sprintf("%s: job %s checks out code; the review gate must only read the reviews", ReviewGateFile, job))
+	if step.Uses != "" {
+		problems = append(problems, fmt.Sprintf("%s: job %s uses %s; the review workflows use no action, only the runner's gh and jq", rel, job, step.Uses))
+	}
+	if gitCheckout.MatchString(step.Run) {
+		problems = append(problems, fmt.Sprintf("%s: job %s checks out code; the review workflows only read the reviews", rel, job))
 	}
 	if strings.Contains(step.Run, "${{") {
-		problems = append(problems, fmt.Sprintf("%s: job %s puts an expression in a run script; pass it through env", ReviewGateFile, job))
+		problems = append(problems, fmt.Sprintf("%s: job %s puts an expression in a run script; pass it through env", rel, job))
 	}
 
 	return problems
 }
 
-// otherReviewChecks names every other workflow job GitHub would report as
-// "review".
-func otherReviewChecks(root string) ([]string, error) {
+// reviewJobs names every workflow job GitHub would report as "review": the
+// check comes from review-check.yml's API call only.
+func reviewJobs(root string) ([]string, error) {
 	workflows, err := ciscan.LoadAll(root)
 	if err != nil {
 		return nil, err
 	}
 	var problems []string
 	for _, workflow := range workflows {
-		if filepath.ToSlash(workflow.Path) == ReviewGateFile {
-			continue
-		}
 		for _, name := range workflow.JobNames() {
 			if checkName(name, workflow.Jobs[name]) == ReviewCheck {
-				problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s may, or a push passes the required check without a review", workflow.Path, name, ReviewCheck, ReviewGateFile))
+				problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s may post it", workflow.Path, name, ReviewCheck, ReviewCheckFile))
 			}
 		}
 	}
