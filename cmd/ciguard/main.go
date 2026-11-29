@@ -59,6 +59,7 @@ func main() {
 		{name: "main-suites", run: ciguard.MainSuites},
 		{name: "upgradelab-trigger", run: ciguard.UpgradelabTrigger},
 		{name: "app-ci-datastores", run: ciguard.AppCIDatastores},
+		{name: "review-gate", run: ciguard.ReviewGate},
 	}
 
 	if failed := runAll(guards, repoRoot); failed {
