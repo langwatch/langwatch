@@ -1,10 +1,10 @@
-# Starts review-check.yml on each submitted review. It does nothing itself,
+# Starts review-check.yml on each submitted or dismissed review. It only echoes,
 # so a comment review never turns a check red. Spec: specs/ci/review-gate.feature
 name: review gate
 
 on:
   pull_request_review:
-    types: [submitted]
+    types: [submitted, dismissed]
 
 permissions: {}
 
@@ -13,4 +13,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: echo "A review was submitted; review-check.yml decides the review check."
+      - run: echo "A review changed; review-check.yml decides the review check."
