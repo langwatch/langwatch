@@ -243,8 +243,11 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
       });
       const response = await resultSet.json<Record<string, unknown>>();
       const rows = response.data;
+      const serverHeader = resultSet.response_headers?.["x-clickhouse-server-display-name"];
+      const server = Array.isArray(serverHeader) ? serverHeader[0] : serverHeader;
 
       return {
+        ...(server === undefined ? {} : { server }),
         columns: response.meta ?? [],
         rows,
         statistics: {

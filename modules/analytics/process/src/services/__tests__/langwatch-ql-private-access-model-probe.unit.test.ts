@@ -8,7 +8,26 @@ import {
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
-import { describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({
+  lines: [] as { fields: Record<string, unknown>; message: string }[],
+}));
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      info: () => void 0,
+      debug: () => void 0,
+      error: () => void 0,
+      warn: (fields: Record<string, unknown>, message: string) =>
+        logged.lines.push({ fields, message }),
+    }),
+  };
+});
 
 import {
   type LangWatchQLExecutionRequest,
@@ -47,6 +66,10 @@ function probeOver({ outcome }: { outcome: () => Promise<LangWatchQLExecutionRes
 }
 
 describe("given a private server probed as the organisation's reader", () => {
+  beforeEach(() => {
+    logged.lines.length = 0;
+  });
+
   /** @scenario "A routed organisation whose server is provisioned is answered on its own server" */
   it("is provisioned when the empty capability shows no row, and sends exactly that capability", async () => {
     const { executor, probe } = probeOver({ outcome: async () => resultOf([]) });
@@ -99,5 +122,44 @@ describe("given a private server probed as the organisation's reader", () => {
     const probe = LangWatchQLPrivateAccessModelProbeService.create({ router });
 
     await expect(probe.probe({ projectIds: ["project-a"] })).rejects.toThrow("no route");
+  });
+
+  /** @scenario "Each refusal names its reason in the log" */
+  it("logs probe_saw_rows with the pod that answered", async () => {
+    const { probe } = probeOver({
+      outcome: async () => ({ ...resultOf([{ visible: 1 }]), server: "chi-pod-0" }),
+    });
+
+    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("not_provisioned");
+    expect(logged.lines[0]?.fields).toMatchObject({
+      reason: "probe_saw_rows",
+      server: "chi-pod-0",
+      projectIds: ["project-a"],
+    });
+  });
+
+  /** @scenario "Each refusal names its reason in the log" */
+  it("logs probe_error_swallowed with the swallowed error and its reasons", async () => {
+    const driver = Object.assign(new Error("Authentication failed"), { code: "516" });
+    const { probe } = probeOver({
+      outcome: () => Promise.reject(new LangWatchQLUnavailableError({ reasons: [driver] })),
+    });
+
+    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("not_provisioned");
+    expect(logged.lines[0]?.fields).toMatchObject({
+      reason: "probe_error_swallowed",
+      errorClass: "LangWatchQLUnavailableError",
+      reasons: ["Authentication failed"],
+      clickhouseCode: "516",
+    });
+  });
+
+  it("logs nothing where the probe finds the server provisioned or fails otherwise", async () => {
+    await probeOver({ outcome: async () => resultOf([]) }).probe.probe({ projectIds: ["a"] });
+    await probeOver({ outcome: () => Promise.reject(new Error("socket hang up")) })
+      .probe.probe({ projectIds: ["a"] })
+      .catch(() => undefined);
+
+    expect(logged.lines).toEqual([]);
   });
 });

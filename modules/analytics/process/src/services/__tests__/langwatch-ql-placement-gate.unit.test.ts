@@ -4,7 +4,27 @@
  * @vitest-environment node
  */
 import type { TenantRoute } from "@langwatch/clickhouse-client";
-import { describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({
+  lines: [] as { level: string; fields: Record<string, unknown>; message: string }[],
+}));
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  const at = (level: string) => (fields: Record<string, unknown>, message: string) =>
+    logged.lines.push({ level, fields, message });
+  return {
+    ...actual,
+    createLogger: () => ({
+      info: at("info"),
+      warn: at("warn"),
+      error: at("error"),
+      debug: () => void 0,
+    }),
+  };
+});
 
 import {
   createLangWatchQLService,
@@ -386,6 +406,103 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(await run(SHARED)).toBe("answered");
       expect(await run(SHARED)).toBe("answered");
       expect(probes()).toBe(2);
+    });
+  });
+
+  describe("given a refusal, the log names its reason", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    const reasonsLogged = () => logged.lines.map((line) => line.fields.reason);
+    const placementOf = (
+      byTenant: Record<
+        string,
+        { origin: string; routedPrivately: boolean; organizationId?: string | null }
+      >,
+    ): Pick<LangWatchQLPlacementRepository, "placementOf"> => ({
+      placementOf: ({ tenantId }) => {
+        const each = byTenant[tenantId];
+        if (each === undefined) return Promise.reject(new Error("unknown tenant"));
+        return Promise.resolve({
+          recordedPrivate: each.routedPrivately,
+          routedPrivately: each.routedPrivately,
+          organizationId: each.organizationId ?? (each.routedPrivately ? tenantId : null),
+          origin: each.origin,
+        });
+      },
+    });
+    const admit = (
+      projectIds: string[],
+      placement: Pick<LangWatchQLPlacementRepository, "placementOf">,
+    ) =>
+      codeOf(
+        LangWatchQLPlacementGateService.create({
+          placement,
+          target: { configured: true, origin: MEMORY_SHARED_ORIGIN },
+          accessModel: { configured: true, probeOwner: () => Promise.resolve("sql_store") },
+          privateAccessModel: { probe: () => Promise.resolve("provisioned") },
+          answers: MemoryLangWatchQLAccessModelAnswerRepository.create(),
+        }).admit({ projectIds }),
+      );
+    const SECRET_ORIGIN = "https://user:secret@one.invalid:8443";
+
+    /** @scenario "Each refusal names its reason in the log" */
+    it.each([
+      [
+        "several_origins",
+        { a: { origin: "http://x.invalid", routedPrivately: true }, b: { origin: "http://y.invalid", routedPrivately: true } },
+      ],
+      [
+        "mixed_private_and_shared_routing",
+        { a: { origin: SECRET_ORIGIN, routedPrivately: true }, b: { origin: SECRET_ORIGIN, routedPrivately: false } },
+      ],
+      [
+        "shared_origin_not_langwatch_ql_target",
+        { a: { origin: SECRET_ORIGIN, routedPrivately: false } },
+      ],
+      [
+        "several_organisations_at_one_origin",
+        {
+          a: { origin: SECRET_ORIGIN, routedPrivately: true, organizationId: "org-1" },
+          b: { origin: SECRET_ORIGIN, routedPrivately: true, organizationId: "org-2" },
+        },
+      ],
+    ])("logs %s with counts and no origin when the data is not on one server", async (reason, byTenant) => {
+      expect(await admit(Object.keys(byTenant), placementOf(byTenant))).toBe("lwql_not_provisioned");
+
+      const line = logged.lines.find((each) => each.fields.reason === reason);
+      expect(line?.fields).toMatchObject({
+        projectIds: Object.keys(byTenant),
+        projects: Object.keys(byTenant).length,
+      });
+      expect(line?.fields).toHaveProperty("distinctOrigins");
+      expect(line?.fields).toHaveProperty("routedPrivately");
+      expect(JSON.stringify(logged.lines)).not.toContain("secret");
+    });
+
+    /** @scenario "Each refusal names its reason in the log" */
+    it("logs shared_access_model_not_configured where config names no server", async () => {
+      const { run } = serviceOver({ configured: false });
+
+      expect(await run(SHARED)).toBe("lwql_not_provisioned");
+      expect(reasonsLogged()).toContain("shared_access_model_not_configured");
+    });
+
+    /** @scenario "Each refusal names its reason in the log" */
+    it("logs fresh_probe with the answer, then cached_answer when the stored answer refuses", async () => {
+      const { run } = serviceOver({ owner: () => Promise.resolve("none") });
+
+      expect(await run(SHARED)).toBe("lwql_not_provisioned");
+      expect(logged.lines.find((l) => l.fields.reason === "fresh_probe")?.fields).toMatchObject({
+        answer: "not_provisioned",
+      });
+      expect(reasonsLogged()).not.toContain("cached_answer");
+
+      expect(await run(SHARED)).toBe("lwql_not_provisioned");
+      expect(logged.lines.find((l) => l.fields.reason === "cached_answer")?.fields).toMatchObject({
+        cached: true,
+      });
     });
   });
 });

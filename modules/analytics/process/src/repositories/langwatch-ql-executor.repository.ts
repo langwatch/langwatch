@@ -31,6 +31,8 @@ export interface LangWatchQLExecutionResult {
   readonly columns: readonly LangWatchQLColumn[];
   readonly rows: readonly Record<string, unknown>[];
   readonly statistics: LangWatchQLStatistics;
+  /** Which server pod answered, where the transport says (`X-ClickHouse-Server-Display-Name`). */
+  readonly server?: string;
 }
 
 /** How to reach the LangWatchQL schema as the restricted identity. */

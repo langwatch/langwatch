@@ -339,7 +339,17 @@ function lwqlAccessModelProbe({
 function lwqlPrivateAccessModelProbe({ router }: { router: LangWatchQLRouter | null }): {
   probe(input: { projectIds: readonly string[] }): Promise<LangWatchQLAccessModelAnswer>;
 } {
-  if (!router) return { probe: () => Promise.resolve("not_provisioned") };
+  if (!router) {
+    return {
+      probe: ({ projectIds }) => {
+        lwqlLogger.warn(
+          { reason: "no_private_router", projectIds },
+          "LangWatchQL private probe: this process has no private router, so it answers not provisioned",
+        );
+        return Promise.resolve("not_provisioned");
+      },
+    };
+  }
   return LangWatchQLPrivateAccessModelProbeService.create({ router });
 }
 

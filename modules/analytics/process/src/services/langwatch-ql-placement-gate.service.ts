@@ -82,7 +82,6 @@ export class LangWatchQLPlacementGateService {
     });
     const placedOn = this.#placedOn({ projectIds, placements, shared: target.origin });
     if (placedOn === null) {
-      logger.warn({ projectIds }, "LangWatchQL refused: the data is not on one LangWatchQL server");
       throw new LangWatchQLNotProvisionedError();
     }
     const answer = await this.#accessModelAnswer({ projectIds, placedOn });
@@ -115,16 +114,34 @@ export class LangWatchQLPlacementGateService {
       throw this.#undecided({ projectIds, error: new Error("A project's server has no origin") });
     }
     const [origin] = origins;
-    if (origin === undefined || origin === null || origins.length !== 1) return null;
+    // Counts only: an origin is a URL, and a URL may carry credentials.
+    const refuse = (reason: string): null => {
+      logger.warn(
+        {
+          reason,
+          projectIds,
+          projects: projectIds.length,
+          distinctOrigins: origins.length,
+          routedPrivately: placements.filter((each) => each.routedPrivately).length,
+        },
+        "LangWatchQL refused: the data is not on one LangWatchQL server",
+      );
+      return null;
+    };
+    if (origin === undefined || origin === null || origins.length !== 1) {
+      return refuse("several_origins");
+    }
     const isPrivate = placements.every((each) => each.routedPrivately);
     const isShared = placements.every((each) => !each.routedPrivately);
     if (isShared && origin === shared) return { kind: "shared", origin };
-    if (!isPrivate) return null;
+    if (isShared) return refuse("shared_origin_not_langwatch_ql_target");
+    if (!isPrivate) return refuse("mixed_private_and_shared_routing");
     // Two organisations at one origin may hold different databases: never one server's answer.
     const organizations = [...new Set(placements.map((each) => each.organizationId))];
     const [organizationId] = organizations;
-    if (organizationId === undefined || organizationId === null || organizations.length !== 1) {
-      return null;
+    if (organizations.length !== 1) return refuse("several_organisations_at_one_origin");
+    if (organizationId === undefined || organizationId === null) {
+      return refuse("private_organisation_unknown");
     }
     return { kind: "private", origin, organizationId };
   }
@@ -144,12 +161,27 @@ export class LangWatchQLPlacementGateService {
         ? `private:${placedOn.origin}:${placedOn.organizationId}`
         : placedOn.origin;
     const { accessModel, privateAccessModel } = this.deps;
-    if (placedOn.kind === "shared" && !accessModel.configured) return "not_provisioned";
+    if (placedOn.kind === "shared" && !accessModel.configured) {
+      logger.warn(
+        { reason: "shared_access_model_not_configured", projectIds },
+        "LangWatchQL refused: config names no server to hold the access model",
+      );
+      return "not_provisioned";
+    }
     const held = await this.#decide({
       projectIds,
       read: () => this.deps.answers.findAnswer({ origin }),
     });
-    if (held !== null) return held;
+    if (held !== null) {
+      // The stored value carries no timestamp, so its age is not known here.
+      if (held === "not_provisioned") {
+        logger.warn(
+          { reason: "cached_answer", projectIds, cached: true, answer: held, kind: placedOn.kind },
+          "LangWatchQL answered not provisioned from the fleet's stored answer",
+        );
+      }
+      return held;
+    }
     const answer = await this.#decide({
       projectIds,
       read: async () =>
@@ -161,6 +193,10 @@ export class LangWatchQLPlacementGateService {
       projectIds,
       read: () => this.deps.answers.recordAnswer({ origin, answer }),
     });
+    logger.info(
+      { reason: "fresh_probe", projectIds, answer, kind: placedOn.kind },
+      "LangWatchQL probed the server and recorded its answer",
+    );
     return answer;
   }
 

@@ -70,6 +70,13 @@ Feature: LangWatchQL never answers across a tenant or an instance
     And once the access model is provisioned and the last answer has expired, the same query is answered
 
   @unit
+  Scenario: Each refusal names its reason in the log
+    Given a LangWatchQL query is refused as not provisioned
+    When the refusal comes from the placement gate or the private probe
+    Then the log carries a stable reason naming which path refused
+    And no log line carries an origin or a URL
+
+  @unit
   Scenario: Every LangWatchQL entry point passes the gate
     Given the API, saved charts, the workbench and the CLI verbs that run LangWatchQL
     When each runs a query for an organisation routed to its own ClickHouse that is not provisioned
