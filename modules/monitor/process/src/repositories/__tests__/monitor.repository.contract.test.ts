@@ -199,6 +199,23 @@ function contractCases(backend: Backend): void {
       });
     });
 
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("reads the new evaluator's saved workflow once the guardrail is moved to it", async () => {
+      const workflow = backend.workflowEvaluator();
+      const input = creation({ name: "Moved", executionMode: "AS_GUARDRAIL" });
+      await backend.repository().create(input);
+
+      await backend.repository().update({ ...input, evaluatorId: workflow.id });
+
+      const found = await backend.repository().findEnabledGuardrails({
+        projectId: backend.projectId(),
+        evaluatorIds: [workflow.id],
+      });
+      expect(found.map((row) => [row.id, row.workflowId])).toEqual([
+        [input.id, workflow.workflowId],
+      ]);
+    });
+
     it("asks nothing when the caller named no evaluator", async () => {
       await expect(
         backend

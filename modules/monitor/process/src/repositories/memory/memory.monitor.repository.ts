@@ -234,7 +234,9 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...(input.enabled === undefined
         ? {}
         : { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }),
-      ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+      ...(input.evaluatorId === undefined
+        ? {}
+        : { evaluatorId: input.evaluatorId, evaluator: this.#evaluatorFor(input.evaluatorId) }),
       ...(input.level === undefined ? {} : { level: input.level }),
       ...(input.threadIdleTimeout === undefined
         ? {}
@@ -315,10 +317,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
 
-    const evaluator = this.#evaluators.find((candidate) => candidate.id === monitor.evaluatorId);
-    this.#rows.push({ ...monitor, evaluator: evaluator ? structuredClone(evaluator) : null });
+    this.#rows.push({ ...monitor, evaluator: this.#evaluatorFor(monitor.evaluatorId) });
 
     return structuredClone(monitor);
+  }
+
+  #evaluatorFor(evaluatorId: string | null): StoredMonitor["evaluator"] {
+    const evaluator = this.#evaluators.find((candidate) => candidate.id === evaluatorId);
+
+    return evaluator ? structuredClone(evaluator) : null;
   }
 
   #find(input: { id: string; projectId: string }): StoredMonitor | undefined {
