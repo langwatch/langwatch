@@ -14,10 +14,13 @@ import {
   THREAD_MAPPINGS,
   type TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
-import { EvaluatorNotFoundError, TraceNotEvaluatableError } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorNotFoundError,
+  passesEvaluatorDataThrough,
+  TraceNotEvaluatableError,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
-  isCodeEvaluatorCheckType,
   isLlmJudgeEvaluator,
   type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
@@ -117,14 +120,7 @@ export class EvaluationDataService {
         })
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
-    // Workflow/code/custom evaluators pass data through as-is
-    if (
-      evaluatorType.startsWith("custom/") ||
-      evaluatorType === "workflow" ||
-      isCodeEvaluatorCheckType(evaluatorType)
-    ) {
-      return { type: "custom", data };
-    }
+    if (passesEvaluatorDataThrough(evaluatorType)) return { type: "custom", data };
 
     const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
     if (!evaluator) {
