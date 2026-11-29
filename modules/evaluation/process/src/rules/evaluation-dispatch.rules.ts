@@ -1,3 +1,4 @@
+import { migrateLegacyMappings, type MappingState } from "@langwatch/dataset-contract";
 import { isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 
 /** Code, workflow and custom evaluators take the variables they declare, not built-in fields. */
@@ -5,6 +6,23 @@ export const isPassThroughEvaluatorType = (evaluatorType: string): boolean =>
   evaluatorType.startsWith("custom/") ||
   evaluatorType === "workflow" ||
   isCodeEvaluatorCheckType(evaluatorType);
+
+/** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
+export function canonicalMappingsOf(mappings: object): MappingState {
+  if (isPlainRecord((mappings as { mapping?: unknown }).mapping)) return mappings as MappingState;
+
+  return migrateLegacyMappings(
+    Object.fromEntries(
+      Object.entries(mappings).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    ),
+  );
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 /**
  * Translates a legacy 2-slot pairwise payload (`candidate_a_id` /

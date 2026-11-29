@@ -6,7 +6,6 @@
 import {
   defaultEvaluatorMappings,
   hasMappingEntries,
-  migrateLegacyMappings,
   mapTraceToDatasetEntry,
   type MappingState,
   SERVER_ONLY_THREAD_SOURCES,
@@ -27,7 +26,10 @@ import type {
   DataForEvaluation,
   EvaluationExecutionDeps,
 } from "../features/execution/services/evaluation-execution.service.ts";
-import { isPassThroughEvaluatorType } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  canonicalMappingsOf,
+  isPassThroughEvaluatorType,
+} from "../rules/evaluation-dispatch.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -337,21 +339,11 @@ function mapTraceFields(
   trace: Trace,
   mapping_: MappingState,
 ): Record<string, string | number> | undefined {
-  const mapping: MappingState =
-    "mapping" in mapping_ ? mapping_ : migrateLegacyMappings(legacyMappingOf(mapping_));
+  const mapping = canonicalMappingsOf(mapping_);
 
   return mapTraceToDatasetEntry({
     trace,
     mapping: mapping.mapping as Record<string, { source: string; key?: string; subkey?: string }>,
     expansions: new Set(),
   })[0];
-}
-
-/** A pre-`MappingState` monitor mapping: each target field names its trace source. */
-function legacyMappingOf(value: object): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
 }

@@ -31,6 +31,23 @@ function guardrailsOverTheRealRunner() {
     status: "success" as const,
     result: passing,
   }));
+  return guardrailsOver({ executeCode, runWorkflow });
+}
+
+/** A run that only ends when its signal aborts, like an engine call that honours cancellation. */
+function hangsUntilAborted(input: { signal?: AbortSignal | undefined }): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    input.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+  });
+}
+
+function guardrailsOver({
+  executeCode,
+  runWorkflow,
+}: {
+  executeCode: EvaluatorApi["executeCode"];
+  runWorkflow: EvaluationExecutionDeps["workflowExecutor"]["run"];
+}) {
   const deps: EvaluationExecutionDeps = {
     runs: MemoryEvaluationRunRepository.create(),
     authz: createApiFixture<AuthzApi>({}),
@@ -105,6 +122,50 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
           inputs: expect.objectContaining({ input: "hello", question: "hello" }),
         }),
       );
+    });
+  });
+  describe("when the caller cancels a code evaluator guardrail", () => {
+    /** @scenario "the caller's cancellation reaches the evaluator" */
+    it("aborts the signal the code evaluator runs under", async () => {
+      const executeCode = vi.fn<EvaluatorApi["executeCode"]>(hangsUntilAborted);
+      const { guardrails } = guardrailsOver({
+        executeCode,
+        runWorkflow: unused("workflowExecutor.run"),
+      });
+      const caller = new AbortController();
+
+      const outcome = guardrails.check({
+        ...check,
+        evaluatorType: "code/evaluator_1",
+        signal: caller.signal,
+      });
+      await vi.waitFor(() => expect(executeCode).toHaveBeenCalled());
+      caller.abort();
+
+      await expect(outcome).resolves.toEqual({ status: "stopped", by: "cancelled" });
+      expect(executeCode.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+    });
+  });
+
+  describe("when a workflow evaluator guardrail runs past its deadline", () => {
+    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    it("aborts the signal the saved workflow runs under", async () => {
+      const runWorkflow =
+        vi.fn<EvaluationExecutionDeps["workflowExecutor"]["run"]>(hangsUntilAborted);
+      const { guardrails } = guardrailsOver({
+        executeCode: unused("evaluators.executeCode"),
+        runWorkflow,
+      });
+
+      const outcome = await guardrails.check({
+        ...check,
+        evaluatorType: "workflow",
+        workflowId: "workflow_1",
+        deadlineMs: 10,
+      });
+
+      expect(outcome).toEqual({ status: "stopped", by: "deadline" });
+      expect(runWorkflow.mock.calls[0]?.[0].signal?.aborted).toBe(true);
     });
   });
 });
