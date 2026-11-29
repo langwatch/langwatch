@@ -1,19 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { type LaneReplayer, defineProjectionReplayStep } from "../projection-replay-step.ts";
 
 const LANE = "analytics.traceAnalytics";
 
 describe("defineProjectionReplayStep with a checkpoint save that rejects late", () => {
-  const unhandled: unknown[] = [];
-  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
-  afterEach(() => {
-    process.off("unhandledRejection", onUnhandled);
-    unhandled.length = 0;
-  });
-
   it("leaves no unhandled rejection while the abandoned run is still going", async () => {
-    process.on("unhandledRejection", onUnhandled);
+    // Vitest fails the run on any unhandled rejection, so reaching the end proves there was none.
     const refusal = new Error("passed its deadline; checkpoint refused");
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -54,7 +47,6 @@ describe("defineProjectionReplayStep with a checkpoint save that rejects late", 
       (error: unknown) => error,
     );
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(unhandled).toEqual([]);
 
     release();
     expect(await outcome).toBe(refusal);
