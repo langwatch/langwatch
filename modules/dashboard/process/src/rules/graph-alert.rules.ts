@@ -13,11 +13,13 @@ type StoredAlertParams = {
 };
 
 /**
- * The alert bell on a card header, or `undefined` when the stored rule is incomplete. A trigger
+ * The alert bell on a card header, or an incomplete outcome when the stored rule is. A trigger
  * linked to a graph without a threshold, operator and period (saved as a plain automation) has
  * no rule to show, so the card reads no alert instead of failing the whole response.
  */
-export function graphAlertOf(trigger: Trigger): GraphAlert | undefined {
+export type GraphAlertReading = { kind: "complete"; alert: GraphAlert } | { kind: "incomplete" };
+
+export function readGraphAlert(trigger: Trigger): GraphAlertReading {
   const parameters = trigger.actionParams as StoredAlertParams;
   const { threshold, operator, timePeriod } = parameters;
   if (
@@ -25,10 +27,10 @@ export function graphAlertOf(trigger: Trigger): GraphAlert | undefined {
     typeof operator !== "string" ||
     typeof timePeriod !== "number"
   ) {
-    return undefined;
+    return { kind: "incomplete" };
   }
 
-  return {
+  const alert = {
     enabled: true as const,
     threshold,
     operator,
@@ -44,4 +46,5 @@ export function graphAlertOf(trigger: Trigger): GraphAlert | undefined {
     },
     triggerId: trigger.id,
   };
+  return { kind: "complete", alert };
 }

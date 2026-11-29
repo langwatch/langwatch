@@ -1,14 +1,19 @@
+import { filterFieldsEnum } from "@langwatch/analytics-contract";
+import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 /**
  * The server half of `graphs.*`: a permission and a handler per procedure the
  * contract already named. The alert a card's bell renders arrives from the
  * application with its provider secrets already stripped.
  */
-import { filterFieldsEnum } from "@langwatch/analytics-contract";
-import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
+import type { Trigger } from "@langwatch/automation-contract";
 import { DashboardApi, graphTrpc, type Graph } from "@langwatch/dashboard-contract";
 
-import { graphAlertOf } from "../rules/graph-alert.rules.ts";
+import { readGraphAlert } from "../rules/graph-alert.rules.ts";
 
+const alertOf = (trigger: Trigger | undefined) => {
+  const reading = trigger === undefined ? undefined : readGraphAlert(trigger);
+  return reading?.kind === "complete" ? reading.alert : undefined;
+};
 /** Compatibility shape: the old Prisma transport exposed the discriminator. */
 const legacyGraph = <T extends Graph>(graph: T) => ({ ...graph, kind: "builder" as const });
 
@@ -92,7 +97,7 @@ export const graphTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof grap
       return {
         ...legacyGraph(graph),
         filters: Object.keys(filters).length > 0 ? filters : undefined,
-        alert: trigger === undefined ? undefined : graphAlertOf(trigger),
+        alert: alertOf(trigger),
       };
     })
 
