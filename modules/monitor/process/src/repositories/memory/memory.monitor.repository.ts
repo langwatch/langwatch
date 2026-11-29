@@ -1,9 +1,9 @@
-import type { Evaluator } from "@langwatch/evaluator-contract";
 /**
  * The monitor rows, in memory, answering exactly what the Prisma repository
  * answers: the same ordering, project scoping, and canonical mappings, and
  * the same refusal when a write names a row the project does not hold.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import {
   enabledGuardrailMonitorSchema,
   monitorMappingsInputSchema,

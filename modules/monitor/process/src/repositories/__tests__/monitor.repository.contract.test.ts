@@ -389,6 +389,7 @@ describe("given the memory monitor repository", () => {
   });
 
   describe("when a seeded guardrail is saved again on the same evaluator", () => {
+    /** @scenario "saving a guardrail again on the same evaluator keeps its saved workflow" */
     it("keeps the workflow its seeded evaluator holds", async () => {
       const saved = {
         id: "monitor_seeded",

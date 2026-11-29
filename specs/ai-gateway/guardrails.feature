@@ -208,6 +208,12 @@ Feature: Guardrails wrap every gateway dispatch
       When the gateway reads the project's guardrails
       Then the guardrail carries the workflow the evaluator holds at that label
 
+
+    @integration
+    Scenario: saving a guardrail again on the same evaluator keeps its saved workflow
+      Given a guardrail whose workflow evaluator is already joined
+      When the guardrail is saved again without changing its evaluator
+      Then the gateway still reads the evaluator's saved workflow
   Rule: Guardrail results appear in gateway logs and Observability
 
     @integration @unimplemented
