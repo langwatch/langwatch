@@ -26,6 +26,13 @@ Feature: Charts grouped by topic name their series after the topic
       When the chart names the bucket of traces that have no topic
       Then the series reads "No topic yet", not "Topic unknown"
 
+    @unit
+    Scenario: A topic name is shown exactly as clustering wrote it
+      Given a chart with one series, grouped by topic
+      And a topic is named "Login Contains error handling"
+      When the chart names the series for that topic
+      Then the series reads "Login Contains error handling", untouched by the built-in label rewrites
+
   Rule: A topic the names do not cover still shows
 
     @unit

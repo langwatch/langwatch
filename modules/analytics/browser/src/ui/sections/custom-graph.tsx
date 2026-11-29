@@ -78,7 +78,10 @@ import {
 } from "../../model/custom-graph-drill-down.ts";
 import { describeError } from "../../model/describe-error.ts";
 import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
-import { formatSeriesGroupName, formatSingleSeriesName } from "../../model/series-group-name.ts";
+import {
+  formatSeriesGroupName,
+  formatSingleSeriesGroupName,
+} from "../../model/series-group-name.ts";
 import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
@@ -393,16 +396,17 @@ function useSeriesNaming({
 
   const nameForSeries = (aggKey: string) => {
     const { series, groupKey } = getSeries(seriesByKey, aggKey);
-    const groupName = formatSeriesGroupName({
+    const groupInput = {
       groupBy: input.groupBy,
       groupKey,
       groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
       hideGroupLabel,
       groupKeyNames,
-    });
+    };
+    const groupName = formatSeriesGroupName(groupInput);
     const seriesName = series?.name ?? aggKey;
     if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
-    return groupName ? formatSingleSeriesName(groupName) : seriesName;
+    return groupName ? formatSingleSeriesGroupName(groupInput) : seriesName;
   };
 
   return { seriesByKey, nameForSeries };

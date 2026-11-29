@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatSeriesGroupName,
+  formatSingleSeriesGroupName,
   formatSingleSeriesName,
   NO_TOPIC_LABEL,
   topicNamesById,
@@ -85,8 +86,16 @@ describe("formatSeriesGroupName", () => {
       topicCounts: [{ id: "topic_abc", name: "Image Generation Requests", count: 10 }],
       subtopicCounts: [{ id: "sub_1", name: "Logo requests", count: 3 }],
     });
+    /** What a single-series chart renders, as the chart names it. */
     const topicName = (overrides: Partial<Parameters<typeof formatSeriesGroupName>[0]>) =>
-      rendered({ groupBy: "topics.topics", groupLabel: "Topic", groupKeyNames, ...overrides });
+      formatSingleSeriesGroupName({
+        groupBy: "topics.topics",
+        groupKey: "topic_abc",
+        groupLabel: "Topic",
+        hideGroupLabel: false,
+        groupKeyNames,
+        ...overrides,
+      });
 
     /** @scenario "A series grouped by topic is named after the topic" */
     it("names the series after the topic, not its id", () => {
@@ -113,6 +122,18 @@ describe("formatSeriesGroupName", () => {
         "Topic topic_abc",
       );
     });
+
+    /** @scenario "A topic name is shown exactly as clustering wrote it" */
+    it.each(["Login Contains error handling", "iOS crashes", "Evaluation label questions"])(
+      "keeps %j verbatim, without the built-in label rewrites",
+      (name) => {
+        const names = new Map([["topic_x", name]]);
+        expect(topicName({ groupKey: "topic_x", groupKeyNames: names })).toBe(name);
+        expect(
+          groupName({ groupBy: "topics.topics", groupKey: "topic_x", groupKeyNames: names }),
+        ).toBe(name);
+      },
+    );
 
     /** @scenario "Topic names never rename another group-by's buckets" */
     it("does not rename another group-by's buckets", () => {

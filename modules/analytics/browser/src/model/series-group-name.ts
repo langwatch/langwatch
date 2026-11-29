@@ -51,6 +51,18 @@ const topicBucketName = ({
   return groupKeyNames?.get(groupKey) || undefined;
 };
 
+/** The topic or subtopic name a bucket resolves to, or `undefined` for any other bucket. */
+const resolvedTopicName = ({
+  groupBy,
+  groupKey,
+  groupKeyNames,
+}: Pick<SeriesGroupNameInput, "groupBy" | "groupKey" | "groupKeyNames">): string | undefined => {
+  if (groupBy === undefined || groupKey === undefined || !GROUP_BY_TOPIC_IDS.has(groupBy)) {
+    return undefined;
+  }
+  return topicBucketName({ groupKey, groupKeyNames });
+};
+
 export interface SeriesGroupNameInput {
   /** The group-by field, for example `evaluations.evaluation_passed`. */
   groupBy: string | undefined;
@@ -77,10 +89,7 @@ export const formatSeriesGroupName = ({
 }: SeriesGroupNameInput): string => {
   if (groupKey === undefined) return "";
 
-  const topicName =
-    groupBy !== undefined && GROUP_BY_TOPIC_IDS.has(groupBy)
-      ? topicBucketName({ groupKey, groupKeyNames })
-      : undefined;
+  const topicName = resolvedTopicName({ groupBy, groupKey, groupKeyNames });
   if (topicName) return topicName;
 
   if (groupBy === GROUP_BY_WITH_VERDICT_LABELS) {
@@ -111,3 +120,10 @@ export const formatSingleSeriesName = (groupName: string): string => {
     .replace(/^Evaluation label /i, "")
     .replace(/^Thumbs up\/down /i, "");
 };
+
+/**
+ * The whole name of a chart's only series. A resolved topic name is shown as clustering wrote
+ * it, so it matches the Top Topics list; every other group name is normalised as before.
+ */
+export const formatSingleSeriesGroupName = (input: SeriesGroupNameInput): string =>
+  resolvedTopicName(input) ?? formatSingleSeriesName(formatSeriesGroupName(input));
