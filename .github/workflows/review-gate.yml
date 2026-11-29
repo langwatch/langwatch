@@ -1,0 +1,79 @@
+# The required `review` check. main's ruleset requires a check named `review`
+# from GitHub Actions; this job is the only one that posts it, and it passes only
+# when the pull request's head commit itself was approved:
+#   - by the Laze review bot (laze-agents[bot]), which reviews a pull request
+#     once every other check on its head is green;
+#   - or, on a pull request the bot opened (GitHub does not let it approve its
+#     own), by a person with write access (owner, member or collaborator).
+# A review of an older commit does not count, so a new push needs a new approval.
+#
+# It runs on reviews only. A push makes a new head commit with no `review` run
+# on it, so the required check waits as expected; a red check on every push
+# would also stop the bot, which wakes only once every check on the head passed.
+# GitHub attaches a pull_request_review run to the pull request's head commit.
+#
+# No checkout and no secrets: it reads the reviews through the API with a
+# read-only token, so it is safe on pull requests from forks.
+# Spec: specs/ci/review-gate.feature
+name: review gate
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+concurrency:
+  group: review-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require an approval of the head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BOT: laze-agents[bot]
+        run: |
+          set -euo pipefail
+          # The bot cannot approve its own pull request: a person decides those.
+          if [ "$AUTHOR" = "$BOT" ] || [ "$AUTHOR" = "app/laze-agents" ]; then
+            who=people
+            want="a person with write access (owner, member or collaborator)"
+          else
+            who=bot
+            want="$BOT"
+          fi
+          # Comments and pending reviews are not verdicts; a dismissed review is.
+          verdict=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" | jq -rs --arg who "$who" --arg bot "$BOT" '
+            (add // [])
+            | map(select(.state != "COMMENTED" and .state != "PENDING"))
+            | map(select(
+                if $who == "bot" then .user.login == $bot
+                else .user.type == "User" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                end))
+            | (last // {})
+            | "\(.state // "NONE") \(.commit_id // "-")"')
+          read -r state commit <<<"$verdict"
+          if [ "$state" = "APPROVED" ] && [ "$commit" = "$HEAD_SHA" ]; then
+            echo "review: $want approved the head commit $HEAD_SHA."
+            exit 0
+          fi
+          if [ "$state" = "NONE" ]; then
+            reason="No review from $want yet."
+          elif [ "$state" = "APPROVED" ]; then
+            reason="The latest approval from $want is for $commit, not the head $HEAD_SHA: a new push needs a new approval."
+          else
+            reason="The latest review from $want is $state, not an approval of the head $HEAD_SHA."
+          fi
+          echo "::error title=review::$reason"
+          exit 1

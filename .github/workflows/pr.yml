@@ -297,13 +297,3 @@ jobs:
         with:
           path: .ci-pass
           key: ci-pass-${{ needs.changes.outputs.tree }}
-
-  # A placeholder. The Laze review bot posts the reviews now; this job only
-  # keeps a check named `review`, which the ruleset still requires. Once an
-  # admin drops it from the ruleset, delete the job.
-  review:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: echo "Reviews now come from the Laze review bot; this check is a placeholder."
