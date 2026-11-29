@@ -37,9 +37,21 @@ const (
 var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read"}
 
 var (
-	gitCheckout   = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
-	secretsAccess = regexp.MustCompile(`\bsecrets\s*[.\[]`)
+	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
+	// secretsAccess is any read of the secrets context: secrets.X, secrets['X'] or toJSON(secrets).
+	secretsAccess = regexp.MustCompile(`\bsecrets\s*[.\[]|\$\{\{[^}]*\bsecrets\b`)
+	// checkRunWrite is a workflow or script that can post a check run.
+	checkRunWrite = regexp.MustCompile(`(?i)check[-_]runs|checks\.(create|update)|(create|update)CheckRun|checks:\s*write`)
+	// echoOnly is a single echo of a plain string: a step with no side effect.
+	echoOnly = regexp.MustCompile(`^echo "[^"$\\` + "`" + `]*"$`)
 )
+
+// reviewEventTypes are the review activities that change the verdict.
+var reviewEventTypes = []string{"dismissed", "submitted"}
+
+// verdictPins are what the verdict script must contain: strict errors, the
+// head commit in its PR match and its post, and the bot.
+var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `-f head_sha="$HEAD_SHA"`, `"$BOT"`}
 
 type reviewTriggers struct {
 	Name string               `yaml:"name"`
@@ -70,8 +82,12 @@ func ReviewGate(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	writers, err := checkRunWriters(root)
+	if err != nil {
+		return nil, err
+	}
 
-	return append(problems, others...), nil
+	return append(append(problems, others...), writers...), nil
 }
 
 // loadReviewWorkflow reads a workflow, its raw triggers and its safety
@@ -120,12 +136,12 @@ func onlyTrigger(rel, want string, on map[string]yaml.Node) (reviewTrigger, []st
 	return trigger, problems
 }
 
-// reviewEventProblems: the trigger starts on a submitted review only and
-// holds no token, so it can never be what decides the check.
+// reviewEventProblems: the trigger starts on a submitted or dismissed review,
+// holds no token and only echoes, so it never decides the check.
 func reviewEventProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []string {
 	trigger, problems := onlyTrigger(ReviewEventFile, reviewEventOnly, triggers.On)
-	if !slices.Equal(trigger.Types, []string{"submitted"}) {
-		problems = append(problems, fmt.Sprintf("%s: %s must list types [submitted] only", ReviewEventFile, reviewEventOnly))
+	if !slices.Equal(slices.Sorted(slices.Values(trigger.Types)), reviewEventTypes) {
+		problems = append(problems, fmt.Sprintf("%s: %s must list types submitted and dismissed only", ReviewEventFile, reviewEventOnly))
 	}
 	if triggers.Name != reviewEventName {
 		problems = append(problems, fmt.Sprintf("%s: must be named %q, the name review-check.yml chains on", ReviewEventFile, reviewEventName))
@@ -134,6 +150,9 @@ func reviewEventProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 		permissions := workflow.EffectivePermissions(name)
 		if !permissions.Declared() || permissions.Shorthand != "" || len(permissions.Scopes) != 0 {
 			problems = append(problems, fmt.Sprintf("%s: job %s must have permissions: {}", ReviewEventFile, name))
+		}
+		if steps := workflow.Jobs[name].Steps; len(steps) != 1 || len(steps[0].Env) != 0 || !echoOnly.MatchString(strings.TrimSpace(steps[0].Run)) {
+			problems = append(problems, fmt.Sprintf("%s: job %s must be one step that only echoes a plain string", ReviewEventFile, name))
 		}
 	}
 
@@ -154,18 +173,20 @@ func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 		}
 	}
 	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {
-		problems = append(problems, fmt.Sprintf("%s: needs a run step whose env sets HEAD_SHA to %s and BOT to %s and whose script reads both", ReviewCheckFile, reviewHeadSHA, ReviewBot))
+		problems = append(problems, fmt.Sprintf("%s: needs a run step whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
+			ReviewCheckFile, reviewHeadSHA, ReviewBot, strings.Join(verdictPins, ", ")))
 	}
 
 	return problems
 }
 
-// decidesFromHead reports a step pinned to the run's head commit and the bot.
+// decidesFromHead reports a step pinned to the run's head commit and the bot
+// whose script fails on any gh failure.
 func decidesFromHead(job ciscan.Job) bool {
 	for i := range job.Steps {
 		step := &job.Steps[i]
-		if strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot &&
-			strings.Contains(step.Run, "$HEAD_SHA") && strings.Contains(step.Run, "$BOT") {
+		pinned := strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot
+		if pinned && !strings.Contains(step.Run, "< <(") && !slices.ContainsFunc(verdictPins, func(pin string) bool { return !strings.Contains(step.Run, pin) }) {
 			return true
 		}
 	}
@@ -204,8 +225,8 @@ func reviewStepProblems(rel, job string, step *ciscan.Step) []string {
 	return problems
 }
 
-// reviewJobs names every workflow job GitHub would report as "review": the
-// check comes from review-check.yml's API call only.
+// reviewJobs names every workflow job whose key or name is "review": the check
+// comes from review-check.yml's API call only.
 func reviewJobs(root string) ([]string, error) {
 	workflows, err := ciscan.LoadAll(root)
 	if err != nil {
@@ -214,7 +235,7 @@ func reviewJobs(root string) ([]string, error) {
 	var problems []string
 	for _, workflow := range workflows {
 		for _, name := range workflow.JobNames() {
-			if checkName(name, workflow.Jobs[name]) == ReviewCheck {
+			if name == ReviewCheck || strings.TrimSpace(workflow.Jobs[name].Name) == ReviewCheck {
 				problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s may post it", workflow.Path, name, ReviewCheck, ReviewCheckFile))
 			}
 		}
@@ -223,12 +244,50 @@ func reviewJobs(root string) ([]string, error) {
 	return problems, nil
 }
 
-// checkName is the name GitHub reports a job's check under: its name, or its
-// key when it has none.
-func checkName(key string, job ciscan.Job) string {
-	if name := strings.TrimSpace(job.Name); name != "" {
-		return name
+// checkRunWriters names every workflow, action or CI script other than
+// review-check.yml that can post a check run, which could post "review".
+func checkRunWriters(root string) ([]string, error) {
+	files, err := workflowAndActionFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	scripts, err := ciScripts(root)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, rel := range append(files, scripts...) {
+		if filepath.ToSlash(rel) == ReviewCheckFile {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			return nil, err
+		}
+		if checkRunWrite.Match(raw) {
+			problems = append(problems, fmt.Sprintf("%s: can post a check run; only %s may, or it could post %q", filepath.ToSlash(rel), ReviewCheckFile, ReviewCheck))
+		}
 	}
 
-	return key
+	return problems, nil
+}
+
+// ciScripts lists every file under .github/scripts, relative to root.
+func ciScripts(root string) ([]string, error) {
+	base := filepath.Join(root, ".github", "scripts")
+	if _, err := os.Stat(base); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var files []string
+	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		files = append(files, rel)
+
+		return err
+	})
+
+	return files, err
 }
