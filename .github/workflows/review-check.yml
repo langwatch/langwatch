@@ -1,0 +1,76 @@
+# Posts the required "review" check on a pull request's head from its reviews.
+# workflow_run runs this file from main, so a pull request cannot change it.
+# Spec: specs/ci/review-gate.feature
+name: review check
+
+on:
+  workflow_run:
+    workflows: [review event]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: review-check-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Post the review check from the head's verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          BOT: laze-agents[bot]
+        run: |
+          set -euo pipefail
+          # A fork's run lists no pull request: find it by its head commit.
+          pr="${PR_NUMBER:-}"
+          if [ -z "$pr" ]; then
+            pr=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -rs --arg sha "$HEAD_SHA" '(add // []) | map(select(.head.sha == $sha)) | .[0].number // empty')
+          fi
+          if [ -z "$pr" ]; then
+            echo "review: no open pull request has head $HEAD_SHA; nothing to post."
+            exit 0
+          fi
+          read -r head author < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login)"')
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "review: #$pr moved on from $HEAD_SHA to $head; nothing to post."
+            exit 0
+          fi
+          # Verdicts only, oldest first: comments and pending reviews are not verdicts.
+          reviews=$(gh api --paginate "repos/$REPO/pulls/$pr/reviews" | jq -cs '(add // []) | map(select(.state != "COMMENTED" and .state != "PENDING")) | map({login: .user.login, type: .user.type, state, commit: .commit_id})')
+          verdict=""
+          if [ "$author" = "$BOT" ]; then
+            # The bot cannot approve its own pull request: the latest writer decides.
+            want="a person with write access"
+            while IFS=$'\t' read -r login state commit; do
+              permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2>/dev/null || echo none)
+              case "$permission" in admin | maintain | write) verdict="$state $commit"; break ;; esac
+            done < <(jq -r 'reverse | .[] | select(.type == "User") | [.login, .state, .commit] | @tsv' <<<"$reviews")
+          else
+            want="$BOT"
+            verdict=$(jq -r --arg bot "$BOT" 'map(select(.login == $bot)) | last // empty | "\(.state) \(.commit)"' <<<"$reviews")
+          fi
+          read -r state commit <<<"${verdict:-NONE -}"
+          if [ "$commit" = "$HEAD_SHA" ] && [ "$state" = "APPROVED" ]; then
+            conclusion=success
+            summary="$want approved $HEAD_SHA."
+          elif [ "$commit" = "$HEAD_SHA" ] && [ "$state" = "CHANGES_REQUESTED" ]; then
+            conclusion=failure
+            summary="$want requested changes on $HEAD_SHA."
+          else
+            echo "review: no verdict from $want on $HEAD_SHA yet (latest: $state); the check stays pending."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/check-runs" -f name=review -f head_sha="$HEAD_SHA" -f status=completed \
+            -f conclusion="$conclusion" -f "output[title]=$summary" -f "output[summary]=$summary" >/dev/null
+          echo "review: posted $conclusion on #$pr: $summary"
