@@ -564,19 +564,25 @@ def test_the_score_counts_distinct_names():
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
 @pytest.mark.parametrize(
-    "text, surname",
+    "text, expected_names",
     [
-        ("Ticket from GONZALEZ, Maria about the late refund.", "GONZALEZ"),
-        ("Ticket from WHITFIELD, Marcus about the late refund.", "WHITFIELD"),
-        ("OKONKWO, Tobias; LEE, Amy.", "OKONKWO"),
+        (
+            "Ticket from GONZALEZ, Maria about the late refund.",
+            {"GONZALEZ", "Maria"},
+        ),
+        (
+            "Ticket from WHITFIELD, Marcus about the late refund.",
+            {"WHITFIELD", "Marcus"},
+        ),
+        ("OKONKWO, Tobias; LEE, Amy.", {"OKONKWO", "Tobias", "LEE", "Amy"}),
     ],
 )
 def test_capitalised_surname_before_a_comma_and_a_person_is_reported(
-    text: str, surname: str
+    text: str, expected_names: set[str]
 ):
-    covered = [covered for _, covered in names_and_places(text)]
+    covered = {name for _, name in names_and_places(text)}
 
-    assert surname in covered
+    assert expected_names <= covered
 
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
