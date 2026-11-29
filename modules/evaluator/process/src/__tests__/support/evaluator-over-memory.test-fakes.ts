@@ -42,6 +42,7 @@ export function evaluatorOverMemory({
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
           can: async () => true,
+          getScope: async ({ projectId }) => ({ type: "project", id: projectId }),
         }),
         auditLog: createApiFixture<AuditLogApi>({ listEntityHistory: async () => [] }),
         users: createApiFixture<UserApi>({ getProfiles: async () => [] }),

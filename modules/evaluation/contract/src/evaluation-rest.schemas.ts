@@ -67,6 +67,8 @@ export type GuardrailCheckInput = Readonly<{
   settings: Record<string, unknown>;
   data: Readonly<{ input: string; output: string }>;
   direction: GuardrailCheckDirection;
+  /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
+  evaluatorVersion?: number | null;
   /** The guardrail, and the monitor its cost is recorded against. */
   guardrail: Readonly<{ id: string; name: string; monitorId: string }>;
   signal?: AbortSignal | undefined;

@@ -124,9 +124,13 @@ export class EvaluatorVersionService {
     };
   }
 
-  /** The evaluator at a label, or the latest when none is given or it points nowhere. */
+  /**
+   * The evaluator at a label, or the latest when none is given or it points nowhere. An archived
+   * evaluator keeps its stored row with no version, so none of its version rows runs.
+   */
   async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     const { evaluator, label } = input;
+    if (evaluator.archivedAt) return { ...evaluator, version: null };
     const atLabel = label === null ? null : await this.#atLabel({ evaluator, label });
     return atLabel ?? this.#atLatest(evaluator);
   }

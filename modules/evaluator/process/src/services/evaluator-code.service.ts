@@ -135,11 +135,10 @@ export class EvaluatorCodeService {
     input: CodeEvaluatorExecutionInput,
   ): Promise<{ name: string; type: string; config: unknown }> {
     const { evaluatorId, projectId, version } = input;
-    if (typeof version !== "number") {
-      const latest = await this.options.repository.findById({ id: evaluatorId, projectId });
-      if (!latest) throw new EvaluatorNotFoundError(evaluatorId);
-      return latest;
-    }
+    // An archived evaluator runs nothing, whichever of its version rows is asked for.
+    const latest = await this.options.repository.findById({ id: evaluatorId, projectId });
+    if (!latest) throw new EvaluatorNotFoundError(evaluatorId);
+    if (typeof version !== "number") return latest;
     const row = await this.options.repository.findVersion({ projectId, evaluatorId, version });
     if (!row) throw new EvaluatorVersionNotFoundError({ evaluatorId, version });
     return row;

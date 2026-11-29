@@ -151,7 +151,7 @@ export class EvaluationExecutionPreparationService {
       config: monitor.evaluator?.config as Record<string, unknown> | null,
       parameters: monitor.parameters as Record<string, unknown> | null,
       evaluatorRecordType: monitor.evaluator?.type,
-      recoveryDisabled: await this.readSettingsRecoveryFlag(),
+      recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
@@ -217,19 +217,6 @@ export class EvaluationExecutionPreparationService {
       tenantId: data.tenantId,
       traceId: data.traceId,
     });
-  }
-
-  private async readSettingsRecoveryFlag(): Promise<boolean> {
-    try {
-      return await this.deps.settingsRecovery.isDisabled();
-    } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Settings-recovery rollback flag could not be read — leaving recovery active",
-      );
-
-      return false;
-    }
   }
 
   private logRecovery(

@@ -5,7 +5,10 @@ import type {
   GuardrailCheckOutcome,
   RunEvaluatorInput,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isCodeEvaluatorCheckType,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
@@ -61,8 +64,11 @@ export class EvaluationGuardrailCheckService {
         work: this.runner.runEvaluation({
           projectId: input.projectId,
           evaluatorType: input.evaluatorType,
-          data: { type: "default", data: input.data },
+          data: guardrailDataOf(input),
           settings: input.settings,
+          ...(typeof input.evaluatorVersion === "number"
+            ? { evaluatorVersion: input.evaluatorVersion }
+            : {}),
           signal,
           guardrailDirection: input.direction,
         }),
@@ -109,6 +115,15 @@ export class EvaluationGuardrailCheckService {
       );
     }
   }
+}
+
+/** A custom or code evaluator reads the guardrail's fields as its own inputs, as the door does. */
+function guardrailDataOf(input: GuardrailCheckInput): RunEvaluatorInput["data"] {
+  const declaresOwnInputs =
+    input.evaluatorType.startsWith("custom/") || isCodeEvaluatorCheckType(input.evaluatorType);
+  return declaresOwnInputs
+    ? { type: "custom", data: { ...input.data } }
+    : { type: "default", data: input.data };
 }
 
 /** Settles with the work, or rejects as soon as the signal aborts even if the work ignores it. */

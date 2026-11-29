@@ -88,26 +88,46 @@ export class MonitorService {
   ): Promise<EnabledGuardrailMonitor[]> {
     const parsed = monitorEnabledGuardrailInputSchema.parse(input);
     const monitors = await this.options.repository.findEnabledGuardrails(parsed);
+    if (monitors.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    const reads = new Map<string, Promise<Evaluator | undefined>>();
+    const evaluatorOf = (id: string): Promise<Evaluator | undefined> => {
+      const read =
+        reads.get(id) ?? this.options.evaluators.findById({ id, projectId: parsed.projectId });
+      reads.set(id, read);
+      return read;
+    };
+    const versions = new Map<string, Promise<Evaluator>>();
+    const versionOf = (evaluator: Evaluator, label: string | null): Promise<Evaluator> => {
+      const key = JSON.stringify([evaluator.id, label]);
+      const read =
+        versions.get(key) ?? this.options.evaluators.atLabelOrLatest({ evaluator, label });
+      versions.set(key, read);
+      return read;
+    };
     return Promise.all(
-      monitors.map((monitor) => this.guardrailAtLabel({ monitor, projectId: parsed.projectId })),
+      monitors.map(async (monitor) => {
+        const evaluator = await evaluatorOf(monitor.evaluatorId);
+        if (!evaluator) return monitor;
+        return this.guardrailAt({
+          monitor,
+          evaluator: await versionOf(evaluator, monitor.evaluatorLabel ?? null),
+          recoveryDisabled,
+        });
+      }),
     );
   }
 
-  /** A guardrail pinned to a label runs the evaluator's settings at it, or the latest when gone. */
-  private async guardrailAtLabel({
+  /** A guardrail runs its evaluator at its label, else the latest: engine, settings and number. */
+  private guardrailAt({
     monitor,
-    projectId,
+    evaluator,
+    recoveryDisabled,
   }: {
     monitor: EnabledGuardrailMonitor;
-    projectId: string;
-  }): Promise<EnabledGuardrailMonitor> {
-    if (!monitor.evaluatorLabel) return monitor;
-    const latest = await this.options.evaluators.findById({ id: monitor.evaluatorId, projectId });
-    if (!latest) return monitor;
-    const evaluator = await this.options.evaluators.atLabelOrLatest({
-      evaluator: latest,
-      label: monitor.evaluatorLabel,
-    });
+    evaluator: Evaluator;
+    recoveryDisabled: boolean;
+  }): EnabledGuardrailMonitor {
     const { config } = evaluator;
     const record =
       config !== null && typeof config === "object" && !Array.isArray(config) ? config : null;
@@ -121,12 +141,13 @@ export class MonitorService {
       config: record,
       parameters,
       evaluatorRecordType: evaluator.type,
-      recoveryDisabled: await this.readRecoveryDisabled(),
+      recoveryDisabled,
     });
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
       checkType: resolveEvaluatorEngine({ config: record, checkType: monitor.checkType }),
       parameters: settings ?? monitor.parameters,
+      evaluatorVersion: evaluator.version ?? null,
     });
   }
 

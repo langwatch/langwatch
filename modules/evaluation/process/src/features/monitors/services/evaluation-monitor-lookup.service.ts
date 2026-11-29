@@ -5,11 +5,8 @@ import {
   type EvaluationSlugLookup,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
-
-const logger = createLogger("langwatch:evaluation:monitor-lookup");
 
 type Deps = {
   monitors: Pick<MonitorApi, "findBySlug">;
@@ -56,24 +53,11 @@ export class EvaluationMonitorLookupService {
       config,
       parameters: isRecord(monitor.parameters) ? monitor.parameters : null,
       evaluatorRecordType: monitor.evaluator.type,
-      recoveryDisabled: await this.readSettingsRecoveryFlag(),
+      recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     return {
       checkType: resolveEvaluatorEngine({ config, checkType: monitor.checkType }),
       parameters: settings ?? monitor.parameters,
     };
-  }
-
-  private async readSettingsRecoveryFlag(): Promise<boolean> {
-    try {
-      return await this.deps.settingsRecovery.isDisabled();
-    } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Settings-recovery rollback flag could not be read — leaving recovery active",
-      );
-
-      return false;
-    }
   }
 }

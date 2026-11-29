@@ -90,6 +90,14 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     Then the reported result records evaluator version 2
 
   @integration
+  Scenario: A gateway guardrail runs the code of the version its monitor resolves
+    Given a code evaluator with two versions of its code, its "production" label on version 1
+    And a gateway guardrail monitor on it, pinned to "production" or following the latest
+    When the gateway lists the guardrail's monitor and checks the guardrail
+    Then the monitor carries the version it resolved
+    And the code of that version runs
+
+  @integration
   Scenario: The monitor and evaluator modules together run and record the labelled version
     Given an evaluator with version 1 on "langevals/exact_match" and version 2 on "langevals/toxicity"
     And a monitor on it, pinned to a label on version 1 or following the latest
