@@ -140,6 +140,18 @@ Feature: Suspending an abusive account
     When that suspension is lifted before her decision runs
     Then her decision is refused with "account_suspension_decision_changed" and no new suspension is written
 
+  @unit @integration
+  Scenario: A signed first suspension is refused when another came and went meanwhile
+    Given Olivia signed the suspension of Sam while he had no suspension
+    When another suspension of Sam is written and lifted before her decision runs
+    Then her decision is refused with "account_suspension_decision_changed" and no new suspension is written
+
+  @unit
+  Scenario: A run that writes its hold after a newer suspension started hands the hold to it
+    Given Olivia's suspension of Sam is about to set his hold
+    When it is lifted and Sam is suspended again before that hold is written
+    Then the newer suspension holds the account, and lifting it gives sign-in back
+
   @unit
   Scenario: A membership a lift could not give back keeps the lift open
     Given giving back Sam's membership of "Shared org" fails while Olivia lifts his suspension

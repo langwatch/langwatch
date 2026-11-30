@@ -816,6 +816,24 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given Sam was lifted and suspended again before an older run wrote its hold", () => {
+    /** @scenario "A run that writes its hold after a newer suspension started hands the hold to it" */
+    it("leaves the hold with the newer suspension, whose lift gives sign-in back", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.before.set("hold", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+        await suspendOne({ service, reason: "again" });
+      });
+
+      await suspendOne({ service });
+      expect(world.users.get(SAM)?.held).toBe(true);
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+    });
+  });
+
   describe("given an earlier lifted suspension sorts ahead of the one still lifting", () => {
     /** @scenario "A lift finds the unfinished lift whatever order its suspensions sort in" */
     it("finishes the lifting one", async () => {

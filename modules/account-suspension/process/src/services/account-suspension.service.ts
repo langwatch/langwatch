@@ -21,6 +21,7 @@ import type { UserProfile } from "@langwatch/user-contract";
 
 import type { AccountSuspensionRow } from "../repositories/account-suspension.repository.ts";
 import {
+  NO_SUSPENSION_BASIS,
   refusalOf,
   suspensionBasisOf,
   UNEXPECTED_CODE,
@@ -245,28 +246,38 @@ export class AccountSuspensionService {
     }
     if (signedBasis?.endsWith(":open")) throw new AccountSuspensionDecisionChangedError();
     const id = this.deps.newId();
-    const created = await this.deps.suspensions.createOpen({
-      id,
-      userId: user.id,
-      reason,
-      actor,
-      wasDeactivated: user.deactivatedAt !== null,
-      counts: ZERO_COUNTS,
-      suspendedAt: this.deps.now(),
-    });
+    const created = await this.deps.suspensions.createOpen(
+      {
+        id,
+        userId: user.id,
+        reason,
+        actor,
+        wasDeactivated: user.deactivatedAt !== null,
+        counts: ZERO_COUNTS,
+        suspendedAt: this.deps.now(),
+      },
+      signedBasis === undefined ? undefined : newestGuardOf(signedBasis),
+    );
     if (created) {
       const [mine] = await this.deps.suspensions.findById({ id });
       if (!mine) throw new Error("the suspension row was not written");
       return mine;
     }
-    const [open] = await this.deps.suspensions.findOpen({ userId: user.id });
-    if (!open) throw new AccountSuspensionLiftUnfinishedError();
-    if (signedBasis !== undefined) throw new AccountSuspensionDecisionChangedError();
-    return open;
+    const [unlifted] = await this.deps.suspensions.findUnlifted({ userId: user.id });
+    if (signedBasis !== undefined || unlifted === undefined) {
+      throw new AccountSuspensionDecisionChangedError();
+    }
+    if (unlifted.status === "lifting") throw new AccountSuspensionLiftUnfinishedError();
+    return unlifted;
   }
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {
     const user = await this.deps.users.findById({ id: userId });
     if (!user) throw new AccountSuspensionUserNotFoundError();
     return user;
   }
+}
+
+/** The newest suspension a signed basis was read over; null for one signed over none. */
+function newestGuardOf(basis: string): { newestId: string | null } {
+  return { newestId: basis === NO_SUSPENSION_BASIS ? null : (basis.split(":")[0] ?? null) };
 }

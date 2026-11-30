@@ -164,6 +164,37 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await expect(repository.reopenLift({ id: next.id })).resolves.toBe(false);
     });
 
+    /** @scenario "A signed first suspension is refused when another came and went meanwhile" */
+    it("writes a new row only while the person's newest suspension is the one expected", async () => {
+      const guardedUser = `user_guarded_${run}`;
+      written.push(guardedUser);
+      const base = {
+        userId: guardedUser,
+        reason: "abuse report",
+        actor: ACTOR,
+        wasDeactivated: false,
+        counts: ZERO_COUNTS,
+      };
+      const earlier = `suspension_earlier_${run}`;
+      await repository.createOpen({ ...base, id: earlier, suspendedAt: AT });
+      await repository.claimLift({
+        id: earlier,
+        liftedByUserId: "user_olivia",
+        liftReason: "appeal",
+        at: AT,
+        attemptId: "attempt_earlier",
+      });
+      await repository.finishLift({ id: earlier, attemptId: "attempt_earlier" });
+      const next = {
+        ...base,
+        id: `suspension_guarded_${run}`,
+        suspendedAt: AT.add({ seconds: 1 }),
+      };
+
+      await expect(repository.createOpen(next, { newestId: null })).resolves.toBe(false);
+      await expect(repository.createOpen(next, { newestId: earlier })).resolves.toBe(true);
+    });
+
     /** @scenario "The sweep leaves a run that may still be going alone" */
     it("finds a quiet suspending row, claims its rerun once, and never a fresh or failed one", async () => {
       const stuckUser = `user_stuck_${run}`;

@@ -40,11 +40,18 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
   }
 
   /** Checks and inserts without yielding, so two racing calls never both open a row. */
-  async createOpen(row: NewAccountSuspension): Promise<boolean> {
+  async createOpen(
+    row: NewAccountSuspension,
+    guard?: { newestId: string | null },
+  ): Promise<boolean> {
     const unlifted = [...this.#rows.values()].some(
       (existing) => existing.userId === row.userId && existing.status !== "lifted",
     );
     if (unlifted) return false;
+    if (guard !== undefined) {
+      const newest = this.#newestFirst().find((existing) => existing.userId === row.userId);
+      if ((newest?.id ?? null) !== guard.newestId) return false;
+    }
     this.#rows.set(row.id, {
       ...row,
       status: "suspending",

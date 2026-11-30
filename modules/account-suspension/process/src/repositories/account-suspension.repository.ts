@@ -47,8 +47,11 @@ export interface AccountSuspensionRepository {
   findNewest(input: { userId: string }): Promise<AccountSuspensionRow[]>;
   findById(input: { id: string }): Promise<AccountSuspensionRow[]>;
   findRecent(input: { limit: number }): Promise<AccountSuspensionRow[]>;
-  /** Inserts a `suspending` row; false while the person has one that is not `lifted`. */
-  createOpen(row: NewAccountSuspension): Promise<boolean>;
+  /**
+   * Inserts a `suspending` row; false while the person has one that is not `lifted`, or, with
+   * `newestId`, when their newest suspension is no longer that one (null: none), in one write.
+   */
+  createOpen(row: NewAccountSuspension, guard?: { newestId: string | null }): Promise<boolean>;
   /** Adds to what the suspension changed, before the change; never removes an id. */
   recordPrior(input: {
     id: string;

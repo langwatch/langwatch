@@ -35,8 +35,11 @@ describe.skipIf(!databaseUrl)("given an account held by one suspension, then a n
   });
 
   afterAll(async () => {
-    await connection.client.user.deleteMany({ where: { email: { contains: RUN } } });
-    await connection.client.$disconnect();
+    try {
+      await connection.client.user.deleteMany({ where: { email: { contains: RUN } } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   /** @scenario "A hold belongs to the suspension that set it" */

@@ -372,7 +372,8 @@ export class AccountSuspensionRunService {
 
   /**
    * A lift claimed the row during this run: the lift is reopened and run again, so whatever this
-   * run wrote after it is given back. A newer suspension refuses the reopen (decisions 15, 18).
+   * run wrote after it is given back. A newer suspension refuses the reopen and is handed the
+   * hold, which this run may have taken over (decisions 15, 18, 19).
    */
   private async yieldToLift({
     user,
@@ -391,6 +392,11 @@ export class AccountSuspensionRunService {
         operatorUserId: current?.liftedByUserId ?? row.actor.operatorUserId,
         suspensionId: row.id,
       });
+      return this.resultOf({ id: row.id, user, run });
+    }
+    const [newer] = await this.deps.suspensions.findUnlifted({ userId: user.id });
+    if (newer && newer.id !== row.id) {
+      await this.deps.users.setSuspensionHold({ id: user.id, held: true, suspensionId: newer.id });
     }
     return this.resultOf({ id: row.id, user, run });
   }
