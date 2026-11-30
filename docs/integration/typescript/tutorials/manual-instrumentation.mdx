@@ -341,6 +341,7 @@ Implement span filtering to control which spans are processed:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const processor = new FilterableBatchSpanProcessor(
   new LangWatchExporter({
@@ -368,6 +369,7 @@ Configure multiple exporters for different destinations:
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
   serviceName: "my-service",

@@ -65910,6 +65910,7 @@ Implement span filtering to control which spans are processed:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const processor = new FilterableBatchSpanProcessor(
   new LangWatchExporter({
@@ -65937,6 +65938,7 @@ Configure multiple exporters for different destinations:
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
   serviceName: "my-service",
@@ -66215,8 +66217,9 @@ const handle = setupObservability({
 <Step title="Before: Direct NodeSDK Usage">
   ```typescript
   import { NodeSDK } from "@opentelemetry/sdk-node";
-  import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+  import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
   import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+  import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 
   const sdk = new NodeSDK({
     serviceName: "my-service",
@@ -66235,8 +66238,9 @@ const handle = setupObservability({
 <Step title="After: Using LangWatch with Same Configuration">
   ```typescript
   import { setupObservability } from "langwatch/observability/node";
-  import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+  import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
   import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+  import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 
   const handle = setupObservability({
     langwatch: {
@@ -66268,7 +66272,12 @@ Implement sophisticated sampling strategies for different use cases:
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
 
-import { TraceIdRatioBasedSampler, ParentBasedSampler } from "@opentelemetry/sdk-trace";
+import {
+  AlwaysOffSampler,
+  AlwaysOnSampler,
+  ParentBasedSampler,
+  TraceIdRatioBasedSampler,
+} from "@opentelemetry/sdk-trace";
 
 // Sample based on trace ID ratio
 const ratioSampler = new TraceIdRatioBasedSampler(0.1); // 10% sampling
@@ -66445,7 +66454,8 @@ Optimize performance for high-volume applications:
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatch } from "langwatch";
+import { LangWatchExporter } from "langwatch";
+import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
   langwatch: {
