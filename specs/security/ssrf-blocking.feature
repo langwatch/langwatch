@@ -19,6 +19,8 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
     - Go: services/aigateway/adapters/egress (model provider calls from the
       gateway and from the NLP service's in-process dispatcher)
     - Both Go paths connect through pkg/ssrf/dial.go (PinnedDialer)
+    - Python: services/langevals/langevals_core/langevals_core/egress_policy.py
+      and egress.py (evaluator model calls, through litellm's httpx clients)
 
   # ============================================================================
   # Default behavior — toggle unset/false
@@ -338,6 +340,58 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And a workflow HTTP call whose host resolves to a public address for the check and 127.0.0.1 for the connection
       When the NLP service's HTTP block runs it
       Then it fails with an SSRF block error and the loopback listener never sees it
+
+  Rule: Evaluator model calls follow the same egress policy
+    The evaluations service reads BLOCK_LOCAL_HTTP_CALLS and ALLOWED_PROXY_HOSTS
+    from its own environment, never from a request's env, and judges every
+    connection litellm's httpx clients make. The Helm chart turns blocking on.
+
+    @unit
+    Scenario: An evaluator call to a private or loopback endpoint is refused when local calls are blocked
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When an evaluator's model call names a private, shared or loopback address, or a name resolving to one
+      Then it is refused with "private_address" before anything is sent
+      And a request's own env cannot lift the block
+
+    @unit
+    Scenario: An allow-listed or server-chosen evaluator endpoint reaches its private address
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      And ALLOWED_PROXY_HOSTS names the host, or the server's own environment names the endpoint
+      When an evaluator's model call is sent there
+      Then it reaches the endpoint
+      But a request that names the server's private endpoint itself is still refused
+
+    @unit
+    Scenario: An evaluator call never reaches cloud metadata
+      Given any BLOCK_LOCAL_HTTP_CALLS value, with or without the host in ALLOWED_PROXY_HOSTS
+      When an evaluator's model call targets a metadata address or a name resolving to one
+      Then it is refused with "metadata_endpoint"
+
+    @unit @regression
+    Scenario: An evaluator call with local calls allowed still refuses what the gateway refuses
+      Given BLOCK_LOCAL_HTTP_CALLS is unset
+      When an evaluator's model call targets a link-local or unspecified address, as a literal or through any name, allow-listed or not
+      Then it is refused with "private_address"
+      And a public name resolving to 127.0.0.1 is refused
+      But 127.0.0.1, localhost or an allow-listed host on loopback is reached, and other private addresses are let through
+
+    @unit
+    Scenario: An evaluator call's redirects and connections are each judged
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a permitted endpoint redirects onto the local network, a name rebinds after the check, or a pooled connection is reused for a call whose fence does not admit its peer
+      Then nothing is written to the refused destination, on the sync and async paths, streams included
+
+    @unit
+    Scenario: An evaluator endpoint name that does not resolve is refused only where the fence must judge it
+      Given an endpoint name the local resolver cannot answer
+      When local calls are blocked and the call is direct
+      Then it is refused with "unresolvable_host"
+      But with local calls allowed the connection resolves it, and through an outbound proxy the proxy does
+
+    @unit
+    Scenario: An awaited evaluator call looks its endpoint up off the event loop
+      When an awaited evaluator model call is judged
+      Then its endpoint's lookup runs in a worker thread, so it never stalls other calls
 
   # ============================================================================
   # Migration — IS_SAAS no longer drives SSRF blocking

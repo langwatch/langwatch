@@ -178,11 +178,11 @@ def fake_dns(monkeypatch):
 
     The last answer repeats. Every other name goes to the system resolver.
     """
-    from langevals_core import egress
+    from langevals_core import egress_policy
 
     answers: dict[str, list[list[str]]] = {}
     lookups: list[str] = []
-    system = egress._system_getaddrinfo
+    system = egress_policy._system_getaddrinfo
 
     def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         name = host.decode() if isinstance(host, bytes) else host
@@ -202,7 +202,7 @@ def fake_dns(monkeypatch):
             for ip in ips
         ]
 
-    monkeypatch.setattr(egress, "_system_getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(egress_policy, "_system_getaddrinfo", getaddrinfo)
 
     def answer(name: str, *sequence: list[str]):
         answers[name] = list(sequence)
@@ -242,24 +242,28 @@ def refused(env: dict, **kwargs) -> str | None:
 
 
 class TestARequestEndpointOnTheLocalNetwork:
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_loopback_is_refused_before_any_request(self, block_local, provider):
         code = refused(request_for(f"http://127.0.0.1:{provider.port}"))
 
         assert code == "private_address"
         assert provider.hits == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_a_private_address_is_refused(self, block_local, connects):
         code = refused(request_for("http://10.20.30.40:8080/v1"))
 
         assert code == "private_address"
         assert connects == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_a_shared_address_range_is_refused(self, block_local, connects):
         code = refused(request_for("http://100.64.0.7/v1"))
 
         assert code == "private_address"
         assert connects == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_a_hostname_resolving_to_loopback_is_refused(
         self, block_local, provider, fake_dns
     ):
@@ -270,6 +274,7 @@ class TestARequestEndpointOnTheLocalNetwork:
         assert code == "private_address"
         assert provider.hits == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_a_request_env_cannot_lift_the_block(self, block_local, provider):
         env = request_for(
             f"http://127.0.0.1:{provider.port}",
@@ -280,6 +285,7 @@ class TestARequestEndpointOnTheLocalNetwork:
         assert refused(env) == "private_address"
         assert provider.hits == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_the_refusal_does_not_echo_the_url_credentials(self, block_local):
         with pytest.raises(Exception) as raised:
             complete(request_for("http://user:hunter2@127.0.0.1:9/v1?api-key=s3cr3t"))
@@ -291,6 +297,7 @@ class TestARequestEndpointOnTheLocalNetwork:
 
 
 class TestTheCloudMetadataEndpoint:
+    # @scenario "An evaluator call never reaches cloud metadata"
     @pytest.mark.parametrize("block", ["true", "false"])
     @pytest.mark.parametrize(
         "api_base",
@@ -309,6 +316,7 @@ class TestTheCloudMetadataEndpoint:
         assert refused(request_for(api_base)) == "metadata_endpoint"
         assert connects == []
 
+    # @scenario "An evaluator call never reaches cloud metadata"
     def test_is_refused_for_an_allow_listed_name(self, monkeypatch, connects, fake_dns):
         monkeypatch.setenv("ALLOWED_PROXY_HOSTS", "llm.corp.test")
         fake_dns("llm.corp.test", ["169.254.169.254"])
@@ -318,6 +326,7 @@ class TestTheCloudMetadataEndpoint:
 
 
 class TestADestinationThePolicyAdmits:
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_a_public_host_is_let_through(self, block_local, connects, fake_dns):
         fake_dns("api.provider.test", [PUBLIC_IP])
 
@@ -327,6 +336,7 @@ class TestADestinationThePolicyAdmits:
         assert refusal_code(raised.value) is None
         assert connects == [(PUBLIC_IP, 8443)]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_an_allow_listed_host_reaches_its_private_address(
         self, block_local, monkeypatch, provider
     ):
@@ -337,6 +347,7 @@ class TestADestinationThePolicyAdmits:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_block_local_off_lets_a_private_address_through(
         self, monkeypatch, provider
     ):
@@ -347,6 +358,7 @@ class TestADestinationThePolicyAdmits:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_an_endpoint_the_server_chose_is_not_the_requests(
         self, block_local, monkeypatch, provider
     ):
@@ -358,6 +370,7 @@ class TestADestinationThePolicyAdmits:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_an_endpoint_the_server_environment_names_is_admitted_by_host(
         self, block_local, monkeypatch, provider
     ):
@@ -369,6 +382,7 @@ class TestADestinationThePolicyAdmits:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_a_server_endpoint_with_a_trailing_dot_is_admitted_by_host(
         self, block_local, monkeypatch, provider, fake_dns
     ):
@@ -383,6 +397,7 @@ class TestADestinationThePolicyAdmits:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_an_allow_listed_unicode_name_is_admitted_in_the_form_the_client_sends(
         self, block_local, monkeypatch, fake_dns
     ):
@@ -391,13 +406,17 @@ class TestADestinationThePolicyAdmits:
         fake_dns("xn--mller-kva.provider.test", ["10.20.30.40"])
         fence = egress.Fence(egress.server_egress_policy())
 
-        with fence.active(), egress._guarded(httpx.URL("http://m\u00fcller.provider.test/v1")):
+        with (
+            fence.active(),
+            egress._guarded(httpx.URL("http://m\u00fcller.provider.test/v1")),
+        ):
             pass
 
         assert fence.judge_host("xn--mller-kva.provider.test").addresses == (
             "10.20.30.40",
         )
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_a_request_endpoint_cannot_redirect_onto_another_server_endpoint(
         self, block_local, monkeypatch
     ):
@@ -416,6 +435,7 @@ class TestADestinationThePolicyAdmits:
         assert target.hits == []
         assert code == "private_address"
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_a_request_naming_the_servers_private_endpoint_is_still_refused(
         self, block_local, monkeypatch, provider
     ):
@@ -427,11 +447,70 @@ class TestADestinationThePolicyAdmits:
         assert provider.hits == []
 
 
+class TestWithLocalCallsAllowed:
+    """BLOCK_LOCAL_HTTP_CALLS unset: what the AI gateway and the NLP service still refuse."""
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    @pytest.mark.parametrize(
+        "address", ["169.254.170.23", "0.0.0.0", "[::]", "[fe80::1]"]
+    )
+    def test_a_reserved_literal_is_refused(self, connects, address):
+        assert refused(request_for(f"http://{address}:8080/v1")) == "private_address"
+        assert connects == []
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    @pytest.mark.parametrize("address", ["169.254.170.23", "0.0.0.0", "::"])
+    def test_a_name_resolving_to_a_reserved_address_is_refused_even_allow_listed(
+        self, monkeypatch, connects, fake_dns, address
+    ):
+        monkeypatch.setenv("ALLOWED_PROXY_HOSTS", "pod.provider.test")
+        fake_dns("pod.provider.test", [address])
+
+        assert (
+            refused(request_for("http://pod.provider.test:8080/v1"))
+            == "private_address"
+        )
+        assert connects == []
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    def test_a_public_name_resolving_to_loopback_is_refused(self, provider, fake_dns):
+        fake_dns("rebind.provider.test", ["127.0.0.1"])
+
+        code = refused(request_for(f"http://rebind.provider.test:{provider.port}/v1"))
+
+        assert code == "private_address"
+        assert provider.hits == []
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    def test_loopback_is_reached_through_a_loopback_name_or_the_allow_list(
+        self, monkeypatch, provider, fake_dns
+    ):
+        monkeypatch.setenv("ALLOWED_PROXY_HOSTS", "llm.internal.test")
+        fake_dns("llm.internal.test", ["127.0.0.1"])
+
+        for host in ("127.0.0.1", "localhost", "llm.internal.test"):
+            response = complete(request_for(f"http://{host}:{provider.port}"))
+            assert response.choices[0].message.content == "yes"
+
+        assert len(provider.hits) == 3
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    def test_another_private_address_is_let_through(self, connects, fake_dns):
+        fake_dns("lan.provider.test", ["10.0.0.5"])
+
+        with pytest.raises(Exception) as raised:
+            complete(request_for("http://lan.provider.test:8080/v1"))
+
+        assert refusal_code(raised.value) is None
+        assert connects == [("10.0.0.5", 8080)]
+
+
 class TestAnEndpointNameThatDoesNotResolve:
     """A name the local resolver cannot answer is refused only where the fence must judge it."""
 
     URL = httpx.URL("http://nowhere.provider.test/v1")
 
+    # @scenario "An evaluator endpoint name that does not resolve is refused only where the fence must judge it"
     def test_it_is_refused_when_local_calls_are_blocked_and_the_call_is_direct(
         self, block_local, fake_dns
     ):
@@ -446,6 +525,7 @@ class TestAnEndpointNameThatDoesNotResolve:
 
         assert raised.value.code == "unresolvable_host"
 
+    # @scenario "An evaluator endpoint name that does not resolve is refused only where the fence must judge it"
     def test_it_is_left_to_the_connection_when_local_calls_are_allowed(self, fake_dns):
         fake_dns("nowhere.provider.test", [])
 
@@ -455,6 +535,7 @@ class TestAnEndpointNameThatDoesNotResolve:
         ):
             pass
 
+    # @scenario "An evaluator endpoint name that does not resolve is refused only where the fence must judge it"
     def test_it_is_left_to_the_outbound_proxy_which_resolves_the_name_itself(
         self, block_local, fake_dns
     ):
@@ -468,6 +549,7 @@ class TestAnEndpointNameThatDoesNotResolve:
 
 
 class TestTheConnectionItself:
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_name_that_rebinds_after_the_check_is_dialled_at_the_checked_address(
         self, block_local, connects, provider, fake_dns
     ):
@@ -482,6 +564,7 @@ class TestTheConnectionItself:
         assert connects == [(PUBLIC_IP, provider.port)]
         assert lookups, "the name was never resolved by the fence"
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_concurrent_connection_dials_only_addresses_its_own_fence_checked(
         self, block_local, fake_dns
     ):
@@ -502,6 +585,7 @@ class TestTheConnectionItself:
 
         assert raised.value.code == "private_address"
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_pooled_connection_is_reused_only_where_the_new_fence_admits_its_peer(
         self, block_local, fake_dns
     ):
@@ -525,6 +609,7 @@ class TestTheConnectionItself:
         assert raised.value.code == "private_address"
         assert target.hits == ["/chat/completions"]
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     @pytest.mark.anyio
     async def test_an_awaited_pooled_connection_is_reused_only_where_the_new_fence_admits_its_peer(
         self, block_local, fake_dns
@@ -548,6 +633,7 @@ class TestTheConnectionItself:
         assert raised.value.code == "private_address"
         assert target.hits == ["/chat/completions"]
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_request_is_judged_on_its_connection_before_anything_is_written(
         self, block_local, fake_dns
     ):
@@ -576,6 +662,7 @@ class TestTheConnectionItself:
         assert raised.value.code == "private_address"
         assert target.hits == []
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     @pytest.mark.anyio
     async def test_an_awaited_request_is_judged_on_its_connection_before_anything_is_written(
         self, block_local, fake_dns
@@ -603,6 +690,7 @@ class TestTheConnectionItself:
         assert raised.value.code == "private_address"
         assert target.hits == []
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_an_outbound_proxy_is_not_judged_as_the_destination(
         self, block_local, fake_dns
     ):
@@ -623,6 +711,7 @@ class TestTheConnectionItself:
         assert response.status_code == 200
         assert proxy.hits == ["http://public.provider.test/chat/completions"]
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_tunnel_through_an_outbound_proxy_is_not_judged_as_the_destination(
         self, block_local, fake_dns
     ):
@@ -650,12 +739,14 @@ class TestTheConnectionItself:
         assert response.status == 200
         assert proxy.hits == ["/chat/completions"]
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_async_model_calls_use_the_fenced_http_client(self):
         """litellm's aiohttp client keeps its own DNS cache and pool, out of the fence's reach."""
         transport = AsyncHTTPHandler._create_async_transport()
 
         assert not isinstance(transport, LiteLLMAiohttpTransport)
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_redirect_onto_the_local_network_is_refused(
         self, block_local, monkeypatch
     ):
@@ -672,6 +763,7 @@ class TestTheConnectionItself:
         assert target.hits == []
         assert code == "private_address"
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     @pytest.mark.anyio
     async def test_an_awaited_redirect_onto_the_local_network_is_refused(
         self, block_local, monkeypatch
@@ -693,6 +785,7 @@ class TestTheConnectionItself:
         assert target.hits == []
         assert refusal_code(raised.value) == "private_address"
 
+    # @scenario "An evaluator call's redirects and connections are each judged"
     def test_a_stream_opened_on_first_read_is_fenced(
         self, block_local, monkeypatch, provider
     ):
@@ -718,12 +811,14 @@ class TestTheConnectionItself:
         assert refusal_code(raised.value) == "private_address"
         assert provider.hits == []
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_a_streamed_call_is_refused(self, block_local, provider):
         code = refused(request_for(f"http://127.0.0.1:{provider.port}"), stream=True)
 
         assert code == "private_address"
         assert provider.hits == []
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     def test_a_streamed_call_to_an_admitted_host_streams(self, monkeypatch, provider):
         monkeypatch.setenv("BLOCK_LOCAL_HTTP_CALLS", "false")
 
@@ -732,6 +827,7 @@ class TestTheConnectionItself:
 
         assert text == "yes"
 
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     @pytest.mark.anyio
     async def test_an_awaited_call_is_refused(self, block_local, provider):
         with request_env(request_for(f"http://127.0.0.1:{provider.port}")):
@@ -743,6 +839,7 @@ class TestTheConnectionItself:
         assert refusal_code(raised.value) == "private_address"
         assert provider.hits == []
 
+    # @scenario "An allow-listed or server-chosen evaluator endpoint reaches its private address"
     @pytest.mark.anyio
     async def test_an_awaited_call_to_an_allow_listed_name_goes_through(
         self, block_local, monkeypatch, provider
@@ -757,6 +854,34 @@ class TestTheConnectionItself:
         assert response.choices[0].message.content == "yes"
         assert provider.hits == ["/chat/completions"]
 
+    # @scenario "An awaited evaluator call looks its endpoint up off the event loop"
+    @pytest.mark.anyio
+    async def test_an_awaited_call_looks_its_endpoint_up_off_the_event_loop(
+        self, monkeypatch, provider, fake_dns
+    ):
+        from langevals_core import egress_policy
+
+        monkeypatch.setenv("ALLOWED_PROXY_HOSTS", "llm.internal.test")
+        fake_dns("llm.internal.test", ["127.0.0.1"])
+        loop_thread = threading.current_thread()
+        lookups: list[threading.Thread] = []
+        original = egress_policy._addresses_of
+
+        def recording(host):
+            if host == "llm.internal.test":
+                lookups.append(threading.current_thread())
+            return original(host)
+
+        monkeypatch.setattr(egress_policy, "_addresses_of", recording)
+        with request_env(request_for(f"http://llm.internal.test:{provider.port}")):
+            response = await litellm_patch.litellm.acompletion(
+                model=MODEL, messages=MESSAGES, max_retries=0
+            )
+
+        assert response.choices[0].message.content == "yes"
+        assert lookups and all(thread is not loop_thread for thread in lookups)
+
+    # @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
     def test_an_embeddings_endpoint_is_refused(self, block_local, provider):
         env = {
             "X_LITELLM_EMBEDDINGS_api_base": f"http://127.0.0.1:{provider.port}",
@@ -772,6 +897,7 @@ class TestTheConnectionItself:
         assert provider.hits == []
 
 
+# @scenario "An evaluator call to a private or loopback endpoint is refused when local calls are blocked"
 def test_a_refused_destination_is_not_retried(block_local, provider, monkeypatch):
     """Retrying a refusal sends nothing anywhere, but spends the caller's time."""
     from tenacity import wait_none

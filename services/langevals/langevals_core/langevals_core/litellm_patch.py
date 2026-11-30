@@ -6,6 +6,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 import warnings
 
+import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
 import litellm
 import litellm.cost_calculator
@@ -919,7 +920,8 @@ def patch_litellm():
 
     async def patched_acompletion(*args, **kwargs):
         requested_model = kwargs.get("model")
-        kwargs, fence = _patch_litellm_params(kwargs)
+        # Judging a request-chosen endpoint may look its name up: off the event loop.
+        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
         while True:
             try:
                 with fence.active():
