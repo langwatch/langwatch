@@ -158,6 +158,38 @@ Feature: PR Review Bot workflow
     And a slow CI ends with the wait step's message naming the pending checks
 
   # ============================================================================
+  # Waking the Laze review bot
+  # ============================================================================
+  #
+  # Once the required checks pass, a step comments "@langwatch-pr-review-bot review
+  # at <sha>" on the PR with the job's own token. The bot's Laze watch wakes on a
+  # comment that mentions it, so no Laze key is needed.
+
+  @unit
+  Scenario: The Laze wake runs after the wait and before the bot
+    Given the review job's wait step has passed
+    When the review job continues
+    Then the wake step comments on the PR before the bot step runs
+
+  @unit
+  Scenario: The Laze wake can never fail the review job
+    Given the comment fails or hangs
+    When the wake step fails
+    Then continue-on-error keeps the review job going and the bot step still runs
+    And the wake step's timeout-minutes of at most 5 ends a hung post
+
+  # A comment without the mention wakes nobody.
+  @unit
+  Scenario: The Laze wake comment mentions the review bot
+    When the wake step comments
+    Then the comment contains "@langwatch-pr-review-bot review at"
+
+  @unit
+  Scenario: The Laze wake needs no Laze key
+    When the review job runs
+    Then no env, with:, run: or if: in the workflow references LAZE_WAKE_KEY
+
+  # ============================================================================
   # Gating: Dependabot PRs
   # ============================================================================
 

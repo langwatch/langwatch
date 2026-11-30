@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type * as Observability from "@langwatch/observability";
+import { load } from "js-yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LWQL_SCOPED_SCHEMA } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
@@ -43,6 +44,31 @@ const FULL_ENV: Record<string, string | undefined> = {
   LWQL_POSTGRES_READER_PASSWORD: READER_PASSWORD,
   DATABASE_URL: "postgresql://app:apppass@pg.internal:5432/langwatch",
 };
+
+/** The users.d shape ClickHouse reads, as far as these tests read it back. */
+interface RenderedUsersD {
+  profiles: Record<
+    string,
+    Record<string, unknown> & { constraints: Record<string, Record<string, unknown>> }
+  >;
+  users: Record<
+    string,
+    {
+      password_sha256_hex: string;
+      profile: string;
+      grants: { query: string[] };
+      databases: Record<string, Record<string, { filter: string }>>;
+    }
+  >;
+}
+
+/** `database.table(columns)` of one rendered grant, as a definition's grant is compared. */
+function grantTarget(query: string): string {
+  const match = query.match(/^GRANT SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+)$/);
+  if (!match) throw new Error(`unparseable users.d grant: ${query}`);
+  const columns = match[1] ? match[1].split(", ").map((column) => column.replace(/`/g, "")) : [];
+  return `${match[2]}.${match[3]}(${columns.join(",")})`;
+}
 
 describe("renderLwqlAccessConfig", () => {
   let outDir: string;
@@ -265,6 +291,47 @@ describe("renderLwqlAccessConfig", () => {
       expect(definition.user.name).toBe(reader.username);
       expect(definition.rowPolicies.every((policy) => policy.database === "private_db")).toBe(true);
       expect(definition.rowPolicies.map((policy) => policy.table)).toContain("lwql_project_keys");
+    });
+
+    /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
+    it("writes into users.d exactly the user, profile, grants and row policies of the definition the isolation suite applies", async () => {
+      const definition = lwqlPrivateAccessModelDefinitionFromSource({
+        organizationId: ORGANIZATION_ID,
+        source: PRIVATE_ENV,
+      });
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+      const rendered = load(
+        await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8"),
+      ) as RenderedUsersD;
+      const user = rendered.users[definition.user.name];
+      const profile = rendered.profiles[definition.profile.name];
+
+      expect(Object.keys(rendered.users)).toEqual([definition.user.name]);
+      expect(Object.keys(rendered.profiles)).toEqual([definition.profile.name]);
+      expect(user?.password_sha256_hex).toBe(definition.user.passwordSha256Hex);
+      expect(user?.profile).toBe(definition.profile.name);
+      expect(user?.grants.query.map(grantTarget).toSorted()).toEqual(
+        definition.grants
+          .map((grant) => `${grant.database}.${grant.table}(${(grant.columns ?? []).join(",")})`)
+          .toSorted(),
+      );
+      expect(
+        Object.entries(user?.databases ?? {})
+          .flatMap(([database, tables]) =>
+            Object.entries(tables).map(([table, { filter }]) => `${database}.${table}=${filter}`),
+          )
+          .toSorted(),
+      ).toEqual(
+        definition.rowPolicies
+          .map((policy) => `${policy.database}.${policy.table}=${policy.predicate}`)
+          .toSorted(),
+      );
+      for (const setting of definition.profile.settings) {
+        expect(String(profile?.[setting.name]).replace(/^'(.*)'$/, "$1")).toBe(
+          String(setting.value),
+        );
+        expect(Object.keys(profile?.constraints[setting.name] ?? {})).toEqual([setting.constraint]);
+      }
     });
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */

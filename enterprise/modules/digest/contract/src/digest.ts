@@ -2,27 +2,19 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** The five templates, in the order a person's one weekly email is picked from. */
-export const DIGEST_TEMPLATE_IDS = [
-  "digest-plan-pressure",
-  "digest-scenarios-trend",
-  "digest-coding-agent-week",
-  "digest-traces-week",
-  "digest-whats-new",
-] as const;
+/**
+ * The weekly digest's two versions (ADR-004): the feed of rows picked from the person's week,
+ * and the simple stats email of their busiest project's week.
+ */
+export const DIGEST_TEMPLATE_IDS = ["digest-week", "digest-traces-week"] as const;
 export const digestTemplateIdSchema = z.enum(DIGEST_TEMPLATE_IDS);
 export type DigestTemplateId = z.infer<typeof digestTemplateIdSchema>;
 
-/** The templates a staff test can force; "what's new" never sends, so it is not one of them. */
-export const DIGEST_FORCEABLE_TEMPLATE_IDS = [
-  "digest-plan-pressure",
-  "digest-scenarios-trend",
-  "digest-coding-agent-week",
-  "digest-traces-week",
-] as const satisfies readonly DigestTemplateId[];
-
-/** A staff test's template: "auto" is what the person would get today; an id forces that one. */
-export const DIGEST_TEST_TEMPLATES = ["auto", ...DIGEST_FORCEABLE_TEMPLATE_IDS] as const;
+/**
+ * A staff test's rows: "auto" is what the person would get today; "every-row" lifts the
+ * thresholds and the five-row cap, so every row with data for the person is sent, for review.
+ */
+export const DIGEST_TEST_TEMPLATES = ["auto", "every-row"] as const;
 export const digestTestTemplateSchema = z.enum(DIGEST_TEST_TEMPLATES);
 export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
 
@@ -70,7 +62,11 @@ export const DIGEST_MY_TEST_SKIP_REASONS = [
   "nothing_to_send",
   "opted_out",
   "not_a_member",
-  /** A forced template had no data to show for the person here. */
+  /** Delivery to the person was asked for, and their account is deactivated. */
+  "deactivated",
+  /** Delivery to the person was asked for, and they have no email address. */
+  "no_address",
+  /** No row has data for the person here in every-row mode; the name predates the one template. */
   "no_data_for_template",
 ] as const;
 
@@ -107,10 +103,18 @@ export interface DigestMyTestsSchema extends Named<typeof digestMyTestsSchemaDef
 export const digestMyTestsSchema: DigestMyTestsSchema = digestMyTestsSchemaDefinition;
 export type DigestMyTests = z.infer<typeof digestMyTestsSchema>;
 
-/** The person whose digests the operator is sent, by address, and which template to send. */
+/** Who a staff test is mailed to: the operator ("me"), or the person it is of ("person"). */
+export const digestTestDeliverySchema = z.enum(["me", "person"]);
+export type DigestTestDelivery = z.infer<typeof digestTestDeliverySchema>;
+
+/**
+ * The person whose digests the operator tests, by address, which rows to send and where it
+ * goes. Only the operator or that person can receive it, never an address typed in.
+ */
 const digestSendTestForInputSchemaDefinition = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   template: digestTestTemplateSchema,
+  deliverTo: digestTestDeliverySchema.default("me"),
 });
 export interface DigestSendTestForInputSchema extends Named<
   typeof digestSendTestForInputSchemaDefinition
