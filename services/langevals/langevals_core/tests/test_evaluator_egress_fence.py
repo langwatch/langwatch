@@ -495,6 +495,20 @@ class TestWithLocalCallsAllowed:
         assert len(provider.hits) == 3
 
     # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
+    @pytest.mark.parametrize("allowed", ["", "localhost"])
+    def test_localhost_answering_both_loopback_families_is_admitted(
+        self, monkeypatch, allowed
+    ):
+        monkeypatch.setenv("ALLOWED_PROXY_HOSTS", allowed)
+        fence = egress.Fence(egress.server_egress_policy())
+
+        destination = fence.judge_addresses("localhost", ("127.0.0.1", "::1"))
+
+        assert destination.addresses == ("127.0.0.1", "::1")
+        with pytest.raises(egress.EgressDestinationRefusedError):
+            fence.judge_addresses("rebind.provider.test", ("::1",))
+
+    # @scenario "An evaluator call with local calls allowed still refuses what the gateway refuses"
     def test_another_private_address_is_let_through(self, connects, fake_dns):
         fake_dns("lan.provider.test", ["10.0.0.5"])
 

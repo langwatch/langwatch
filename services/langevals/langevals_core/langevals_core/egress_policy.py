@@ -130,14 +130,24 @@ def classify(ip: str) -> Category:
     return "global"
 
 
-def _never_a_destination(ip: str) -> bool:
+def _as_judged(ip: str):
+    """The address as the always-on rules read it: ::1 and :: stay IPv6 (pkg/ssrf unmap)."""
     parsed = _parse_ip(ip)
-    return parsed is not None and any(_unmap(parsed) in n for n in _NEVER_NETWORKS)
+    if parsed is None or (
+        parsed.version == 6 and (parsed.is_loopback or parsed.is_unspecified)
+    ):
+        return parsed
+    return _unmap(parsed)
+
+
+def _never_a_destination(ip: str) -> bool:
+    address = _as_judged(ip)
+    return address is not None and any(address in n for n in _NEVER_NETWORKS)
 
 
 def _is_loopback(ip: str) -> bool:
-    parsed = _parse_ip(ip)
-    return parsed is not None and _unmap(parsed).is_loopback
+    address = _as_judged(ip)
+    return address is not None and address.is_loopback
 
 
 def names_loopback(host: str) -> bool:
