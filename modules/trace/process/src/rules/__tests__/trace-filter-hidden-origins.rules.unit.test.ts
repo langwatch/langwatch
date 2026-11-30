@@ -4,7 +4,11 @@
  * @see specs/traces-v2/origin-badge-filter.feature
  */
 
-import { explorerHiddenOrigins, LANGY_TRACE_ORIGIN } from "@langwatch/trace-contract";
+import {
+  explorerHiddenOrigins,
+  LANGY_TRACE_ORIGIN,
+  traceOriginSql,
+} from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { traceQueryTranslation } from "../../services/__tests__/fixtures/trace-query-services.fixtures.ts";
@@ -84,15 +88,27 @@ describe("findHiddenOriginConditions", () => {
 
   describe("given origins to hide and no filter", () => {
     /** @scenario "The list leaves out Langy's turns by default" */
-    it("is the exclusion alone, reading the origin with its default", () => {
+    it("is the exclusion alone, reading the Origin column", () => {
       const where = andFilterConditions(
         findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN] }),
+      );
+
+      expect(where.sql).toBe(`Origin NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`);
+      expect(where.params).toEqual({ [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN] });
+    });
+
+    /** @scenario "A search on a target without the Origin column reads origin from the Attributes map" */
+    it("reads the origin with its default where the target has no Origin column yet", () => {
+      const where = andFilterConditions(
+        findHiddenOriginConditions({
+          hiddenOrigins: [LANGY_TRACE_ORIGIN],
+          origin: traceOriginSql({ hasOriginColumn: false }),
+        }),
       );
 
       expect(where.sql).toBe(
         `if(Attributes['langwatch.origin'] = '', 'application', Attributes['langwatch.origin']) NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
       );
-      expect(where.params).toEqual({ [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN] });
     });
   });
 
