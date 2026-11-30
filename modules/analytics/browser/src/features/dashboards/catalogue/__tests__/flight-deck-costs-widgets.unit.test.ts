@@ -261,6 +261,7 @@ describe("given the cost widgets' queries", () => {
   it("adds trace and evaluator cost so the total is null only when neither has a price", () => {
     const { month } = build("cost-verdict").queries;
 
-    expect(month).toContain("coalesce((SELECT sum(TotalCost) FROM trace_metrics");
+    expect(month).toContain("coalesce((SELECT sum(trace_cost) FROM (");
+    expect(month).toContain("SELECT sum(TotalCost) FROM evaluation_metrics");
   });
 });

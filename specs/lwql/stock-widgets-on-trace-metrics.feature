@@ -84,7 +84,25 @@ Feature: Stock trace widgets read the light trace table
       When att-table reads its per-unit volumes and its per-unit pass rates
       Then the units judged in the period are the units its volumes list
 
-  Rule: att-change/change reads the managed prompt version from trace_metrics
+  Rule: The stock cost queries that predate tasks#1117 count each trace's cost once
+    The 14 stock cost queries tasks#1125 lists, from spend/main to ship-rollout/traffic, summed
+    every trace_metrics row, so a trace whose anchor moved added its cost twice. Each now groups
+    its rows by trace first, holding no set of every trace of the window (analytics ADR-004).
+
+    @unit
+    Scenario: The stock cost queries take each trace's cost from its first trace_metrics row
+      Given the 14 stock cost queries tasks#1125 lists
+      Then each takes a trace's cost from its first trace_metrics row inside the query's window
+      And each groups the rows by a 128-bit key of the trace
+      And none keeps a trace's first row with an IN over every trace of the window
+
+    @integration
+    Scenario: A trace with two trace_metrics rows counts its cost once in every stock cost widget
+      Given application traces, one of them with a second trace_metrics row later in the window
+      When each of the 14 stock cost queries runs under the application list
+      Then it returns the rows it returns when the trace has only its first row
+      And those rows differ from the rows without the trace
+
 
     @unit
     Scenario: att-change/change reads the managed version from trace_metrics' floored twin, never traces

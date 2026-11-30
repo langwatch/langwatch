@@ -6,6 +6,7 @@
 
 import {
   bucketOf,
+  firstRowOfEachTrace,
   firstTraceMetricsRow,
   inPeriod,
   inPeriodAndPrevious,
@@ -84,10 +85,15 @@ WHERE ${inPeriod("OccurredAt")}
 GROUP BY bucket
 ORDER BY bucket`;
 
+/** Each trace's cost in the period, once (tasks#1125). */
+const PERIOD_TRACE_COSTS = firstRowOfEachTrace({
+  columns: { trace_cost: "TotalCost" },
+  where: inPeriod("OccurredAt"),
+});
+
 /** Each trace's `TotalCost`, so the completeness report counts the traces with no price. */
-export const COST_TREND_SQL = `SELECT ${bucketOf("OccurredAt")} AS bucket, sum(TotalCost) AS cost
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}
+export const COST_TREND_SQL = `SELECT ${bucketOf("at")} AS bucket, sum(trace_cost) AS cost
+FROM (${PERIOD_TRACE_COSTS})
 GROUP BY bucket
 ORDER BY bucket`;
 
@@ -107,9 +113,8 @@ WHERE ${inPeriod("OccurredAt")}
 export const MODEL_COSTS_SQL = costByModelSql({ limit: 10, among: TOP_MODELS_SQL });
 
 /** All trace spend, read from `TotalCost` so the report names the models with no price. */
-export const MODEL_SPEND_TOTAL_SQL = `SELECT sum(TotalCost) AS cost
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}`;
+export const MODEL_SPEND_TOTAL_SQL = `SELECT sum(trace_cost) AS cost
+FROM (${PERIOD_TRACE_COSTS})`;
 
 export const SLOWEST_MODELS_SQL = `SELECT arrayJoin(Models) AS model,
   quantileExact(0.95)(TotalDurationMs) AS p95_ms,

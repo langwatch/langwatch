@@ -32,6 +32,29 @@ export const firstTraceMetricsRow = ({ view }: { view?: string } = {}) => {
     GROUP BY TraceId)`;
 };
 
+/**
+ * Each trace once, as `at` (its first `trace_metrics` row's time in `where`) and each of
+ * `columns` read from that row: an anchor that moved (ADR-082) leaves a second row. Grouped by a
+ * 128-bit key, never an `IN` over every trace of the window (analytics ADR-004, decision 9).
+ */
+export const firstRowOfEachTrace = ({
+  columns,
+  where,
+}: {
+  /** Alias to expression; an alias must not be a name the outer query gives its own results. */
+  columns: Readonly<Record<string, string>>;
+  where: string;
+}) => {
+  const picked = Object.entries(columns).map(
+    ([alias, expression]) => `argMin(${expression}, OccurredAt) AS ${alias}`,
+  );
+  return `SELECT min(OccurredAt) AS at,
+    ${picked.join(",\n    ")}
+  FROM trace_metrics
+  WHERE ${where}
+  GROUP BY sipHash128(TraceId)`;
+};
+
 export const bucketOf = (column: string) => {
   const shifted = `subtractSeconds(${column}, ${LWQL_BUCKET_ALIGNMENT_SECONDS})`;
   const bucket = `toStartOfInterval(${shifted}, INTERVAL ${GRAIN} SECOND)`;

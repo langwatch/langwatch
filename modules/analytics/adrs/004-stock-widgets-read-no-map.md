@@ -79,6 +79,17 @@ PR 9439 (goose 00126) gave `trace_analytics` nine metadata columns and moved 15 
    (main's `up-loops` without its cap), 3 runs at 30 and 60 days on the proof dataset, ClickHouse
    26.8.36.3.
 
+9. The 14 stock cost queries that read `trace_metrics` before tasks#1117 summed every row of a
+   trace, so a trace whose anchor moved added its cost twice (tasks#1125). Each now reads its
+   window's trace rows through `firstRowOfEachTrace` (`templates/model/lwql-period.ts`): one row
+   per trace, grouped by `sipHash128(TraceId)`, its time `min(OccurredAt)` and each column it
+   needs `argMin` by `OccurredAt`, then its own aggregate over those rows. A conversation is
+   keyed by `sipHash128` too, so the grouping holds fixed-size states but for two short names:
+   the document's model and the trace's source. `cost-waste` already groups per trace, so it takes the first trace row's cost
+   with `argMinIf` there and counts the trace once. A grouping can spill to disk where an `IN`
+   set cannot, but on a project of millions of traces a month each query now holds one state
+   per trace of its window where it held a few buckets: measure on prod before relying on it.
+
 ## Consequences
 
 - The numbers stay those of the `traces` and `spans` forms, except: a `metadata.*` value longer
