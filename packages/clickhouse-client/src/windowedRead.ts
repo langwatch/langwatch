@@ -91,7 +91,15 @@ export function incrementWindowedReadCount(table: string, outcome: WindowedReadO
 }
 
 /** The inclusive `[fromMs, toMs]` time predicate one read attempt runs with. */
-export function windowFragment({ fromMs, toMs }: { fromMs: number; toMs: number }): WindowFragment {
+export function windowFragment(window: { fromMs: number; toMs: number }): WindowFragment {
+  // The bounds bind as Int64, which ClickHouse refuses (code 457) unless each is a whole number
+  // printed without an exponent: widen outward to whole milliseconds, a bad edge to the widest.
+  const fromMs = Number.isFinite(window.fromMs)
+    ? Math.max(-Number.MAX_SAFE_INTEGER, Math.floor(window.fromMs))
+    : 0;
+  const toMs = Number.isFinite(window.toMs)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(window.toMs))
+    : Number.MAX_SAFE_INTEGER;
   return {
     fromMs,
     toMs,
