@@ -570,6 +570,19 @@ describe("ScenarioConnectorService", () => {
 
       expect(connector.runState).toEqual({ token: "[redacted]", count: 2 });
     });
+
+    /** @scenario "A number in a connector call block's state that equals a secret is scrubbed" */
+    it("scrubs a number leaf too long to parse exactly that equals a named secret", async () => {
+      const { connector } = connectorWith(
+        { secrets: { ACCOUNT: "1234567890123456789" } },
+        // Built from text, as a parsed reply's number is, so it carries the same rounding.
+        { call: { reply: "hi", state: { acct: Number("1234567890123456789") } } },
+      );
+
+      await connector.callTurn(turn);
+
+      expect(connector.runState).toEqual({ acct: "[redacted]" });
+    });
   });
 
   describe("when the call block returns no reply", () => {

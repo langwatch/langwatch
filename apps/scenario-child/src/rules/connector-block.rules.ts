@@ -443,6 +443,18 @@ export interface SecretScrubber {
   json<T>(value: T): T;
 }
 
+const DECIMAL = /^-?[1-9]\d*$|^0$/;
+
+/**
+ * Whether a number leaf is a known secret. Parsed JSON rounds a decimal past 15 digits, so its
+ * String() no longer equals the secret; the secret's own Number() rounds the same way.
+ */
+function secretNumberMatcher(values: readonly string[]): (item: number) => boolean {
+  const known = new Set(values);
+  const knownNumbers = new Set(values.filter((value) => DECIMAL.test(value)).map(Number));
+  return (item) => known.has(String(item)) || knownNumbers.has(item);
+}
+
 export function secretScrubberOf(values: readonly string[]): SecretScrubber {
   const variants = secretVariants(values).toSorted((a, b) => b.length - a.length);
   const text = (input: string): string => {
@@ -452,11 +464,11 @@ export function secretScrubberOf(values: readonly string[]): SecretScrubber {
     }
     return scrubbed;
   };
-  const known = new Set(values);
+  const isSecretNumber = secretNumberMatcher(values);
   const scrub = (item: unknown): unknown => {
     if (typeof item === "string") return text(item);
     // A number leaf holds no text to search, so a numeric secret matches it whole.
-    if (typeof item === "number" && known.has(String(item))) return REDACTED_PLACEHOLDER;
+    if (typeof item === "number" && isSecretNumber(item)) return REDACTED_PLACEHOLDER;
     if (Array.isArray(item)) return item.map(scrub);
     if (isObject(item)) {
       return Object.fromEntries(
