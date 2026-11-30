@@ -130175,10 +130175,15 @@
                       "maxLength": 64
                     }
                   },
-                  "subjectUserId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                  "subjectUserIds": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
                   }
                 },
                 "required": [
@@ -131220,291 +131225,391 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "suspension": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "userId": {
-                          "type": "string"
-                        },
-                        "userEmail": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "suspending",
-                            "active",
-                            "lifted"
-                          ]
-                        },
-                        "reason": {
-                          "type": "string"
-                        },
-                        "actor": {
-                          "oneOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "kind": {
-                                  "type": "string",
-                                  "const": "operator"
-                                },
-                                "operatorUserId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "operatorUserId"
-                              ],
-                              "additionalProperties": false
-                            },
-                            {
-                              "type": "object",
-                              "properties": {
-                                "kind": {
-                                  "type": "string",
-                                  "const": "agent"
-                                },
-                                "operatorUserId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                "requesterId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                "requesterName": {
-                                  "type": "string"
-                                },
-                                "requestId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "operatorUserId",
-                                "requesterId",
-                                "requesterName",
-                                "requestId"
-                              ],
-                              "additionalProperties": false
-                            }
-                          ]
-                        },
-                        "failedSteps": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "enum": [
-                              "hold",
-                              "account",
-                              "api_keys",
-                              "virtual_keys",
-                              "runners",
-                              "triggers",
-                              "memberships",
-                              "audit"
-                            ]
-                          }
-                        },
-                        "counts": {
-                          "type": "object",
-                          "properties": {
-                            "accountRetired": {
-                              "type": "boolean"
-                            },
-                            "memberships": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "apiKeys": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "virtualKeys": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "triggers": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "runners": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "runnersConfigured": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "accountRetired",
-                            "memberships",
-                            "apiKeys",
-                            "virtualKeys",
-                            "triggers",
-                            "runners",
-                            "runnersConfigured"
-                          ],
-                          "additionalProperties": false
-                        },
-                        "needsHuman": {
-                          "type": "array",
-                          "items": {
+                    "outcomes": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "organizationId": {
+                              "userId": {
                                 "type": "string"
                               },
-                              "organizationName": {
-                                "type": "string"
+                              "outcome": {
+                                "type": "string",
+                                "const": "suspended"
                               },
-                              "otherActiveMembers": {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 9007199254740991
-                              },
-                              "otherMembers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "userId": {
-                                      "type": "string"
+                              "result": {
+                                "type": "object",
+                                "properties": {
+                                  "suspension": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "userId": {
+                                        "type": "string"
+                                      },
+                                      "userEmail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "suspending",
+                                          "active",
+                                          "failed",
+                                          "lifting",
+                                          "lifted"
+                                        ]
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "actor": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "operator"
+                                              },
+                                              "operatorUserId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "operatorUserId"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "agent"
+                                              },
+                                              "operatorUserId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "requesterId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "requesterName": {
+                                                "type": "string"
+                                              },
+                                              "requestId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "operatorUserId",
+                                              "requesterId",
+                                              "requesterName",
+                                              "requestId"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
+                                      "failedSteps": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "hold",
+                                            "account",
+                                            "api_keys",
+                                            "legacy_keys",
+                                            "virtual_keys",
+                                            "attributed_virtual_keys",
+                                            "runners",
+                                            "triggers",
+                                            "memberships",
+                                            "audit"
+                                          ]
+                                        }
+                                      },
+                                      "retries": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "counts": {
+                                        "type": "object",
+                                        "properties": {
+                                          "accountRetired": {
+                                            "type": "boolean"
+                                          },
+                                          "memberships": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "apiKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "legacyProjectKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "virtualKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "attributedVirtualKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "triggers": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "runners": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "runnersConfigured": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "accountRetired",
+                                          "memberships",
+                                          "apiKeys",
+                                          "legacyProjectKeys",
+                                          "virtualKeys",
+                                          "attributedVirtualKeys",
+                                          "triggers",
+                                          "runners",
+                                          "runnersConfigured"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "needsHuman": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "organizationId": {
+                                              "type": "string"
+                                            },
+                                            "organizationName": {
+                                              "type": "string"
+                                            },
+                                            "otherActiveMembers": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "otherMembers": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "userId": {
+                                                    "type": "string"
+                                                  },
+                                                  "email": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "userId",
+                                                  "email"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "projects": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "organizationId",
+                                            "organizationName",
+                                            "otherActiveMembers",
+                                            "otherMembers",
+                                            "projects"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "suspendedAt": {
+                                        "type": "string"
+                                      },
+                                      "lastRunAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftedAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftedByUserId": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftReason": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
                                     },
-                                    "email": {
-                                      "type": [
-                                        "string",
-                                        "null"
-                                      ]
-                                    }
+                                    "required": [
+                                      "id",
+                                      "userId",
+                                      "userEmail",
+                                      "status",
+                                      "reason",
+                                      "actor",
+                                      "failedSteps",
+                                      "retries",
+                                      "counts",
+                                      "needsHuman",
+                                      "suspendedAt",
+                                      "lastRunAt",
+                                      "liftedAt",
+                                      "liftedByUserId",
+                                      "liftReason"
+                                    ],
+                                    "additionalProperties": false
                                   },
-                                  "required": [
-                                    "userId",
-                                    "email"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "projects": {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 9007199254740991
+                                  "changed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "accountRetired": {
+                                        "type": "boolean"
+                                      },
+                                      "memberships": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "apiKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "legacyProjectKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "virtualKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "attributedVirtualKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "triggers": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "runners": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "runnersConfigured": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "accountRetired",
+                                      "memberships",
+                                      "apiKeys",
+                                      "legacyProjectKeys",
+                                      "virtualKeys",
+                                      "attributedVirtualKeys",
+                                      "triggers",
+                                      "runners",
+                                      "runnersConfigured"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "suspension",
+                                  "changed"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
-                              "organizationId",
-                              "organizationName",
-                              "otherActiveMembers",
-                              "otherMembers",
-                              "projects"
+                              "userId",
+                              "outcome",
+                              "result"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "const": "refused"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "outcome",
+                              "code",
+                              "message"
                             ],
                             "additionalProperties": false
                           }
-                        },
-                        "suspendedAt": {
-                          "type": "string"
-                        },
-                        "liftedAt": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "liftedByUserId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "liftReason": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "userId",
-                        "userEmail",
-                        "status",
-                        "reason",
-                        "actor",
-                        "failedSteps",
-                        "counts",
-                        "needsHuman",
-                        "suspendedAt",
-                        "liftedAt",
-                        "liftedByUserId",
-                        "liftReason"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "changed": {
-                      "type": "object",
-                      "properties": {
-                        "accountRetired": {
-                          "type": "boolean"
-                        },
-                        "memberships": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "apiKeys": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "virtualKeys": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "triggers": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "runners": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "runnersConfigured": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "accountRetired",
-                        "memberships",
-                        "apiKeys",
-                        "virtualKeys",
-                        "triggers",
-                        "runners",
-                        "runnersConfigured"
-                      ],
-                      "additionalProperties": false
+                        ]
+                      }
                     }
                   },
                   "required": [
-                    "suspension",
-                    "changed"
+                    "outcomes"
                   ],
                   "additionalProperties": false
                 }
@@ -131528,14 +131633,19 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "userId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                  "userIds": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
                   }
                 },
                 "required": [
-                  "userId"
+                  "userIds"
                 ],
                 "additionalProperties": false
               }

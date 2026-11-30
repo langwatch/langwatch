@@ -23,7 +23,7 @@ class CreateStaffAccessRequestBody:
         organization (str | Unset):
         counterpart_organization (str | Unset):
         functions (list[str] | Unset):
-        subject_user_id (str | Unset):
+        subject_user_ids (list[str] | Unset):
     """
 
     scopes: list[CreateStaffAccessRequestBodyScopesItem]
@@ -34,7 +34,7 @@ class CreateStaffAccessRequestBody:
     organization: str | Unset = UNSET
     counterpart_organization: str | Unset = UNSET
     functions: list[str] | Unset = UNSET
-    subject_user_id: str | Unset = UNSET
+    subject_user_ids: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         scopes = []
@@ -58,7 +58,9 @@ class CreateStaffAccessRequestBody:
         if not isinstance(self.functions, Unset):
             functions = self.functions
 
-        subject_user_id = self.subject_user_id
+        subject_user_ids: list[str] | Unset = UNSET
+        if not isinstance(self.subject_user_ids, Unset):
+            subject_user_ids = self.subject_user_ids
 
         field_dict: dict[str, Any] = {}
 
@@ -77,8 +79,8 @@ class CreateStaffAccessRequestBody:
             field_dict["counterpartOrganization"] = counterpart_organization
         if functions is not UNSET:
             field_dict["functions"] = functions
-        if subject_user_id is not UNSET:
-            field_dict["subjectUserId"] = subject_user_id
+        if subject_user_ids is not UNSET:
+            field_dict["subjectUserIds"] = subject_user_ids
 
         return field_dict
 
@@ -108,7 +110,7 @@ class CreateStaffAccessRequestBody:
 
         functions = cast(list[str], d.pop("functions", UNSET))
 
-        subject_user_id = d.pop("subjectUserId", UNSET)
+        subject_user_ids = cast(list[str], d.pop("subjectUserIds", UNSET))
 
         create_staff_access_request_body = cls(
             scopes=scopes,
@@ -119,7 +121,7 @@ class CreateStaffAccessRequestBody:
             organization=organization,
             counterpart_organization=counterpart_organization,
             functions=functions,
-            subject_user_id=subject_user_id,
+            subject_user_ids=subject_user_ids,
         )
 
         return create_staff_access_request_body

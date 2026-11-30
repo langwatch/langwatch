@@ -1,11 +1,13 @@
 from enum import Enum
 
 
-class SuspendStaffAccessAccountResponse200SuspensionFailedStepsItem(str, Enum):
+class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem(str, Enum):
     ACCOUNT = "account"
     API_KEYS = "api_keys"
+    ATTRIBUTED_VIRTUAL_KEYS = "attributed_virtual_keys"
     AUDIT = "audit"
     HOLD = "hold"
+    LEGACY_KEYS = "legacy_keys"
     MEMBERSHIPS = "memberships"
     RUNNERS = "runners"
     TRIGGERS = "triggers"

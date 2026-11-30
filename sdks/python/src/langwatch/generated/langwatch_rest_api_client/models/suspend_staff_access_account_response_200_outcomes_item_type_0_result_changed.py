@@ -5,17 +5,19 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200Changed")
+T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged")
 
 
 @_attrs_define
-class SuspendStaffAccessAccountResponse200Changed:
+class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged:
     """
     Attributes:
         account_retired (bool):
         memberships (int):
         api_keys (int):
+        legacy_project_keys (int):
         virtual_keys (int):
+        attributed_virtual_keys (int):
         triggers (int):
         runners (int):
         runners_configured (bool):
@@ -24,7 +26,9 @@ class SuspendStaffAccessAccountResponse200Changed:
     account_retired: bool
     memberships: int
     api_keys: int
+    legacy_project_keys: int
     virtual_keys: int
+    attributed_virtual_keys: int
     triggers: int
     runners: int
     runners_configured: bool
@@ -36,7 +40,11 @@ class SuspendStaffAccessAccountResponse200Changed:
 
         api_keys = self.api_keys
 
+        legacy_project_keys = self.legacy_project_keys
+
         virtual_keys = self.virtual_keys
+
+        attributed_virtual_keys = self.attributed_virtual_keys
 
         triggers = self.triggers
 
@@ -51,7 +59,9 @@ class SuspendStaffAccessAccountResponse200Changed:
                 "accountRetired": account_retired,
                 "memberships": memberships,
                 "apiKeys": api_keys,
+                "legacyProjectKeys": legacy_project_keys,
                 "virtualKeys": virtual_keys,
+                "attributedVirtualKeys": attributed_virtual_keys,
                 "triggers": triggers,
                 "runners": runners,
                 "runnersConfigured": runners_configured,
@@ -69,7 +79,11 @@ class SuspendStaffAccessAccountResponse200Changed:
 
         api_keys = d.pop("apiKeys")
 
+        legacy_project_keys = d.pop("legacyProjectKeys")
+
         virtual_keys = d.pop("virtualKeys")
+
+        attributed_virtual_keys = d.pop("attributedVirtualKeys")
 
         triggers = d.pop("triggers")
 
@@ -77,14 +91,16 @@ class SuspendStaffAccessAccountResponse200Changed:
 
         runners_configured = d.pop("runnersConfigured")
 
-        suspend_staff_access_account_response_200_changed = cls(
+        suspend_staff_access_account_response_200_outcomes_item_type_0_result_changed = cls(
             account_retired=account_retired,
             memberships=memberships,
             api_keys=api_keys,
+            legacy_project_keys=legacy_project_keys,
             virtual_keys=virtual_keys,
+            attributed_virtual_keys=attributed_virtual_keys,
             triggers=triggers,
             runners=runners,
             runners_configured=runners_configured,
         )
 
-        return suspend_staff_access_account_response_200_changed
+        return suspend_staff_access_account_response_200_outcomes_item_type_0_result_changed

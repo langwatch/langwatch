@@ -5,11 +5,11 @@ from typing import Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200SuspensionActorType1")
+T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1")
 
 
 @_attrs_define
-class SuspendStaffAccessAccountResponse200SuspensionActorType1:
+class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1:
     """
     Attributes:
         kind (Literal['agent']):
@@ -65,7 +65,7 @@ class SuspendStaffAccessAccountResponse200SuspensionActorType1:
 
         request_id = d.pop("requestId")
 
-        suspend_staff_access_account_response_200_suspension_actor_type_1 = cls(
+        suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 = cls(
             kind=kind,
             operator_user_id=operator_user_id,
             requester_id=requester_id,
@@ -73,4 +73,4 @@ class SuspendStaffAccessAccountResponse200SuspensionActorType1:
             request_id=request_id,
         )
 
-        return suspend_staff_access_account_response_200_suspension_actor_type_1
+        return suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1

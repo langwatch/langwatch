@@ -5,11 +5,13 @@ from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem")
+T = TypeVar(
+    "T", bound="SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem"
+)
 
 
 @_attrs_define
-class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem:
+class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem:
     """
     Attributes:
         user_id (str):
@@ -48,9 +50,9 @@ class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersIt
 
         email = _parse_email(d.pop("email"))
 
-        suspend_staff_access_account_response_200_suspension_needs_human_item_other_members_item = cls(
+        suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item = cls(
             user_id=user_id,
             email=email,
         )
 
-        return suspend_staff_access_account_response_200_suspension_needs_human_item_other_members_item
+        return suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item

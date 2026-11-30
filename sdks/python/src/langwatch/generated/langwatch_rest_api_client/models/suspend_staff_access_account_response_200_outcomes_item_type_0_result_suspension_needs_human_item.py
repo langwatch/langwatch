@@ -6,29 +6,32 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 
 if TYPE_CHECKING:
-    from ..models.suspend_staff_access_account_response_200_suspension_needs_human_item_other_members_item import (
-        SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem,
+    from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item import (
+        SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem,
     )
 
 
-T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem")
+T = TypeVar("T", bound="SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem")
 
 
 @_attrs_define
-class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem:
+class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem:
     """
     Attributes:
         organization_id (str):
         organization_name (str):
         other_active_members (int):
-        other_members (list[SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem]):
+        other_members
+            (list[SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem]):
         projects (int):
     """
 
     organization_id: str
     organization_name: str
     other_active_members: int
-    other_members: list[SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem]
+    other_members: list[
+        SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem
+    ]
     projects: int
 
     def to_dict(self) -> dict[str, Any]:
@@ -61,8 +64,8 @@ class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.suspend_staff_access_account_response_200_suspension_needs_human_item_other_members_item import (
-            SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem,
+        from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item import (
+            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem,
         )
 
         d = dict(src_dict)
@@ -75,7 +78,7 @@ class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem:
         other_members = []
         _other_members = d.pop("otherMembers")
         for other_members_item_data in _other_members:
-            other_members_item = SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItemOtherMembersItem.from_dict(
+            other_members_item = SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem.from_dict(
                 other_members_item_data
             )
 
@@ -83,7 +86,7 @@ class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem:
 
         projects = d.pop("projects")
 
-        suspend_staff_access_account_response_200_suspension_needs_human_item = cls(
+        suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item = cls(
             organization_id=organization_id,
             organization_name=organization_name,
             other_active_members=other_active_members,
@@ -91,4 +94,4 @@ class SuspendStaffAccessAccountResponse200SuspensionNeedsHumanItem:
             projects=projects,
         )
 
-        return suspend_staff_access_account_response_200_suspension_needs_human_item
+        return suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item
