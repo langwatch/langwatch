@@ -29,16 +29,25 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: { id: "share-token-1" }, pathname: "/share/share-token-1" }),
 }));
 
-// The drawer surface is its own suite; here it only has to show what it was handed.
-vi.mock("../../explorer/trace-drawer/trace-drawer-content.tsx", () => ({
-  TraceDrawerContent: ({ trace }: { trace: { name: string } }) => <p>{trace.name}</p>,
-}));
+// The drawer surface is its own suite; here it shows what it was handed and one chat picture.
+vi.mock("../../explorer/trace-drawer/trace-drawer-content.tsx", async () => {
+  const { Markdown } = await vi.importActual<typeof markdownModule>("../../markdown.tsx");
+  return {
+    TraceDrawerContent: ({ trace }: { trace: { name: string } }) => (
+      <>
+        <p>{trace.name}</p>
+        <Markdown>{"![a cat](https://pics.test/cat.png)"}</Markdown>
+      </>
+    ),
+  };
+});
 vi.mock("../../explorer/trace-drawer/index.ts", () => ({
   TraceV2DrawerShell: () => <div data-testid="trace-drawer-chrome" />,
 }));
 
 import { traceApi } from "../../../../behavior/trace-api.ts";
 import { traceWeb } from "../../../../trace.web.ts";
+import type * as markdownModule from "../../markdown.tsx";
 import SharePage from "../shared-trace-screen.tsx";
 
 const sharedTrace = {
@@ -50,6 +59,7 @@ const sharedTrace = {
   resources: null,
   evaluations: [],
   isSpanDetailTruncated: false,
+  imageProxyUrls: { "https://pics.test/cat.png": "/api/image-proxy/signed?sig=sealed-cat" },
 };
 
 function shareTokenLink(): TRPCLink<never> {
@@ -103,5 +113,15 @@ describe("the shared trace page, opened with no session", () => {
     expect(await screen.findByText("handle_request")).toBeInTheDocument();
     expect(screen.getByTestId("share-page-trace")).toBeInTheDocument();
     expect(screen.queryByTestId("trace-drawer-chrome")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "An anonymous viewer of a public link sees the trace's outside pictures" */
+  it("draws an outside picture from the signed proxy address the payload carries", async () => {
+    await openShareLinkAnonymously();
+
+    expect(await screen.findByRole("img", { name: "a cat" })).toHaveAttribute(
+      "src",
+      "/api/image-proxy/signed?sig=sealed-cat",
+    );
   });
 });
