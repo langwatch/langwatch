@@ -244,8 +244,9 @@ export class AccountSuspensionService {
       return existing;
     }
     if (signedBasis?.endsWith(":open")) throw new AccountSuspensionDecisionChangedError();
+    const id = this.deps.newId();
     const created = await this.deps.suspensions.createOpen({
-      id: this.deps.newId(),
+      id,
       userId: user.id,
       reason,
       actor,
@@ -253,9 +254,14 @@ export class AccountSuspensionService {
       counts: ZERO_COUNTS,
       suspendedAt: this.deps.now(),
     });
+    if (created) {
+      const [mine] = await this.deps.suspensions.findById({ id });
+      if (!mine) throw new Error("the suspension row was not written");
+      return mine;
+    }
     const [open] = await this.deps.suspensions.findOpen({ userId: user.id });
     if (!open) throw new AccountSuspensionLiftUnfinishedError();
-    if (!created && signedBasis !== undefined) throw new AccountSuspensionDecisionChangedError();
+    if (signedBasis !== undefined) throw new AccountSuspensionDecisionChangedError();
     return open;
   }
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {

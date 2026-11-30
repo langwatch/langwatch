@@ -48,7 +48,8 @@
    | 9   | Audit row, then the row is `active` with the counts (compare-and-set)   | `AuditLogApi.record`, the repository                |
 
 3. **Sole-member organizations only.** An organization counts as the person's own when no other
-   enabled membership is in it. Any other organization keeps its keys, virtual keys, triggers and
+   enabled membership of an account that still signs in is in it (a retired account kept as the
+   last administrator does not count; past 25 other members it is shared without looking). Any other organization keeps its keys, virtual keys, triggers and
    runners; the answer lists it under `needsHuman` with its other members. The person's own
    membership there is still disabled and their own keys (`ApiKey.userId` is them) are still
    revoked. An abuser who shares an organization with a second account of theirs is caught by
@@ -163,10 +164,12 @@
     the row `lifted`. A lift and the passkey basis read the person's unlifted row before the
     newest, so equal timestamps cannot hide it. An Ops suspension runs only over the basis it was
     signed for (`account_suspension_decision_changed` otherwise). A suspension stamps keys that
-    waited for activation up to twice the activation window. Stated limits: an attempt stalled
-    across a whole newer lift and suspension may restore one membership or runner (never sign-in,
-    which the hold refuses), and a run that crashes between disabling a membership and reopening
-    the lift leaves that membership for an organization administrator.
+    waited for activation up to twice the activation window, and both windows are read on the
+    database's clock. A busy or retryable answer when a membership is given back keeps the lift
+    open; only a lasting refusal (no free seat) is named and lets it finish. Stated limits: an
+    attempt stalled across a whole newer lift and suspension may restore one membership or runner
+    (never sign-in, which the hold refuses), and a run that crashes between disabling a
+    membership and reopening the lift leaves that membership for an organization administrator.
 
 ## Constants
 

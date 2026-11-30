@@ -7,7 +7,7 @@ import {
 } from "@langwatch/api-key-contract";
 import { type PrismaModelClient, prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { type Instant, fromDate, nowEpochMs, nowInstant, toDate } from "@langwatch/time";
+import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
 import {
   API_KEY_PENDING_WINDOW_MS,
@@ -47,16 +47,21 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       },
     });
   }
+  /** The waiting window is read on the database's clock, the one a suspension's stamp uses. */
   async activate(input: { id: string }): Promise<ApiKeyRow> {
-    const waitingSince = new Date(nowEpochMs() - API_KEY_PENDING_WINDOW_MS);
-    const { count } = await this.database.apiKey.updateMany({
-      where: {
-        id: input.id,
-        revocationCause: null,
-        OR: [{ revokedAt: null }, { revokedAt: { gt: waitingSince } }],
-      },
-      data: { revokedAt: null },
-    });
+    const windowSeconds = API_KEY_PENDING_WINDOW_MS / 1000;
+    const count = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // Activates one key by its id, written moments ago by this module.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "ApiKey"
+         SET "revokedAt" = NULL, "updatedAt" = now()
+       WHERE "id" = ${input.id}
+         AND "revocationCause" IS NULL
+         AND ("revokedAt" IS NULL
+              OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
+    `;
     if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
     return this.database.apiKey.findUniqueOrThrow({ where: { id: input.id } });
   }
@@ -155,7 +160,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     organizationIds: readonly string[];
     cause: ApiKeyRevocationCause;
   }): Promise<SuspensionRevokedKey[]> {
-    const waitingSince = new Date(nowEpochMs() - API_KEY_SUSPENSION_PENDING_WINDOW_MS);
+    const windowSeconds = API_KEY_SUSPENSION_PENDING_WINDOW_MS / 1000;
     const rows = await this.database.$queryRaw<(SuspensionRevokedKey & { live: boolean })[]>`
       ${skipTenantCheck({
         // One person's own keys across their organizations, plus the organizations named.
@@ -165,7 +170,8 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
         SELECT "id", "revokedAt" IS NULL AS "live"
           FROM "ApiKey"
          WHERE "revocationCause" IS NULL
-           AND ("revokedAt" IS NULL OR "revokedAt" > ${waitingSince})
+           AND ("revokedAt" IS NULL
+                OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
            AND ("userId" = ${input.userId}
                 OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
          FOR UPDATE

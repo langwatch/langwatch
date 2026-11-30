@@ -10,6 +10,7 @@ import {
   MemberSeatLimitReachedError,
   type OrganizationApi,
   type OrganizationRestMemberSummary,
+  SeatChangeBusyError,
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -69,6 +70,8 @@ export class SuspensionWorld {
   readonly log = createTestLogger();
   /** Organizations that refuse to take a membership back (no free seat). */
   readonly seatless = new Set<string>();
+  /** Organizations whose seat lease another change holds: a retryable refusal. */
+  readonly busy = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
   #clock = T0;
   #ids = 0;
@@ -299,6 +302,7 @@ export class SuspensionWorld {
         if (!disabled && this.seatless.has(organizationId)) {
           throw new MemberSeatLimitReachedError();
         }
+        if (!disabled && this.busy.has(organizationId)) throw new SeatChangeBusyError();
         if (disabled) await this.#before("memberships");
         if (disabled) await this.#before(`memberships:${organizationId}`);
         if (disabled && this.#isLastActive(organizationId, userId)) {

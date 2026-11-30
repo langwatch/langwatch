@@ -36,6 +36,12 @@ Feature: Suspending an abusive account
     And the answer lists "Shared org" as needing a person, with what it holds
 
   @unit
+  Scenario: An organization whose other enabled member is a retired account is switched off
+    Given Sam shares "Pair org" with Tom, whose account is retired but whose membership was kept as its last administrator
+    When Olivia suspends Sam
+    Then "Pair org" counts as Sam's own, and its keys, triggers and runners are switched off
+
+  @unit
   Scenario: In a shared organization only the virtual keys that are the person's own are revoked
     Given Sam is also a member of "Shared org" with Ravi
     And in "Shared org" Sam created one virtual key, a second is attributed to Sam and Ravi created a third
@@ -140,6 +146,12 @@ Feature: Suspending an abusive account
     Then the lift names "memberships" as not finished and the suspension stays "lifting"
     When it works again and Olivia lifts again
     Then his membership is enabled and the suspension is "lifted"
+
+  @unit
+  Scenario: A membership the organization is busy with keeps the lift open
+    Given "Shared org" answers that a seat change is under way when Sam's membership is given back
+    When Olivia unsuspends Sam
+    Then the lift names "memberships" as not finished and the suspension stays "lifting"
 
   @unit
   Scenario: A membership the organization refuses to take back is named and the lift finishes

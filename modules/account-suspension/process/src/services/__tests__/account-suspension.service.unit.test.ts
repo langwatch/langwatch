@@ -353,6 +353,26 @@ describe("AccountSuspensionService.suspend", () => {
   });
 });
 
+describe("AccountSuspensionService.suspend, beside a retired account", () => {
+  /** @scenario "An organization whose other enabled member is a retired account is switched off" */
+  it("counts the organization as Sam's own and switches it off", async () => {
+    const world = samsWorld()
+      .addUser("user_tom")
+      .addOrganization("org_pair", { members: [SAM, "user_tom"], projects: ["project_pair"] });
+    world.triggers.push({ projectId: "project_pair", active: true });
+    const tom = world.users.get("user_tom");
+    if (tom) tom.deactivatedAt = world.now();
+
+    const { suspension } = await suspendOne({ service: world.service() });
+
+    expect(suspension.needsHuman.map((org) => org.organizationId)).not.toContain("org_pair");
+    expect(world.triggers.find((trigger) => trigger.projectId === "project_pair")?.active).toBe(
+      false,
+    );
+    expect(world.runners.get("project_pair")).toBe("stopped");
+  });
+});
+
 describe("AccountSuspensionService.retryStuck", () => {
   describe("given an approved agent's suspension of Sam failed part way three minutes ago", () => {
     /** @scenario "The sweep finishes a suspension that failed part way, without a new approval" */
@@ -906,6 +926,20 @@ describe("AccountSuspensionService.unsuspend, when a membership is not given bac
     });
     expect(second.suspension.status).toBe("lifted");
     expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
+  });
+
+  /** @scenario "A membership the organization is busy with keeps the lift open" */
+  it("keeps the lift open when the organization is busy with a seat change", async () => {
+    world.busy.add("org_shared");
+
+    const result = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+
+    expect(result.failedSteps).toEqual(["memberships"]);
+    expect(result.suspension.status).toBe("lifting");
   });
 
   /** @scenario "A membership the organization refuses to take back is named and the lift finishes" */

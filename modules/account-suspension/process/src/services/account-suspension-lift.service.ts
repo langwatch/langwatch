@@ -225,9 +225,9 @@ export class AccountSuspensionLiftService {
   }
 }
 
-/** The organization said no (no free seat): a retry cannot change it, an administrator can. */
+/** The organization said no for good (no free seat); a busy or retryable answer is not. */
 function isRefusal(error: unknown): boolean {
-  return HandledError.isHandled(error) && error.httpStatus < 500;
+  return HandledError.isHandled(error) && error.httpStatus < 500 && !error.retryable;
 }
 
 function codeOf(error: unknown): string {

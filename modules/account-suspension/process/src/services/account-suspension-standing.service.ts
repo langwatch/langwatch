@@ -2,11 +2,14 @@
 import type { SharedOrganization } from "@langwatch/account-suspension-contract";
 import { MemberNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 /** How many other members a shared organization names in the answer. */
 const OTHER_MEMBERS_SHOWN = 5;
 /** Enough for any real organization; a larger one is reported shared, never sole. */
 const MEMBERS_READ = 500;
+/** Up to this many other enabled members are checked for a retired account; more is shared. */
+const RETIRED_CHECKED = 25;
 
 export type Standing = Readonly<{
   own: readonly { organizationId: string; organizationName: string; projectIds: string[] }[];
@@ -20,6 +23,7 @@ type Peers = Readonly<{
     "organizationIdsForMember" | "listMembers" | "getMember" | "findProvisioningSummary"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
+  users: Pick<UserApi, "findById">;
 }>;
 
 export class AccountSuspensionStandingService {
@@ -51,9 +55,9 @@ export class AccountSuspensionStandingService {
       ]);
       const organizationName = summary?.name ?? organizationId;
       if (enabled) enabledMemberships.push(organizationId);
-      const others = members.filter(
-        (member) => member.userId !== userId && member.disabledAt === null,
-      );
+      const others = await this.activeOthers({
+        members: members.filter((member) => member.userId !== userId && member.disabledAt === null),
+      });
       if (others.length === 0 && totalCount <= members.length) {
         own.push({ organizationId, organizationName, projectIds });
         continue;
@@ -69,6 +73,22 @@ export class AccountSuspensionStandingService {
       });
     }
     return { own, shared, enabledMemberships };
+  }
+
+  /**
+   * Other enabled members whose account still signs in: a retired account kept as the last
+   * administrator does not make an organization shared (ADR-209, decision 17).
+   */
+  private async activeOthers<T extends { userId: string }>({
+    members,
+  }: {
+    members: readonly T[];
+  }): Promise<T[]> {
+    if (members.length > RETIRED_CHECKED) return [...members];
+    const profiles = await Promise.all(
+      members.map((member) => this.peers.users.findById({ id: member.userId })),
+    );
+    return members.filter((_, index) => profiles[index]?.deactivatedAt == null);
   }
 
   /** Read by itself, never from a page of members, so a large organization cannot hide it. */
