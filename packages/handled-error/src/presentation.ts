@@ -270,6 +270,19 @@ const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: st
 const endpointRefusal = (error: HandledErrorShape) =>
   ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
 
+/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
+const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
+  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
+  cloud_internal_domain:
+    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
+  on_premise_domain:
+    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  private_address:
+    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
+  invalid_url: "Use a full http or https address.",
+};
+
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
   "Set the model where this endpoint expects it, then try again.";
@@ -2801,6 +2814,11 @@ const presentations = {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
+  },
+  auth_sign_up_disposable_email: {
+    title: "Please use a permanent email address",
+    describe: () =>
+      "Sign-up does not accept addresses from disposable email services. Use your work or personal email instead.",
   },
   organization_creation_restricted: {
     title: "Organizations here are created by an administrator",
@@ -6519,6 +6537,12 @@ const presentations = {
   voice_session_invalid: {
     title: "The session is invalid or has expired",
     describe: () => "Start the call again.",
+  },
+  gateway_a2a_target_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: (error) =>
+      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
+      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
   },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",

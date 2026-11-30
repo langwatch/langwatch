@@ -18,6 +18,7 @@ from langevals_presidio.allcaps_names import (
     normalisation_justifies_span,
     normalise_allcaps_runs,
 )
+from langevals_presidio.escaped_line_breaks import cover_escapes, read_escapes
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
 from presidio_anonymizer import AnonymizerEngine
@@ -242,7 +243,9 @@ class PresidioPIIDetectionEvaluator(
                 "Content exceeds the maximum length of 524288 bytes allowed by PII Detection"
             )
 
-        results = self.analyzer.analyze(text=content, entities=entities, language="en")
+        # Content that is not JSON keeps its escapes; detection reads them (escaped_line_breaks.py).
+        detected, escapes = (content, []) if is_valid_json else read_escapes(content)
+        results = self.analyzer.analyze(text=detected, entities=entities, language="en")
         results = [
             result for result in results if result.score >= self.settings.min_threshold
         ]
@@ -252,8 +255,9 @@ class PresidioPIIDetectionEvaluator(
         ]
         if case_sensitive:
             results = self._merge_normalised_results(
-                content=content, entities=case_sensitive, results=results
+                content=detected, entities=case_sensitive, results=results
             )
+        results = cover_escapes(results, escapes)
 
         findings = [
             f"{result.entity_type} (likelihood: {result.score})" for result in results
