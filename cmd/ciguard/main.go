@@ -42,7 +42,6 @@ func main() {
 	guards := []guard{
 		{name: "lean-checkout", run: ciguard.LeanCheckout},
 		{name: "go-version", run: ciguard.GoVersion},
-		{name: "pr-review-bot", run: ciguard.PRReviewBot},
 		{name: "pr-workflow", run: ciguard.PRWorkflow},
 		{name: "static-cloud-keys", run: ciguard.StaticCloudKeys},
 		{name: "lambda-workdir", run: ciguard.LambdaWorkdir},
@@ -60,10 +59,11 @@ func main() {
 		{name: "main-suites", run: ciguard.MainSuites},
 		{name: "upgradelab-trigger", run: ciguard.UpgradelabTrigger},
 		{name: "app-ci-datastores", run: ciguard.AppCIDatastores},
+		{name: "review-gate", run: ciguard.ReviewGate},
 	}
 
 	if failed := runAll(guards, repoRoot); failed {
-		fmt.Fprintln(os.Stderr, "\nSee specs/ci/lean-checkout.feature, specs/ci/go-version-consistency.feature, specs/ci/pr-review-bot.feature, specs/ci/one-pull-request-workflow.feature specs/ci/no-static-cloud-keys.feature, specs/ci/publish-ecr-images.feature, specs/ci/publish-prerelease-charts-to-ecr.feature and specs/ci/package-suites-transform-cache.feature, specs/ci/path-filters.feature and specs/ci/app-ci-datastores.feature")
+		fmt.Fprintln(os.Stderr, "\nSee specs/ci/lean-checkout.feature, specs/ci/go-version-consistency.feature, specs/ci/one-pull-request-workflow.feature, specs/ci/no-static-cloud-keys.feature, specs/ci/publish-ecr-images.feature, specs/ci/publish-prerelease-charts-to-ecr.feature and specs/ci/package-suites-transform-cache.feature, specs/ci/path-filters.feature, specs/ci/app-ci-datastores.feature and specs/ci/review-gate.feature")
 		os.Exit(1)
 	}
 }
