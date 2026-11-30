@@ -353,3 +353,41 @@ describe("given a score question that names its levels", () => {
     expect(read({ type: "score", probabilities: { "": 1, harder: 1 } })).toBeUndefined();
   });
 });
+
+describe("given a classifier answer with numbers outside their range", () => {
+  /** @scenario "Upstream numbers outside their range are read as not reported" */
+  it("reads a probability outside 0 to 1 as no answer for its question", () => {
+    const response = classifierResponseSchema.parse({
+      answers: {
+        annoyed: { type: "noul", noul: 1.7 },
+        intent: { type: "choice", probabilities: { refund: 1.4, bug: -0.4 } },
+      },
+    });
+
+    expect(readClassifierVerdicts({ questions: [BOOLEAN, CATEGORY], response })).toEqual([]);
+  });
+
+  /** @scenario "Upstream numbers outside their range are read as not reported" */
+  it("keeps a named choice but drops the probabilities outside 0 to 1", () => {
+    const response = classifierResponseSchema.parse({
+      answers: { intent: { type: "choice", choice: "refund", probabilities: { refund: 1.4 } } },
+    });
+
+    expect(readClassifierVerdicts({ questions: [CATEGORY], response })).toEqual([
+      { questionId: "intent", label: "refund" },
+    ]);
+  });
+
+  /** @scenario "Upstream numbers outside their range are read as not reported" */
+  it("reads a negative or fractional token count as not reported", () => {
+    const response = classifierResponseSchema.parse({
+      answers: { annoyed: { type: "noul", noul: 0.7 } },
+      usage: { input_tokens: -5000, output_tokens: 1.5 },
+    });
+
+    expect(response.usage).toEqual({});
+    expect(readClassifierVerdicts({ questions: [BOOLEAN], response })).toEqual([
+      { questionId: "annoyed", probability: 0.7 },
+    ]);
+  });
+});

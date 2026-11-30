@@ -4,7 +4,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-scenario-judge.feature
  */
 
-import type { InstantEvalScenarioJudgeTool } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalTokenCountSchema,
+  type InstantEvalScenarioJudgeTool,
+} from "@langwatch/instant-eval-judge-contract";
 import { z } from "zod";
 
 /** JSON-schema keys the API refuses in a function's parameters. */
@@ -72,13 +75,18 @@ const responseSchema = z.object({
       }),
     )
     .optional(),
+});
+
+/** Read apart from the answer: a paid call of an unreadable shape still bills what it reports. */
+const usageEnvelopeSchema = z.object({
   usageMetadata: z
     .object({
-      promptTokenCount: z.number().optional(),
-      candidatesTokenCount: z.number().optional(),
-      thoughtsTokenCount: z.number().optional(),
+      promptTokenCount: instantEvalTokenCountSchema,
+      candidatesTokenCount: instantEvalTokenCountSchema,
+      thoughtsTokenCount: instantEvalTokenCountSchema,
     })
-    .optional(),
+    .optional()
+    .catch(undefined),
 });
 
 type GeminiReading = Readonly<{
@@ -90,15 +98,18 @@ type GeminiReading = Readonly<{
 }>;
 
 export function readInstantEvalGeminiAnswer(body: unknown): GeminiReading {
+  const usage = usageEnvelopeSchema.safeParse(body).data?.usageMetadata;
+  const tokens = {
+    inputTokens: usage?.promptTokenCount ?? 0,
+    outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+  };
   const parsed = responseSchema.safeParse(body);
-  if (!parsed.success) return { calls: [], inputTokens: 0, outputTokens: 0 };
-  const usage = parsed.data.usageMetadata;
+  if (!parsed.success) return { calls: [], ...tokens };
   const parts = parsed.data.candidates?.[0]?.content?.parts ?? [];
   return {
     calls: parts.flatMap(({ functionCall }) =>
       functionCall ? [{ name: functionCall.name, args: functionCall.args ?? {} }] : [],
     ),
-    inputTokens: usage?.promptTokenCount ?? 0,
-    outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+    ...tokens,
   };
 }

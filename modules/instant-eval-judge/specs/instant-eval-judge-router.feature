@@ -382,6 +382,19 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
     And the customer is billed nothing for that call
 
+  @unit @regression
+  Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports
+    Given an OpenAI, Anthropic or Gemini leg that answers 200 with usage but a body of another shape
+    When the answer is read
+    Then no tool call is read from it
+    And the tokens its usage reports are billed
+
+  @unit @regression
+  Scenario: Upstream numbers outside their range are read as not reported
+    Given an upstream that reports a negative or fractional token count, or a probability outside 0 to 1
+    When the answer is read
+    Then that token count is read as not reported, so it never lowers the summed cost
+    And that probability is read as no answer for its question, never as a verdict
   @unit
   Scenario: A send whose worst case passes the ceiling is not sent
     Given a routed call whose ceiling has room for the primary's worst case but not the escalation's
