@@ -368,13 +368,17 @@ describe("given a classifier answer with numbers outside their range", () => {
   });
 
   /** @scenario "Upstream numbers outside their range are read as not reported" */
-  it("keeps a named choice but drops the probabilities outside 0 to 1", () => {
+  it("reads no verdict from an answer whose distribution is out of range, even with a bare score or choice", () => {
     const response = classifierResponseSchema.parse({
-      answers: { intent: { type: "choice", choice: "refund", probabilities: { refund: 1.4 } } },
+      answers: {
+        satisfaction: { type: "score", score: 2, probabilities: { "0": 1.4, "1": 0.6 } },
+        intent: { type: "choice", choice: "refund", probabilities: { refund: 1.4 } },
+        annoyed: { type: "noul", noul: 0.7 },
+      },
     });
 
-    expect(readClassifierVerdicts({ questions: [CATEGORY], response })).toEqual([
-      { questionId: "intent", label: "refund" },
+    expect(readClassifierVerdicts({ questions: [BOOLEAN, SCORE, CATEGORY], response })).toEqual([
+      { questionId: "annoyed", probability: 0.7 },
     ]);
   });
 

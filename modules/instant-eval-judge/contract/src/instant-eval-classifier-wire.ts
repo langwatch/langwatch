@@ -92,27 +92,29 @@ export const instantEvalTokenCountSchema = z
   .optional()
   .catch(undefined);
 
-/** A probability outside 0 to 1 is read as no answer, never as a verdict. */
-const probabilitySchema = z.number().min(0).max(1).optional().catch(undefined);
+const probabilitySchema = z.number().min(0).max(1);
 
 const answerSchema = z.object({
   type: z.string().optional(),
-  noul: probabilitySchema,
+  noul: probabilitySchema.optional(),
   choice: z.string().optional(),
   score: z.number().optional(),
-  probabilities: z.record(z.string(), z.number().min(0).max(1)).optional().catch(undefined),
+  probabilities: z.record(z.string(), probabilitySchema).optional(),
   /**
    * For a score answer, which level each probability key stands for: the keys
    * are level positions and `legend` maps each position to the criterion sent.
    * Reading the legend keeps this correct if the keys become the criteria.
    */
   legend: z.record(z.string(), z.string()).optional(),
-  confidence: probabilitySchema,
+  confidence: probabilitySchema.optional(),
 });
+
+/** An answer with any probability outside 0 to 1 is no answer for its question, never a verdict. */
+const readableAnswerSchema = answerSchema.optional().catch(undefined);
 
 const classifierResponseSchemaDefinition = z.object({
   model: z.string().optional(),
-  answers: z.record(z.string(), answerSchema),
+  answers: z.record(z.string(), readableAnswerSchema),
   usage: z
     .object({
       input_tokens: instantEvalTokenCountSchema,
