@@ -136,6 +136,19 @@ export const sourceOnlyDependencies = (root, dir, dirsByName) => {
   return [...found].toSorted((a, b) => a.localeCompare(b));
 };
 
+// What tsc reads of the files its dependency tasks wrote: every declaration a dependency
+// emits under dist, and the generated sources of the project itself and of the
+// dependencies it reads from source. A declaration-built dependency's generated sources
+// (the SDK's CLI bundle of skills and feature map) reach no dependant's tsc.
+export const emittedReads = (dir, sourceOnlyDirs) => {
+  const dirs = [dir, ...sourceOnlyDirs].toSorted((a, b) => a.localeCompare(b));
+  const roots = dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
+  return [
+    { dependentTasksOutputFiles: "**/dist/**/*.{ts,mts,cts,json}", transitive: true },
+    { dependentTasksOutputFiles: `${roots}/**/*.{ts,tsx,mts,cts,json}`, transitive: true },
+  ];
+};
+
 /** One project's typecheck: its own files, and what its dependencies' tasks emitted. */
 export function typecheckTarget(root, dir, dirsByName = new Map()) {
   const manifest = manifestOf(root, dir);
@@ -163,7 +176,10 @@ export function typecheckTarget(root, dir, dirsByName = new Map()) {
       { externalDependencies: ["typescript"] },
       ...inheritedConfigs(root, own, dir).map((file) => `{workspaceRoot}/${file}`),
       "tsconfigReads",
-      { dependentTasksOutputFiles: "**/*.{ts,tsx,mts,cts,json}", transitive: true },
+      ...emittedReads(
+        dir,
+        sourceOnly.flatMap((name) => dirsByName.get(name) ?? []),
+      ),
       ...(sourceOnly.length > 0 ? [{ input: "production", projects: sourceOnly }] : []),
     ],
     outputs: [...declarations, ...buildInfoOutsideDist(root, own)],

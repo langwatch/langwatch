@@ -47,6 +47,13 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     Then that package's typecheck runs
     And its dependants' typecheck replays from the cache, because the declarations they hash are unchanged
 
+  Scenario: A change to the SDK's generated CLI sources replays the SDK's dependants
+    Given a change to a compiled skill or the feature map, which the SDK build writes into its generated CLI sources
+    And the SDK's published declarations are unchanged
+    When pnpm typecheck runs
+    Then the SDK's own typecheck runs
+    And every package that reaches the SDK replays from the cache, because a dependant hashes a declaration-built dependency's dist, not its generated sources
+
   Scenario: A typecheck hashes the configs it extends and the sources of dependencies with no declarations
     Given a project whose tsconfig extends a config outside the project
     And a dependency that publishes no declarations, so tsc reads its sources

@@ -55,6 +55,27 @@ void describe("per-project typecheck", () => {
     assert.ok(!matchesGlob("packages/time/dist/tsconfig.build.tsbuildinfo", glob));
   });
 
+  /** @scenario "A change to the SDK's generated CLI sources replays the SDK's dependants" */
+  void it("hashes a declaration-built dependency's dist, and generated sources only of itself and source-read dependencies", () => {
+    const dirsByName = new Map([
+      ["langwatch", "sdks/typescript"],
+      ["@langwatch/e2e-stack", "dev/tests/e2e-stack"],
+    ]);
+    const globsOf = (target) =>
+      target.inputs.flatMap((input) =>
+        input.dependentTasksOutputFiles === undefined ? [] : [input.dependentTasksOutputFiles],
+      );
+    const reads = (globs, path) => globs.some((glob) => matchesGlob(path, glob));
+    const sdkGenerated = "sdks/typescript/src/internal/generated/cli/skills.generated.ts";
+    const dependant = globsOf(typecheckTarget(workspaceRoot, "packages/observability", dirsByName));
+    assert.ok(reads(dependant, "sdks/typescript/dist/index.d.ts"));
+    assert.ok(!reads(dependant, sdkGenerated));
+    assert.ok(reads(dependant, "packages/observability/src/generated/file.ts"));
+    const sdk = globsOf(typecheckTarget(workspaceRoot, "sdks/typescript", dirsByName));
+    assert.ok(reads(sdk, sdkGenerated));
+    assert.ok(reads(sdk, "dev/tests/e2e-stack/src/generated/file.ts"));
+  });
+
   /** @scenario "A project's typecheck replays unless its own files or its dependencies' declarations changed" */
   void it("declares the declarations it writes as globs, never a dist directory", () => {
     assert.ok(time.outputs.includes("{workspaceRoot}/packages/time/dist/**/*.d.ts"));
