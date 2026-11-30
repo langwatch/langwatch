@@ -87,9 +87,11 @@ PR 9439 (goose 00126) gave `trace_analytics` nine metadata columns and moved 15 
    - Window: as `firstTraceMetricsRow`, the first row is found among the query's windows and one
      window before them, and `HAVING` keeps the traces whose first row is inside the windows. A
      trace whose first row is in the previous period and whose second row is in the period counts
-     in the previous period, never in the period. The page period looks back one period, a
-     comparison of two periods one more period, the month one month, the last 7 days 7 days, and
-     `ship-rollout`'s before and after windows the after window's length before `before_start`.
+     in the previous period, never in the period. The page period looks back one period, the
+     month one month, the last 7 days 7 days, and `ship-rollout`'s before and after windows the
+     after window's length before `before_start`. A comparison of the period with the one before
+     looks up over those two only, as `firstTraceMetricsRow` does, so its period part equals the
+     page-period form; its previous part dates a trace that began earlier by its first row there.
    - NULL: every column comes from the first row, NULL included. `argMin` skips a NULL value, so
      a trace whose first row had no price would take the second row's; each column is read as
      `tupleElement(argMin(tuple(x), OccurredAt), 1)`, whose tuple is never NULL. An unpriced

@@ -78,6 +78,43 @@ const EARLY_MOVED: Row = { ...EARLY, time: recent(0.8), cost: 4 };
 const UNPRICED: Row = { trace: "unpriced", time: recent(0.3), version: "v2", cost: null };
 const UNPRICED_MOVED: Row = { ...UNPRICED, time: recent(0.7), cost: 8 };
 
+/** The month's start, as the server's UTC clock reads `toStartOfMonth(now())`. */
+const NOW_UTC = new Date(HOUR_START);
+const MONTH_START = Date.UTC(NOW_UTC.getUTCFullYear(), NOW_UTC.getUTCMonth());
+/** cost-verdict/month's columns, each with a trace that began before its window. */
+const BEFORE_MONTH_WINDOWS = [
+  {
+    column: "month_to_date",
+    first: { trace: "last_month", time: MONTH_START - HOUR, version: "v2", cost: 16 },
+  },
+  {
+    column: "last_7_days",
+    first: { trace: "last_week", time: HOUR_START - 8 * DAY, version: "v2", cost: 16 },
+  },
+].map(({ column, first }) => ({
+  column,
+  first,
+  second: { ...first, time: recent(0.9), cost: 32 },
+}));
+/**
+ * ship-rollout/traffic's change is RELEASE, so its before window runs from 7 days before it, as
+ * long as the after window, which ends at the period's end. ROLLOUT_EDGE begins half that length
+ * before it, inside the lookup, and moved into it; v1, so the change stays RELEASE.
+ */
+const AFTER_LENGTH = PERIOD_END - RELEASE.time;
+const BEFORE_START = RELEASE.time - 7 * DAY;
+const ROLLOUT_EDGE: Row = {
+  trace: "rollout_edge",
+  time: BEFORE_START - AFTER_LENGTH / 2,
+  version: "v1",
+  cost: 16,
+};
+const ROLLOUT_EDGE_MOVED: Row = {
+  ...ROLLOUT_EDGE,
+  time: BEFORE_START + AFTER_LENGTH / 2,
+  cost: 32,
+};
+
 /** The cost queries over the page period, and those that also read the period before it. */
 const OVER_PAGE_PERIOD = COST_COUNTED_ONCE.filter(
   (label) => label !== "cost-verdict/month" && label !== "ship-rollout/traffic",
@@ -120,8 +157,8 @@ describe.skipIf(!url)("given application traces, one of them with two trace_metr
     });
   }
 
-  /** The query's rows over `rows`, in a stable order. */
-  async function rowsOver({ label, rows }: { label: string; rows: readonly Row[] }) {
+  /** The query's rows over `rows`, as the server returns them. */
+  async function readOver({ label, rows }: { label: string; rows: readonly Row[] }) {
     const sql = STOCK.get(label);
     if (!sql) throw new Error(`no stock query ${label}`);
     await seed(rows);
@@ -130,7 +167,12 @@ describe.skipIf(!url)("given application traces, one of them with two trace_metr
       query_params: PARAMETERS,
       format: "JSONEachRow",
     });
-    const read = await result.json<Record<string, unknown>>();
+    return result.json<Record<string, unknown>>();
+  }
+
+  /** The query's rows over `rows`, in a stable order. */
+  async function rowsOver({ label, rows }: { label: string; rows: readonly Row[] }) {
+    const read = await readOver({ label, rows });
     return JSON.stringify(read.map((row) => JSON.stringify(row)).toSorted());
   }
 
@@ -203,5 +245,37 @@ describe.skipIf(!url)("given application traces, one of them with two trace_metr
 
     expect(secondOnly, "the second row's price reads otherwise").not.toBe(firstOnly);
     expect(twoRows).toBe(firstOnly);
+  });
+
+  describe("when a trace's first row is before a fixed window and its second row inside it", () => {
+    /** @scenario "A trace that began before cost-verdict/month's or ship-rollout/traffic's window stays out of it" */
+    it.each(BEFORE_MONTH_WINDOWS)(
+      "cost-verdict/month leaves it out of $column",
+      async ({ column, first, second }) => {
+        const label = "cost-verdict/month";
+        const columnOver = async (rows: readonly Row[]) =>
+          (await readOver({ label, rows })).map((row) => row[column]);
+        const without = await columnOver(OTHERS);
+        const secondOnly = await columnOver([...OTHERS, second]);
+        const twoRows = await columnOver([...OTHERS, first, second]);
+
+        expect(secondOnly, "the second row alone counts in the window").not.toEqual(without);
+        expect(twoRows).toEqual(without);
+      },
+    );
+
+    /** @scenario "A trace that began before cost-verdict/month's or ship-rollout/traffic's window stays out of it" */
+    it("ship-rollout/traffic leaves it out of the before window", async () => {
+      const label = "ship-rollout/traffic";
+      const without = await rowsOver({ label, rows: OTHERS });
+      const secondOnly = await rowsOver({ label, rows: [...OTHERS, ROLLOUT_EDGE_MOVED] });
+      const twoRows = await rowsOver({
+        label,
+        rows: [...OTHERS, ROLLOUT_EDGE, ROLLOUT_EDGE_MOVED],
+      });
+
+      expect(secondOnly, "the second row alone counts in the before window").not.toBe(without);
+      expect(twoRows).toBe(without);
+    });
   });
 });

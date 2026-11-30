@@ -493,7 +493,7 @@ ORDER BY bucket`;
 // Trace and span rows meet in one grouping, which spills to disk, where a join ran out of memory;
 // a trace counts once, at its first `trace_metrics` row (ADR-082), looked up a period back. Keys
 // are 128-bit hashes, whose fixed-size hash tables held 60 days under 1 GB where strings did not.
-const traceWaste = `SELECT max(root_failed) = 1 AS failed, ${FIRST_ROW_COST} AS cost, max(trace_rows) AS rows,
+const traceWaste = `SELECT max(root_failed) = 1 AS failed, ${FIRST_ROW_COST} AS cost,
     sum(calls) AS spans, sum(errored_llm) AS retries, sum(repeated) AS repeats,
     sum(ok_llm_cost) AS llm_cost, sum(ok_llm) AS llm_ok
   FROM (
@@ -516,7 +516,7 @@ const traceWaste = `SELECT max(root_failed) = 1 AS failed, ${FIRST_ROW_COST} AS 
     GROUP BY sipHash128(TraceId, SpanType = 'tool', if(SpanType = 'tool', SpanName, ''))
   )
   GROUP BY trace
-  HAVING rows > 0 AND ${FIRST_ROW_IN_PERIOD}`;
+  HAVING max(trace_rows) > 0 AND ${FIRST_ROW_IN_PERIOD}`;
 
 /**
  * Wasted spend, each trace counted once: a failed trace's whole cost; for a trace that looped
@@ -525,12 +525,12 @@ const traceWaste = `SELECT max(root_failed) = 1 AS failed, ${FIRST_ROW_COST} AS 
  */
 export const WASTE_SQL = `SELECT
   sum(cost) AS spend,
-  sumIf(rows, failed) AS failed_traces,
+  countIf(failed) AS failed_traces,
   sumIf(cost, failed) AS failed_cost,
-  sumIf(rows, NOT failed AND repeats > 0) AS loop_traces,
+  countIf(NOT failed AND repeats > 0) AS loop_traces,
   sumIf(cost * repeats / greatest(spans, 1), NOT failed AND repeats > 0) AS loop_cost,
-  sumIf(rows, NOT failed AND repeats = 0 AND retries > 0) AS retry_traces,
-  sumIf(rows * retries * llm_cost / greatest(llm_ok, 1), NOT failed AND repeats = 0 AND retries > 0)
+  countIf(NOT failed AND repeats = 0 AND retries > 0) AS retry_traces,
+  sumIf(retries * llm_cost / greatest(llm_ok, 1), NOT failed AND repeats = 0 AND retries > 0)
     AS retry_cost
 FROM (${traceWaste})`;
 

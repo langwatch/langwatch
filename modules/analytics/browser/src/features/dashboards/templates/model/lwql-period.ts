@@ -69,8 +69,7 @@ export const IN_PERIOD_FIRST_ROWS = {
 
 /** {@link firstRowOfEachTrace}'s windows for a query over the page period and the one before. */
 export const IN_PERIOD_AND_PREVIOUS_FIRST_ROWS = {
-  lookup: `OccurredAt >= subtractSeconds(${PREVIOUS_START}, dateDiff('second', ${START}, ${END}))
-    AND OccurredAt < ${END}`,
+  lookup: inPeriodAndPrevious("OccurredAt"),
   keep: inPeriodAndPrevious("at"),
 };
 

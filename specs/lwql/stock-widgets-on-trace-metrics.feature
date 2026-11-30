@@ -113,6 +113,13 @@ Feature: Stock trace widgets read the light trace table
       And the others leave it out of the period, as if it had no row in the period
 
     @integration
+    Scenario: A trace that began before cost-verdict/month's or ship-rollout/traffic's window stays out of it
+      Given a trace whose first trace_metrics row is just before the month, the last 7 days or the rollout's before window
+      And whose second row is inside that window
+      When cost-verdict/month or ship-rollout/traffic runs
+      Then it returns the rows it returns without the trace
+
+    @integration
     Scenario: A trace whose first row has no price stays unpriced in every stock cost widget
       Given a trace whose first trace_metrics row has no cost and whose second row has one
       When each of the 14 stock cost queries runs
