@@ -385,6 +385,11 @@ func (s sweep) claimsOrphan(entry procEntry) bool {
 	if s.servesALiveRun(entry) {
 		return false
 	}
+	// A dead child of the engine, a killed fork among them, has no command line
+	// or marks left to read; nothing but the engine can collect it, so it does.
+	if entry.zombie && entry.ppid == s.selfPid {
+		return true
+	}
 	return s.carriesRunMarks(entry.pid) || s.noLiveRunCanAccountForIt(entry)
 }
 

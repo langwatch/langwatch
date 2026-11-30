@@ -677,6 +677,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When teardown finds an orphan that carries neither the run's token nor its directory
       Then the orphan is left running
       And an orphan still running the run's interpreter command line, a fork that never exec'd, is claimed
+      And a child of the engine that has exited is collected, unless it is a running execution's interpreter
       And an engine that is not PID 1 still claims an orphan it adopted
       And on AWS Lambda the stray sweep still claims an orphan of init
 

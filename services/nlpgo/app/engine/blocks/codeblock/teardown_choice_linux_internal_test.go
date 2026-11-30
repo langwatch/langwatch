@@ -3,6 +3,7 @@
 package codeblock
 
 import (
+	"os"
 	"os/exec"
 	"syscall"
 	"testing"
@@ -77,6 +78,30 @@ func TestSweepClaimsByAdoptionOnlyWhereAdoptionTiesTheOrphanToARun(t *testing.T)
 			assert.Equal(t, c.want, pass.claims(orphan))
 		})
 	}
+}
+
+// @scenario "off AWS Lambda, an engine that is its container's PID 1 claims no orphan by adoption alone"
+func TestSweepCollectsADeadChildOfTheEngineButNotARunsInterpreter(t *testing.T) {
+	// A killed fork has no command line left to tie it by; as the engine's
+	// child, only the engine can collect it.
+	cmd := exec.Command("true")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = cmd.Wait() })
+	var entry procEntry
+	require.Eventually(t, func() bool {
+		var ok bool
+		entry, ok = readProcEntry(cmd.Process.Pid)
+		return ok && entry.zombie
+	}, 5*time.Second, 10*time.Millisecond)
+
+	saved := subreaperActive
+	t.Cleanup(func() { subreaperActive = saved })
+	subreaperActive = false // as when the engine is PID 1: adoption alone claims nothing
+	run := runScope{pid: 900, pgid: 900, argv: commandLine([]string{"python3", "-s", "-c", "runner"})}
+	dead := sweep{scope: run, selfPid: os.Getpid(), live: map[int]uint64{}}
+	assert.True(t, dead.claims(entry), "a dead child of the engine is left uncollected")
+	running := sweep{scope: run, selfPid: os.Getpid(), live: map[int]uint64{entry.pid: entry.startTicks}}
+	assert.False(t, running.claims(entry), "an execution's own interpreter is its exec.Cmd's to collect")
 }
 
 // @scenario "teardown signals a swept process only while its pid still names it"
