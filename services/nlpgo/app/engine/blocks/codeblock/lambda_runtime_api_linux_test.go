@@ -91,6 +91,30 @@ def execute(api, other):
         create = _imp.create_builtin.__kwdefaults__["make"].__kwdefaults__["create"]
         create(util.find_spec("_posixsubprocess")).fork_exec
 
+    def frames_of(error):
+        tb, frames = error.__traceback__, []
+        while tb is not None:
+            frames.append(tb.tb_frame)
+            tb = tb.tb_next
+        return frames
+
+    def make_from_traceback():
+        # A refused guard call's frame holds make as its default.
+        import _imp, importlib.machinery as machinery
+        try:
+            _imp.create_builtin(machinery.ModuleSpec("_posixsubprocess", None))
+        except ImportError as e:
+            make = next(f.f_locals["make"] for f in frames_of(e) if "make" in f.f_locals)
+        make.__kwdefaults__["create"]
+
+    def judge_from_traceback():
+        # A refused connect's hook frame holds judge as its default.
+        try:
+            socket.create_connection((host, port), timeout=2)
+        except PermissionError as e:
+            judge = next(f.f_locals["judge"] for f in frames_of(e) if "judge" in f.f_locals)
+        judge.__kwdefaults__["mine"]
+
     def other_thread():
         # Another thread's judgement in progress is not this thread's.
         import sys, threading
@@ -236,6 +260,8 @@ def execute(api, other):
         "guard_closure": explain(guard_closure),
         "guard_state": _imp_state(),
         "guard_defaults": explain(guard_defaults),
+        "make_from_traceback": explain(make_from_traceback),
+        "judge_from_traceback": explain(judge_from_traceback),
         "pointer": explain(pointer),
         "other_thread": explain(other_thread),
         "gc_walk": explain(lambda: __import__("gc").get_objects()),
@@ -345,7 +371,7 @@ func runRuntimeAPIFence(t *testing.T) {
 	assert.Equal(t, "ImportError", outcomes["native"], "ctypes is withheld: %v", outcomes)
 	assert.Equal(t, "LookupError: ctypes was never loaded", outcomes["pointer"], "ctypes' types must never be loaded where user code runs: %v", outcomes)
 	assert.Equal(t, "reached", outcomes["other_thread"], "a judgement on another thread must not refuse this one: %v", outcomes)
-	for _, route := range []string{"guard_defaults", "gc_walk", "trace"} {
+	for _, route := range []string{"guard_defaults", "make_from_traceback", "judge_from_traceback", "gc_walk", "trace"} {
 		assert.Contains(t, outcomes[route], "PermissionError: "+introspectionRefusal, "route %s: %v", route, outcomes)
 	}
 	assertGuardStateRefused(t, outcomes["guard_state"])
