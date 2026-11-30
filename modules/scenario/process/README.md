@@ -6,7 +6,7 @@ The server half of [scenario](../README.md). Scenarios and simulations: authored
 
 ## Installation
 
-`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withMigrations(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:35`.
+`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withMigrations(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:36`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,12 +14,20 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:254`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:257`; nothing else in this package is public.
 
 #### `generateScenario`
 
 ```typescript
 generateScenario(input: ScenarioGenerateRequest): Promise<ScenarioGenerateResponse>;
+```
+
+#### `completeJudgePreviewChat`
+
+One call of the scenario judge on LangWatch Judge (preview): its verdict or its turn decision, answered as the tool call the judge asked for. Throws when the judge may not or cannot answer.
+
+```typescript
+completeJudgePreviewChat(input: JudgePreviewChatInput): Promise<JudgePreviewChatCompletion>;
 ```
 
 #### `reportScenarioEvent`
@@ -500,7 +508,37 @@ The usage report's figures (ADR-156, section 10).
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<ScenarioUsageCount>;
 ```
 
+#### `findRunCountsByProject`
+
+Runs started in `[since, until)` per project of one organization; counts only.
+
+```typescript
+findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]>;
+```
+
 ## REST transport
+
+### `judgePreviewRest`
+
+|             |                                          |
+| ----------- | ---------------------------------------- |
+| Declared at | `src/transport/judge-preview.rest.ts:16` |
+| Base URL    | none: each route's path is its address   |
+| Addressing  | literal                                  |
+| Credential  | project                                  |
+
+#### `POST /api/judge-preview/v1/chat/completions` · `completeJudgePreviewChat`
+
+Answer one call of the scenario judge with LangWatch Judge (preview): the verdict on a run's criteria, or whether the conversation goes on. Not streamed. LangWatch Cloud only.
+
+Permission `scenarios:create`. Hidden from the OpenAPI document. Declared at `src/transport/judge-preview.rest.ts:20`.
+
+Answers at `/api/judge-preview/v1/chat/completions`.
+
+```typescript
+type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:44
+type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:79
+```
 
 ### `scenarioAgentTestRest`
 
@@ -1203,7 +1241,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:342
+type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:350
 
 // scenarios.getLastResultSummaries
 // Input: inline, ../contract/src/scenario.trpc.ts:325
@@ -1223,7 +1261,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationRunFreshnessSchema, ../contract/src/features/simulation/simulation.ts:377
+// Output: simulationRunFreshnessSchema, ../contract/src/features/simulation/simulation.ts:385
 interface Output {
   lastUpdatedAt: number;
 }
@@ -1238,7 +1276,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationScenarioSetRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:369
+type Output = z.infer<typeof simulationScenarioSetRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:377
 
 // scenarios.getAllScenarioSetRunData
 // Input: inline, ../contract/src/scenario.trpc.ts:366
@@ -1256,7 +1294,7 @@ interface Input {
   projectId: string;
   scenarioRunId: string;
 }
-type Output = z.infer<typeof simulationRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:208
+type Output = z.infer<typeof simulationRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:216
 
 // scenarios.getScenarioSetBatchRunCount
 // Input: inline, ../contract/src/scenario.trpc.ts:374
@@ -1266,7 +1304,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationBatchRunCountSchema, ../contract/src/features/simulation/simulation.ts:385
+// Output: simulationBatchRunCountSchema, ../contract/src/features/simulation/simulation.ts:393
 interface Output {
   count: number;
 }
@@ -1281,7 +1319,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationBatchHistorySchema>; // ../contract/src/features/simulation/simulation.ts:308
+type Output = z.infer<typeof simulationBatchHistorySchema>; // ../contract/src/features/simulation/simulation.ts:316
 
 // scenarios.getBatchRunData
 // Input: inline, ../contract/src/scenario.trpc.ts:393
@@ -1292,7 +1330,7 @@ interface Input {
   sinceTimestamp?: number;
   runTimestamps?: Record<string, number>;
 }
-type Output = z.infer<typeof simulationBatchRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:323
+type Output = z.infer<typeof simulationBatchRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:331
 
 // scenarios.getExternalSetSummaries
 // Input: inline, ../contract/src/scenario.trpc.ts:411
@@ -1319,7 +1357,7 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:342
+type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:350
 
 // scenarios.onSimulationUpdate
 // Input: inline, ../contract/src/scenario.trpc.ts:433
@@ -1328,7 +1366,7 @@ interface Input {
   tabKey?: string;
   tabId?: string;
 }
-// Output: simulationStreamFrameSchema, ../contract/src/features/simulation/simulation.ts:400
+// Output: simulationStreamFrameSchema, ../contract/src/features/simulation/simulation.ts:408
 interface Output {
   event: unknown;
   timestamp?: number;
@@ -1427,7 +1465,7 @@ interface Output {
 }
 
 // scenarios.testHttpAgent
-type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:32
+type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:33
 type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:280
 ```
 
@@ -1480,9 +1518,9 @@ Declared at `src/eventing/simulation-processing.pipeline.ts:118`. Events: `Simul
 
 | Kind   | Leaf                                                  | Environment variable                      | Declared at                              |
 | ------ | ----------------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:273`            |
-| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:274`            |
-| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:276`            |
+| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:288`            |
+| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:289`            |
+| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:291`            |
 | config | `langwatchEndpoint`                                   | `LANGWATCH_ENDPOINT`                      | `../contract/src/scenario.config.ts:96`  |
 | config | `voicePublicBaseUrl`                                  | `VOICE_PUBLIC_BASE_URL`                   | `../contract/src/scenario.config.ts:98`  |
 | config | `voiceTunnel`                                         | `VOICE_TUNNEL`                            | `../contract/src/scenario.config.ts:100` |

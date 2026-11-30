@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:98`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:117`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -118,7 +118,7 @@ classify(input: { projectId: string; text: string; questions: readonly InstantEv
 
 #### `judgeQuery`
 
-One synchronous query's judged columns, their texts in place (Alex, 2026-10-06, "Judge cycle"): holds the query token budget's price, judges, records the spend once, then drops the hold. Refuses an exhausted budget or an oversized query before anything is judged.
+One synchronous query's judged columns, texts in place: holds its price (the token budget at the hold rate, or a routed query's cost ceiling at the markup, ADR-190 d13), judges, records the spend once, then drops the hold. Refuses an exhausted budget or oversized query first.
 
 ```typescript
 judgeQuery(input: InstantEvalQueryJudgingInput): Promise<InstantEvalQueryJudging>;
@@ -154,6 +154,14 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<InstantEvalUsageCount>;
+```
+
+#### `findDailyRunCounts`
+
+Runs created in `[since, until)` per project and UTC day; epoch milliseconds.
+
+```typescript
+findDailyRunCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<InstantEvalDailyRunCount[]>;
 ```
 
 ## REST transport

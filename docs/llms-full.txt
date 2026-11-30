@@ -7490,7 +7490,9 @@ Spend events, spend summaries and the webhook endpoints are an Enterprise capabi
 
 An outcome that arrives after settlement is recorded as `success` or `error`. A `success` event is never downgraded.
 
-An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, model `langwatch-instant-preview` (or `langwatch-judge` for a routed LLM judge; older events carry `langwatch-evals-preview` or `jev`), an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, model `langwatch-instant-preview` (or `langwatch-judge` for a routed LLM judge or a routed judged query, or `langwatch-judge-preview` for a scenario judge; older events carry `langwatch-evals-preview` or `jev`), an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+
+A scenario judged by LangWatch Judge (preview) writes one `langwatch-judge-preview` event per turn decision that was paid for, with a request count of 1, and one for the final verdict, whose request count is the number of criteria. A call that billed no tokens writes no event.
 
 A run's event id starts with `instanteval_` followed by the run id, so a run finished twice is one event. Budgets debit it like any other spend.
 
@@ -39051,7 +39053,7 @@ The decision models on your own keys follow it, as in [Run Instant Evals on your
 - **What it reads.** Your prompt, plus the input, output and contexts you mapped, each as its own section. Your input, output and contexts share the room the judge has. A short one stays whole; a long one keeps its beginning and its end, so a long input never pushes out a short output.
 - **What it returns.** The Boolean, Score and Category judges keep their usual result. A Score judge on Instant Evals shows a minimum and a maximum: a whole-number range of at most ten values, such as 1 to 5 (but not 0 to 1), is asked as it is, and any other range is asked on 1 to 10 and mapped back onto yours. With no range set, the score is between 0 and 1.
 - **What it costs on LangWatch's model.** Each judged call is one Instant Evals row on the [billing events](/ai-gateway/billing-events) ledger, and the result's cost is its price. A call that judged no text records no row and no cost. An organization that is not billed per use can spend 1 USD on Instant Evals in total, shared with Instant Evals runs and judged queries; past it, the judge returns an error with `instant_eval_free_budget_exhausted` instead of a verdict.
-- **What it costs on your own decision model.** Your provider bills the call and LangWatch does not, so the result's cost is zero. The billing events ledger still records its tokens, with **Instant Evals (own model)** in the **Virtual key** column. These calls do not count toward the 1 USD.
+- **What it costs on your own decision model.** Your provider bills the call and LangWatch does not, so the result's cost is zero. The billing events ledger still records its tokens, with **Own model** (an Instant Evals call on your own decision model) in the **Virtual key** column. These calls do not count toward the 1 USD.
 
 ## Calibrate the judge
 
@@ -41650,6 +41652,12 @@ Judging 1,000 conversations takes about nine seconds, and 10,000 about a minute.
 The rate is 0.0546 USD per million input tokens the judge reads, and output is free. You pay for each row's text, your questions and a small fixed part of every request, in one judge request per row: more for a long conversation than for a short one, and about the same for ten questions as for one.
 
 For example, the first run on the [overview](/features/instant-evals/overview) judged 100 conversations, read 107,000 tokens and cost 0.0058 USD, so 10,000 conversations of the same size come to about 0.58 USD.
+
+### Routed search
+
+LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above.
+
+Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
 
 ## Reading the cost before you start
 
@@ -69443,10 +69451,11 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Attribut
 On LangWatch Cloud, an organization that has the model turned on sees an **Essential** or **Strict** picker on the page. Strict then runs the LangWatch PII Redaction Model, which finds names, places and other personal data that rule-based detection misses.
 
 - **Price:** $0.50 per 1M characters, excluding VAT, pay as you go. A span of 1,000 characters costs $0.0005. On a plan paid in euros it is €0.425 per 1M characters, 0.85 euros for each dollar.
-- **What is billed:** each span, log record or metric point the model answers, by the characters it was sent, even when it finds no personal data. Essential detection runs first, so a phone number is already masked and counted as its marker. A metric's attributes are sent again with every export, and each export is billed.
+- **What is billed:** each span, log record or metric point the model answers, by all its characters, even when it finds no personal data. Essential detection runs first, so a phone number is already masked and counted as its marker. A metric's attributes are sent again with every export, and each export is billed.
+- **Repeated text:** a long text sent again within a few minutes, such as a system prompt, is answered from the model's earlier result. It is still billed with its span, as if sent again.
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost $0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span of 8,001 to 32,000 characters is sent to the model in several overlapping parts. It is billed once, on its own characters; the overlap between parts is free.
-- **Fallbacks are free:** a span with over 32,000 characters left after Essential detection (over 8,000 where splitting is not on), one the model cannot split safely (such as escaped JSON) or with no free slot, or one sent while the model is unavailable, goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
+- **Fallbacks are free:** a span with over 32,000 characters left after Essential detection (over 8,000 where splitting is not on), one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely) or with no free slot, or one sent while the model is unavailable, goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged. An organization that has Strict included sees it as "Included for your organization", with no price.
 - **Already on Strict:** an organization on Strict without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
@@ -69809,6 +69818,12 @@ The **Default Models** section on the same page sets the model each feature uses
 Click **Add config**, pick the scopes and the models. A project config beats a team config, which beats an organization config. A feature that no config names inherits from the wider scope.
 
 The **Instant Evals** column takes only decision models: LangWatch Instant (preview), the default, or one on your own key. See [Run Instant Evals on your own decision model](/features/instant-evals/own-model).
+
+The **Judge** column sets the model that judges scenario runs. Unset, it uses the **Default** model.
+
+Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. No other column takes it.
+
+LangWatch Judge (preview) is billed with Instant Evals: each turn decision that was paid for is one spend row, and the final verdict is one more. If it cannot reach a verdict, the run ends with an error, never with a made-up verdict. While a run's traces are still arriving, it waits for them once before it judges.
 
 <Frame>
 <img src="/images/platform/model-providers-default-models.png" alt="The Default Models section with one config and the Add config button" />
@@ -71135,6 +71150,8 @@ Each plan includes a base volume of events stored for a default window. For exam
 ## Instant Evals
 
 Instant Evals are priced separately from events. A judged query or run is charged per input token sent to the judge, at **$0.0546 per million input tokens**. Output is free. Judging ten thousand conversations of average size costs about a quarter of a dollar.
+
+Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default. Runs keep the rate above. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-search).
 
 Input tokens are the text the judge reads, the questions asked about it and a small fixed part of every request. One request carries every question about one text, so a statement with three eval columns costs about the same as one with a single column.
 
@@ -76157,6 +76174,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `MFA_ENROLLMENT_OPEN` | `on` turns on two-step verification | `off` |
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
+| `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
 
@@ -76166,6 +76184,7 @@ By default anybody who can reach the install can create an account and then crea
 
 - `SIGN_UP_MODE=invite_only` allows an account only for an address with a pending invitation. Members join the organizations that invited them. Only the operators in `ADMIN_EMAILS` can create a new organization, apart from the first organization on an install that has none.
 - `SIGN_UP_ALLOWED_DOMAINS` allows an account only for the listed email domains. It works with either mode.
+- `SIGN_UP_DISPOSABLE_EMAILS=refuse` refuses a new account on a disposable email domain, such as a throwaway inbox service. It works with either mode.
 
 An invited address can always sign up, whatever its domain, from the invitation link or from the sign-in screen. Either way it lands on its invitation. An address in `ADMIN_EMAILS` can always sign up.
 
@@ -76174,7 +76193,7 @@ The first administrator on an invite-only install:
 1. Set `ADMIN_EMAILS` to your address, then sign up with it. No other address can sign up without an invitation.
 2. Create the first organization and invite the rest of your team from **Settings > Members**.
 
-With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
+With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
 
@@ -77523,7 +77542,7 @@ When a sentence typed in trace search can't be judged, the popover under the sea
 
 On an install that judges through LangWatch, the "Instant Evals can't run right now" popover also names both addresses, so check that they are still reachable.
 
-Judging is charged at the list rate, 0.0546 USD per million input tokens the judge reads, and counts against your cap. The 1 USD free budget of the Cloud free plan does not apply here: your commit and your cap govern instead. See [Limits and cost](/features/instant-evals/limits-and-cost) for what a run reads and costs.
+Judging is charged at the list rate, 0.0546 USD per million input tokens the judge reads, and counts against your cap. Judging through Connect is never routed, so this rate always applies. The 1 USD free budget of the Cloud free plan does not apply here: your commit and your cap govern instead. See [Limits and cost](/features/instant-evals/limits-and-cost) for what a run reads and costs.
 
 ## Managed models
 
@@ -84231,10 +84250,23 @@ CRITICAL: Do NOT guess how to instrument. Different frameworks have different in
 
 ## Step 2: Install the LangWatch SDK
 
-For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it); otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists, and only then `pip install langwatch`, `pip3 install langwatch`, `python3 -m pip install langwatch`, `python -m pip install langwatch`. A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
+For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it). The rungs after it, in order:
+
+- Otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists.
+- Only then `python3 -m pip install langwatch`, `python -m pip install langwatch`.
+
+Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's `-m pip`, the rungs above.
+
+A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
 For TypeScript: `npm install langwatch` when no lockfile names another manager, `pnpm add langwatch`, `yarn add langwatch` or `bun add langwatch` by the lockfile; a 127 on the named manager falls back to `npm`.
-`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `python -m pip show langwatch` gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
-Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript. A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there. A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
+`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `<interpreter> -m pip show langwatch`, with the interpreter of the rung that worked, gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
+Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript.
+
+Run the Python check through the interpreter of the rung that worked: `uv run python -c` after `uv add`, `.venv/bin/python -c` after `.venv/bin/python -m pip`, `python3 -c` after `python3 -m pip`, `python -c` after `python -m pip`.
+
+A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there.
+
+A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
 
 If install fails due to peer dependency conflicts, widen the conflicting range and retry. Do NOT silently skip.
 
@@ -84275,7 +84307,9 @@ The same config argument works on `ainvoke` and `stream`. Every node the run tou
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
 - TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
 
-Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
+Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
+
+The one change it takes is the loader: when the project loads the environment some other way than python-dotenv or dotenv, put the project's own loader in place of the dotenv call, or nothing when the environment comes from the shell. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
 
 ```bash
 uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; print(bool(os.getenv('LANGWATCH_API_KEY')))"
@@ -84287,16 +84321,18 @@ uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; prin
 node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"
 ```
 
-The command prints only whether `LANGWATCH_API_KEY` is set, never its value. Swap the loader for the project's own when it is not dotenv. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
+The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:
 
 1. Confirm dependencies installed cleanly.
-2. Run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
-3. Check traces arrived: `langwatch trace search --limit 5 --format json`. A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: the search already covers the last twenty four hours, so a trace that is in is in.
-4. Say what the wait ended on. Traces found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
+2. Note when the run starts, `date +%s000` (epoch milliseconds), then run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
+3. Check a trace from this run arrived: `langwatch trace search --start-date <the time you noted> --limit 5 --format json`. A trace from before the run is not this run's, and a search with no `--start-date` reads the last seven days, widening when they are empty, so it can answer with one.
+
+   A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: a trace that is in is in.
+4. Say what the wait ended on. A trace from this run found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
 5. If verification isn't possible (no shell access, can't run the code, missing external services), tell the user exactly what to check in their LangWatch dashboard and what you couldn't verify and why.
 
 This step only proves traces arrive. To find specific traces afterwards (a user, an error, a thumbs down), use the `find-traces` skill.
@@ -87994,10 +88030,23 @@ CRITICAL: Do NOT guess how to instrument. Different frameworks have different in
 
 ## Step 2: Install the LangWatch SDK
 
-For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it); otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists, and only then `pip install langwatch`, `pip3 install langwatch`, `python3 -m pip install langwatch`, `python -m pip install langwatch`. A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
+For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it). The rungs after it, in order:
+
+- Otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists.
+- Only then `python3 -m pip install langwatch`, `python -m pip install langwatch`.
+
+Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's `-m pip`, the rungs above.
+
+A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
 For TypeScript: `npm install langwatch` when no lockfile names another manager, `pnpm add langwatch`, `yarn add langwatch` or `bun add langwatch` by the lockfile; a 127 on the named manager falls back to `npm`.
-`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `python -m pip show langwatch` gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
-Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript. A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there. A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
+`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `<interpreter> -m pip show langwatch`, with the interpreter of the rung that worked, gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
+Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript.
+
+Run the Python check through the interpreter of the rung that worked: `uv run python -c` after `uv add`, `.venv/bin/python -c` after `.venv/bin/python -m pip`, `python3 -c` after `python3 -m pip`, `python -c` after `python -m pip`.
+
+A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there.
+
+A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
 
 If install fails due to peer dependency conflicts, widen the conflicting range and retry. Do NOT silently skip.
 
@@ -88038,7 +88087,9 @@ The same config argument works on `ainvoke` and `stream`. Every node the run tou
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
 - TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
 
-Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
+Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
+
+The one change it takes is the loader: when the project loads the environment some other way than python-dotenv or dotenv, put the project's own loader in place of the dotenv call, or nothing when the environment comes from the shell. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
 
 ```bash
 uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; print(bool(os.getenv('LANGWATCH_API_KEY')))"
@@ -88050,16 +88101,18 @@ uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; prin
 node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"
 ```
 
-The command prints only whether `LANGWATCH_API_KEY` is set, never its value. Swap the loader for the project's own when it is not dotenv. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
+The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:
 
 1. Confirm dependencies installed cleanly.
-2. Run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
-3. Check traces arrived: `langwatch trace search --limit 5 --format json`. A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: the search already covers the last twenty four hours, so a trace that is in is in.
-4. Say what the wait ended on. Traces found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
+2. Note when the run starts, `date +%s000` (epoch milliseconds), then run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
+3. Check a trace from this run arrived: `langwatch trace search --start-date <the time you noted> --limit 5 --format json`. A trace from before the run is not this run's, and a search with no `--start-date` reads the last seven days, widening when they are empty, so it can answer with one.
+
+   A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: a trace that is in is in.
+4. Say what the wait ended on. A trace from this run found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
 5. If verification isn't possible (no shell access, can't run the code, missing external services), tell the user exactly what to check in their LangWatch dashboard and what you couldn't verify and why.
 
 This step only proves traces arrive. To find specific traces afterwards (a user, an error, a thumbs down), use the `find-traces` skill.
@@ -90279,7 +90332,7 @@ langwatch trace search --limit 25 --start-date "$(( ($(date +%s) - 7*24*3600) * 
 ```
 
 (Widen or narrow the window as needed. `--start-date` accepts an ISO string or
-epoch milliseconds, and defaults to the last 24 hours. The epoch form above is
+epoch milliseconds, and defaults to the last 7 days. The epoch form above is
 used because `date -d '7 days ago'` is GNU-only and fails on macOS.)
 
 For each trace, ask:
@@ -90442,7 +90495,7 @@ langwatch trace search --errors-only -q "timeout" --start-date 2026-01-01 -o jso
 ```
 
 - `--errors-only` is how you find failures. An error is recorded on the span, not in the trace's searchable text, so `-q "error"` finds nothing and reads like a clean project.
-- `--start-date`/`--end-date` bound the window (ISO strings or epoch ms; default is the last 24h).
+- `--start-date`/`--end-date` bound the window (ISO strings or epoch ms; default is the last 7 days).
 - `-q` does a text search over one phrase: the error message, a user id, a thread id. AND, OR and NOT are matched as words, not as operators.
 - The result is `{ "traces": [...], "pagination": { "totalHits": N } }`. Pull fields out with `--jq` instead of reading the whole payload:
 
@@ -90489,7 +90542,7 @@ langwatch analytics query -m trace-count -a sum --group-by metadata.model -o jso
 
 1. Form a hypothesis from the failing span's input + the monitor's failure mode: prompt change, model change, bad retrieval, code regression. `git log` on the agent's code and prompts tells you what changed when the failures started.
 2. Apply the fix (prompt, code, or configuration).
-3. Generate fresh traffic, then re-run Step 1: the errored traces should stop appearing.
+3. Note the start time first (`date +%s000` prints epoch ms). Generate fresh traffic, then re-run Step 1 with `--start-date <that time>`. Confirm the new run produced a trace (search without `--errors-only`), then check no errored ones appear. Without `--start-date`, the old errors in the last 7 days still show.
 4. If the failure was a regression, add a scenario so it stays fixed. The `scenarios` skill covers this.
 
 ## Discovery
@@ -92233,6 +92286,8 @@ Decide which one applies before you run anything.
 
 When the turn context says the current page is the Trace Explorer, the primary way applies to any trace-finding ask, even a small one, because the user is already looking at the list.
 
+Outside a Langy worker there is no page to drive: `langwatch ui call` refuses with "ui call needs LANGY_CONVERSATION_ID". There, answer every ask the secondary way, with the same filter and window, and give the user the filter to paste into the Trace Explorer.
+
 ## Step 1: Take the window and the filter from the page
 
 The turn context of the Trace Explorer carries `from`, `to` and `search and attribute filters`. Those are the defaults:
@@ -92310,7 +92365,7 @@ The card lists the traces and links to the Explorer on the same filter and windo
 
 - Reporting "no traces found" after one empty search. Run the forms in Step 3 first.
 - Passing `--origin application` by habit. The count then disagrees with the Explorer.
-- Using the 24 hour CLI default while the user looks at 30 days. Pass the page's window.
+- Using the 7 day CLI default while the user looks at 30 days. Pass the page's window.
 - Driving the Explorer away from a task the user is in the middle of. That is the secondary way: cards and a link.
 - Saying the page shows something when `executedVia` was `"backend"`.
 ````

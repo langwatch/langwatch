@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * @vitest-environment node
- * The weekly send where a person sits in several organizations (one email each), where a picked
- * template cannot be built, where the person is deactivated, and where one organization cannot
- * be read.
+ * The weekly send where a person sits in several organizations (one email each), where the
+ * organization has no name, where the person is deactivated, and where one organization cannot
+ * be read; and an operator sending themself, as tests, the digests they or a person would get.
  * @see enterprise/modules/digest/specs/digest.feature
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,16 +12,19 @@ import type { RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import {
   ADMIN,
   emailOf,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
   NEXT_WAKE_AT,
+  OPERATOR,
   ORGANIZATION,
   OTHER_MEMBER,
   OTHER_ORGANIZATION,
   OTHER_PROJECT,
   PROJECT,
   SENT_WEEK,
+  WAKE_AT,
 } from "./digest.fixture.ts";
 
 let digest: InstalledDigest;
@@ -39,9 +42,16 @@ const arm = () => digest.repositories.audience.setArmed({ armed: true });
 const sendIn = ({ userId, organizationId }: { userId: string; organizationId: string }) =>
   digest.carryOut({ userId, organizationId, isoWeek: SENT_WEEK });
 
-/** The week's trace count an email shows; only the traces-week template shows one. */
-const tracesOf = (mail: RenderedDigestMail): number | undefined =>
-  mail.templateId === "digest-traces-week" ? mail.props.traces : undefined;
+/** The busiest project's trace count an email shows in its traces row, shown or folded. */
+const tracesOf = (mail: RenderedDigestMail): number | undefined => {
+  const feed = feedPropsOf(mail);
+  return [...(feed?.rows ?? []), ...(feed?.folded ?? [])].find((row) => row.kind === "traces")
+    ?.traces;
+};
+
+/** The kinds of the rows an email shows, in order. */
+const kindsOf = (mail: RenderedDigestMail | undefined) =>
+  feedPropsOf(mail)?.rows.map((row) => row.kind);
 
 /** The send intents asked so far, waited for since the plan's requests become intents async. */
 async function asked(expected: number) {
@@ -165,11 +175,10 @@ describe("a member of two organizations", () => {
   });
 });
 
-describe("when the picked template cannot be built", () => {
-  /** @scenario "A pick that cannot be built falls through to the next eligible template" */
-  it("sends the next eligible template instead of nothing", async () => {
+describe("when the organization has no name", () => {
+  /** @scenario "An organization without a name is sent its rows under a plain heading" */
+  it("sends the admin their rows, plan first, with no name in the subject", async () => {
     await arm();
-    // The admin is eligible for plan-pressure first, which needs a name the module lacks.
     digest.world.usage = { currentMonthMessagesCount: 900, maxMonthlyUsageLimit: 1_000 };
     digest.world.unnamedOrganizations.add(ORGANIZATION);
     await digest.seedProjectWeek({
@@ -180,7 +189,10 @@ describe("when the picked template cannot be built", () => {
 
     await sendIn({ userId: ADMIN, organizationId: ORGANIZATION });
 
-    expect(digest.mail.map((mail) => mail.templateId)).toEqual(["digest-traces-week"]);
+    const [mail] = digest.mail;
+    expect(kindsOf(mail)?.[0]).toBe("plan");
+    expect(mail?.props.organizationName).toBeNull();
+    expect(mail?.email.subject).toBe("You have used 90% of this month's traces");
   });
 });
 
@@ -293,5 +305,327 @@ describe("when a plan cannot ask for one organization or one member", () => {
     await digest.planOrganization({ organizationId: ORGANIZATION });
 
     expect(await asked(1)).toEqual([expect.objectContaining({ userId: ADMIN })]);
+  });
+});
+
+/**
+ * OPERATOR sits in both organizations, each with a busy project, on the Monday the sent week
+ * goes out, so their tests are of the week the weekly send would mail.
+ */
+async function operatorInBothOrganizations() {
+  digest.world.clockOffsetMs = WAKE_AT - Date.now();
+  digest.world.members = [
+    ...digest.world.members,
+    { userId: OPERATOR, role: "MEMBER", disabledAt: null },
+  ];
+  digest.world.otherMembers = [{ userId: OPERATOR, role: "MEMBER", disabledAt: null }];
+  await digest.seedProjectWeek({ organizationId: ORGANIZATION, projectId: PROJECT, traces: 1_200 });
+  await digest.seedProjectWeek({
+    organizationId: OTHER_ORGANIZATION,
+    projectId: OTHER_PROJECT,
+    traces: 5_000,
+  });
+}
+
+describe("an operator sending themself their digests", () => {
+  describe("when they are in two organizations with a busy week each", () => {
+    /** @scenario "An operator sends themself every digest they would get" */
+    it("mails them one test per organization, named and marked, and records no send", async () => {
+      await operatorInBothOrganizations();
+
+      const answer = await digest.sendMyTests({ operatorId: OPERATOR });
+
+      expect(answer.organizations).toEqual([
+        {
+          outcome: "sent",
+          organizationId: ORGANIZATION,
+          organizationName: "Acme",
+          templateId: "digest-week",
+        },
+        {
+          outcome: "sent",
+          organizationId: OTHER_ORGANIZATION,
+          organizationName: `Org ${OTHER_ORGANIZATION}`,
+          templateId: "digest-week",
+        },
+      ]);
+      expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(OPERATOR), emailOf(OPERATOR)]);
+      expect(digest.mail.every((mail) => mail.test && mail.idempotencyKey === undefined)).toBe(
+        true,
+      );
+      const subjects = digest.mail.map((mail) => mail.email.subject);
+      expect(subjects.some((subject) => subject.startsWith("[Test] Acme: "))).toBe(true);
+      expect(
+        subjects.some((subject) => subject.startsWith(`[Test] Org ${OTHER_ORGANIZATION}: `)),
+      ).toBe(true);
+      expect(digest.mail.map((mail) => tracesOf(mail) ?? 0).toSorted((a, b) => a - b)).toEqual([
+        1_200, 5_000,
+      ]);
+      for (const organizationId of [ORGANIZATION, OTHER_ORGANIZATION]) {
+        expect(
+          await digest.repositories.sends.isSent({
+            userId: OPERATOR,
+            organizationId,
+            isoWeek: SENT_WEEK,
+          }),
+        ).toBe(false);
+      }
+    });
+  });
+
+  describe("when one organization has nothing to show them", () => {
+    /** @scenario "An organization with nothing to send is skipped and reported" */
+    it("mails the other and reports the quiet one as skipped, not as an error", async () => {
+      await operatorInBothOrganizations();
+      digest.world.traceNumbers.delete(`${OTHER_PROJECT}:${SENT_WEEK}`);
+
+      const answer = await digest.sendMyTests({ operatorId: OPERATOR });
+
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({ organizationId: ORGANIZATION, outcome: "sent" }),
+        {
+          outcome: "skipped",
+          organizationId: OTHER_ORGANIZATION,
+          organizationName: `Org ${OTHER_ORGANIZATION}`,
+          reason: "nothing_to_send",
+        },
+      ]);
+      expect(digest.mail.map((mail) => tracesOf(mail))).toEqual([1_200]);
+    });
+  });
+
+  describe("when they opted out of the digest", () => {
+    /** @scenario "An operator who opted out is sent none of their digests" */
+    it("mails nothing and reports every organization as skipped for the opt-out", async () => {
+      await operatorInBothOrganizations();
+      await digest.repositories.audience.unsubscribe({
+        userId: OPERATOR,
+        sendId: "settings",
+        at: Date.now(),
+      });
+
+      const answer = await digest.sendMyTests({ operatorId: OPERATOR });
+
+      expect(answer.organizations.map((organization) => organization.outcome)).toEqual([
+        "skipped",
+        "skipped",
+      ]);
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({ reason: "opted_out" }),
+        expect.objectContaining({ reason: "opted_out" }),
+      ]);
+      expect(digest.mail).toEqual([]);
+    });
+  });
+
+  describe("when one organization's week cannot be read", () => {
+    /** @scenario "One organization failing does not keep the operator's other digests from going" */
+    it("mails the other and reports the unreadable one as failed", async () => {
+      await operatorInBothOrganizations();
+      digest.world.failingAnalytics.add(`${PROJECT}:${SENT_WEEK}`);
+
+      const answer = await digest.sendMyTests({ operatorId: OPERATOR });
+
+      expect(answer.organizations).toEqual([
+        { outcome: "failed", organizationId: ORGANIZATION, organizationName: "Acme" },
+        expect.objectContaining({ organizationId: OTHER_ORGANIZATION, outcome: "sent" }),
+      ]);
+      expect(digest.mail.map((mail) => tracesOf(mail))).toEqual([5_000]);
+    });
+  });
+
+  describe("when one of their organizations is the install's hidden system organization", () => {
+    /** @scenario "An operator's hidden system organization is not sent" */
+    it("leaves it out of the answer and mails only the other", async () => {
+      await operatorInBothOrganizations();
+      digest.world.systemOrganizations.add(OTHER_ORGANIZATION);
+
+      const answer = await digest.sendMyTests({ operatorId: OPERATOR });
+
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({ organizationId: ORGANIZATION, outcome: "sent" }),
+      ]);
+      expect(digest.mail.map((mail) => tracesOf(mail))).toEqual([1_200]);
+    });
+  });
+
+  describe("when the operator has no email address", () => {
+    /** @scenario "Sending yourself your digests without an email address is refused" */
+    it("is refused as an operator without an address and mails no one", async () => {
+      await operatorInBothOrganizations();
+      digest.world.users = digest.world.users.filter((id) => id !== OPERATOR);
+
+      await expect(digest.sendMyTests({ operatorId: OPERATOR })).rejects.toMatchObject({
+        code: "digest_operator_address_missing",
+      });
+      expect(digest.mail).toEqual([]);
+    });
+  });
+});
+
+/** MEMBER sits in both organizations with a busy project each, on the Monday the week goes out. */
+async function memberInBothOrganizationsThisMonday() {
+  digest.world.clockOffsetMs = WAKE_AT - Date.now();
+  await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+}
+
+const testsFor = (input: {
+  email: string;
+  template: Parameters<InstalledDigest["sendTestFor"]>[0]["template"];
+  deliverTo?: "me" | "person";
+}) => digest.sendTestFor({ ...input, operatorId: OPERATOR });
+
+describe("an operator sending themself another person's digests", () => {
+  describe("when they ask for what the person would get", () => {
+    /** @scenario "Staff send themselves a person's digests as that person would get them" */
+    it("mails the operator one test per organization and the person nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({ email: emailOf(MEMBER), template: "auto" });
+
+      expect(answer).toEqual({
+        person: { name: null, email: emailOf(MEMBER) },
+        organizations: [
+          {
+            outcome: "sent",
+            organizationId: ORGANIZATION,
+            organizationName: "Acme",
+            templateId: "digest-week",
+          },
+          {
+            outcome: "sent",
+            organizationId: OTHER_ORGANIZATION,
+            organizationName: `Org ${OTHER_ORGANIZATION}`,
+            templateId: "digest-week",
+          },
+        ],
+      });
+      expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(OPERATOR), emailOf(OPERATOR)]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+  });
+
+  describe("when they deliver the tests to the person", () => {
+    /** @scenario "Staff send a person's digests to the person, not to themselves" */
+    it("mails the person at their own address and the operator nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "auto",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome)).toEqual(["sent", "sent"]);
+      expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(MEMBER), emailOf(MEMBER)]);
+      expect(digest.mail.every((mail) => mail.test)).toBe(true);
+    });
+  });
+
+  describe("when they deliver the tests to a deactivated person", () => {
+    /** @scenario "A test send to a deactivated person is skipped" */
+    it("skips each organization as deactivated and mails no one", async () => {
+      await memberInBothOrganizationsThisMonday();
+      digest.world.deactivated.add(MEMBER);
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "auto",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome === "skipped" && each.reason)).toEqual(
+        ["deactivated", "deactivated"],
+      );
+      expect(digest.mail).toEqual([]);
+    });
+
+    /** @scenario "A test send to yourself of a deactivated person's digests still works" */
+    it("still previews their digests to the operator", async () => {
+      await memberInBothOrganizationsThisMonday();
+      digest.world.deactivated.add(MEMBER);
+
+      const answer = await testsFor({ email: emailOf(MEMBER), template: "auto" });
+
+      expect(answer.organizations.map((each) => each.outcome)).toEqual(["sent", "sent"]);
+      expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(OPERATOR), emailOf(OPERATOR)]);
+    });
+  });
+
+  describe("when they deliver the tests to a person with no email address", () => {
+    /** @scenario "A test send to a person with no email address is skipped" */
+    it("skips each organization as without an address and mails no one", async () => {
+      await memberInBothOrganizationsThisMonday();
+      digest.world.withoutAddress.add(MEMBER);
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "auto",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome === "skipped" && each.reason)).toEqual(
+        ["no_address", "no_address"],
+      );
+      expect(digest.mail).toEqual([]);
+    });
+  });
+
+  describe("when they ask for every row of an admin whose plan is far from its limit", () => {
+    /** @scenario "Staff send a person every row with data, past the thresholds" */
+    it("sends the plan row that the weekly send leaves out below 80%", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const auto = await testsFor({ email: emailOf(ADMIN), template: "auto" });
+      const every = await testsFor({ email: emailOf(ADMIN), template: "every-row" });
+
+      for (const answer of [auto, every]) {
+        expect(answer.organizations).toEqual([
+          expect.objectContaining({ outcome: "sent", templateId: "digest-week" }),
+        ]);
+      }
+      const [autoMail, everyMail] = digest.mail;
+      expect(kindsOf(autoMail)).not.toContain("plan");
+      expect(kindsOf(everyMail)?.[0]).toBe("plan");
+    });
+  });
+
+  describe("when they ask for every row where the person has no data", () => {
+    /** @scenario "An every-row test with no data for the person is skipped, not sent" */
+    it("sends where there are rows and skips the organization with none", async () => {
+      await memberInBothOrganizationsThisMonday();
+      digest.world.traceNumbers.delete(`${OTHER_PROJECT}:${SENT_WEEK}`);
+
+      const answer = await testsFor({ email: emailOf(MEMBER), template: "every-row" });
+
+      expect(answer.organizations).toEqual([
+        expect.objectContaining({
+          organizationId: ORGANIZATION,
+          outcome: "sent",
+          templateId: "digest-week",
+        }),
+        {
+          outcome: "skipped",
+          organizationId: OTHER_ORGANIZATION,
+          organizationName: `Org ${OTHER_ORGANIZATION}`,
+          reason: "no_data_for_template",
+        },
+      ]);
+      expect(digest.mail.map((mail) => tracesOf(mail))).toEqual([1_200]);
+    });
+  });
+
+  describe("when no account has the address", () => {
+    /** @scenario "Sending a person's digests to an address no account has is refused" */
+    it("is refused as a person not found and mails no one", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      await expect(
+        testsFor({ email: "nobody@example.test", template: "auto" }),
+      ).rejects.toMatchObject({ code: "digest_person_not_found" });
+      expect(digest.mail).toEqual([]);
+    });
   });
 });

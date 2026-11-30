@@ -251,6 +251,7 @@ function setup({
   };
 
   const fallbacks: PiiRedactionModelFallbackReason[] = [];
+  const held: number[] = [];
   const usage: { level: "info" | "warn"; fields: PiiRedactionModelUsage; message: string }[] = [];
   const priced: PiiRedactionSpendPricedEventData[] = [];
   const spend = PiiRedactionSpendService.create({
@@ -279,7 +280,10 @@ function setup({
       selfHosted,
       entitlements,
       spend,
-      metrics: { modelFellBack: (reason) => fallbacks.push(reason) },
+      metrics: {
+        modelFellBack: (reason) => fallbacks.push(reason),
+        modelRepeatsHeld: (texts) => held.push(texts),
+      },
       log: {
         info: (fields, message) => usage.push({ level: "info", fields, message }),
         warn: (fields, message) => {
@@ -309,6 +313,7 @@ function setup({
     failNextScopeRead,
     sent,
     fallbacks,
+    held,
     usage,
     priced,
   };
@@ -359,6 +364,78 @@ function spanWith(value: string): OtlpSpan {
 }
 
 describe("PiiRedactionModelService", () => {
+  describe("when a long text comes back within ten minutes", () => {
+    const prompt = `You help Ana Silva's team. ${"Answer politely and briefly. ".repeat(110)}`;
+    const answered = (...texts: string[]): PiiDetectionOutcome => ({
+      kind: "detected",
+      results: texts.map((text) => ({ status: "processed", raw_response: { anonymized: text } })),
+    });
+    const batch = (message: string) => ({ ...strictBatch(), texts: [prompt, message] });
+
+    /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
+    it("sends only the new text, clears the repeat as first answered and prices the whole span", async () => {
+      const { analysis, memoryModel, sent, priced } = setup();
+      const clearedPrompt = prompt.replace("Ana Silva", "<PERSON>");
+      memoryModel.answerWith(answered(clearedPrompt, "call <PERSON>"));
+      await analysis.clearPresidio(batch("call Ana"));
+      memoryModel.answerWith(answered("ask <PERSON>"));
+
+      const second = await analysis.clearPresidio(batch("ask Rui"));
+
+      expect(prompt.length).toBeGreaterThan(3_000);
+      expect(sent(memoryModel).map((request) => request.texts)).toEqual([
+        [prompt, "call Ana"],
+        ["ask Rui"],
+      ]);
+      expect(second).toEqual([prompt.replace("Ana Silva", "[PERSON]"), "ask [PERSON]"]);
+      expect(priced.map((fact) => fact.characters)).toEqual([prompt.length + 8, prompt.length + 7]);
+      memoryModel.answerWith(answered("ask <PERSON>"));
+      await analysis.clearPresidio({ ...batch("ask Rui"), recordKey: "trace-1:span-1" });
+      memoryModel.answerWith(answered("ask <PERSON>"));
+      await analysis.clearPresidio({ ...batch("ask Rui"), recordKey: "trace-1:span-1" });
+      expect(priced).toHaveLength(4);
+      const [, , run, retry] = priced;
+      expect(run?.requestId).toEqual(expect.any(String));
+      expect(retry?.requestId).toBe(run?.requestId);
+    });
+
+    /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
+    it("leaves one usage line per span, naming and counting the texts it held", async () => {
+      const { analysis, memoryModel, held, usage } = setup();
+      memoryModel.answerWith(answered(prompt, "call <PERSON>"));
+      await analysis.clearPresidio(batch("call Ana"));
+      memoryModel.answerWith(answered("ask <PERSON>"));
+      await analysis.clearPresidio(batch("ask Rui"));
+      await analysis.clearPresidio({ ...strictBatch(), texts: [prompt] });
+
+      expect(
+        usage.map((line) => [line.fields.outcome, line.fields.texts, line.fields.held]),
+      ).toEqual([
+        ["ok", 2, undefined],
+        ["ok", 1, 1],
+        ["held", 1, 1],
+      ]);
+      expect(usage[2]?.fields).toMatchObject({ characters: prompt.length, durationMs: 0 });
+      expect(held).toEqual([0, 1, 1]);
+    });
+
+    /** @scenario "A held text is reused only in the same scope and for ten minutes" */
+    it("never reuses a text cleared for no entities where the level's own entities apply", async () => {
+      const { analysis, memoryModel, sent } = setup();
+      memoryModel.answerWith(answered(prompt, "call Ana"));
+      await analysis.clearPresidio({ ...batch("call Ana"), entities: [] });
+      memoryModel.answerWith(answered(prompt.replace("Ana Silva", "<PERSON>"), "ask <PERSON>"));
+
+      const second = await analysis.clearPresidio(batch("ask Rui"));
+
+      expect(sent(memoryModel).map((request) => request.texts)).toEqual([
+        [prompt, "call Ana"],
+        [prompt, "ask Rui"],
+      ]);
+      expect(second?.[0]).not.toContain("Ana Silva");
+    });
+  });
+
   describe("given a self-hosted deployment that names the model, with its flag forced on", () => {
     describe("when the organization's active plan is not Enterprise", () => {
       /** @scenario "A self-hosted organization without an Enterprise licence keeps the Presidio path" */

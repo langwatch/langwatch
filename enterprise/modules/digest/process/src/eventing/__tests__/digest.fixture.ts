@@ -35,7 +35,7 @@ import {
   type IntentContext,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
@@ -56,11 +56,13 @@ import { z } from "zod";
 import { DigestMailChannel, type RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import { MemoryDigestMailChannel } from "../../channels/memory/memory.digest-mail.channel.ts";
 import { MemoryDigestAudienceRepository } from "../../repositories/memory/memory.digest-audience.repository.ts";
+import { MemoryDigestSendRepository } from "../../repositories/memory/memory.digest-send.repository.ts";
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
 import { DigestSendService } from "../../services/digest-send.service.ts";
 import { DigestSourceService } from "../../services/digest-source.service.ts";
+import { DigestTestSendService } from "../../services/digest-test-send.service.ts";
 import { DigestTraceReadService } from "../../services/digest-trace-read.service.ts";
 import { DigestUnsubscribeService } from "../../services/digest-unsubscribe.service.ts";
 import { DigestUserErasureService } from "../../services/digest-user-erasure.service.ts";
@@ -81,13 +83,23 @@ export const PROJECT = "project-1";
 /** A second organization, with its own project and members once a test gives it some. */
 export const OTHER_ORGANIZATION = "org-2";
 export const OTHER_PROJECT = "project-2";
-export const ADMIN = "user-admin";
+// The organization's three members are all in the feed's arm (digest-arm.rules.ts, ADR-004), so
+// a test of the feed gets the feed; STATS_MEMBER is in the simple stats arm.
+export const ADMIN = "user-admin-1";
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
 export const OPERATOR = "user-operator";
+export const STATS_MEMBER = "user-stats-reader";
 export const BASE_URL = "https://app.example.test";
 /** Each person's address, as the user module would answer it. */
 export const emailOf = (userId: string) => `${userId}@example.test`;
+
+/** A sent email's feed props; a test of the feed fails by name on the simple stats email. */
+export function feedPropsOf(mail: RenderedDigestMail | undefined): DigestWeekProps | undefined {
+  if (mail === undefined) return undefined;
+  if (mail.templateId !== "digest-week") throw new Error(`not the feed: ${mail.templateId}`);
+  return mail.props;
+}
 /** A wake after Monday 08:00 UTC of 2026-W47: the sendable week is 2026-W46. */
 export const WAKE_AT = Date.parse("2026-11-16T09:00:00Z");
 export const NEXT_WAKE_AT = WAKE_AT + 60 * 60 * 1000;
@@ -141,6 +153,7 @@ type WorldMember = Readonly<{ userId: string; role: string; disabledAt: Instant 
 // The send and week services narrow OrganizationApi and EntitlementApi to the fields they read,
 // so the world's rows stay that narrow instead of padding every member and plan field.
 type SendDeps = Parameters<typeof DigestSendService.create>[0];
+type TestSendDeps = Parameters<typeof DigestTestSendService.create>[0];
 type WeekDeps = Parameters<typeof DigestWeekService.create>[0];
 
 /** What the test controls: who the organization's members are, and its projects. */
@@ -160,12 +173,18 @@ export function digestWorld() {
     failingOrganizations: new Set<string>(),
     /** Organizations the organization module has no name for. */
     unnamedOrganizations: new Set<string>(),
+    /** Organizations of the hidden system kind, which the organization module's lists leave out. */
+    systemOrganizations: new Set<string>(),
     /** People whose profile is deactivated. */
     deactivated: new Set<string>(),
+    /** People whose account has no email address. */
+    withoutAddress: new Set<string>(),
     projects: [PROJECT],
     /** The projects each person may not view; everyone may view every other. */
     hiddenFrom: new Map<string, readonly string[]>(),
     usage: { currentMonthMessagesCount: 10, maxMonthlyUsageLimit: 1_000 },
+    /** The plan's usage cannot be read, as when the entitlement service is down. */
+    failingUsage: false,
     /** People the user module knows, by id; anyone else has no address. */
     users: [ADMIN, MEMBER, OTHER_MEMBER, OPERATOR],
     /** How far this process's clock runs ahead of the wall clock. */
@@ -216,9 +235,13 @@ export function installDigest(
   world = digestWorld(),
   { secret = DIGEST_SECRET }: { secret?: string } = {},
 ) {
-  // The concrete twin, so a test can read which send an opt-out came from.
+  // The concrete twins, so a test can read which send an opt-out came from, and what was sent.
   const audience = MemoryDigestAudienceRepository.create();
-  const repositories = { ...MemoryDigestRepositories.create(), audience };
+  const repositories = {
+    ...MemoryDigestRepositories.create(),
+    audience,
+    sends: MemoryDigestSendRepository.create(),
+  };
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
@@ -230,13 +253,7 @@ export function installDigest(
   const memoryMail = MemoryDigestMailChannel.create();
   const mail = new FailsAfterAcceptingMailChannel(memoryMail);
   const now = () => Date.now() + world.clockOffsetMs;
-  const users = createApiFixture<Pick<UserApi, "findById">>(
-    {
-      findById: async ({ id }) =>
-        world.users.includes(id) ? userProfile(id, world.deactivated.has(id)) : null,
-    },
-    "UserApi",
-  );
+  const users = worldUsers({ world });
   const unsubscribes = DigestUnsubscribeService.create({
     secret,
     limits: repositories.callCounter,
@@ -282,48 +299,61 @@ export function installDigest(
     projectWeeks: repositories.projectWeeks,
     userWeeks: repositories.userWeeks,
     entitlement: createApiFixture<WeekDeps["entitlement"]>(
-      { getUsage: async () => world.usage },
+      {
+        getUsage: async () => {
+          if (world.failingUsage) throw new Error("usage cannot be read");
+          return world.usage;
+        },
+      },
       "EntitlementApi",
     ),
   });
+  const organizations = createApiFixture<SendDeps["organizations"] & TestSendDeps["organizations"]>(
+    {
+      listMembers: async ({ organizationId, offset = 0, limit = Number.POSITIVE_INFINITY }) => {
+        if (world.failingOrganizations.has(organizationId)) {
+          throw new Error(`${organizationId} cannot be read`);
+        }
+        const members = membersIn(organizationId);
+        return { members: members.slice(offset, offset + limit), totalCount: members.length };
+      },
+      getMember: async ({ organizationId, userId }) => {
+        const members = membersIn(organizationId);
+        const member = members.find((row) => row.userId === userId);
+        if (!member) throw new MemberNotFoundError(userId);
+        return member;
+      },
+      findProvisioningSummary: async (organizationId) =>
+        !world.unnamedOrganizations.has(organizationId) ? summaryOf(organizationId) : null,
+      listAllIds: async ({ after }: { after?: string } = {}) => pageOfIds({ world, after }),
+      organizationIdsForMember: async ({ userId }) =>
+        [ORGANIZATION, OTHER_ORGANIZATION].filter((organizationId) =>
+          membersIn(organizationId).some((row) => row.userId === userId && row.disabledAt === null),
+        ),
+      findForOperators: async ({ organizationIds }) =>
+        organizationIds
+          .filter((id) => !world.systemOrganizations.has(id))
+          .map((id) => ({
+            ...summaryOf(id),
+            memberCount: membersIn(id).length,
+            administratorEmails: [],
+          })),
+    },
+    "OrganizationApi",
+  );
   const sends = DigestSendService.create({
     audience: repositories.audience,
     sends: repositories.sends,
     weeks,
-    organizations: createApiFixture<SendDeps["organizations"]>(
-      {
-        listMembers: async ({ organizationId, offset = 0, limit = Number.POSITIVE_INFINITY }) => {
-          if (world.failingOrganizations.has(organizationId)) {
-            throw new Error(`${organizationId} cannot be read`);
-          }
-          const members = membersIn(organizationId);
-          return { members: members.slice(offset, offset + limit), totalCount: members.length };
-        },
-        getMember: async ({ organizationId, userId }) => {
-          const members = membersIn(organizationId);
-          const member = members.find((row) => row.userId === userId);
-          if (!member) throw new MemberNotFoundError(userId);
-          return member;
-        },
-        findProvisioningSummary: async (organizationId) =>
-          !world.unnamedOrganizations.has(organizationId) ? summaryOf(organizationId) : null,
-        listAllIds: async ({ after }: { after?: string } = {}) => pageOfIds({ world, after }),
-      },
-      "OrganizationApi",
-    ),
+    organizations,
     projects: createApiFixture<
-      Pick<
-        ProjectApi,
-        "findSummaryById" | "listNamesByIds" | "findLiveNonGovernanceIdsByOrganization"
-      >
+      Pick<ProjectApi, "listNamesByIds" | "findLiveNonGovernanceIdsByOrganization">
     >(
       {
         findLiveNonGovernanceIdsByOrganization: async ({ organizationId }) =>
           (organizationId === OTHER_ORGANIZATION ? [OTHER_PROJECT] : world.projects).filter(
             (id) => !world.archivedProjects.has(id) && !world.governanceProjects.has(id),
           ),
-        findSummaryById: async (projectId) =>
-          knownProject(projectId) ? { name: "Support bot", slug: "support-bot" } : null,
         listNamesByIds: async ({ projectIds }) =>
           projectIds
             .filter(knownProject)
@@ -363,6 +393,7 @@ export function installDigest(
     },
     now,
   });
+  const tests = DigestTestSendService.create({ sends, users, organizations });
 
   const fold = eventing.register(
     buildDigestPipeline({
@@ -514,6 +545,11 @@ export function installDigest(
     /** An operator's test of a member's last week, as the app asks it once ops admitted them. */
     sendTest: (input: { organizationId: string; userId: string; operatorId: string }) =>
       sends.sendTest(input),
+    /** An operator's tests of their own week in every organization, once ops admitted them. */
+    sendMyTests: (input: { operatorId: string }) => tests.sendMyTests(input),
+    /** An operator's tests of another person's week, found by address, once ops admitted them. */
+    sendTestFor: (input: Parameters<DigestTestSendService["sendTestFor"]>[0]) =>
+      tests.sendTestFor(input),
     /** One organization's plan, as the outbox retries it after a failure. */
     planOrganization: (input: { organizationId: string; isoWeek?: string }) =>
       sends.planOrganization({ isoWeek: SENT_WEEK, ...input }),
@@ -581,12 +617,16 @@ export function installDigest(
       return folds.find((fold) => fold.projectId === PROJECT);
     },
     userWeek: async ({ isoWeek, userId }: { isoWeek: string; userId: string }) => {
-      const folds = await repositories.userWeeks.findWeeks({
+      const [fold] = await repositories.userWeeks.findWeeks({
         isoWeeks: [isoWeek],
         organizationId: ORGANIZATION,
+        userId,
       });
-      return folds.find((fold) => fold.userId === userId);
+      return fold;
     },
+    /** The week one reader is built, as the send reads it. */
+    organizationWeek: (input: Parameters<DigestWeekService["organizationWeek"]>[0]) =>
+      weeks.organizationWeek(input),
     close: () => eventing.close(),
   };
 }
@@ -649,13 +689,29 @@ function projectIdentity(id: string, ownerUserId: string | undefined, aggregate:
   };
 }
 
+/** The user module over the world's people, found by id or by address. */
+function worldUsers({ world }: { world: ReturnType<typeof digestWorld> }) {
+  const profileOf = (id: string | undefined) =>
+    id !== undefined && world.users.includes(id)
+      ? userProfile(id, world.deactivated.has(id), world.withoutAddress.has(id))
+      : null;
+  return createApiFixture<Pick<UserApi, "findById" | "findByEmail">>(
+    {
+      findById: async ({ id }) => profileOf(id),
+      findByEmail: async ({ email }) =>
+        profileOf(world.users.find((known) => emailOf(known) === email)),
+    },
+    "UserApi",
+  );
+}
+
 /** A person as the user module answers them: digest reads only the address. */
-function userProfile(id: string, deactivated: boolean) {
+function userProfile(id: string, deactivated: boolean, withoutAddress: boolean) {
   const at = new Date("2026-01-01T00:00:00Z");
   return {
     id,
     name: null,
-    email: emailOf(id),
+    email: withoutAddress ? null : emailOf(id),
     emailVerified: true,
     image: null,
     pendingSsoSetup: false,

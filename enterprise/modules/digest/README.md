@@ -1,6 +1,6 @@
 # digest
 
-Weekly digest emails, on for every organization: folds each organization's week, picks a template per person and organization and sends it. One email per person per organization; one opt-out per person.
+Weekly digest emails, on for every organization: folds each organization's week, picks up to five rows per person and organization and sends them as one feed email, or, to the half of people in the simple stats arm, their busiest project's week in numbers ([ADR-004](adrs/004-digest-ab-test.md)). One email per person per organization; one opt-out per person.
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
@@ -11,7 +11,7 @@ Weekly digest emails, on for every organization: folds each organization's week,
 | Classification | enterprise (`modules/catalogue.json`)                                                            |
 | Subjects       | digest                                                                                           |
 | Halves         | [contract](contract) · [process](process/README.md)                                              |
-| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:47` (7 operations) |
+| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:62` (9 operations) |
 | Installed by   | api, worker, tasks (process)                                                                     |
 
 ## What digest owns
@@ -25,7 +25,7 @@ Weekly digest emails, on for every organization: folds each organization's week,
 | Postgres table  | `DigestUserWeek`                | `process/src/repositories/prisma/prisma.digest-user-week.repository.ts:24`    |
 | Stores required |                                 | `process/src/channels/http/http.digest.channels.ts:10`                        |
 | Stores required | prisma, redis                   | `process/src/repositories/live/live.digest.repositories.ts:11`                |
-| Secrets         | `unsubscribe` (NEXTAUTH_SECRET) | `process/src/app/digest.app.ts:73`                                            |
+| Secrets         | `unsubscribe` (NEXTAUTH_SECRET) | `process/src/app/digest.app.ts:74`                                            |
 | Config          | `publicBaseUrl` (BASE_HOST)     | `contract/src/digest.config.ts:5`                                             |
 
 Anything else digest needs belongs to another module and is reached through its `*Api`.

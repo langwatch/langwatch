@@ -270,6 +270,19 @@ const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: st
 const endpointRefusal = (error: HandledErrorShape) =>
   ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
 
+/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
+const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
+  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
+  cloud_internal_domain:
+    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
+  on_premise_domain:
+    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  private_address:
+    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
+  invalid_url: "Use a full http or https address.",
+};
+
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
   "Set the model where this endpoint expects it, then try again.";
@@ -2355,6 +2368,16 @@ const presentations = {
     title: "You can't remove yourself from the organization",
     describe: () => "Ask another organization admin to make this change.",
   },
+  seat_request_full_member: {
+    title: "You already have a full seat",
+    describe: () =>
+      "Nothing to request. If something is still refused, reload the page, or ask an organization admin which role you need.",
+  },
+  seat_request_no_email: {
+    title: "Your account has no email address",
+    describe: () =>
+      "A seat request is answered by email. Ask an organization admin to give you a full seat directly.",
+  },
   seat_request_not_found: {
     title: "This seat request is no longer open",
     describe: () =>
@@ -2363,6 +2386,25 @@ const presentations = {
   seat_change_busy: {
     title: "Another seat change is in progress",
     describe: () => "Try again in a moment.",
+  },
+  seat_change_needs_support: {
+    title: "Contact support to change seats",
+    describe: () =>
+      "Your plan was set up with our team, so seats change through us. Contact support and we'll update it; nothing was charged.",
+  },
+  seat_checkout_required: {
+    title: "Finish adding seats in checkout",
+    describe: () =>
+      "Your plan isn't connected to card payments yet. Continue to checkout to pay for the seats; your plan stays as it is.",
+  },
+  seat_payment_unavailable: {
+    title: "We couldn't open the seat payment",
+    describe: () => "Nothing was charged and no role changed. Try again in a few minutes.",
+  },
+  seat_payment_waiting: {
+    title: "A seat payment is already waiting",
+    describe: () =>
+      "Another seat is waiting on its payment. Finish or cancel that one first, then try again.",
   },
   member_seat_limit_reached: {
     title: "All member seats are in use",
@@ -2533,6 +2575,25 @@ const presentations = {
   join_request_not_pending: {
     title: "That request was already answered",
     describe: () => "Somebody approved, rejected or withdrew it. Refresh to see where it ended up.",
+  },
+  judge_preview_budget_exhausted: {
+    title: "Your free LangWatch Judge budget is used up",
+    describe: () =>
+      "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
+  },
+  judge_preview_not_available: {
+    title: "LangWatch Judge (preview) isn't available for this project",
+    describe: () =>
+      "It is off for this organization, or this project cannot use it yet. Pick another judge model.",
+  },
+  judge_preview_request_invalid: {
+    title: "LangWatch Judge (preview) can't judge this run",
+    describe: () =>
+      "The run asked for a judgement this judge doesn't support. Pick another judge model for it.",
+  },
+  judge_preview_unavailable: {
+    title: "LangWatch Judge (preview) couldn't answer right now",
+    describe: () => "This run was not judged. Run it again, or pick another judge model.",
   },
   join_request_already_pending: {
     title: "You have already asked",
@@ -2761,6 +2822,11 @@ const presentations = {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
+  },
+  auth_sign_up_disposable_email: {
+    title: "Please use a permanent email address",
+    describe: () =>
+      "Sign-up does not accept addresses from disposable email services. Use your work or personal email instead.",
   },
   organization_creation_restricted: {
     title: "Organizations here are created by an administrator",
@@ -3009,6 +3075,11 @@ const presentations = {
     title: "Enter something to search for",
     describe: () => "Type a search query or pick a tenant, then search the event log again.",
   },
+  ops_subscription_already_active: {
+    // An organization holds one active plan; a second leaves seat changes unable to pick one.
+    title: "This organization already has an active subscription",
+    describe: () => "Nothing was saved. Edit that one, or cancel it first.",
+  },
   ops_impersonated_operator_refused: {
     // The audit trail would name the account being impersonated, not the
     // person doing the work, which is why this is refused rather than allowed.
@@ -3118,6 +3189,11 @@ const presentations = {
     title: "Staff access cannot make this change",
     describe: () =>
       "Staff access never removes or switches off a record, and only changes what it was approved for.",
+  },
+  staff_webhook_not_allowed: {
+    title: "Staff access cannot send data to a webhook",
+    describe: () =>
+      "Staff access may set up email and Slack automations, but never one that sends data to a URL it names.",
   },
   staff_access_audit_unavailable: {
     title: "Staff access could not be recorded",
@@ -3511,6 +3587,14 @@ const presentations = {
     title: "Add a billing email first",
     describe: () => "Billing needs an email address on the account before this can go through.",
   },
+  billing_facts_unavailable: {
+    // An ops read of billing on a deployment that runs no subscriptions or holds no Stripe key.
+    title: "Billing facts are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "no_payment_provider")
+        ? "This deployment has no payment provider configured, so it has no Stripe prices to read."
+        : "This deployment does not bill through LangWatch Cloud, so it holds no subscriptions or prices to read.",
+  },
   billing_only_keeps_billing: {
     // Billing is the whole of a Billing-only membership (ADR-205); without it nothing is taken away.
     title: "A Billing-only member always pays",
@@ -3529,6 +3613,12 @@ const presentations = {
     // "check their input" would send them hunting for a field that isn't wrong.
     title: "This plan isn't ready to buy yet",
     describe: () => "We've been notified. Contact support if you need it sooner.",
+  },
+  billing_price_catalogue_too_large: {
+    // fault: platform. An ops read of the price catalogue; answering part of it would mislead.
+    title: "The price catalogue is too large to read",
+    describe: () =>
+      "The Stripe account holds more prices than this read covers, so it answers none rather than part of them.",
   },
   billing_currency_unsupported: {
     // Account state, not an outage, and not fixable from the UI: the account is
@@ -3590,7 +3680,7 @@ const presentations = {
     // and that is the first thing the customer wants to know on a money path.
     title: "Seat changes need a hand from us",
     describe: () =>
-      "This account has more than one active plan, so we didn't change anything or charge you. Contact support and we'll sort it out.",
+      "Nothing was charged and nothing changed. Our team has to sort out your plan first. Contact support if it can't wait.",
   },
   subscription_not_linked: {
     // fault: platform. The plan is active but our record of it was never
@@ -4986,6 +5076,16 @@ const presentations = {
   },
 
   // ---- weekly digest emails ----
+  digest_member_address_missing: {
+    title: "Member has no email address",
+    describe: () =>
+      "This member has no email address, so a test can't be sent to them. Send it to yourself instead.",
+  },
+  digest_member_deactivated: {
+    title: "Member is deactivated",
+    describe: () =>
+      "This member's account is deactivated, so no test is sent to them. Send it to yourself instead.",
+  },
   digest_member_not_found: {
     title: "Member not found",
     describe: () =>
@@ -5011,6 +5111,10 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_person_not_found: {
+    title: "No account with that email",
+    describe: () => "No LangWatch account uses that email address. Check it and try again.",
   },
   digest_member_unsubscribed: {
     title: "Member opted out",
@@ -6441,6 +6545,12 @@ const presentations = {
   voice_session_invalid: {
     title: "The session is invalid or has expired",
     describe: () => "Start the call again.",
+  },
+  gateway_a2a_target_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: (error) =>
+      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
+      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
   },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",

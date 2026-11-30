@@ -89,6 +89,8 @@ async function mountedCreate({ stashed }: { stashed: StashRevealInput[] }) {
       publicUrl: void 0,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets,
