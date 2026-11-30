@@ -26,7 +26,7 @@ function accessDeclared(): Access[] {
   return declared;
 }
 
-/** @scenario "Only a platform operator reaches the Ops suspension procedures" */
+/** @scenario "Every Ops suspension procedure asks the platform-operator permission" */
 it("declares every procedure behind ops:manage on the platform, hidden when refused", () => {
   const declared = accessDeclared();
 

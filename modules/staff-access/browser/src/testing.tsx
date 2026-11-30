@@ -73,8 +73,7 @@ export function session(overrides: Partial<StaffAccessSessionView> = {}) {
     ],
     counterpartOrganizationId: null,
     counterpartOrganizationName: null,
-    subjectUserId: null,
-    subjectEmail: null,
+    subjects: [],
     reason: "check why the ACME evaluator fails",
     machine: "olivia-mbp",
     requestIp: "203.0.113.7",
@@ -105,7 +104,7 @@ export function approvalView(overrides: Partial<StaffAccessApprovalView> = {}) {
     spendOffered: false,
     copyGrant: [],
     typedAccountEmailRequired: false,
-    suspendPreview: null,
+    suspendPreviews: null,
     ...overrides,
   } satisfies StaffAccessApprovalView;
 }

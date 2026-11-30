@@ -45,7 +45,10 @@ export function SuspensionPreview({ preview }: { preview: AccountSuspensionPrevi
       </VStack>
       {preview.sharedOrganizations.length > 0 && (
         <VStack align="stretch" gap={1} data-testid="suspension-preview-shared">
-          <Text textStyle="label">Left alone: shared with someone else, needs a human</Text>
+          <Text textStyle="label">
+            Shared with someone else: only this person's own gateway keys are revoked, the rest
+            needs a human
+          </Text>
           <Box as="ul" listStyleType="none">
             {preview.sharedOrganizations.map((org) => (
               <VStack as="li" key={org.organizationId} align="start" gap={0} paddingY={0.5}>

@@ -105,19 +105,61 @@ export class PrismaAccountSuspensionRepository
   async finishRun(
     input: Parameters<AccountSuspensionRepository["finishRun"]>[0],
   ): Promise<boolean> {
-    const status = input.failedSteps.length === 0 ? "active" : "suspending";
     const changed = await this.database.$executeRaw`
       ${skipTenantCheck({
         // One person's suspension, platform-wide (ADR-209).
         SKIP_TENANT_CHECK: true,
       })}
       UPDATE "AccountSuspension"
-      SET "status" = ${status},
+      SET "status" = ${input.status},
           "counts" = ${JSON.stringify(input.counts)}::jsonb,
           "failedSteps" = ${[...input.failedSteps]}::text[],
           "needsHuman" = ${JSON.stringify(input.needsHuman)}::jsonb,
+          "retries" = ${input.retries},
+          "lastRunAt" = ${toDate(input.at)},
           "updatedAt" = now()
       WHERE "id" = ${input.id} AND "liftedAt" IS NULL`;
+    return changed === 1;
+  }
+
+  async findStuck({
+    endedBefore,
+    limit,
+  }: {
+    endedBefore: Instant;
+    limit: number;
+  }): Promise<AccountSuspensionRow[]> {
+    const before = toDate(endedBefore);
+    const rows = await this.database.accountSuspension.findMany({
+      where: {
+        status: "suspending",
+        liftedAt: null,
+        OR: [{ lastRunAt: { lt: before } }, { lastRunAt: null, suspendedAt: { lt: before } }],
+      },
+      orderBy: [{ suspendedAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map(rowOf);
+  }
+
+  async claimRetry({
+    id,
+    endedBefore,
+    at,
+  }: {
+    id: string;
+    endedBefore: Instant;
+    at: Instant;
+  }): Promise<boolean> {
+    const changed = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // One person's suspension, platform-wide (ADR-209).
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "AccountSuspension"
+      SET "lastRunAt" = ${toDate(at)}, "updatedAt" = now()
+      WHERE "id" = ${id} AND "status" = 'suspending' AND "liftedAt" IS NULL
+        AND COALESCE("lastRunAt", "suspendedAt") < ${toDate(endedBefore)}`;
     return changed === 1;
   }
 
@@ -133,11 +175,22 @@ export class PrismaAccountSuspensionRepository
         SKIP_TENANT_CHECK: true,
       })}
       UPDATE "AccountSuspension"
-      SET "status" = 'lifted', "liftedAt" = ${toDate(input.at)},
+      SET "status" = 'lifting', "liftedAt" = ${toDate(input.at)},
           "liftedByUserId" = ${input.liftedByUserId}, "liftReason" = ${input.liftReason},
           "updatedAt" = now()
       WHERE "id" = ${input.id} AND "liftedAt" IS NULL`;
     return changed === 1;
+  }
+
+  async finishLift({ id }: { id: string }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // One person's suspension, platform-wide (ADR-209).
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "AccountSuspension"
+      SET "status" = 'lifted', "updatedAt" = now()
+      WHERE "id" = ${id} AND "status" = 'lifting'`;
   }
 }
 
@@ -149,12 +202,14 @@ function rowOf(record: AccountSuspension): AccountSuspensionRow {
     reason: record.reason,
     actor: accountSuspensionActorSchema.parse(record.actor),
     failedSteps: z.array(accountSuspensionStepSchema).parse(record.failedSteps ?? []),
+    retries: record.retries,
     counts: accountSuspensionCountsSchema.parse(record.counts),
     needsHuman: z.array(sharedOrganizationSchema).parse(record.needsHuman),
     wasDeactivated: record.wasDeactivated,
     disabledOrganizationIds: record.disabledOrganizationIds ?? [],
     stoppedProjectIds: record.stoppedProjectIds ?? [],
     suspendedAt: fromDate(record.suspendedAt),
+    lastRunAt: record.lastRunAt && fromDate(record.lastRunAt),
     liftedAt: record.liftedAt && fromDate(record.liftedAt),
     liftedByUserId: record.liftedByUserId,
     liftReason: record.liftReason,

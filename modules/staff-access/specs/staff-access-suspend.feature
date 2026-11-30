@@ -1,7 +1,7 @@
-Feature: An agent suspends an account after its operator approves with a passkey
-  An operator's agent may ask to suspend one person. The request names the person and the
-  reason, the operator's passkey signs both, and the approved session runs one suspension and
-  ends. ADR-209, ADR-202.
+Feature: An agent suspends accounts after its operator approves with a passkey
+  An operator's agent may ask to suspend one to 25 people. The request names the people and the
+  reason, the operator's passkey signs all of them, and the approved session runs that one batch
+  and ends. ADR-209, ADR-202.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -9,17 +9,18 @@ Feature: An agent suspends an account after its operator approves with a passkey
     And Sam has an account
 
   @unit
-  Scenario: A suspend request names one person and no organization
-    Given a request body for "account:suspend" naming Sam
-    Then it is a valid request
-    And one without a person, with an organization, with functions or with a second scope is refused as invalid
+  Scenario: A suspend request names one to 25 people and no organization
+    Given a request body for "account:suspend" naming Sam, and one naming Sam, Tom and Ravi
+    Then each is a valid request
+    And one without a person, with 26 people, with the same person twice, with an organization, with functions or with a second scope is refused as invalid
     And a request for any other scope naming a person is refused as invalid
 
   @unit
-  Scenario: The passkey signs the person to suspend
-    Given a pending "account:suspend" request naming Sam
-    When the approval hash is computed for a request naming another person
+  Scenario: The passkey signs every person to suspend
+    Given a pending "account:suspend" request naming Sam and Tom
+    When the approval hash is computed for a request naming another person, or one more or one fewer
     Then the hashes differ
+    And naming the same people in another order gives the same hash
 
   @integration
   Scenario: The approval page shows the account to suspend
@@ -27,11 +28,24 @@ Feature: An agent suspends an account after its operator approves with a passkey
     Then Olivia's approval page shows Sam's email and id beside the reason
 
   @integration
+  Scenario: The approval page lists every account to suspend
+    Given a pending "account:suspend" request naming Sam and Tom
+    Then Olivia's approval page shows both accounts, each with what suspending it would change
+
+  @integration
   Scenario: A suspend approval asks for the account's email before the passkey
     Given a pending "account:suspend" request naming Sam
     When Olivia approves without typing Sam's email, or with another email
     Then nothing is signed and the request stays pending
     And once she types Sam's email the passkey signs and the email travels with the approval
+
+  @integration
+  Scenario: A batch approval asks for every account's email
+    Given a pending "account:suspend" request naming Sam and Tom
+    When Olivia approves typing only Sam's email
+    Then it is refused with "account_email_mismatch" and the request stays pending
+    When she types both emails, one per line, in any order
+    Then the approval is accepted
 
   @integration
   Scenario: An unapproved agent call is refused
@@ -61,6 +75,26 @@ Feature: An agent suspends an account after its operator approves with a passkey
     Given a redeemed "account:suspend" session naming Sam
     When the agent asks to suspend Ravi
     Then it is refused with "staff_suspend_subject_mismatch" and nobody is suspended
+
+  @integration
+  Scenario: An approved agent suspends every person the passkey signed in one call
+    Given a redeemed "account:suspend" session naming Sam and Tom
+    When the agent suspends Tom and Sam
+    Then each is suspended on their own row naming the agent, Olivia as approver and the request
+    And the answer holds one result per person
+    And the session is ended
+
+  @integration
+  Scenario: An approval runs exactly the signed list
+    Given a redeemed "account:suspend" session naming Sam and Tom
+    When the agent asks to suspend only Sam, or Sam, Tom and Ravi
+    Then it is refused with "staff_suspend_subject_mismatch" and nobody is suspended
+
+  @integration
+  Scenario: One refused person does not stop the rest of an approved batch
+    Given a redeemed "account:suspend" session naming Sam and Priya, who holds the platform-operator grant
+    When the agent suspends them
+    Then Sam is suspended and Priya is refused with "account_suspension_operator_refused" by user id
 
   @integration
   Scenario: An approval is used once

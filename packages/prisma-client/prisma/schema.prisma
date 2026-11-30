@@ -8345,8 +8345,8 @@ model StaffAccessRequest {
   counterpartOrganizationName String?
   /// What a copy target may create, fixed when asked; shown, signed and enforced as stored.
   copyGrant            String[]  @default([])
-  /// The person an `account:suspend` request names; the passkey signs it (ADR-209).
-  subjectUserId        String?
+  /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
+  subjectUserIds       String[]  @default([])
   reason               String
   codeChallenge        String
   machine              String
@@ -8508,13 +8508,17 @@ model StaffAccessCopyLedger {
 model AccountSuspension {
   id                      String    @id
   userId                  String
-  /// suspending, active or lifted.
+  /// suspending, active, failed (out of sweep retries), lifting or lifted.
   status                  String
   reason                  String
   /// Who ran it: { kind: "operator" | "agent", operatorUserId, requesterId?, requestId? }.
   actor                   Json
   /// The steps the last run could not finish; empty once every step is done.
   failedSteps             String[]  @default([])
+  /// Sweep reruns since the last operator run; at 5 the suspension is failed.
+  retries                 Int       @default(0)
+  /// When the last run ended, or a sweep claimed a rerun.
+  lastRunAt               DateTime?
   /// What the runs changed, summed.
   counts                  Json
   /// Organizations shared with another enabled member, left for a person.
@@ -8533,4 +8537,5 @@ model AccountSuspension {
 
   @@index([userId])
   @@index([suspendedAt])
+  @@index([status])
 }

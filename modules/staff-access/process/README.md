@@ -162,10 +162,10 @@ copyOrganization(input: StaffAccessAgent & { body: StaffAccessCopyBody }): Promi
 
 #### `suspendAccount`
 
-Suspends the one person the bearer session's passkey signed (ADR-209), ending the session first: one approval runs one suspension.
+Suspends exactly the people the bearer session's passkey signed (ADR-209), ending the session first: one approval runs one batch.
 
 ```typescript
-suspendAccount(input: StaffAccessAgent & { body: StaffAccessSuspendBody }): Promise<AccountSuspensionResult>;
+suspendAccount(input: StaffAccessAgent & { body: StaffAccessSuspendBody }): Promise<AccountSuspensionBatchResult>;
 ```
 
 #### `sweepExpiredSessions`
@@ -194,8 +194,8 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/requests`, `/api/v1/staff-access/requests`.
 
 ```typescript
-type Body = z.infer<typeof staffAccessRequestBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:151
-// Response: staffAccessRequestCreatedSchema, ../contract/src/staff-access-rest.schemas.ts:163
+type Body = z.infer<typeof staffAccessRequestBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:154
+// Response: staffAccessRequestCreatedSchema, ../contract/src/staff-access-rest.schemas.ts:166
 interface Response {
   requestId: string;
   approvalUrl: string;
@@ -210,11 +210,11 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/requests/:requestId`, `/api/v1/staff-access/requests/:requestId`.
 
 ```typescript
-// Params: staffAccessRequestParamsSchema, ../contract/src/staff-access-rest.schemas.ts:171
+// Params: staffAccessRequestParamsSchema, ../contract/src/staff-access-rest.schemas.ts:174
 interface Params {
   requestId: string;
 }
-// Response: staffAccessRequestStatusAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:183
+// Response: staffAccessRequestStatusAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:186
 interface Response {
   requestId: string;
   status: "pending" | "approved" | "denied" | "redeemed" | "expired" | "revoked";
@@ -230,12 +230,12 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/requests/:requestId/redeem`, `/api/v1/staff-access/requests/:requestId/redeem`.
 
 ```typescript
-type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:171
-// Body: staffAccessRedeemBodySchema, ../contract/src/staff-access-rest.schemas.ts:193
+type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:174
+// Body: staffAccessRedeemBodySchema, ../contract/src/staff-access-rest.schemas.ts:196
 interface Body {
   codeVerifier: string;
 }
-type Response = z.infer<typeof staffAccessRedeemedSchema>; // ../contract/src/staff-access-rest.schemas.ts:217
+type Response = z.infer<typeof staffAccessRedeemedSchema>; // ../contract/src/staff-access-rest.schemas.ts:220
 ```
 
 #### `POST /api/staff-access/requests/:requestId/end` · `endStaffAccessSession`
@@ -245,10 +245,10 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/requests/:requestId/end`, `/api/v1/staff-access/requests/:requestId/end`.
 
 ```typescript
-type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:171
-// Body: staffAccessNoBodySchema, ../contract/src/staff-access-rest.schemas.ts:222
+type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:174
+// Body: staffAccessNoBodySchema, ../contract/src/staff-access-rest.schemas.ts:225
 interface Body {}
-// Response: staffAccessEndedSchema, ../contract/src/staff-access-rest.schemas.ts:225
+// Response: staffAccessEndedSchema, ../contract/src/staff-access-rest.schemas.ts:228
 interface Response {
   ended: true;
 }
@@ -261,9 +261,9 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/requests/:requestId/withdraw`, `/api/v1/staff-access/requests/:requestId/withdraw`.
 
 ```typescript
-type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:171
-type Body = z.infer<typeof staffAccessNoBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:222
-// Response: staffAccessWithdrawnSchema, ../contract/src/staff-access-rest.schemas.ts:364
+type Params = z.infer<typeof staffAccessRequestParamsSchema>; // ../contract/src/staff-access-rest.schemas.ts:174
+type Body = z.infer<typeof staffAccessNoBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:225
+// Response: staffAccessWithdrawnSchema, ../contract/src/staff-access-rest.schemas.ts:367
 interface Response {
   withdrawn: true;
 }
@@ -276,7 +276,7 @@ Authenticated: the bearer is an operator's enrolled agent or one approved sessio
 Answers at `/api/staff-access/functions`, `/api/v1/staff-access/functions`.
 
 ```typescript
-type Response = z.infer<typeof staffAccessFunctionListSchema>; // ../contract/src/staff-access-rest.schemas.ts:324
+type Response = z.infer<typeof staffAccessFunctionListSchema>; // ../contract/src/staff-access-rest.schemas.ts:327
 ```
 
 #### `POST /api/staff-access/functions/:functionName` · `callStaffAccessFunction`
@@ -286,15 +286,15 @@ Authenticated: the bearer is one approved session's ops token; the operation run
 Answers at `/api/staff-access/functions/:functionName`, `/api/v1/staff-access/functions/:functionName`.
 
 ```typescript
-// Params: staffAccessFunctionParamsSchema, ../contract/src/staff-access-rest.schemas.ts:334
+// Params: staffAccessFunctionParamsSchema, ../contract/src/staff-access-rest.schemas.ts:337
 interface Params {
   functionName: string;
 }
-// Body: staffAccessFunctionCallBodySchema, ../contract/src/staff-access-rest.schemas.ts:344
+// Body: staffAccessFunctionCallBodySchema, ../contract/src/staff-access-rest.schemas.ts:347
 interface Body {
   input?: unknown;
 }
-// Response: staffAccessFunctionAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:356
+// Response: staffAccessFunctionAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:359
 interface Response {
   name: string;
   rows: number;
@@ -309,13 +309,13 @@ Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest
 Answers at `/api/staff-access/ops/organizations`, `/api/v1/staff-access/ops/organizations`.
 
 ```typescript
-// Query: staffAccessOrganizationsQuerySchema, ../contract/src/staff-access-rest.schemas.ts:236
+// Query: staffAccessOrganizationsQuerySchema, ../contract/src/staff-access-rest.schemas.ts:239
 interface Query {
   query?: string;
   limit?: number;
   cursor?: string;
 }
-// Response: staffAccessOrganizationListSchema, ../contract/src/staff-access-rest.schemas.ts:245
+// Response: staffAccessOrganizationListSchema, ../contract/src/staff-access-rest.schemas.ts:248
 interface Response {
   items: {
     id: string;
@@ -335,11 +335,11 @@ Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest
 Answers at `/api/staff-access/ops/organizations/:organization/usage`, `/api/v1/staff-access/ops/organizations/:organization/usage`.
 
 ```typescript
-// Params: staffAccessOrganizationParamsSchema, ../contract/src/staff-access-rest.schemas.ts:256
+// Params: staffAccessOrganizationParamsSchema, ../contract/src/staff-access-rest.schemas.ts:259
 interface Params {
   organization: string;
 }
-type Response = z.infer<typeof staffAccessUsageSchema>; // ../contract/src/staff-access-rest.schemas.ts:277
+type Response = z.infer<typeof staffAccessUsageSchema>; // ../contract/src/staff-access-rest.schemas.ts:280
 ```
 
 #### `GET /api/staff-access/ops/queues` · `getStaffAccessQueueSummary`
@@ -349,7 +349,7 @@ Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest
 Answers at `/api/staff-access/ops/queues`, `/api/v1/staff-access/ops/queues`.
 
 ```typescript
-// Response: staffAccessQueueSummarySchema, ../contract/src/staff-access-rest.schemas.ts:298
+// Response: staffAccessQueueSummarySchema, ../contract/src/staff-access-rest.schemas.ts:301
 interface Response {
   queues: {
     name: string;
@@ -371,13 +371,13 @@ Platform permission `opsCopy:create`. Declared at `src/transport/staff-access.re
 Answers at `/api/staff-access/ops/copies`, `/api/v1/staff-access/ops/copies`.
 
 ```typescript
-// Body: staffAccessCopyBodySchema, ../contract/src/staff-access-rest.schemas.ts:392
+// Body: staffAccessCopyBodySchema, ../contract/src/staff-access-rest.schemas.ts:395
 interface Body {
   sourceOpsToken: string;
   projects?: string[];
   dryRun?: boolean;
 }
-type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:437
+type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:440
 ```
 
 #### `POST /api/staff-access/ops/suspensions` · `suspendStaffAccessAccount`
@@ -387,11 +387,11 @@ Platform permission `opsSuspend:create`. Declared at `src/transport/staff-access
 Answers at `/api/staff-access/ops/suspensions`, `/api/v1/staff-access/ops/suspensions`.
 
 ```typescript
-// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:448
+// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:451
 interface Body {
-  userId: string;
+  userIds: string[];
 }
-type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:450
+type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:453
 ```
 
 ## tRPC transport
@@ -417,12 +417,12 @@ Contract `../contract/src/staff-access.trpc.ts:23`, router `src/transport/staff-
 // staffAccess.overview
 // Input: inline, ../contract/src/staff-access.trpc.ts:25
 type Input = unknown;
-type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:132
+type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:131
 
 // staffAccess.enrolOptions
 // Input: inline, ../contract/src/staff-access.trpc.ts:29
 type Input = unknown;
-// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:135
+// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:134
 interface Output {
   challenge: string;
   rpId: string;
@@ -436,8 +436,8 @@ interface Output {
 }
 
 // staffAccess.enrol
-type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:145
-// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:157
+type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:144
+// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:156
 interface Output {
   requesterKey: string;
   requester: {
@@ -451,50 +451,50 @@ interface Output {
 }
 
 // staffAccess.revokeRequester
-// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:165
+// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:164
 interface Input {
   requesterId: string;
 }
-// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:217
+// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:216
 interface Output {
   ok: true;
 }
 
 // staffAccess.getApprovalRequest
-// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:171
+// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:170
 interface Input {
   requestId: string;
 }
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:117
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
 
 // staffAccess.approvalOptions
-// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:185
+// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:184
 interface Input {
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
   typedAccountEmail?: string;
 }
-type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:135
+type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:134
 
 // staffAccess.approve
-type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:196
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:117
+type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:195
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
 
 // staffAccess.deny
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:171
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:117
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:170
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
 
 // staffAccess.revokeSession
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:171
-type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:217
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:170
+type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:216
 
 // staffAccess.revokeAll
-// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:204
+// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:203
 interface Input {
   confirmation: string;
 }
-// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:214
+// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:213
 interface Output {
   revoked: number;
   failed: number;

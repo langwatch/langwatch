@@ -10,7 +10,7 @@ import { Dialog } from "@langwatch/design-system/dialog";
 import { Alert, Field, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
 import { useState } from "react";
 
-import { STAYS_OFF_LABEL } from "../../model/suspension-copy.ts";
+import { STAYS_OFF_LABEL, STEP_LABEL } from "../../model/suspension-copy.ts";
 import { SuspensionPasskeyFailure } from "../elements/suspension-passkey-failure.tsx";
 
 export function LiftSuspensionDialog({
@@ -49,7 +49,7 @@ export function LiftSuspensionDialog({
       setDone(
         await signDecision({
           action: "unsuspend",
-          userId: suspension.userId,
+          userIds: [suspension.userId],
           reason: reason.trim(),
         }),
       );
@@ -58,8 +58,23 @@ export function LiftSuspensionDialog({
     }
   };
 
-  if (done?.action === "unsuspend") {
-    const { result } = done;
+  const [outcome] = done?.action === "unsuspend" ? done.outcomes : [];
+  if (outcome?.outcome === "refused") {
+    return (
+      <Dialog
+        open
+        onClose={close}
+        title="Suspension not lifted"
+        size="md"
+        cancelLabel={null}
+        primaryAction={{ label: "Done", onClick: close, "data-testid": "suspension-lift-done" }}
+      >
+        <Text data-testid="suspension-lift-refused">{`${who}: ${outcome.message}`}</Text>
+      </Dialog>
+    );
+  }
+  if (outcome?.outcome === "lifted") {
+    const { result } = outcome;
     return (
       <Dialog
         open
@@ -84,6 +99,17 @@ export function LiftSuspensionDialog({
               </Alert.Description>
             </Alert.Content>
           </Alert.Root>
+          {result.failedSteps.length > 0 && (
+            <Alert.Root status="error">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>Some steps did not finish</Alert.Title>
+                <Alert.Description data-testid="suspension-lift-failed-steps">
+                  {`${result.failedSteps.map((step) => STEP_LABEL[step]).join(", ")}. Lift again to finish them.`}
+                </Alert.Description>
+              </Alert.Content>
+            </Alert.Root>
+          )}
           {result.membershipsNotRestored.length > 0 && (
             <Alert.Root status="warning">
               <Alert.Indicator />

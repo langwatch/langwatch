@@ -4,79 +4,156 @@
  * Spec: modules/account-suspension/specs/account-suspension.feature
  */
 import {
-  ACCOUNT_SUSPENDED_AUDIT_ACTION,
-  ACCOUNT_SUSPENSION_LIFTED_AUDIT_ACTION,
-  ACCOUNT_SUSPENSION_STAYS_OFF,
-  AccountNotSuspendedError,
+  ACCOUNT_SUSPENSION_FAILED_ALERT,
   AccountSuspensionOperatorRefusedError,
   AccountSuspensionSelfRefusedError,
   AccountSuspensionUserNotFoundError,
   type AccountSuspensionActor,
-  type AccountSuspensionCounts,
+  type AccountSuspensionBatchResult,
   type AccountSuspensionPreview,
+  type AccountSuspensionPreviewList,
   type AccountSuspensionResult,
-  type AccountSuspensionStep,
   type AccountUnsuspensionResult,
 } from "@langwatch/account-suspension-contract";
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthApi } from "@langwatch/auth-contract";
-import type { AutomationApi } from "@langwatch/automation-contract";
-import type { GatewayApi } from "@langwatch/gateway-contract";
-import type { Logger } from "@langwatch/observability";
-import type { OrganizationApi } from "@langwatch/organization-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import type { Instant } from "@langwatch/time";
-import type { UserApi, UserProfile } from "@langwatch/user-contract";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
+import type { UserProfile } from "@langwatch/user-contract";
 
-import type {
-  AccountSuspensionRepository,
-  AccountSuspensionRow,
-} from "../repositories/account-suspension.repository.ts";
-import { sumCounts, viewOf, ZERO_COUNTS } from "../rules/account-suspension.rules.ts";
+import type { AccountSuspensionRow } from "../repositories/account-suspension.repository.ts";
 import {
-  AccountSuspensionStandingService,
-  type Standing,
-} from "./account-suspension-standing.service.ts";
+  refusalOf,
+  UNEXPECTED_CODE,
+  viewOf,
+  ZERO_COUNTS,
+} from "../rules/account-suspension.rules.ts";
+import { AccountSuspensionLiftService } from "./account-suspension-lift.service.ts";
+import {
+  AccountSuspensionRunService,
+  type AccountSuspensionDeps,
+} from "./account-suspension-run.service.ts";
+import { AccountSuspensionStandingService } from "./account-suspension-standing.service.ts";
 
-export type AccountSuspensionPeers = Readonly<{
-  auth: Pick<AuthApi, "deactivateUser">;
-  users: Pick<UserApi, "findById" | "isOperator" | "setSuspensionHold" | "reactivate">;
-  organizations: Pick<
-    OrganizationApi,
-    "organizationIdsForMember" | "listMembers" | "findProvisioningSummary" | "setMemberDisabled"
-  >;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
-  apiKeys: Pick<ApiKeyApi, "revokeForSuspension">;
-  gateway: Pick<GatewayApi, "revokeOrganizationVirtualKeys">;
-  automation: Pick<AutomationApi, "deactivateProjectTriggers">;
-  workflows: Pick<WorkflowApi, "stopProjectRunners" | "resumeProjectRunners">;
-  auditLog: Pick<AuditLogApi, "record">;
-}>;
-
-type Deps = AccountSuspensionPeers &
-  Readonly<{
-    suspensions: AccountSuspensionRepository;
-    now: () => Instant;
-    newId: () => string;
-    logger?: Pick<Logger, "error">;
-  }>;
+/** A run that ended (or began) this long ago, still `suspending`, is the sweep's to finish. */
+export const ACCOUNT_SUSPENSION_QUIET_MS = 2 * 60 * 1000;
+/** How many stuck suspensions one sweep reruns. */
+const SWEEP_BATCH = 20;
 
 export class AccountSuspensionService {
   private readonly standing: AccountSuspensionStandingService;
+  private readonly runs: AccountSuspensionRunService;
+  private readonly lifts: AccountSuspensionLiftService;
 
-  private constructor(private readonly deps: Deps) {
+  private constructor(private readonly deps: AccountSuspensionDeps) {
     this.standing = AccountSuspensionStandingService.create(deps);
+    this.runs = AccountSuspensionRunService.create(deps);
+    this.lifts = AccountSuspensionLiftService.create(deps);
   }
 
-  static create(deps: Deps): AccountSuspensionService {
+  static create(deps: AccountSuspensionDeps): AccountSuspensionService {
     return new AccountSuspensionService(deps);
   }
 
-  /** What a suspension would change; reads only. */
-  async preview({ userId }: { userId: string }): Promise<AccountSuspensionPreview> {
+  /** What suspending each person would change, or the refusal a suspend would answer. */
+  async preview({
+    userIds,
+    operatorUserId,
+  }: {
+    userIds: readonly string[];
+    operatorUserId: string;
+  }): Promise<AccountSuspensionPreviewList> {
+    const accounts: AccountSuspensionPreviewList["accounts"] = [];
+    for (const userId of new Set(userIds)) {
+      try {
+        const preview = await this.previewOne({ userId, operatorUserId });
+        accounts.push({ userId, outcome: "previewed", preview });
+      } catch (error) {
+        accounts.push(refusalOf({ userId, error }));
+      }
+    }
+    return { accounts };
+  }
+
+  /**
+   * Suspends each person in the order named (ADR-209, decision 12). A refusal for one person is
+   * that person's outcome, never the batch's: the others still run.
+   */
+  async suspend({
+    userIds,
+    reason,
+    actor,
+  }: {
+    userIds: readonly string[];
+    reason: string;
+    actor: AccountSuspensionActor;
+  }): Promise<AccountSuspensionBatchResult> {
+    const outcomes: AccountSuspensionBatchResult["outcomes"] = [];
+    for (const userId of new Set(userIds)) {
+      try {
+        const result = await this.suspendOne({ userId, reason, actor });
+        outcomes.push({ userId, outcome: "suspended", result });
+      } catch (error) {
+        const refusal = refusalOf({ userId, error });
+        if (refusal.code === UNEXPECTED_CODE) {
+          this.deps.logger?.error({ error, userId }, "a suspension could not run");
+        }
+        outcomes.push(refusal);
+      }
+    }
+    return { outcomes };
+  }
+
+  /**
+   * Reruns each suspension a run left part way, with the actor it recorded: the steps are the
+   * ones already approved, so no new approval is asked (ADR-209, decision 13). Out of retries,
+   * the row is `failed` and the alert is logged once.
+   */
+  async retryStuck(): Promise<{ retried: number; failed: number }> {
+    const at = this.deps.now();
+    const endedBefore = at.subtract({ milliseconds: ACCOUNT_SUSPENSION_QUIET_MS });
+    const rows = await this.deps.suspensions.findStuck({ endedBefore, limit: SWEEP_BATCH });
+    let retried = 0;
+    let failed = 0;
+    for (const row of rows) {
+      if (!(await this.deps.suspensions.claimRetry({ id: row.id, endedBefore, at }))) continue;
+      const user = await this.deps.users.findById({ id: row.userId });
+      if (!user) continue;
+      retried += 1;
+      const result = await this.runs.run({ user, row, actor: row.actor, retries: row.retries + 1 });
+      if (result.suspension.status !== "failed") continue;
+      failed += 1;
+      this.deps.logger?.error(
+        {
+          suspensionId: row.id,
+          userId: row.userId,
+          failedSteps: result.suspension.failedSteps,
+          retries: result.suspension.retries,
+        },
+        ACCOUNT_SUSPENSION_FAILED_ALERT,
+      );
+    }
+    return { retried, failed };
+  }
+
+  /** @throws {AccountNotSuspendedError} when the person has no open or lifting suspension */
+  async unsuspend({
+    userId,
+    reason,
+    operatorUserId,
+  }: {
+    userId: string;
+    reason: string;
+    operatorUserId: string;
+  }): Promise<AccountUnsuspensionResult> {
     const user = await this.userOf({ userId });
+    return this.lifts.unsuspend({ user, reason, operatorUserId });
+  }
+
+  private async previewOne({
+    userId,
+    operatorUserId,
+  }: {
+    userId: string;
+    operatorUserId: string;
+  }): Promise<AccountSuspensionPreview> {
+    const user = await this.refusalsBefore({ userId, operatorUserId });
     const standing = await this.standing.of({ userId });
     const [open] = await this.deps.suspensions.findOpen({ userId });
     return {
@@ -95,12 +172,9 @@ export class AccountSuspensionService {
 
   /**
    * Every step runs even when one before it failed (ADR-209, decision 2); the row names the
-   * failures and stays `suspending`, so the next run finishes it.
-   * @throws {AccountSuspensionUserNotFoundError} for an id that names nobody
-   * @throws {AccountSuspensionSelfRefusedError} when the actor names the person
-   * @throws {AccountSuspensionOperatorRefusedError} for a platform operator
+   * failures and stays `suspending`, so the next run, or the sweep, finishes it.
    */
-  async suspend({
+  private async suspendOne({
     userId,
     reason,
     actor,
@@ -109,292 +183,30 @@ export class AccountSuspensionService {
     reason: string;
     actor: AccountSuspensionActor;
   }): Promise<AccountSuspensionResult> {
-    const user = await this.userOf({ userId });
-    if (actor.operatorUserId === userId) throw new AccountSuspensionSelfRefusedError();
-    if (await this.deps.users.isOperator({ userId })) {
-      throw new AccountSuspensionOperatorRefusedError();
-    }
+    const user = await this.refusalsBefore({ userId, operatorUserId: actor.operatorUserId });
     const row = await this.openRow({ user, reason, actor });
-    const standing = await this.standing.of({ userId });
-    const changed: { counts: AccountSuspensionCounts } = { counts: { ...ZERO_COUNTS } };
-    const failedSteps: AccountSuspensionStep[] = [];
-
-    for (const [step, run] of this.stepsOf({ user, row, standing, actor })) {
-      if (!(await this.stillOpen({ id: row.id }))) {
-        return this.resultOf({ id: row.id, user, changed });
-      }
-      await this.attempt({ step, row, failedSteps, run, changed });
-    }
-    await this.attempt({
-      step: "audit",
-      row,
-      failedSteps,
-      changed,
-      run: () => this.recordSuspended({ row, actor, changed, failedSteps, standing }),
-    });
-    await this.deps.suspensions.finishRun({
-      id: row.id,
-      counts: sumCounts(row.counts, changed.counts),
-      failedSteps,
-      needsHuman: standing.shared,
-    });
-    return this.resultOf({ id: row.id, user, changed });
+    return this.runs.run({ user, row, actor, retries: 0 });
   }
 
   /**
-   * Claims the lift first, so a suspension run still going stops at its next step (ADR-209,
-   * decision 7), then gives back what this suspension recorded taking.
-   * @throws {AccountNotSuspendedError} when the person has no open suspension
+   * @throws {AccountSuspensionUserNotFoundError} for an id that names nobody
+   * @throws {AccountSuspensionSelfRefusedError} when the operator names themself
+   * @throws {AccountSuspensionOperatorRefusedError} for a platform operator
    */
-  async unsuspend({
+  private async refusalsBefore({
     userId,
-    reason,
     operatorUserId,
   }: {
     userId: string;
-    reason: string;
     operatorUserId: string;
-  }): Promise<AccountUnsuspensionResult> {
+  }): Promise<UserProfile> {
     const user = await this.userOf({ userId });
-    const [row] = await this.deps.suspensions.findOpen({ userId });
-    if (!row) throw new AccountNotSuspendedError();
-    const claimed = await this.deps.suspensions.claimLift({
-      id: row.id,
-      liftedByUserId: operatorUserId,
-      liftReason: reason,
-      at: this.deps.now(),
-    });
-    if (!claimed) throw new AccountNotSuspendedError();
-
-    const failedSteps: AccountSuspensionStep[] = [];
-    const membershipsNotRestored: { organizationId: string; code: string }[] = [];
-    let accountReactivated = false;
-    let membershipsRestored = 0;
-    let runnersResumed = 0;
-    const ledgerActor = { type: "user" as const, id: operatorUserId };
-    const restore = async (step: AccountSuspensionStep, run: () => Promise<void>) => {
-      try {
-        await run();
-      } catch (error) {
-        failedSteps.push(step);
-        this.deps.logger?.error({ error, suspensionId: row.id, step }, "a lift step failed");
-      }
-    };
-
-    await restore("hold", () => this.deps.users.setSuspensionHold({ id: userId, held: false }));
-    if (!row.wasDeactivated) {
-      await restore("account", async () => {
-        await this.deps.users.reactivate({ id: userId, actor: ledgerActor });
-        accountReactivated = true;
-      });
+    if (operatorUserId === userId) throw new AccountSuspensionSelfRefusedError();
+    if (await this.deps.users.isOperator({ userId })) {
+      throw new AccountSuspensionOperatorRefusedError();
     }
-    for (const organizationId of row.disabledOrganizationIds) {
-      try {
-        await this.deps.organizations.setMemberDisabled(
-          { organizationId, userId, disabled: false },
-          null,
-        );
-        membershipsRestored += 1;
-      } catch (error) {
-        membershipsNotRestored.push({ organizationId, code: codeOf(error) });
-      }
-    }
-    await restore("runners", async () => {
-      runnersResumed = (
-        await this.deps.workflows.resumeProjectRunners({ projectIds: [...row.stoppedProjectIds] })
-      ).resumed;
-    });
-    await restore("audit", async () => {
-      await this.deps.auditLog.record({
-        userId: operatorUserId,
-        action: ACCOUNT_SUSPENSION_LIFTED_AUDIT_ACTION,
-        targetKind: "user",
-        targetId: userId,
-        metadata: {
-          suspensionId: row.id,
-          reason,
-          accountReactivated,
-          membershipsRestored,
-          membershipsNotRestored,
-          runnersResumed,
-          staysOff: [...ACCOUNT_SUSPENSION_STAYS_OFF],
-        },
-      });
-    });
-
-    const [lifted] = await this.deps.suspensions.findById({ id: row.id });
-    return {
-      suspension: viewOf({ row: lifted ?? row, userEmail: user.email }),
-      accountReactivated,
-      membershipsRestored,
-      membershipsNotRestored,
-      runnersResumed,
-      failedSteps,
-      staysOff: [...ACCOUNT_SUSPENSION_STAYS_OFF],
-    };
+    return user;
   }
-
-  /** The steps in order, each one owner's call answering what it changed. */
-  private stepsOf({
-    user,
-    row,
-    standing,
-    actor,
-  }: {
-    user: UserProfile;
-    row: AccountSuspensionRow;
-    standing: Standing;
-    actor: AccountSuspensionActor;
-  }): (readonly [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>])[] {
-    const userId = user.id;
-    const ownIds = standing.own.map((org) => org.organizationId);
-    const projectIds = standing.own.flatMap((org) => org.projectIds);
-    const ledgerActor = { type: "user" as const, id: actor.operatorUserId };
-    return [
-      [
-        "hold",
-        async () => {
-          await this.deps.users.setSuspensionHold({ id: userId, held: true });
-          return {};
-        },
-      ],
-      [
-        "account",
-        async () => {
-          await this.deps.auth.deactivateUser({ id: userId, actor: ledgerActor });
-          return { accountRetired: user.deactivatedAt === null };
-        },
-      ],
-      [
-        "api_keys",
-        async () => ({
-          apiKeys: (
-            await this.deps.apiKeys.revokeForSuspension({ userId, organizationIds: ownIds })
-          ).revoked,
-        }),
-      ],
-      [
-        "virtual_keys",
-        () =>
-          this.revokeVirtualKeys({ organizationIds: ownIds, actorUserId: actor.operatorUserId }),
-      ],
-      ["runners", () => this.stopRunners({ row, projectIds })],
-      [
-        "triggers",
-        async () => ({
-          triggers: (await this.deps.automation.deactivateProjectTriggers({ projectIds }))
-            .deactivated,
-        }),
-      ],
-      ["memberships", () => this.disableMemberships({ row, userId, standing })],
-    ];
-  }
-
-  private async revokeVirtualKeys({
-    organizationIds,
-    actorUserId,
-  }: {
-    organizationIds: readonly string[];
-    actorUserId: string;
-  }): Promise<Partial<AccountSuspensionCounts>> {
-    let virtualKeys = 0;
-    for (const organizationId of organizationIds) {
-      const { revoked } = await this.deps.gateway.revokeOrganizationVirtualKeys({
-        organizationId,
-        actorUserId,
-      });
-      virtualKeys += revoked;
-    }
-    return { virtualKeys };
-  }
-
-  /** Records the projects first, so a lift resumes them even when this step fails part way. */
-  private async stopRunners({
-    row,
-    projectIds,
-  }: {
-    row: AccountSuspensionRow;
-    projectIds: string[];
-  }): Promise<Partial<AccountSuspensionCounts>> {
-    await this.deps.suspensions.recordPrior({ id: row.id, stoppedProjectIds: projectIds });
-    const { stopped, configured } = await this.deps.workflows.stopProjectRunners({ projectIds });
-    return { runners: stopped, runnersConfigured: configured };
-  }
-
-  private async disableMemberships({
-    row,
-    userId,
-    standing,
-  }: {
-    row: AccountSuspensionRow;
-    userId: string;
-    standing: Standing;
-  }): Promise<Partial<AccountSuspensionCounts>> {
-    const organizationIds = standing.enabledMemberships;
-    await this.deps.suspensions.recordPrior({
-      id: row.id,
-      disabledOrganizationIds: organizationIds,
-    });
-    for (const organizationId of organizationIds) {
-      await this.deps.organizations.setMemberDisabled(
-        { organizationId, userId, disabled: true },
-        null,
-      );
-    }
-    return { memberships: organizationIds.length };
-  }
-
-  private async recordSuspended({
-    row,
-    actor,
-    changed,
-    failedSteps,
-    standing,
-  }: {
-    row: AccountSuspensionRow;
-    actor: AccountSuspensionActor;
-    changed: { counts: AccountSuspensionCounts };
-    failedSteps: readonly AccountSuspensionStep[];
-    standing: Standing;
-  }): Promise<Partial<AccountSuspensionCounts>> {
-    await this.deps.auditLog.record({
-      userId: actor.operatorUserId,
-      action: ACCOUNT_SUSPENDED_AUDIT_ACTION,
-      targetKind: "user",
-      targetId: row.userId,
-      metadata: {
-        suspensionId: row.id,
-        reason: row.reason,
-        actor,
-        changed: changed.counts,
-        failedSteps: [...failedSteps],
-        needsHuman: standing.shared.map((org) => org.organizationId),
-      },
-    });
-    return {};
-  }
-
-  private async attempt({
-    step,
-    row,
-    failedSteps,
-    changed,
-    run,
-  }: {
-    step: AccountSuspensionStep;
-    row: AccountSuspensionRow;
-    failedSteps: AccountSuspensionStep[];
-    changed: { counts: AccountSuspensionCounts };
-    run: () => Promise<Partial<AccountSuspensionCounts>>;
-  }): Promise<void> {
-    try {
-      changed.counts = { ...changed.counts, ...(await run()) };
-    } catch (error) {
-      failedSteps.push(step);
-      this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");
-    }
-  }
-
   private async openRow({
     user,
     reason,
@@ -419,34 +231,9 @@ export class AccountSuspensionService {
     if (!open) throw new Error("the suspension row was not written");
     return open;
   }
-
-  private async stillOpen({ id }: { id: string }): Promise<boolean> {
-    const [row] = await this.deps.suspensions.findById({ id });
-    return row !== undefined && row.liftedAt === null;
-  }
-
-  private async resultOf({
-    id,
-    user,
-    changed,
-  }: {
-    id: string;
-    user: UserProfile;
-    changed: { counts: AccountSuspensionCounts };
-  }): Promise<AccountSuspensionResult> {
-    const [row] = await this.deps.suspensions.findById({ id });
-    if (!row) throw new Error("the suspension row disappeared");
-    return { suspension: viewOf({ row, userEmail: user.email }), changed: changed.counts };
-  }
-
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {
     const user = await this.deps.users.findById({ id: userId });
     if (!user) throw new AccountSuspensionUserNotFoundError();
     return user;
   }
-}
-
-function codeOf(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : "unknown";
 }

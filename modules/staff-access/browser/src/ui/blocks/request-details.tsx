@@ -2,7 +2,7 @@
 
 import { Card } from "@langwatch/design-system/card";
 import { InlineCode } from "@langwatch/design-system/inline-code";
-import { Box, Grid, HStack, Text } from "@langwatch/design-system/primitives";
+import { Box, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import type { ReactNode } from "react";
 
@@ -36,8 +36,7 @@ export function RequestDetails({
     | "machine"
     | "requestIp"
     | "requesterName"
-    | "subjectUserId"
-    | "subjectEmail"
+    | "subjects"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -56,20 +55,26 @@ export function RequestDetails({
             </HStack>
           ) : (
             <Text color="fg.muted">
-              {view.subjectUserId
+              {view.subjects.length > 0
                 ? "None directly. See what the suspension changes below."
                 : "None. This request reaches no organization."}
             </Text>
           )}
         </Fact>
-        {view.subjectUserId && (
-          <Fact label="Account">
-            <HStack gap={2} wrap="wrap">
-              <Text fontWeight="semibold" data-testid="staff-access-subject-email">
-                {view.subjectEmail ?? "No email on record"}
-              </Text>
-              <InlineCode variant="neutral">{view.subjectUserId}</InlineCode>
-            </HStack>
+        {view.subjects.length > 0 && (
+          <Fact
+            label={view.subjects.length === 1 ? "Account" : `Accounts (${view.subjects.length})`}
+          >
+            <VStack align="stretch" gap={1}>
+              {view.subjects.map((subject) => (
+                <HStack key={subject.userId} gap={2} wrap="wrap">
+                  <Text fontWeight="semibold" data-testid="staff-access-subject-email">
+                    {subject.email ?? "No email on record"}
+                  </Text>
+                  <InlineCode variant="neutral">{subject.userId}</InlineCode>
+                </HStack>
+              ))}
+            </VStack>
           </Fact>
         )}
         <Fact label="Access">

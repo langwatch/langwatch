@@ -15,12 +15,16 @@ export type AccountSuspensionRow = Readonly<{
   reason: string;
   actor: AccountSuspensionActor;
   failedSteps: readonly AccountSuspensionStep[];
+  /** Sweep reruns since the last operator run (ADR-209, decision 13). */
+  retries: number;
   counts: AccountSuspensionCounts;
   needsHuman: readonly SharedOrganization[];
   wasDeactivated: boolean;
   disabledOrganizationIds: readonly string[];
   stoppedProjectIds: readonly string[];
   suspendedAt: Instant;
+  /** When the last run ended, or a sweep claimed a rerun; null while the first is going. */
+  lastRunAt: Instant | null;
   liftedAt: Instant | null;
   liftedByUserId: string | null;
   liftReason: string | null;
@@ -47,18 +51,27 @@ export interface AccountSuspensionRepository {
     disabledOrganizationIds?: readonly string[];
     stoppedProjectIds?: readonly string[];
   }): Promise<void>;
-  /** Ends a run while the row is still open: `active` with no failures, else `suspending`. */
+  /** Ends a run while the row is still open, with the status and retry count the service chose. */
   finishRun(input: {
     id: string;
+    status: Extract<AccountSuspensionStatus, "active" | "suspending" | "failed">;
     counts: AccountSuspensionCounts;
     failedSteps: readonly AccountSuspensionStep[];
     needsHuman: readonly SharedOrganization[];
+    retries: number;
+    at: Instant;
   }): Promise<boolean>;
-  /** Open to `lifted`, once; false when it was lifted already. */
+  /** `suspending` rows whose last run ended (or which began) before `endedBefore`, oldest first. */
+  findStuck(input: { endedBefore: Instant; limit: number }): Promise<AccountSuspensionRow[]>;
+  /** Claims one sweep rerun: still `suspending` and quiet since `endedBefore`; stamps `at`. */
+  claimRetry(input: { id: string; endedBefore: Instant; at: Instant }): Promise<boolean>;
+  /** Open to `lifting`, once; false when a lift claimed it already. */
   claimLift(input: {
     id: string;
     liftedByUserId: string;
     liftReason: string;
     at: Instant;
   }): Promise<boolean>;
+  /** `lifting` to `lifted`, once every restore step worked. */
+  finishLift(input: { id: string }): Promise<void>;
 }

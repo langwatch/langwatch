@@ -2,13 +2,26 @@
  * The one suspension operation over every owner it calls (ADR-209).
  * Spec: modules/account-suspension/specs/account-suspension.feature
  */
+import type {
+  AccountSuspensionActor,
+  AccountSuspensionResult,
+} from "@langwatch/account-suspension-contract";
 import { describe, expect, it } from "vitest";
 
+import type { AccountSuspensionService } from "../account-suspension.service.ts";
 import { SuspensionWorld } from "./support/suspension-world.ts";
 
 const OLIVIA = "user_olivia";
 const SAM = "user_sam";
 const AS_OLIVIA = { kind: "operator", operatorUserId: OLIVIA } as const;
+const AS_AGENT = {
+  kind: "agent",
+  operatorUserId: OLIVIA,
+  requesterId: "requester_1",
+  requesterName: "Olivia's agent",
+  requestId: "request_1",
+} as const;
+const THREE_MINUTES = 3 * 60 * 1000;
 
 /** Sam alone in his own organization, with a key of his own and everything an org holds. */
 function samsWorld(): SuspensionWorld {
@@ -40,20 +53,37 @@ function withSharedOrganization(world: SuspensionWorld): SuspensionWorld {
   return world;
 }
 
+/** Suspends one person and answers their result; fails the test on a refusal. */
+async function suspendOne({
+  service,
+  userId = SAM,
+  reason = "abuse report",
+  actor = AS_OLIVIA,
+}: {
+  service: AccountSuspensionService;
+  userId?: string;
+  reason?: string;
+  actor?: AccountSuspensionActor;
+}): Promise<AccountSuspensionResult> {
+  const { outcomes } = await service.suspend({ userIds: [userId], reason, actor });
+  const [outcome] = outcomes;
+  if (outcome?.outcome !== "suspended") throw new Error(`refused: ${JSON.stringify(outcome)}`);
+  return outcome.result;
+}
+
 describe("AccountSuspensionService.suspend", () => {
   describe("given Sam alone in his organization", () => {
     /** @scenario "A suspension switches the person off and ends every credential" */
     it("retires him, ends his credentials and stops everything his organization runs", async () => {
       const world = samsWorld();
 
-      const { suspension, changed } = await world
-        .service()
-        .suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+      const { suspension, changed } = await suspendOne({ service: world.service() });
 
       expect(world.users.get(SAM)).toMatchObject({ held: true, deactivatedAt: expect.anything() });
       expect(world.signedIn.has(SAM)).toBe(false);
       expect(world.membershipOf("org_sam", SAM).disabledAt).not.toBeNull();
       expect(world.apiKeys.every((key) => key.revoked)).toBe(true);
+      expect(world.legacyKeys.get("project_sam")).toBe("retired");
       expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
       expect(world.triggers.every((trigger) => !trigger.active)).toBe(true);
       expect(world.runners.get("project_sam")).toBe("stopped");
@@ -61,7 +91,9 @@ describe("AccountSuspensionService.suspend", () => {
         accountRetired: true,
         memberships: 1,
         apiKeys: 2,
+        legacyProjectKeys: 1,
         virtualKeys: 1,
+        attributedVirtualKeys: 0,
         triggers: 1,
         runners: 1,
         runnersConfigured: true,
@@ -73,7 +105,7 @@ describe("AccountSuspensionService.suspend", () => {
     it("writes an accountSuspension.suspended row naming Olivia, the reason and the counts", async () => {
       const world = samsWorld();
 
-      await world.service().suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+      await suspendOne({ service: world.service() });
 
       expect(world.audit).toEqual([
         expect.objectContaining({
@@ -84,7 +116,7 @@ describe("AccountSuspensionService.suspend", () => {
           metadata: expect.objectContaining({
             reason: "abuse report",
             actor: AS_OLIVIA,
-            changed: expect.objectContaining({ apiKeys: 2, virtualKeys: 1 }),
+            changed: expect.objectContaining({ apiKeys: 2, virtualKeys: 1, legacyProjectKeys: 1 }),
           }),
         }),
       ]);
@@ -96,13 +128,12 @@ describe("AccountSuspensionService.suspend", () => {
     it("disables only Sam's membership there and reports it as needing a person", async () => {
       const world = withSharedOrganization(samsWorld());
 
-      const { suspension } = await world
-        .service()
-        .suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+      const { suspension } = await suspendOne({ service: world.service() });
 
       expect(world.membershipOf("org_shared", SAM).disabledAt).not.toBeNull();
       expect(world.membershipOf("org_shared", "user_ravi").disabledAt).toBeNull();
       expect(world.apiKeys.find((key) => key.id === "key_shared_org")?.revoked).toBe(false);
+      expect(world.legacyKeys.get("project_shared")).toBe("live");
       expect(world.virtualKeys.find((key) => key.organizationId === "org_shared")?.revoked).toBe(
         false,
       );
@@ -120,6 +151,55 @@ describe("AccountSuspensionService.suspend", () => {
         },
       ]);
     });
+
+    describe("and in it Sam created a virtual key, another is his and Ravi created a third", () => {
+      function withKeys(): SuspensionWorld {
+        const world = withSharedOrganization(samsWorld());
+        world.virtualKeys.push(
+          { organizationId: "org_shared", revoked: false, createdById: SAM },
+          { organizationId: "org_shared", revoked: false, principalUserId: SAM },
+          { organizationId: "org_shared", revoked: false, createdById: "user_ravi" },
+        );
+        return world;
+      }
+
+      /** @scenario "In a shared organization only the virtual keys that are the person's own are revoked" */
+      it("revokes Sam's two, leaves Ravi's and the organization's runs, and still lists it", async () => {
+        const world = withKeys();
+
+        const { suspension, changed } = await suspendOne({ service: world.service() });
+
+        const shared = world.virtualKeys.filter((key) => key.organizationId === "org_shared");
+        expect(shared.filter((key) => key.revoked)).toEqual([
+          expect.objectContaining({ createdById: SAM }),
+          expect.objectContaining({ principalUserId: SAM }),
+        ]);
+        expect(shared.find((key) => key.createdById === "user_ravi")?.revoked).toBe(false);
+        expect(changed.attributedVirtualKeys).toBe(2);
+        expect(world.triggers.find((t) => t.projectId === "project_shared")?.active).toBe(true);
+        expect(world.runners.get("project_shared")).toBe("running");
+        expect(suspension.needsHuman.map((org) => org.organizationId)).toEqual(["org_shared"]);
+      });
+
+      /** @scenario "A failed attributed virtual key step is named and finished by the next run" */
+      it("names the failed step, then the next run revokes them and is active", async () => {
+        const world = withKeys();
+        const service = world.service();
+        world.failing.add("attributedVirtualKeys");
+
+        const failed = await suspendOne({ service });
+        expect(failed.suspension).toMatchObject({
+          status: "suspending",
+          failedSteps: ["attributed_virtual_keys"],
+        });
+
+        world.failing.delete("attributedVirtualKeys");
+        const finished = await suspendOne({ service });
+
+        expect(finished.suspension).toMatchObject({ status: "active", failedSteps: [] });
+        expect(finished.changed.attributedVirtualKeys).toBe(2);
+      });
+    });
   });
 
   describe("given Sam was suspended once", () => {
@@ -127,19 +207,17 @@ describe("AccountSuspensionService.suspend", () => {
     it("changes nothing more, counts no new change and keeps one open suspension", async () => {
       const world = samsWorld();
       const service = world.service();
-      const first = await service.suspend({
-        userId: SAM,
-        reason: "abuse report",
-        actor: AS_OLIVIA,
-      });
+      const first = await suspendOne({ service });
 
-      const second = await service.suspend({ userId: SAM, reason: "again", actor: AS_OLIVIA });
+      const second = await suspendOne({ service, reason: "again" });
 
       expect(second.changed).toEqual({
         accountRetired: false,
         memberships: 0,
         apiKeys: 0,
+        legacyProjectKeys: 0,
         virtualKeys: 0,
+        attributedVirtualKeys: 0,
         triggers: 0,
         runners: 0,
         runnersConfigured: true,
@@ -157,11 +235,7 @@ describe("AccountSuspensionService.suspend", () => {
       const service = world.service();
       world.failing.add("virtualKeys");
 
-      const failed = await service.suspend({
-        userId: SAM,
-        reason: "abuse report",
-        actor: AS_OLIVIA,
-      });
+      const failed = await suspendOne({ service });
 
       expect(failed.suspension).toMatchObject({
         status: "suspending",
@@ -171,11 +245,7 @@ describe("AccountSuspensionService.suspend", () => {
       expect(world.membershipOf("org_sam", SAM).disabledAt).not.toBeNull();
 
       world.failing.delete("virtualKeys");
-      const finished = await service.suspend({
-        userId: SAM,
-        reason: "abuse report",
-        actor: AS_OLIVIA,
-      });
+      const finished = await suspendOne({ service });
 
       expect(finished.suspension).toMatchObject({ status: "active", failedSteps: [] });
       expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
@@ -187,9 +257,17 @@ describe("AccountSuspensionService.suspend", () => {
     it("refuses an operator and changes nothing", async () => {
       const world = samsWorld().addUser("user_priya", { operator: true });
 
-      await expect(
-        world.service().suspend({ userId: "user_priya", reason: "r", actor: AS_OLIVIA }),
-      ).rejects.toMatchObject({ code: "account_suspension_operator_refused" });
+      const { outcomes } = await world
+        .service()
+        .suspend({ userIds: ["user_priya"], reason: "r", actor: AS_OLIVIA });
+
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          userId: "user_priya",
+          outcome: "refused",
+          code: "account_suspension_operator_refused",
+        }),
+      ]);
       expect(world.users.get("user_priya")).toMatchObject({ held: false, deactivatedAt: null });
       expect(await world.repository.findOpen({ userId: "user_priya" })).toEqual([]);
     });
@@ -198,21 +276,177 @@ describe("AccountSuspensionService.suspend", () => {
     it("refuses the caller suspending themself", async () => {
       const world = samsWorld();
 
-      await expect(
-        world.service().suspend({
-          userId: SAM,
-          reason: "r",
-          actor: { kind: "operator", operatorUserId: SAM },
-        }),
-      ).rejects.toMatchObject({ code: "account_suspension_self_refused" });
+      const { outcomes } = await world.service().suspend({
+        userIds: [SAM],
+        reason: "r",
+        actor: { kind: "operator", operatorUserId: SAM },
+      });
+
+      expect(outcomes).toEqual([
+        expect.objectContaining({ outcome: "refused", code: "account_suspension_self_refused" }),
+      ]);
       expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
     });
 
     /** @scenario "An unknown person is refused by name" */
     it("refuses an id that names nobody", async () => {
-      await expect(
-        samsWorld().service().suspend({ userId: "user_nobody", reason: "r", actor: AS_OLIVIA }),
-      ).rejects.toMatchObject({ code: "account_suspension_user_not_found" });
+      const { outcomes } = await samsWorld()
+        .service()
+        .suspend({ userIds: ["user_nobody"], reason: "r", actor: AS_OLIVIA });
+
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          userId: "user_nobody",
+          outcome: "refused",
+          code: "account_suspension_user_not_found",
+        }),
+      ]);
+    });
+  });
+
+  describe("when one decision names several people", () => {
+    /** @scenario "One decision suspends several people, each on their own row" */
+    it("suspends Sam and Tom on their own rows, one result each in the order named", async () => {
+      const world = samsWorld()
+        .addUser("user_tom")
+        .addOrganization("org_tom", { members: ["user_tom"], projects: ["project_tom"] });
+
+      const { outcomes } = await world
+        .service()
+        .suspend({ userIds: ["user_tom", SAM], reason: "abuse report", actor: AS_OLIVIA });
+
+      expect(outcomes.map((outcome) => [outcome.userId, outcome.outcome])).toEqual([
+        ["user_tom", "suspended"],
+        [SAM, "suspended"],
+      ]);
+      const [tom] = await world.repository.findOpen({ userId: "user_tom" });
+      const [sam] = await world.repository.findOpen({ userId: SAM });
+      expect(tom?.id).not.toBe(sam?.id);
+      expect([tom?.reason, sam?.reason]).toEqual(["abuse report", "abuse report"]);
+      expect(world.legacyKeys.get("project_tom")).toBe("retired");
+    });
+
+    /** @scenario "A refusal for one person does not stop the others" */
+    it("suspends Sam and refuses the operator, Olivia herself and the unknown id by user id", async () => {
+      const world = samsWorld().addUser("user_priya", { operator: true });
+
+      const { outcomes } = await world.service().suspend({
+        userIds: ["user_priya", OLIVIA, "user_nobody", SAM],
+        reason: "abuse report",
+        actor: AS_OLIVIA,
+      });
+
+      expect(
+        outcomes.map((outcome) => [
+          outcome.userId,
+          outcome.outcome === "refused" ? outcome.code : outcome.outcome,
+        ]),
+      ).toEqual([
+        ["user_priya", "account_suspension_operator_refused"],
+        [OLIVIA, "account_suspension_self_refused"],
+        ["user_nobody", "account_suspension_user_not_found"],
+        [SAM, "suspended"],
+      ]);
+      expect(world.users.get(SAM)?.held).toBe(true);
+    });
+  });
+});
+
+describe("AccountSuspensionService.retryStuck", () => {
+  describe("given an approved agent's suspension of Sam failed part way three minutes ago", () => {
+    /** @scenario "The sweep finishes a suspension that failed part way, without a new approval" */
+    it("finishes it with the actor it recorded", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.failing.add("virtualKeys");
+      await suspendOne({ service, actor: AS_AGENT });
+      world.failing.delete("virtualKeys");
+      world.tick(THREE_MINUTES);
+
+      const swept = await service.retryStuck();
+
+      const [row] = await world.repository.findOpen({ userId: SAM });
+      expect(swept).toEqual({ retried: 1, failed: 0 });
+      expect(row).toMatchObject({ status: "active", failedSteps: [], actor: AS_AGENT });
+      expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
+    });
+  });
+
+  describe("given Sam's suspension failed part way a minute ago", () => {
+    /** @scenario "The sweep leaves a run that may still be going alone" */
+    it("retries nothing", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.failing.add("virtualKeys");
+      await suspendOne({ service });
+      world.tick(60 * 1000);
+
+      const swept = await service.retryStuck();
+
+      const [row] = await world.repository.findOpen({ userId: SAM });
+      expect(swept).toEqual({ retried: 0, failed: 0 });
+      expect(row).toMatchObject({ status: "suspending", retries: 0 });
+    });
+  });
+
+  describe("given the virtual key step fails on every run", () => {
+    async function failedFiveTimes(): Promise<{
+      world: SuspensionWorld;
+      service: AccountSuspensionService;
+    }> {
+      const world = samsWorld();
+      const service = world.service();
+      world.failing.add("virtualKeys");
+      await suspendOne({ service });
+      for (let sweep = 0; sweep < 5; sweep++) {
+        world.tick(THREE_MINUTES);
+        await service.retryStuck();
+      }
+      return { world, service };
+    }
+
+    /** @scenario "A suspension that keeps failing is marked failed and raises an alert" */
+    it("marks it failed after five retries, alerts once and stops retrying", async () => {
+      const { world, service } = await failedFiveTimes();
+
+      const [row] = await world.repository.findOpen({ userId: SAM });
+      expect(row).toMatchObject({ status: "failed", retries: 5, failedSteps: ["virtual_keys"] });
+      const alerts = world.log.lines.filter(
+        (line) => line.msg === "account suspension failed after retries",
+      );
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toMatchObject({
+        level: 50,
+        suspensionId: row?.id,
+        userId: SAM,
+        failedSteps: ["virtual_keys"],
+      });
+
+      world.tick(THREE_MINUTES);
+      await expect(service.retryStuck()).resolves.toEqual({ retried: 0, failed: 0 });
+    });
+
+    /** @scenario "An operator's run of a failed suspension retries it" */
+    it("is active again with no retries once an operator reruns it and the step works", async () => {
+      const { world, service } = await failedFiveTimes();
+      world.failing.delete("virtualKeys");
+
+      const rerun = await suspendOne({ service });
+
+      expect(rerun.suspension).toMatchObject({ status: "active", retries: 0, failedSteps: [] });
+    });
+
+    /** @scenario "A failed suspension can still be lifted" */
+    it("can still be lifted", async () => {
+      const { service } = await failedFiveTimes();
+
+      const lifted = await service.unsuspend({
+        userId: SAM,
+        reason: "appeal accepted",
+        operatorUserId: OLIVIA,
+      });
+
+      expect(lifted.suspension.status).toBe("lifted");
     });
   });
 });
@@ -222,7 +456,7 @@ describe("AccountSuspensionService.unsuspend", () => {
   it("gives back the account, the membership and the runners, and says what stays off", async () => {
     const world = samsWorld();
     const service = world.service();
-    await service.suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+    await suspendOne({ service });
 
     const result = await service.unsuspend({
       userId: SAM,
@@ -234,6 +468,7 @@ describe("AccountSuspensionService.unsuspend", () => {
     expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
     expect(world.runners.get("project_sam")).toBe("running");
     expect(world.apiKeys.every((key) => key.revoked)).toBe(true);
+    expect(world.legacyKeys.get("project_sam")).toBe("retired");
     expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
     expect(world.triggers.every((trigger) => !trigger.active)).toBe(true);
     expect(result).toMatchObject({
@@ -242,7 +477,14 @@ describe("AccountSuspensionService.unsuspend", () => {
       membershipsNotRestored: [],
       runnersResumed: 1,
       failedSteps: [],
-      staysOff: ["api_keys", "virtual_keys", "browser_sessions", "cli_logins", "triggers"],
+      staysOff: [
+        "api_keys",
+        "legacy_project_keys",
+        "virtual_keys",
+        "browser_sessions",
+        "cli_logins",
+        "triggers",
+      ],
       suspension: { status: "lifted", liftedByUserId: OLIVIA, liftReason: "appeal accepted" },
     });
     expect(world.audit.at(-1)).toMatchObject({
@@ -253,12 +495,28 @@ describe("AccountSuspensionService.unsuspend", () => {
     });
   });
 
+  /** @scenario "Unsuspend gives back sign-in and nothing else" */
+  it("leaves a runner someone stopped before the suspension stopped", async () => {
+    const world = samsWorld().addOrganization("org_sam_2", {
+      members: [SAM],
+      projects: ["project_paused"],
+    });
+    world.runners.set("project_paused", "stopped");
+    const service = world.service();
+    await suspendOne({ service });
+
+    await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+    expect(world.runners.get("project_paused")).toBe("stopped");
+    expect(world.runners.get("project_sam")).toBe("running");
+  });
+
   /** @scenario "Unsuspend re-enables only the memberships the suspension disabled" */
   it("leaves a membership that was disabled before the suspension disabled", async () => {
     const world = samsWorld().addOrganization("org_old", { members: [SAM] });
     world.membershipOf("org_old", SAM).disabledAt = world.now();
     const service = world.service();
-    await service.suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+    await suspendOne({ service });
 
     await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
 
@@ -270,7 +528,7 @@ describe("AccountSuspensionService.unsuspend", () => {
   it("reports a membership the organization would not take back instead of throwing", async () => {
     const world = samsWorld();
     const service = world.service();
-    await service.suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+    await suspendOne({ service });
     world.seatless.add("org_sam");
 
     const result = await service.unsuspend({
@@ -291,7 +549,7 @@ describe("AccountSuspensionService.unsuspend", () => {
     const sam = world.users.get(SAM);
     if (sam) sam.deactivatedAt = world.now();
     const service = world.service();
-    await service.suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+    await suspendOne({ service });
 
     const result = await service.unsuspend({
       userId: SAM,
@@ -303,6 +561,31 @@ describe("AccountSuspensionService.unsuspend", () => {
     expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: expect.anything() });
   });
 
+  /** @scenario "Unsuspend gives back sign-in and nothing else" */
+  it("stays lifting when a restore step fails, and the next unsuspend finishes it", async () => {
+    const world = samsWorld();
+    const service = world.service();
+    await suspendOne({ service });
+    world.failing.add("audit");
+
+    const partial = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+    expect(partial).toMatchObject({ failedSteps: ["audit"], suspension: { status: "lifting" } });
+
+    world.failing.delete("audit");
+    const finished = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+
+    expect(finished).toMatchObject({ failedSteps: [], suspension: { status: "lifted" } });
+    expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+  });
+
   /** @scenario "Unsuspending a person with no open suspension is refused" */
   it("refuses a person who is not suspended, and refuses a second lift", async () => {
     const world = samsWorld();
@@ -312,7 +595,7 @@ describe("AccountSuspensionService.unsuspend", () => {
       service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA }),
     ).rejects.toMatchObject({ code: "account_not_suspended" });
 
-    await service.suspend({ userId: SAM, reason: "abuse report", actor: AS_OLIVIA });
+    await suspendOne({ service });
     await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
     await expect(
       service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA }),
@@ -322,16 +605,26 @@ describe("AccountSuspensionService.unsuspend", () => {
 
 describe("AccountSuspensionService.preview", () => {
   /** @scenario "A preview lists what a suspension would change and changes nothing" */
-  it("lists Sam's own and shared organizations and changes nothing", async () => {
+  it("lists Sam's own and shared organizations, refuses an operator, and changes nothing", async () => {
     const world = withSharedOrganization(samsWorld());
 
-    const preview = await world.service().preview({ userId: SAM });
+    const { accounts } = await world
+      .service()
+      .preview({ userIds: [SAM, OLIVIA], operatorUserId: "user_other_operator" });
 
-    expect(preview.ownOrganizations).toEqual([
+    const [sam, olivia] = accounts;
+    if (sam?.outcome !== "previewed") throw new Error("Sam was not previewed");
+    expect(sam.preview.ownOrganizations).toEqual([
       { organizationId: "org_sam", organizationName: "org_sam name", projects: 1 },
     ]);
-    expect(preview.sharedOrganizations.map((org) => org.organizationId)).toEqual(["org_shared"]);
-    expect(preview.openSuspension).toBeNull();
+    expect(sam.preview.sharedOrganizations.map((org) => org.organizationId)).toEqual([
+      "org_shared",
+    ]);
+    expect(sam.preview.openSuspension).toBeNull();
+    expect(olivia).toMatchObject({
+      outcome: "refused",
+      code: "account_suspension_operator_refused",
+    });
     expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
     expect(world.apiKeys.some((key) => key.revoked)).toBe(false);
     expect(world.audit).toEqual([]);

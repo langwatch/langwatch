@@ -11,6 +11,12 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 export const ACCOUNT_SUSPENSION_REASON_MAX_LENGTH = 500;
+/** How many people one decision or one agent approval may name (ADR-209, decision 12). */
+export const ACCOUNT_SUSPENSION_BATCH_MAX = 25;
+/** How many times the sweep reruns a part-way suspension before it is `failed` (decision 13). */
+export const ACCOUNT_SUSPENSION_MAX_RETRIES = 5;
+/** The error the log alert filter matches when a suspension stays failed (decision 13). */
+export const ACCOUNT_SUSPENSION_FAILED_ALERT = "account suspension failed after retries";
 
 /** The audit actions a suspension and its lift write on the person. */
 export const ACCOUNT_SUSPENDED_AUDIT_ACTION = "accountSuspension.suspended" as const;
@@ -21,7 +27,9 @@ export const ACCOUNT_SUSPENSION_STEPS = [
   "hold",
   "account",
   "api_keys",
+  "legacy_keys",
   "virtual_keys",
+  "attributed_virtual_keys",
   "runners",
   "triggers",
   "memberships",
@@ -30,7 +38,14 @@ export const ACCOUNT_SUSPENSION_STEPS = [
 export const accountSuspensionStepSchema = z.enum(ACCOUNT_SUSPENSION_STEPS);
 export type AccountSuspensionStep = z.infer<typeof accountSuspensionStepSchema>;
 
-export const accountSuspensionStatusSchema = z.enum(["suspending", "active", "lifted"]);
+/** `failed` after the sweep's last retry; `lifting` until every restore step of a lift worked. */
+export const accountSuspensionStatusSchema = z.enum([
+  "suspending",
+  "active",
+  "failed",
+  "lifting",
+  "lifted",
+]);
 export type AccountSuspensionStatus = z.infer<typeof accountSuspensionStatusSchema>;
 
 export const accountSuspensionReasonSchema = z
@@ -66,7 +81,11 @@ const accountSuspensionCountsSchemaDefinition = z
     accountRetired: z.boolean(),
     memberships: z.number().int().nonnegative(),
     apiKeys: z.number().int().nonnegative(),
+    /** Legacy keys (the key on the project row) retired in the person's own organizations. */
+    legacyProjectKeys: z.number().int().nonnegative(),
     virtualKeys: z.number().int().nonnegative(),
+    /** Virtual keys the person created or is attributed to, in any organization. */
+    attributedVirtualKeys: z.number().int().nonnegative(),
     triggers: z.number().int().nonnegative(),
     runners: z.number().int().nonnegative(),
     /** False where the deployment runs no per-project workflow runners. */
@@ -119,9 +138,13 @@ const accountSuspensionViewSchemaDefinition = z
     actor: accountSuspensionActorSchema,
     /** The steps the last run could not finish; empty once every step is done. */
     failedSteps: z.array(accountSuspensionStepSchema),
+    /** How many times the sweep reran it since the last operator run. */
+    retries: z.number().int().nonnegative(),
     counts: accountSuspensionCountsSchema,
     needsHuman: z.array(sharedOrganizationSchema),
     suspendedAt: z.string(),
+    /** When the last run ended; null while the first one is still going. */
+    lastRunAt: z.string().nullable(),
     liftedAt: z.string().nullable(),
     liftedByUserId: z.string().nullable(),
     liftReason: z.string().nullable(),
@@ -166,9 +189,87 @@ export const accountSuspensionResultSchema: AccountSuspensionResultSchema =
   accountSuspensionResultSchemaDefinition;
 export type AccountSuspensionResult = z.infer<typeof accountSuspensionResultSchema>;
 
+/** A person a decision named that it would not or did not touch, by the refusal's code. */
+const accountSuspensionRefusalSchemaDefinition = z
+  .object({
+    userId: z.string(),
+    outcome: z.literal("refused"),
+    code: z.string(),
+    message: z.string(),
+  })
+  .strict();
+export interface AccountSuspensionRefusalSchema extends Named<
+  typeof accountSuspensionRefusalSchemaDefinition
+> {}
+export const accountSuspensionRefusalSchema: AccountSuspensionRefusalSchema =
+  accountSuspensionRefusalSchemaDefinition;
+export type AccountSuspensionRefusal = z.infer<typeof accountSuspensionRefusalSchema>;
+
+/** Each person a preview named: what suspending them would change, or why it would not run. */
+const accountSuspensionPreviewListSchemaDefinition = z
+  .object({
+    accounts: z.array(
+      z.discriminatedUnion("outcome", [
+        z
+          .object({
+            userId: z.string(),
+            outcome: z.literal("previewed"),
+            preview: accountSuspensionPreviewSchema,
+          })
+          .strict(),
+        accountSuspensionRefusalSchemaDefinition,
+      ]),
+    ),
+  })
+  .strict();
+export interface AccountSuspensionPreviewListSchema extends Named<
+  typeof accountSuspensionPreviewListSchemaDefinition
+> {}
+export const accountSuspensionPreviewListSchema: AccountSuspensionPreviewListSchema =
+  accountSuspensionPreviewListSchemaDefinition;
+export type AccountSuspensionPreviewList = z.infer<typeof accountSuspensionPreviewListSchema>;
+
+/** One result per person a suspend named, in the order named (ADR-209, decision 12). */
+const accountSuspensionBatchResultSchemaDefinition = z
+  .object({
+    outcomes: z.array(
+      z.discriminatedUnion("outcome", [
+        z
+          .object({
+            userId: z.string(),
+            outcome: z.literal("suspended"),
+            result: accountSuspensionResultSchema,
+          })
+          .strict(),
+        accountSuspensionRefusalSchemaDefinition,
+      ]),
+    ),
+  })
+  .strict();
+export interface AccountSuspensionBatchResultSchema extends Named<
+  typeof accountSuspensionBatchResultSchemaDefinition
+> {}
+export const accountSuspensionBatchResultSchema: AccountSuspensionBatchResultSchema =
+  accountSuspensionBatchResultSchemaDefinition;
+export type AccountSuspensionBatchResult = z.infer<typeof accountSuspensionBatchResultSchema>;
+export type AccountSuspensionOutcome = AccountSuspensionBatchResult["outcomes"][number];
+
+/** The people one decision names: 1 to 25, each once. */
+const accountSuspensionUserIdsSchemaDefinition = z
+  .array(z.string().trim().min(1).max(200))
+  .min(1)
+  .max(ACCOUNT_SUSPENSION_BATCH_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "Name each person once." });
+export interface AccountSuspensionUserIdsSchema extends Named<
+  typeof accountSuspensionUserIdsSchemaDefinition
+> {}
+export const accountSuspensionUserIdsSchema: AccountSuspensionUserIdsSchema =
+  accountSuspensionUserIdsSchemaDefinition;
+
 /** What an unsuspend gives back, and what stays off by design. */
 export const ACCOUNT_SUSPENSION_STAYS_OFF = [
   "api_keys",
+  "legacy_project_keys",
   "virtual_keys",
   "browser_sessions",
   "cli_logins",
@@ -198,7 +299,7 @@ export type AccountUnsuspensionResult = z.infer<typeof accountUnsuspensionResult
 /* ---------- Ops page inputs ---------- */
 
 const accountSuspensionUserInputSchemaDefinition = z
-  .object({ userId: z.string().trim().min(1) })
+  .object({ userIds: accountSuspensionUserIdsSchema })
   .strict();
 export interface AccountSuspensionUserInputSchema extends Named<
   typeof accountSuspensionUserInputSchemaDefinition
@@ -206,11 +307,11 @@ export interface AccountSuspensionUserInputSchema extends Named<
 export const accountSuspensionUserInputSchema: AccountSuspensionUserInputSchema =
   accountSuspensionUserInputSchemaDefinition;
 
-/** What the operator signs: the action, the person and the reason. */
+/** What the operator signs: the action, the people and the reason. */
 const accountSuspensionDecisionSchemaDefinition = z
   .object({
     action: z.enum(["suspend", "unsuspend"]),
-    userId: z.string().trim().min(1),
+    userIds: accountSuspensionUserIdsSchema,
     reason: accountSuspensionReasonSchema,
   })
   .strict();
@@ -251,8 +352,25 @@ export const accountSuspensionCeremonySchema: AccountSuspensionCeremonySchema =
 export type AccountSuspensionCeremony = z.infer<typeof accountSuspensionCeremonySchema>;
 
 const accountSuspensionDecidedSchemaDefinition = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("suspend"), result: accountSuspensionResultSchema }),
-  z.object({ action: z.literal("unsuspend"), result: accountUnsuspensionResultSchema }),
+  z.object({
+    action: z.literal("suspend"),
+    outcomes: accountSuspensionBatchResultSchemaDefinition.shape.outcomes,
+  }),
+  z.object({
+    action: z.literal("unsuspend"),
+    outcomes: z.array(
+      z.discriminatedUnion("outcome", [
+        z
+          .object({
+            userId: z.string(),
+            outcome: z.literal("lifted"),
+            result: accountUnsuspensionResultSchema,
+          })
+          .strict(),
+        accountSuspensionRefusalSchemaDefinition,
+      ]),
+    ),
+  }),
 ]);
 export interface AccountSuspensionDecidedSchema extends Named<
   typeof accountSuspensionDecidedSchemaDefinition

@@ -106,8 +106,8 @@ export type StaffAccessApprovalFields = Readonly<{
   counterpartOrganizationName: string | null;
   /** What a copy target may create; left out of the hash when empty. */
   copyGrant: readonly string[];
-  /** The person a suspend request names (ADR-209); left out of the hash when there is none. */
-  subjectUserId: string | null;
+  /** The people a suspend request names (ADR-209); left out of the hash when there are none. */
+  subjectUserIds: readonly string[];
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -137,7 +137,9 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
     requestIp: fields.requestIp,
     scopes: fields.scopes.toSorted(),
     spendApproved: fields.spendApproved,
-    ...(fields.subjectUserId === null ? {} : { subjectUserId: fields.subjectUserId }),
+    ...(fields.subjectUserIds.length === 0
+      ? {}
+      : { subjectUserIds: fields.subjectUserIds.toSorted() }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
@@ -279,7 +281,7 @@ export function pendingRequestRow({
     reason: string;
     codeChallenge: string;
     machine: string;
-    subjectUserId?: string | undefined;
+    subjectUserIds?: readonly string[] | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -298,7 +300,7 @@ export function pendingRequestRow({
     counterpartOrganizationId: counterpart?.id ?? null,
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
-    subjectUserId: body.subjectUserId ?? null,
+    subjectUserIds: [...(body.subjectUserIds ?? [])],
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -341,7 +343,7 @@ export function approvalFieldsOf({
     counterpartOrganizationId: row.counterpartOrganizationId,
     counterpartOrganizationName: row.counterpartOrganizationName,
     copyGrant: row.copyGrant,
-    subjectUserId: row.subjectUserId,
+    subjectUserIds: row.subjectUserIds,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

@@ -53,7 +53,7 @@ const run = (
     child.on("close", (exitCode) => resolve({ stdout, stderr, exitCode }));
   });
 
-const suspended = {
+const suspendedSam = {
   suspension: {
     id: "suspension_1",
     userId: "user_sam",
@@ -74,6 +74,10 @@ const suspended = {
     runners: 1,
     runnersConfigured: true,
   },
+};
+
+const suspended = {
+  outcomes: [{ userId: "user_sam", outcome: "suspended", result: suspendedSam }],
 };
 
 const route = ({ req, body }: { req: http.IncomingMessage; body: string }) => {
@@ -161,15 +165,48 @@ describe("langwatch ops suspend", () => {
     expect(requests).toEqual([
       expect.objectContaining({
         scopes: ["account:suspend"],
-        subjectUserId: "user_sam",
+        subjectUserIds: ["user_sam"],
         reason: "suspend an abusive account",
       }),
     ]);
     expect(requests[0]).not.toHaveProperty("organization");
     expect(result.stderr).toContain(`${endpoint}/ops/agents/approve/req_suspend`);
-    expect(suspendCall).toEqual({ auth: `Bearer ${OPS_TOKEN}`, body: { userId: "user_sam" } });
-    expect(JSON.parse(result.stdout)).toMatchObject({ suspension: { status: "active" } });
+    expect(suspendCall).toEqual({ auth: `Bearer ${OPS_TOKEN}`, body: { userIds: ["user_sam"] } });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      outcomes: [
+        { userId: "user_sam", outcome: "suspended", result: { suspension: { status: "active" } } },
+      ],
+    });
     expect(result.stdout).not.toContain(OPS_TOKEN);
+  });
+
+  /** @scenario "An approved agent suspends every person the passkey signed in one call" */
+  it("asks one approval naming several people and suspends them in one call", async () => {
+    const result = await run([
+      "ops",
+      "suspend",
+      "user_sam",
+      "user_tom",
+      "user_sam",
+      "--reason",
+      "suspend abusive accounts",
+      "--format",
+      "json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(requests).toEqual([
+      expect.objectContaining({ subjectUserIds: ["user_sam", "user_tom"] }),
+    ]);
+    expect(suspendCall?.body).toEqual({ userIds: ["user_sam", "user_tom"] });
+  });
+
+  it("refuses more than 25 people before asking anyone", async () => {
+    const people = Array.from({ length: 26 }, (_, i) => `user_${i}`);
+    const result = await run(["ops", "suspend", ...people, "--reason", "abuse"]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(requests).toEqual([]);
   });
 
   /** @scenario "An unapproved agent call is refused" */

@@ -1535,7 +1535,7 @@ const registry = {
     tips: ["Lift the suspension on Ops: suspensions"],
   },
   account_email_mismatch: {
-    tips: ["Type the email shown on the approval page"],
+    tips: ["Type every email shown on the approval page, one per line"],
   },
 } as const satisfies Record<string, RemediationEntry>;
 

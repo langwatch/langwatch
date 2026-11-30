@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS "AccountSuspension" (
     "reason" TEXT NOT NULL,
     "actor" JSONB NOT NULL,
     "failedSteps" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "retries" INTEGER NOT NULL DEFAULT 0,
+    "lastRunAt" TIMESTAMP(3),
     "counts" JSONB NOT NULL,
     "needsHuman" JSONB NOT NULL DEFAULT '[]',
     "wasDeactivated" BOOLEAN NOT NULL DEFAULT false,
@@ -23,5 +25,6 @@ CREATE TABLE IF NOT EXISTS "AccountSuspension" (
 
 CREATE INDEX IF NOT EXISTS "AccountSuspension_userId_idx" ON "AccountSuspension"("userId");
 CREATE INDEX IF NOT EXISTS "AccountSuspension_suspendedAt_idx" ON "AccountSuspension"("suspendedAt");
+CREATE INDEX IF NOT EXISTS "AccountSuspension_status_idx" ON "AccountSuspension"("status");
 -- At most one open suspension per person.
 CREATE UNIQUE INDEX IF NOT EXISTS "AccountSuspension_open_userId_key" ON "AccountSuspension"("userId") WHERE "liftedAt" IS NULL;

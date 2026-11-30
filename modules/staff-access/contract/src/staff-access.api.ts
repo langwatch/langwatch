@@ -1,4 +1,4 @@
-import type { AccountSuspensionResult } from "@langwatch/account-suspension-contract";
+import type { AccountSuspensionBatchResult } from "@langwatch/account-suspension-contract";
 import type { PasskeyAssertionOptions, PasskeyAssertionResponse } from "@langwatch/auth-contract";
 import { moduleApi, type Named } from "@langwatch/module";
 import { z } from "zod";
@@ -124,12 +124,12 @@ export interface StaffAccessApi {
     input: StaffAccessAgent & { body: StaffAccessCopyBody },
   ): Promise<StaffAccessCopyReport>;
   /**
-   * Suspends the one person the bearer session's passkey signed (ADR-209), ending the session
-   * first: one approval runs one suspension.
+   * Suspends exactly the people the bearer session's passkey signed (ADR-209), ending the
+   * session first: one approval runs one batch.
    */
   suspendAccount(
     input: StaffAccessAgent & { body: StaffAccessSuspendBody },
-  ): Promise<AccountSuspensionResult>;
+  ): Promise<AccountSuspensionBatchResult>;
 
   /** Audits every session whose hour passed with no revoke, once each. */
   sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;

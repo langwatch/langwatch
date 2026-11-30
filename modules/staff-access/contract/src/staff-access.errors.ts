@@ -363,7 +363,7 @@ export class StaffAccessAccountEmailMismatchError extends HandledError {
   declare readonly code: "account_email_mismatch";
 
   constructor() {
-    super("account_email_mismatch", "Type the account's email exactly to approve.", {
+    super("account_email_mismatch", "Type every account's email exactly to approve.", {
       httpStatus: 400,
       fault: "customer",
       ...remediation("account_email_mismatch"),

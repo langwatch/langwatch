@@ -27,7 +27,7 @@ export type StaffAccessScope = (typeof STAFF_ACCESS_SCOPES)[number];
 /** The two sides of an organization copy; each is approved alone and names both organizations. */
 export const STAFF_ACCESS_COPY_SCOPES: readonly StaffAccessScope[] = ["copy:source", "copy:target"];
 
-/** An agent's ask to suspend one person (ADR-209); it names the person, never an organization. */
+/** An agent's ask to suspend 1 to 25 people (ADR-209); it names them, never an organization. */
 export const STAFF_ACCESS_SUSPEND_SCOPE = "account:suspend" as const satisfies StaffAccessScope;
 
 /** The scopes answered by the staff access door; they never mint an organization key. */

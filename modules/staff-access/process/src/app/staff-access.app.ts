@@ -1,6 +1,6 @@
 import {
   AccountSuspensionApi,
-  type AccountSuspensionResult,
+  type AccountSuspensionBatchResult,
 } from "@langwatch/account-suspension-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
@@ -488,7 +488,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
 
   suspendAccount(
     input: StaffAccessAgent & { body: StaffAccessSuspendBody },
-  ): Promise<AccountSuspensionResult> {
+  ): Promise<AccountSuspensionBatchResult> {
     return this.#suspensions.suspendAccount(input);
   }
 

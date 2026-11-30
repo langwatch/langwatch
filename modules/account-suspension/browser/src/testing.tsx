@@ -7,6 +7,7 @@ import type {
   AccountSuspensionDecided,
   AccountSuspensionList,
   AccountSuspensionPreview,
+  AccountSuspensionPreviewList,
   AccountSuspensionView,
 } from "@langwatch/account-suspension-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -36,7 +37,9 @@ const ZERO = {
   accountRetired: false,
   memberships: 0,
   apiKeys: 0,
+  legacyProjectKeys: 0,
   virtualKeys: 0,
+  attributedVirtualKeys: 0,
   triggers: 0,
   runners: 0,
   runnersConfigured: true,
@@ -51,9 +54,11 @@ export function suspension(overrides: Partial<AccountSuspensionView> = {}): Acco
     reason: "abuse report",
     actor: { kind: "operator", operatorUserId: "user_olivia" },
     failedSteps: [],
+    retries: 0,
     counts: { ...ZERO, accountRetired: true, apiKeys: 2, memberships: 1 },
     needsHuman: [],
     suspendedAt: "2026-11-28T10:00:00.000Z",
+    lastRunAt: "2026-11-28T10:00:01.000Z",
     liftedAt: null,
     liftedByUserId: null,
     liftReason: null,
@@ -85,9 +90,10 @@ export function preview(
 
 class FakeAccountSuspensionBackend {
   overview: AccountSuspensionList | undefined;
-  preview: AccountSuspensionPreview | undefined;
+  /** The preview of each id; an id not listed is refused as nobody. */
+  previews = new Map<string, AccountSuspensionPreviewList["accounts"][number]>();
   previewError: unknown = null;
-  readonly previewed: string[] = [];
+  readonly previewed: string[][] = [];
   readonly calls: { procedure: Mutation; input: unknown }[] = [];
   handlers: Partial<Record<Mutation, Handler>> = {};
   private version = 0;
@@ -95,7 +101,9 @@ class FakeAccountSuspensionBackend {
 
   reset() {
     this.overview = { hasPasskey: true, suspensions: [] };
-    this.preview = preview();
+    this.previews = new Map([
+      ["user_sam", { userId: "user_sam", outcome: "previewed", preview: preview() }],
+    ]);
     this.previewError = null;
     this.previewed.length = 0;
     this.calls.length = 0;
@@ -126,8 +134,28 @@ class FakeAccountSuspensionBackend {
     if (procedure === "decisionOptions") return { options: PASSKEY_OPTIONS, issuedAtMs: 1_000 };
     return {
       action: "suspend",
-      result: { suspension: suspension(), changed: { ...ZERO, apiKeys: 2 } },
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: { suspension: suspension(), changed: { ...ZERO, apiKeys: 2 } },
+        },
+      ],
     } satisfies AccountSuspensionDecided;
+  }
+
+  previewOf(userIds: readonly string[]): AccountSuspensionPreviewList {
+    return {
+      accounts: userIds.map(
+        (userId) =>
+          this.previews.get(userId) ?? {
+            userId,
+            outcome: "refused",
+            code: "account_suspension_user_not_found",
+            message: "No account has this user id.",
+          },
+      ),
+    };
   }
 }
 
@@ -172,13 +200,15 @@ const fakeAccountSuspensionApi = {
       },
     },
     preview: {
-      useQuery: (input: { userId: string }, options: { enabled: boolean }) => {
+      useQuery: (input: { userIds: string[] }, options: { enabled: boolean }) => {
         useSyncExternalStore(backend.subscribe, backend.snapshot);
         if (!options.enabled) return { data: undefined, error: null, isLoading: false };
-        if (!backend.previewed.includes(input.userId)) backend.previewed.push(input.userId);
+        const asked = input.userIds.join();
+        const seen = backend.previewed.some((ids) => ids.join() === asked);
+        if (!seen) backend.previewed.push(input.userIds);
         return backend.previewError
           ? { data: undefined, error: backend.previewError, isLoading: false }
-          : { data: backend.preview, error: null, isLoading: false };
+          : { data: backend.previewOf(input.userIds), error: null, isLoading: false };
       },
     },
     decisionOptions: mutation("decisionOptions"),

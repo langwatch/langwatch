@@ -24,6 +24,17 @@ interface Suspended {
   changed: Record<string, number | boolean>;
 }
 
+type Outcome =
+  | { userId: string; outcome: "suspended"; result: Suspended }
+  | { userId: string; outcome: "refused"; code: string; message: string };
+
+interface Batch {
+  outcomes: Outcome[];
+}
+
+/** One approval names at most this many people (ADR-209). */
+const BATCH_MAX = 25;
+
 const validationError = (message: string): Error =>
   Object.assign(new Error(message), commandValidationError(message));
 
@@ -52,20 +63,23 @@ const endQuietly = async ({
 };
 
 /**
- * `langwatch ops suspend <userId> --reason <text>`: one `account:suspend` approval naming the
- * person, signed by the operator's passkey, then the one suspension on its ops token (ADR-209).
+ * `langwatch ops suspend <userId...> --reason <text>`: one `account:suspend` approval naming 1
+ * to 25 people, signed by the operator's passkey, then the one batch on its ops token (ADR-209).
  * The token is never written to disk and the session ends after the one call.
  */
 export const opsSuspendCommand = async ({
-  userId,
+  userIds,
   reason,
 }: {
-  userId: string;
+  userIds: string[];
   reason?: string;
 }): Promise<CommandResult> => {
-  const subject = userId.trim();
+  const subjects = [...new Set(userIds.map((id) => id.trim()).filter((id) => id.length > 0))];
   const why = reason?.trim() ?? "";
-  if (!subject) throw validationError("Name the user id to suspend.");
+  if (subjects.length === 0) throw validationError("Name the user ids to suspend.");
+  if (subjects.length > BATCH_MAX) {
+    throw validationError(`Name at most ${BATCH_MAX} user ids in one approval.`);
+  }
   if (!why) throw validationError("Pass --reason: it is shown to the approver and audited.");
   if (why.length > 500) throw validationError("--reason is limited to 500 characters.");
 
@@ -78,7 +92,7 @@ export const opsSuspendCommand = async ({
     bearer: requesterKey,
     body: {
       scopes: ["account:suspend"],
-      subjectUserId: subject,
+      subjectUserIds: subjects,
       reason: why,
       codeChallenge,
       codeChallengeMethod: "S256",
@@ -86,7 +100,7 @@ export const opsSuspendCommand = async ({
     },
     endpoint,
   });
-  console.error(chalk.bold(`Approve suspending ${subject} with your passkey:`));
+  console.error(chalk.bold(`Approve suspending ${subjects.join(", ")} with your passkey:`));
   console.error(`  ${chalk.cyan(created.approvalUrl)}`);
   console.error(chalk.gray("Waiting for the approval..."));
 
@@ -107,17 +121,30 @@ export const opsSuspendCommand = async ({
   if (!redeemed.opsToken) {
     throw validationError(`Request ${created.requestId} was redeemed without an ops token.`);
   }
-  const result = await staffAccessFetch<Suspended>({
+  const result = await staffAccessFetch<Batch>({
     method: "POST",
     path: "/api/staff-access/ops/suspensions",
     bearer: redeemed.opsToken,
-    body: { userId: subject },
+    body: { userIds: subjects },
     endpoint,
   }).catch(async (error: unknown) => {
     await endQuietly({ requestId: created.requestId, requesterKey, endpoint });
     throw error;
   });
-  return { data: result, table: () => printResult(result) };
+  return { data: result, table: () => printBatch(result) };
+};
+
+const printBatch = ({ outcomes }: Batch): void => {
+  for (const outcome of outcomes) {
+    if (outcome.outcome === "suspended") {
+      printResult(outcome.result);
+      continue;
+    }
+    const who = sanitizeTerminalText(outcome.userId);
+    console.log(
+      chalk.red(`${who}: refused (${outcome.code}) ${sanitizeTerminalText(outcome.message)}`),
+    );
+  }
 };
 
 const printResult = ({ suspension, changed }: Suspended): void => {
@@ -133,6 +160,10 @@ const printResult = ({ suspension, changed }: Suspended): void => {
     console.log(chalk.yellow(`Needs a human: ${sanitizeTerminalText(org.organizationName)}`));
   }
   if (suspension.failedSteps.length > 0) {
-    console.log(chalk.red(`Not finished: ${suspension.failedSteps.join(", ")}. Run it again.`));
+    console.log(
+      chalk.red(
+        `Not finished: ${suspension.failedSteps.join(", ")}. It is retried automatically; Ops shows it until it finishes.`,
+      ),
+    );
   }
 };

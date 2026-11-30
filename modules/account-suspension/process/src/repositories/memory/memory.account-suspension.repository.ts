@@ -39,6 +39,8 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       ...row,
       status: "suspending",
       failedSteps: [],
+      retries: 0,
+      lastRunAt: null,
       needsHuman: [],
       disabledOrganizationIds: [],
       stoppedProjectIds: [],
@@ -69,19 +71,44 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
 
   async finishRun({
     id,
+    status,
     counts,
     failedSteps,
     needsHuman,
+    retries,
+    at,
   }: Parameters<AccountSuspensionRepository["finishRun"]>[0]): Promise<boolean> {
     const row = this.#rows.get(id);
     if (!row || row.liftedAt) return false;
-    this.#rows.set(id, {
-      ...row,
-      counts,
-      failedSteps,
-      needsHuman,
-      status: failedSteps.length === 0 ? "active" : "suspending",
-    });
+    this.#rows.set(id, { ...row, status, counts, failedSteps, needsHuman, retries, lastRunAt: at });
+    return true;
+  }
+
+  async findStuck({
+    endedBefore,
+    limit,
+  }: {
+    endedBefore: Instant;
+    limit: number;
+  }): Promise<AccountSuspensionRow[]> {
+    return this.#newestFirst()
+      .toReversed()
+      .filter((row) => isQuietSuspending({ row, endedBefore }))
+      .slice(0, limit);
+  }
+
+  async claimRetry({
+    id,
+    endedBefore,
+    at,
+  }: {
+    id: string;
+    endedBefore: Instant;
+    at: Instant;
+  }): Promise<boolean> {
+    const row = this.#rows.get(id);
+    if (!row || !isQuietSuspending({ row, endedBefore })) return false;
+    this.#rows.set(id, { ...row, lastRunAt: at });
     return true;
   }
 
@@ -98,8 +125,13 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
   }): Promise<boolean> {
     const row = this.#rows.get(id);
     if (!row || row.liftedAt) return false;
-    this.#rows.set(id, { ...row, status: "lifted", liftedAt: at, liftedByUserId, liftReason });
+    this.#rows.set(id, { ...row, status: "lifting", liftedAt: at, liftedByUserId, liftReason });
     return true;
+  }
+
+  async finishLift({ id }: { id: string }): Promise<void> {
+    const row = this.#rows.get(id);
+    if (row?.status === "lifting") this.#rows.set(id, { ...row, status: "lifted" });
   }
 
   #newestFirst(): AccountSuspensionRow[] {
@@ -107,6 +139,21 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       (a, b) => b.suspendedAt.epochMilliseconds - a.suspendedAt.epochMilliseconds,
     );
   }
+}
+
+function isQuietSuspending({
+  row,
+  endedBefore,
+}: {
+  row: AccountSuspensionRow;
+  endedBefore: Instant;
+}): boolean {
+  const since = row.lastRunAt ?? row.suspendedAt;
+  return (
+    row.status === "suspending" &&
+    row.liftedAt === null &&
+    since.epochMilliseconds < endedBefore.epochMilliseconds
+  );
 }
 
 function union(held: readonly string[], added: readonly string[]): string[] {

@@ -1,6 +1,6 @@
 /**
- * The Ops door to a suspension (ADR-209, decision 6): the operator signs the decision with
- * their passkey over a server-issued moment and the person's newest suspension, then it runs.
+ * The Ops door to a suspension (ADR-209, decisions 6 and 12): the operator signs the decision
+ * with their passkey over a server-issued moment and each person's newest suspension, then it runs.
  */
 import {
   AccountSuspensionDecisionExpiredError,
@@ -17,7 +17,8 @@ import type { AccountSuspensionRepository } from "../repositories/account-suspen
 import {
   decisionChallengeOf,
   isDecisionFresh,
-  NO_SUSPENSION_BASIS,
+  refusalOf,
+  suspensionBasisOf,
   viewOf,
 } from "../rules/account-suspension.rules.ts";
 import type { AccountSuspensionService } from "./account-suspension.service.ts";
@@ -93,21 +94,25 @@ export class AccountSuspensionDecisionService {
       challenge,
       response: assertion,
     });
-    const { userId, reason } = decision;
+    const { userIds, reason } = decision;
     if (decision.action === "suspend") {
-      return {
-        action: "suspend",
-        result: await this.deps.operation.suspend({
-          userId,
-          reason,
-          actor: { kind: "operator", operatorUserId },
-        }),
-      };
+      const { outcomes } = await this.deps.operation.suspend({
+        userIds,
+        reason,
+        actor: { kind: "operator", operatorUserId },
+      });
+      return { action: "suspend", outcomes };
     }
-    return {
-      action: "unsuspend",
-      result: await this.deps.operation.unsuspend({ userId, reason, operatorUserId }),
-    };
+    const outcomes: Extract<AccountSuspensionDecided, { action: "unsuspend" }>["outcomes"] = [];
+    for (const userId of new Set(userIds)) {
+      try {
+        const result = await this.deps.operation.unsuspend({ userId, reason, operatorUserId });
+        outcomes.push({ userId, outcome: "lifted", result });
+      } catch (error) {
+        outcomes.push(refusalOf({ userId, error }));
+      }
+    }
+    return { action: "unsuspend", outcomes };
   }
 
   private async challengeOf({
@@ -119,11 +124,17 @@ export class AccountSuspensionDecisionService {
     decision: AccountSuspensionDecision;
     issuedAtMs: number;
   }): Promise<string> {
-    const [newest] = await this.deps.suspensions.findNewest({ userId: decision.userId });
+    const bases = await Promise.all(
+      decision.userIds.map(async (userId) => {
+        const [newest] = await this.deps.suspensions.findNewest({ userId });
+        return { userId, basis: suspensionBasisOf(newest) };
+      }),
+    );
     return decisionChallengeOf({
-      ...decision,
+      action: decision.action,
+      bases,
+      reason: decision.reason,
       operatorUserId,
-      basis: newest?.id ?? NO_SUSPENSION_BASIS,
       issuedAtMs,
     });
   }

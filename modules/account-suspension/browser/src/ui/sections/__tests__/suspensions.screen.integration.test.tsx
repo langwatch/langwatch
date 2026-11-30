@@ -7,7 +7,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { backend, PASSKEY_ASSERTION, renderSuspensions, suspension } from "../../../testing.tsx";
+import {
+  backend,
+  PASSKEY_ASSERTION,
+  preview,
+  renderSuspensions,
+  suspension,
+} from "../../../testing.tsx";
 import { SuspensionsContent } from "../suspensions.screen.tsx";
 
 const passkey = vi.hoisted(() => ({ startAuthentication: vi.fn() }));
@@ -47,7 +53,7 @@ describe("given an operator with a passkey", () => {
     await userEvent.click(within(dialog).getByTestId("suspension-submit"));
 
     expect(await screen.findByTestId("suspension-summary")).toHaveTextContent("2 API keys");
-    const decision = { action: "suspend", userId: "user_sam", reason: "abuse report" };
+    const decision = { action: "suspend", userIds: ["user_sam"], reason: "abuse report" };
     expect(backend.callsTo("decisionOptions")).toEqual([decision]);
     expect(backend.callsTo("decide")).toEqual([
       { ...decision, issuedAtMs: 1_000, assertion: PASSKEY_ASSERTION },
@@ -87,15 +93,21 @@ describe("given an operator with a passkey", () => {
     };
     backend.handlers.decide = () => ({
       action: "unsuspend",
-      result: {
-        suspension: suspension({ status: "lifted", liftedAt: "2026-11-28T11:00:00.000Z" }),
-        accountReactivated: true,
-        membershipsRestored: 1,
-        membershipsNotRestored: [],
-        runnersResumed: 0,
-        failedSteps: [],
-        staysOff: ["api_keys", "cli_logins"],
-      },
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "lifted",
+          result: {
+            suspension: suspension({ status: "lifted", liftedAt: "2026-11-28T11:00:00.000Z" }),
+            accountReactivated: true,
+            membershipsRestored: 1,
+            membershipsNotRestored: [],
+            runnersResumed: 0,
+            failedSteps: [],
+            staysOff: ["api_keys", "legacy_project_keys", "cli_logins"],
+          },
+        },
+      ],
     });
     renderSuspensions(<SuspensionsContent />);
 
@@ -109,11 +121,99 @@ describe("given an operator with a passkey", () => {
     await userEvent.click(within(dialog).getByTestId("suspension-lift-submit"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("suspension-stays-off")).toHaveTextContent("API keys, CLI logins"),
+      expect(screen.getByTestId("suspension-stays-off")).toHaveTextContent(
+        "API keys, legacy project keys, CLI logins",
+      ),
     );
     expect(backend.callsTo("decisionOptions")).toEqual([
-      { action: "unsuspend", userId: "user_sam", reason: "appeal" },
+      { action: "unsuspend", userIds: ["user_sam"], reason: "appeal" },
     ]);
+  });
+
+  /** @scenario "The Ops page suspends several accounts with one reason and one passkey" */
+  it("previews several people, signs once and names the one refused", async () => {
+    backend.previews.set("user_tom", {
+      userId: "user_tom",
+      outcome: "previewed",
+      preview: preview({ userId: "user_tom", userEmail: "tom@example.test" }),
+    });
+    backend.previews.set("user_priya", {
+      userId: "user_priya",
+      outcome: "refused",
+      code: "account_suspension_operator_refused",
+      message: "A platform operator cannot be suspended.",
+    });
+    backend.handlers.decide = () => ({
+      action: "suspend",
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: { suspension: suspension(), changed: suspension().counts },
+        },
+        {
+          userId: "user_tom",
+          outcome: "suspended",
+          result: {
+            suspension: suspension({ userId: "user_tom", userEmail: "tom@example.test" }),
+            changed: suspension().counts,
+          },
+        },
+        {
+          userId: "user_priya",
+          outcome: "refused",
+          code: "account_suspension_operator_refused",
+          message: "A platform operator cannot be suspended.",
+        },
+      ],
+    });
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await userEvent.type(
+      within(dialog).getByTestId("suspension-user-id-input"),
+      "user_sam{enter}user_tom{enter}user_priya",
+    );
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    expect(
+      (await within(dialog).findAllByTestId("suspension-preview-email")).map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(["sam@example.test", "tom@example.test"]);
+    expect(within(dialog).getByTestId("suspension-preview-refused")).toHaveTextContent(
+      "user_priya will not be suspended",
+    );
+
+    await userEvent.type(within(dialog).getByTestId("suspension-reason-input"), "abuse report");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    expect(await screen.findAllByTestId("suspension-summary")).toHaveLength(2);
+    expect(screen.getByTestId("suspension-refused")).toHaveTextContent("user_priya");
+    expect(backend.callsTo("decisionOptions")).toEqual([
+      {
+        action: "suspend",
+        userIds: ["user_sam", "user_tom", "user_priya"],
+        reason: "abuse report",
+      },
+    ]);
+    expect(passkey.startAuthentication).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "The Ops page shows a suspension that failed, with the step that failed" */
+  it("marks a failed suspension with its failed step and retries, and still offers a lift", () => {
+    backend.overview = {
+      hasPasskey: true,
+      suspensions: [suspension({ status: "failed", failedSteps: ["virtual_keys"], retries: 5 })],
+    };
+    renderSuspensions(<SuspensionsContent />);
+
+    const [row] = screen.getAllByTestId("suspension-row");
+    expect(within(row as HTMLElement).getByText("Failed")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByTestId("suspension-failed-steps")).toHaveTextContent(
+      "Failed after 5 retries: Gateway keys",
+    );
+    expect(within(row as HTMLElement).getByRole("button", { name: "Lift" })).toBeInTheDocument();
   });
 });
 

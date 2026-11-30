@@ -1,5 +1,5 @@
 /**
- * An agent suspends one account after its operator approved with a passkey (ADR-209), against
+ * An agent suspends accounts after its operator approved with a passkey (ADR-209), against
  * Postgres when `LANGWATCH_TEST_DATABASE_URL` names one and the memory twins always.
  * @see modules/staff-access/specs/staff-access-suspend.feature
  */
@@ -31,6 +31,8 @@ type Agent = Awaited<ReturnType<StaffAccessWorld["enrol"]>>;
 
 const SAM = "user_sam";
 const SAM_EMAIL = "user_sam@langwatch.test";
+const TOM = "user_tom";
+const TOM_EMAIL = "user_tom@langwatch.test";
 
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -49,22 +51,42 @@ function requestFrom({ bearer, ip = AGENT_IP }: { bearer: string; ip?: string })
   return request;
 }
 
-async function pendingSuspend({ w, agent }: { w: StaffAccessWorld; agent: Agent }) {
+async function pendingSuspend({
+  w,
+  agent,
+  subjects = [SAM],
+}: {
+  w: StaffAccessWorld;
+  agent: Agent;
+  subjects?: string[];
+}) {
   return w.app.createRequest({
     session: agent.session,
     body: requestBody({
       scopes: ["account:suspend"],
-      subjectUserId: SAM,
+      subjectUserIds: subjects,
       reason: "suspend an abusive account",
     }),
   });
 }
 
-/** Approved by Olivia with Sam's email typed, redeemed, and read back through the door. */
-async function liveSuspend({ w, agent }: { w: StaffAccessWorld; agent: Agent }) {
-  const created = await pendingSuspend({ w, agent });
+/** Approved by Olivia with every email typed, redeemed, and read back through the door. */
+async function liveSuspend({
+  w,
+  agent,
+  subjects = [SAM],
+}: {
+  w: StaffAccessWorld;
+  agent: Agent;
+  subjects?: string[];
+}) {
+  const created = await pendingSuspend({ w, agent, subjects });
   await w.approve({
-    choice: { requestId: created.requestId, spendApproved: false, typedAccountEmail: SAM_EMAIL },
+    choice: {
+      requestId: created.requestId,
+      spendApproved: false,
+      typedAccountEmail: subjects.map((id) => `${id}@langwatch.test`).join("\n"),
+    },
   });
   const answer = await w.app.redeem({
     session: agent.session,
@@ -104,12 +126,53 @@ function scenarios(backend: Backend): void {
 
       expect(page).toMatchObject({
         scopes: ["account:suspend"],
-        subjectUserId: SAM,
-        subjectEmail: SAM_EMAIL,
+        subjects: [{ userId: SAM, email: SAM_EMAIL }],
         typedAccountEmailRequired: true,
         reason: "suspend an abusive account",
-        suspendPreview: { userId: SAM, ownOrganizations: [{ organizationId: "org_own" }] },
+        suspendPreviews: {
+          accounts: [
+            {
+              userId: SAM,
+              outcome: "previewed",
+              preview: { userId: SAM, ownOrganizations: [{ organizationId: "org_own" }] },
+            },
+          ],
+        },
       });
+    });
+
+    /** @scenario "The approval page lists every account to suspend" */
+    it("shows Sam and Tom, each with what suspending them would change", async () => {
+      const w = world();
+      const created = await pendingSuspend({ w, agent: await w.enrol(), subjects: [SAM, TOM] });
+
+      const page = await w.app.getApprovalRequest({
+        ...w.operator(OLIVIA),
+        requestId: created.requestId,
+      });
+
+      expect(page.subjects).toEqual([
+        { userId: SAM, email: SAM_EMAIL },
+        { userId: TOM, email: TOM_EMAIL },
+      ]);
+      expect(page.suspendPreviews?.accounts.map((account) => account.userId)).toEqual([SAM, TOM]);
+    });
+
+    /** @scenario "A batch approval asks for every account's email" */
+    it("refuses one email of two, and approves both typed in any order", async () => {
+      const w = world();
+      const created = await pendingSuspend({ w, agent: await w.enrol(), subjects: [SAM, TOM] });
+      const choice = { requestId: created.requestId, spendApproved: false };
+
+      await expect(
+        codeOf(w.approve({ choice: { ...choice, typedAccountEmail: SAM_EMAIL } })),
+      ).resolves.toBe("account_email_mismatch");
+      const [pending] = await w.repositories.requests.findById({ id: created.requestId });
+      expect(pending?.status).toBe("pending");
+
+      await w.approve({ choice: { ...choice, typedAccountEmail: `${TOM_EMAIL}\n${SAM_EMAIL}` } });
+      const [approved] = await w.repositories.requests.findById({ id: created.requestId });
+      expect(approved?.status).toBe("approved");
     });
 
     /** @scenario "The approval page shows the account to suspend" */
@@ -147,7 +210,7 @@ function scenarios(backend: Backend): void {
         ),
       ).resolves.toBe("request_not_approved");
       await expect(
-        codeOf(w.app.suspendAccount({ session: agent.session, body: { userId: SAM } })),
+        codeOf(w.app.suspendAccount({ session: agent.session, body: { userIds: [SAM] } })),
       ).resolves.toBe("not_found");
       expect(w.state.suspensions).toEqual([]);
     });
@@ -198,9 +261,11 @@ function scenarios(backend: Backend): void {
       const agent = await w.enrol();
       const { requestId, session } = await liveSuspend({ w, agent });
 
-      const result = await w.app.suspendAccount({ session, body: { userId: SAM } });
+      const result = await w.app.suspendAccount({ session, body: { userIds: [SAM] } });
 
-      expect(result.suspension.status).toBe("active");
+      expect(result.outcomes).toMatchObject([
+        { userId: SAM, outcome: "suspended", result: { suspension: { status: "active" } } },
+      ]);
       expect(w.state.suspensions).toEqual([
         {
           userId: SAM,
@@ -226,21 +291,80 @@ function scenarios(backend: Backend): void {
       const { session } = await liveSuspend({ w, agent: await w.enrol() });
 
       await expect(
-        codeOf(w.app.suspendAccount({ session, body: { userId: "user_ravi" } })),
+        codeOf(w.app.suspendAccount({ session, body: { userIds: ["user_ravi"] } })),
       ).resolves.toBe("staff_suspend_subject_mismatch");
       expect(w.state.suspensions).toEqual([]);
+    });
+
+    /** @scenario "An approved agent suspends every person the passkey signed in one call" */
+    it("suspends Sam and Tom on one call, one outcome each, then ends the session", async () => {
+      const w = world();
+      const agent = await w.enrol();
+      const { requestId, session } = await liveSuspend({ w, agent, subjects: [SAM, TOM] });
+
+      const result = await w.app.suspendAccount({ session, body: { userIds: [TOM, SAM] } });
+
+      expect(result.outcomes.map((outcome) => [outcome.userId, outcome.outcome])).toEqual([
+        [SAM, "suspended"],
+        [TOM, "suspended"],
+      ]);
+      expect(w.state.suspensions.map((run) => run.actor)).toEqual([
+        expect.objectContaining({ kind: "agent", operatorUserId: OLIVIA, requestId }),
+        expect.objectContaining({ kind: "agent", operatorUserId: OLIVIA, requestId }),
+      ]);
+      const [row] = await w.repositories.requests.findById({ id: requestId });
+      expect(row?.revokedAt).not.toBeNull();
+    });
+
+    /** @scenario "An approval runs exactly the signed list" */
+    it("refuses a subset or a superset of the signed people and suspends nobody", async () => {
+      const w = world();
+      const { session } = await liveSuspend({ w, agent: await w.enrol(), subjects: [SAM, TOM] });
+
+      for (const userIds of [[SAM], [SAM, TOM, "user_ravi"]]) {
+        await expect(codeOf(w.app.suspendAccount({ session, body: { userIds } }))).resolves.toBe(
+          "staff_suspend_subject_mismatch",
+        );
+      }
+      expect(w.state.suspensions).toEqual([]);
+    });
+
+    /** @scenario "One refused person does not stop the rest of an approved batch" */
+    it("suspends Sam and answers Priya refused as an operator", async () => {
+      const w = world();
+      w.state.refusedAsOperators.add("user_priya");
+      const { session } = await liveSuspend({
+        w,
+        agent: await w.enrol(),
+        subjects: [SAM, "user_priya"],
+      });
+
+      const result = await w.app.suspendAccount({
+        session,
+        body: { userIds: [SAM, "user_priya"] },
+      });
+
+      expect(
+        result.outcomes.map((outcome) => [
+          outcome.userId,
+          outcome.outcome === "refused" ? outcome.code : outcome.outcome,
+        ]),
+      ).toEqual([
+        [SAM, "suspended"],
+        ["user_priya", "account_suspension_operator_refused"],
+      ]);
     });
 
     /** @scenario "An approval is used once" */
     it("refuses the same ops token after the suspension ran", async () => {
       const w = world();
       const { answer, session } = await liveSuspend({ w, agent: await w.enrol() });
-      await w.app.suspendAccount({ session, body: { userId: SAM } });
+      await w.app.suspendAccount({ session, body: { userIds: [SAM] } });
 
       await expect(codeOf(doorSession({ w, answer }))).resolves.toBe("staff_access_revoked");
-      await expect(codeOf(w.app.suspendAccount({ session, body: { userId: SAM } }))).resolves.toBe(
-        "staff_access_revoked",
-      );
+      await expect(
+        codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM] } })),
+      ).resolves.toBe("staff_access_revoked");
       expect(w.state.suspensions).toHaveLength(1);
     });
 
@@ -306,7 +430,7 @@ function scenarios(backend: Backend): void {
       const idsOf = (views: { requestId: string }[]) => views.map((view) => view.requestId);
 
       expect(mine.awaitingYou.find((view) => view.requestId === created.requestId)).toMatchObject({
-        subjectEmail: SAM_EMAIL,
+        subjects: [{ userId: SAM, email: SAM_EMAIL }],
       });
       expect(mine.awaitingYou.every((view) => view.ownerUserId === OLIVIA)).toBe(true);
       expect(idsOf(theirs.awaitingYou)).not.toContain(created.requestId);

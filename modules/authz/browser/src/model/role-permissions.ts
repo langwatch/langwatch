@@ -133,7 +133,7 @@ const RESOURCE_COPY = {
   },
   opsSuspend: {
     label: "Account suspension",
-    blurb: "Suspending an abusive account in one step, from Ops or by an approved staff agent.",
+    blurb: "Suspending abusive accounts in one step, by an approved staff agent.",
     area: "Platform operations",
   },
   auditLog: {

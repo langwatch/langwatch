@@ -1,8 +1,11 @@
-import { accountSuspensionResultSchema } from "@langwatch/account-suspension-contract";
 /**
  * The agent's wire under `/api/staff-access` (ADR-202): request, status, redeem and end with
  * a requester key; the `ops:read` allowlist with an ops token. Read by the `langwatch` CLI.
  */
+import {
+  accountSuspensionBatchResultSchema,
+  accountSuspensionUserIdsSchema,
+} from "@langwatch/account-suspension-contract";
 import {
   namesOrganization,
   STAFF_ACCESS_COPY_SCOPES,
@@ -42,8 +45,8 @@ const staffAccessRequestBodySchemaDefinition = z
       .array(z.string().trim().min(1).max(64))
       .max(STAFF_ACCESS_FUNCTION_LIMITS.maxPerRequest)
       .optional(),
-    /** The person an `account:suspend` request names, and only it (ADR-209). */
-    subjectUserId: z.string().trim().min(1).max(200).optional(),
+    /** The 1 to 25 people an `account:suspend` request names, and only it (ADR-209). */
+    subjectUserIds: accountSuspensionUserIdsSchema.optional(),
   })
   .strict()
   .superRefine((body, context) => {
@@ -83,23 +86,23 @@ const staffAccessRequestBodySchemaDefinition = z
     refineCopySide({ body, context });
     refineSuspend({ body, context });
   });
-/** A suspend request is approved alone and names one person, no organization and no function. */
+/** A suspend request is approved alone and names its people, no organization and no function. */
 function refineSuspend({
   body,
   context,
 }: {
-  body: { scopes: string[]; subjectUserId?: string; functions?: string[] };
+  body: { scopes: string[]; subjectUserIds?: string[]; functions?: string[] };
   context: z.RefinementCtx;
 }): void {
   const suspend = body.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE);
   if (suspend && body.scopes.length !== 1) {
     context.addIssue({ code: "custom", path: ["scopes"], message: "A suspend is approved alone." });
   }
-  if (suspend !== (body.subjectUserId !== undefined)) {
+  if (suspend !== (body.subjectUserIds !== undefined)) {
     context.addIssue({
       code: "custom",
-      path: ["subjectUserId"],
-      message: "account:suspend names the person to suspend, and only it names one.",
+      path: ["subjectUserIds"],
+      message: "account:suspend names the people to suspend, and only it names any.",
     });
   }
   if (suspend && (body.functions ?? []).length > 0) {
@@ -437,16 +440,16 @@ export const staffAccessCopyReportSchema: StaffAccessCopyReportSchema =
   staffAccessCopyReportSchemaDefinition;
 export type StaffAccessCopyReport = z.infer<typeof staffAccessCopyReportSchema>;
 
-/** `POST /api/staff-access/ops/suspensions`: the person the approval's passkey signed. */
+/** `POST /api/staff-access/ops/suspensions`: exactly the people the approval's passkey signed. */
 const staffAccessSuspendBodySchemaDefinition = z
-  .object({ userId: z.string().trim().min(1).max(200) })
+  .object({ userIds: accountSuspensionUserIdsSchema })
   .strict();
 export interface StaffAccessSuspendBodySchema extends Named<
   typeof staffAccessSuspendBodySchemaDefinition
 > {}
 export const staffAccessSuspendBodySchema: StaffAccessSuspendBodySchema =
   staffAccessSuspendBodySchemaDefinition;
-/** The suspension's answer on this module's wire: the one operation's own result (ADR-209). */
-export const staffAccessSuspendAnswerSchema = accountSuspensionResultSchema;
+/** The suspension's answer on this module's wire: one outcome per person (ADR-209). */
+export const staffAccessSuspendAnswerSchema = accountSuspensionBatchResultSchema;
 
 export type StaffAccessSuspendBody = z.infer<typeof staffAccessSuspendBodySchema>;

@@ -66,9 +66,12 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await expect(
         repository.finishRun({
           id: first,
+          status: "active",
           counts: { ...ZERO_COUNTS, apiKeys: 2 },
           failedSteps: [],
           needsHuman: [],
+          retries: 0,
+          at: AT,
         }),
       ).resolves.toBe(true);
       expect((await repository.findById({ id: first }))[0]).toMatchObject({
@@ -79,9 +82,20 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       const lift = { id: first, liftedByUserId: "user_olivia", liftReason: "appeal", at: AT };
       await expect(repository.claimLift(lift)).resolves.toBe(true);
       await expect(repository.claimLift(lift)).resolves.toBe(false);
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
       await expect(
-        repository.finishRun({ id: first, counts: ZERO_COUNTS, failedSteps: [], needsHuman: [] }),
+        repository.finishRun({
+          id: first,
+          status: "active",
+          counts: ZERO_COUNTS,
+          failedSteps: [],
+          needsHuman: [],
+          retries: 0,
+          at: AT,
+        }),
       ).resolves.toBe(false);
+      await repository.finishLift({ id: first });
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifted");
       expect(await repository.findOpen({ userId })).toEqual([]);
       expect((await repository.findNewest({ userId }))[0]?.id).toBe(first);
 
@@ -93,6 +107,52 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
           suspendedAt: AT.add({ seconds: 1 }),
         }),
       ).resolves.toBe(true);
+    });
+
+    /** @scenario "The sweep leaves a run that may still be going alone" */
+    it("finds a quiet suspending row, claims its rerun once, and never a fresh or failed one", async () => {
+      const stuckUser = `user_stuck_${run}`;
+      const failedUser = `user_failed_${run}`;
+      written.push(stuckUser, failedUser);
+      const id = `suspension_stuck_${run}`;
+      const failedId = `suspension_failed_${run}`;
+      const base = { reason: "abuse report", actor: ACTOR, wasDeactivated: false };
+      await repository.createOpen({
+        ...base,
+        id,
+        userId: stuckUser,
+        counts: ZERO_COUNTS,
+        suspendedAt: AT,
+      });
+      await repository.createOpen({
+        ...base,
+        id: failedId,
+        userId: failedUser,
+        counts: ZERO_COUNTS,
+        suspendedAt: AT,
+      });
+      const ran = { counts: ZERO_COUNTS, failedSteps: ["virtual_keys"] as const, needsHuman: [] };
+      await repository.finishRun({ ...ran, id, status: "suspending", retries: 0, at: AT });
+      await repository.finishRun({ ...ran, id: failedId, status: "failed", retries: 5, at: AT });
+
+      const early = AT.add({ seconds: 30 });
+      const late = AT.add({ minutes: 3 });
+      const mine = (rows: { id: string }[]) =>
+        rows.map((row) => row.id).filter((found) => found === id || found === failedId);
+      expect(
+        mine(
+          await repository.findStuck({ endedBefore: early.subtract({ minutes: 2 }), limit: 50 }),
+        ),
+      ).toEqual([]);
+      expect(
+        mine(await repository.findStuck({ endedBefore: late.subtract({ minutes: 2 }), limit: 50 })),
+      ).toEqual([id]);
+
+      const claim = { id, endedBefore: late.subtract({ minutes: 2 }), at: late };
+      await expect(repository.claimRetry(claim)).resolves.toBe(true);
+      await expect(repository.claimRetry(claim)).resolves.toBe(false);
+      await expect(repository.claimRetry({ ...claim, id: failedId })).resolves.toBe(false);
+      expect((await repository.findById({ id }))[0]?.lastRunAt?.toString()).toBe(late.toString());
     });
   });
 }

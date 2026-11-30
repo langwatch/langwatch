@@ -16,7 +16,7 @@ export function SuspendedSummary({ result }: { result: AccountSuspensionResult }
           <Alert.Content>
             <Alert.Title>Needs a human</Alert.Title>
             <Alert.Description>
-              {`Left alone because someone else is active there: ${suspension.needsHuman.map((org) => org.organizationName).join(", ")}.`}
+              {`Only this person's own gateway keys were revoked where someone else is active: ${suspension.needsHuman.map((org) => org.organizationName).join(", ")}.`}
             </Alert.Description>
           </Alert.Content>
         </Alert.Root>
@@ -27,7 +27,7 @@ export function SuspendedSummary({ result }: { result: AccountSuspensionResult }
           <Alert.Content>
             <Alert.Title>Some steps did not finish</Alert.Title>
             <Alert.Description>
-              {`${suspension.failedSteps.map((step) => STEP_LABEL[step]).join(", ")}. Suspend again to finish them.`}
+              {`${suspension.failedSteps.map((step) => STEP_LABEL[step]).join(", ")}. They are retried automatically, or suspend again to finish them now.`}
             </Alert.Description>
           </Alert.Content>
         </Alert.Root>

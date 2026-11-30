@@ -2,13 +2,13 @@ import {
   AccountSuspensionApi,
   type AccountSuspensionActor,
   type AccountSuspensionApi as AccountSuspensionApiContract,
+  type AccountSuspensionBatchResult,
   type AccountSuspensionCaller,
   type AccountSuspensionCeremony,
   type AccountSuspensionDecided,
   type AccountSuspensionDecision,
   type AccountSuspensionList,
-  type AccountSuspensionPreview,
-  type AccountSuspensionResult,
+  type AccountSuspensionPreviewList,
   type AccountSuspensionSignedDecision,
   type AccountUnsuspensionResult,
 } from "@langwatch/account-suspension-contract";
@@ -89,11 +89,16 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
   }
 
   suspend(input: {
-    userId: string;
+    userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-  }): Promise<AccountSuspensionResult> {
+  }): Promise<AccountSuspensionBatchResult> {
     return this.#operation.suspend(input);
+  }
+
+  /** The worker's sweep: reruns part-way suspensions, then fails and alerts (ADR-209). */
+  retryStuckSuspensions(): Promise<{ retried: number; failed: number }> {
+    return this.#operation.retryStuck();
   }
 
   unsuspend(input: {
@@ -105,9 +110,12 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
   }
 
   previewSuspension({
-    userId,
-  }: AccountSuspensionCaller & { userId: string }): Promise<AccountSuspensionPreview> {
-    return this.#operation.preview({ userId });
+    actor,
+    userIds,
+  }: AccountSuspensionCaller & {
+    userIds: readonly string[];
+  }): Promise<AccountSuspensionPreviewList> {
+    return this.#operation.preview({ userIds, operatorUserId: actor.id ?? "" });
   }
 
   overview({ actor }: AccountSuspensionCaller): Promise<AccountSuspensionList> {

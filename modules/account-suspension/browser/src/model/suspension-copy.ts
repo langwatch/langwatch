@@ -11,6 +11,8 @@ import type {
 export const STATUS_LABEL: Readonly<Record<AccountSuspensionStatus, string>> = {
   active: "Suspended",
   suspending: "Not finished",
+  failed: "Failed",
+  lifting: "Lift not finished",
   lifted: "Lifted",
 };
 
@@ -18,7 +20,9 @@ export const STEP_LABEL: Readonly<Record<AccountSuspensionStep, string>> = {
   hold: "Hold the account",
   account: "Sign-in and sessions",
   api_keys: "API keys",
+  legacy_keys: "Legacy project keys",
   virtual_keys: "Gateway keys",
+  attributed_virtual_keys: "Their gateway keys in shared organizations",
   runners: "Workflow runners",
   triggers: "Triggers",
   memberships: "Memberships",
@@ -40,7 +44,12 @@ function plural(count: number, one: string, many: string): string {
 export function changedLine(counts: AccountSuspensionCounts): string {
   const parts = [
     counts.apiKeys > 0 ? plural(counts.apiKeys, "API key", "API keys") : null,
-    counts.virtualKeys > 0 ? plural(counts.virtualKeys, "gateway key", "gateway keys") : null,
+    counts.legacyProjectKeys > 0
+      ? plural(counts.legacyProjectKeys, "legacy project key", "legacy project keys")
+      : null,
+    counts.virtualKeys + counts.attributedVirtualKeys > 0
+      ? plural(counts.virtualKeys + counts.attributedVirtualKeys, "gateway key", "gateway keys")
+      : null,
     counts.triggers > 0 ? plural(counts.triggers, "trigger", "triggers") : null,
     counts.runners > 0 ? plural(counts.runners, "runner", "runners") : null,
     counts.memberships > 0 ? plural(counts.memberships, "membership", "memberships") : null,
@@ -48,12 +57,37 @@ export function changedLine(counts: AccountSuspensionCounts): string {
   return parts.length === 0 ? "Sign-in only" : `Sign-in, ${parts.join(", ")}`;
 }
 
+/** Why a row needs attention: a run that failed for good, or one the sweep is still finishing. */
+export function attentionLine(
+  suspension: Pick<AccountSuspensionView, "status" | "failedSteps" | "retries">,
+): string | null {
+  if (suspension.failedSteps.length === 0) return null;
+  const steps = suspension.failedSteps.map((step) => STEP_LABEL[step]).join(", ");
+  if (suspension.status === "failed") {
+    return `Failed after ${plural(suspension.retries, "retry", "retries")}: ${steps}. Suspend again once the cause is fixed.`;
+  }
+  return `Not finished: ${steps}. Retried automatically (${plural(suspension.retries, "retry", "retries")} so far).`;
+}
+
 export const STAYS_OFF_LABEL: Readonly<
   Record<(typeof ACCOUNT_SUSPENSION_STAYS_OFF)[number], string>
 > = {
   api_keys: "API keys",
+  legacy_project_keys: "legacy project keys",
   virtual_keys: "gateway keys",
   browser_sessions: "browser sessions",
   cli_logins: "CLI logins",
   triggers: "triggers",
 };
+
+/** The ids typed into the suspend dialog: split on lines, spaces or commas, each once. */
+export function userIdsIn(typed: string): string[] {
+  return [
+    ...new Set(
+      typed
+        .split(/[\s,;]+/)
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  ];
+}

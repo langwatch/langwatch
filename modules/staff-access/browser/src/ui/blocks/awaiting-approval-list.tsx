@@ -32,10 +32,9 @@ export function AwaitingApprovalList({
             </ListTable.Cell>
             <ListTable.Cell>
               <Text truncate>
-                {request.subjectEmail ??
-                  request.subjectUserId ??
-                  request.organizationName ??
-                  "All organizations"}
+                {request.subjects.length > 0
+                  ? request.subjects.map((subject) => subject.email ?? subject.userId).join(", ")
+                  : (request.organizationName ?? "All organizations")}
               </Text>
             </ListTable.Cell>
             <ListTable.Cell>

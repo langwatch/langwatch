@@ -2,6 +2,7 @@
  * The Ops door: a passkey over exactly the decision, the person's newest suspension and a
  * server-issued moment (ADR-209, decision 6).
  */
+import type { AccountSuspensionDecision } from "@langwatch/account-suspension-contract";
 import {
   type AuthApi,
   PasskeyAssertionRefusedError,
@@ -16,7 +17,11 @@ import { SuspensionWorld } from "./support/suspension-world.ts";
 
 const OLIVIA = "user_olivia";
 const SAM = "user_sam";
-const SUSPEND = { action: "suspend", userId: SAM, reason: "abuse report" } as const;
+const SUSPEND: AccountSuspensionDecision = {
+  action: "suspend",
+  userIds: [SAM],
+  reason: "abuse report",
+};
 
 /** A passkey that "signs" by echoing the challenge it was shown; verify compares the two. */
 function signed(challenge: string): PasskeyAssertionResponse {
@@ -69,7 +74,8 @@ describe("AccountSuspensionDecisionService", () => {
     const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision: SUSPEND });
 
     for (const decision of [
-      { ...SUSPEND, userId: "user_ravi" },
+      { ...SUSPEND, userIds: ["user_ravi"] },
+      { ...SUSPEND, userIds: [SAM, "user_ravi"] },
       { ...SUSPEND, reason: "something else" },
     ]) {
       await expect(
@@ -99,7 +105,9 @@ describe("AccountSuspensionDecisionService", () => {
     const decided = await decisions.decide(signedDecision);
     expect(decided).toMatchObject({
       action: "suspend",
-      result: { suspension: { status: "active" } },
+      outcomes: [
+        { userId: SAM, outcome: "suspended", result: { suspension: { status: "active" } } },
+      ],
     });
 
     await world.service().unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
@@ -107,6 +115,63 @@ describe("AccountSuspensionDecisionService", () => {
       code: "passkey_assertion_refused",
     });
     expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+  });
+
+  /** @scenario "The Ops passkey signature applies once" */
+  it("refuses a signature over a rerun once the suspension it reran was lifted", async () => {
+    const world = samsWorld();
+    const decisions = decisionsOf(world);
+    await world.service().suspend({
+      userIds: [SAM],
+      reason: "abuse report",
+      actor: { kind: "operator", operatorUserId: OLIVIA },
+    });
+    const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision: SUSPEND });
+    const rerun = {
+      operatorUserId: OLIVIA,
+      decision: SUSPEND,
+      issuedAtMs: ceremony.issuedAtMs,
+      assertion: signed(ceremony.options.challenge),
+    };
+    await decisions.decide(rerun);
+
+    await world.service().unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+    await expect(decisions.decide(rerun)).rejects.toMatchObject({
+      code: "passkey_assertion_refused",
+    });
+    expect(await world.repository.findOpen({ userId: SAM })).toEqual([]);
+  });
+
+  /** @scenario "One decision suspends several people, each on their own row" */
+  it("runs one signed decision over several people, one outcome each", async () => {
+    const world = samsWorld().addUser("user_tom").addUser("user_priya", { operator: true });
+    const decisions = decisionsOf(world);
+    const decision: AccountSuspensionDecision = {
+      action: "suspend",
+      userIds: [SAM, "user_tom", "user_priya"],
+      reason: "abuse report",
+    };
+    const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision });
+
+    const decided = await decisions.decide({
+      operatorUserId: OLIVIA,
+      decision,
+      issuedAtMs: ceremony.issuedAtMs,
+      assertion: signed(ceremony.options.challenge),
+    });
+
+    expect(decided.action).toBe("suspend");
+    expect(
+      decided.outcomes.map((outcome) => [
+        outcome.userId,
+        outcome.outcome === "refused" ? outcome.code : outcome.outcome,
+      ]),
+    ).toEqual([
+      [SAM, "suspended"],
+      ["user_tom", "suspended"],
+      ["user_priya", "account_suspension_operator_refused"],
+    ]);
   });
 
   /** @scenario "The Ops passkey signature applies once" */

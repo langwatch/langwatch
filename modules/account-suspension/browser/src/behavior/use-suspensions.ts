@@ -41,10 +41,10 @@ export function useSuspensions() {
   return { overview, signing, signDecision };
 }
 
-/** What a suspension would change, read once a person's id is entered. */
-export function useSuspensionPreview({ userId }: { userId: string }) {
+/** What suspending each person would change, read once their ids are entered. */
+export function useSuspensionPreview({ userIds }: { userIds: readonly string[] }) {
   return accountSuspensionApi.accountSuspension.preview.useQuery(
-    { userId },
-    { enabled: userId !== "" },
+    { userIds: [...userIds] },
+    { enabled: userIds.length > 0 },
   );
 }

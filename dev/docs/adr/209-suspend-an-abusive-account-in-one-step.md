@@ -29,7 +29,7 @@
 
 1. **A new module owns the operation.** `account-suspension` (subjects `account-suspension`)
    owns the `AccountSuspension` table and the one `AccountSuspensionApi`: `previewSuspension`,
-   `suspend`, `unsuspend`, `listSuspensions`. It changes nothing itself: each step calls the
+   `suspend`, `unsuspend`, and the Ops page's `overview`, `decisionOptions` and `decide`. It changes nothing itself: each step calls the
    owner's `*Api`, and an owner without the operation gets it in its own contract and service.
 2. **Steps, in this order, each idempotent.** Every step runs even when an earlier one failed,
    and its result is recorded on the row; the ones that stop spending come straight after the
@@ -94,11 +94,51 @@
 9. **`suspend` trusts its caller.** The passkey lives at the two doors; a peer that holds the
    token is trusted code, and its actor is typed (operator or agent; a detector joins later).
 
+## Amendment, 2026-11-30: the four gaps left open
+
+10. **Legacy project keys.** A step `legacy_keys`, straight after `api_keys`, retires the legacy
+    key (the `apiKey` column on the project row) of every project in the person's own
+    organizations: `ApiKeyApi.revokeLegacyProjectKeys` rotates each live one to a value no door
+    resolves through `ProjectApi.revokeLegacyApiKeysForSuspension`, then forgets the answer the
+    resolver held for the old key, so it is refused on the next request, not when the cache
+    expires. The retired keys travel only between project and api-key. They stay retired on
+    unsuspend (`legacy_project_keys` in `staysOff`), and no notice goes to the organization.
+11. **Shared organizations: only what is the person's own.** A step `attributed_virtual_keys`
+    revokes, in every organization the person belongs to, the virtual keys they created
+    (`createdById`) or that are attributed to them (`principalUserId`), through
+    `GatewayApi.revokeVirtualKeysOfUser` and the same `VK_REVOKED` path; another member's key
+    stays. A trigger records no creator and a workflow runner serves a whole project, so neither
+    is attributable to one person: in a shared organization both stay as they are, and the
+    organization is still listed under `needsHuman`. Unsuspend gives back no virtual key.
+12. **Several people per decision.** A decision names 1 to 25 different people and one reason.
+    The Ops challenge hashes the sorted list, each person's newest suspension id and its status,
+    the reason, the operator and the moment, so a signature over a re-run cannot open a new
+    suspension after a lift. An `account:suspend` request names `subjectUserIds`; the approval hash
+    covers the sorted list; the approver types every account's email (any order, one per line);
+    the route refuses any body but exactly the signed list, ends the session, then runs the batch.
+    Each person gets their own row and their own outcome; a refusal (operator, self, unknown) is
+    reported by user id and does not stop the others.
+13. **A part-way failure is retried, then alerted.** A scheduled process manager on the worker
+    (`accountSuspensionSweep`, every 5 minutes) reruns each `suspending` suspension whose last run
+    ended over 2 minutes ago, with the actor it recorded: no new approval, since the steps are the
+    ones already approved and each is idempotent. After 5 retries the row is `failed`, and the
+    error `account suspension failed after retries` is logged once with the suspension, the person
+    and the steps: the message the log alert filter matches, as in ADR-159. The Ops page shows a
+    failed or stuck suspension with its failed steps and retries. An operator's own run resets the
+    count; a failed suspension can still be lifted.
+14. **Unsuspend can be finished.** The lift claim moves the row to `lifting`, which stops a run
+    still going; when every restore step worked the row is `lifted`, otherwise it stays `lifting`
+    and the next unsuspend finishes it. Only runners the suspension itself stopped are recorded
+    and restarted, so a runner someone had stopped before stays stopped.
+
 ## Constants
 
 | Name                 | Value                                    | Purpose                                 |
 | -------------------- | ---------------------------------------- | --------------------------------------- |
-| Staff scope          | `account:suspend`                        | An agent's ask to suspend one person    |
+| Staff scope          | `account:suspend`                        | An agent's ask to suspend 1 to 25 people |
+| People per decision  | 1 to 25, different                       | One reason, one passkey, one batch       |
+| Sweep                | every 5 minutes, after 2 minutes, 5 tries | Finishes a part-way run, then alerts    |
+| Alert message        | `account suspension failed after retries` | What the log alert filter matches       |
 | Door permission      | `opsSuspend:create`                      | The agent route's declared door ask     |
 | Key revocation cause | `suspended`                              | Why a key died; the CLI does not remint |
 | Audit actions        | `accountSuspension.suspended`, `.lifted` | Rows in the platform audit log          |

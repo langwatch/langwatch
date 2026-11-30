@@ -2,12 +2,12 @@ import { moduleApi } from "@langwatch/module";
 
 import type {
   AccountSuspensionActor,
+  AccountSuspensionBatchResult,
   AccountSuspensionCeremony,
   AccountSuspensionDecided,
   AccountSuspensionDecision,
   AccountSuspensionList,
-  AccountSuspensionPreview,
-  AccountSuspensionResult,
+  AccountSuspensionPreviewList,
   AccountSuspensionSignedDecision,
   AccountUnsuspensionResult,
 } from "./account-suspension.ts";
@@ -22,22 +22,25 @@ export type AccountSuspensionCaller = Readonly<{
  * `suspend`; the Ops page calls the passkey-signed procedures, which run the same operation.
  */
 export interface AccountSuspensionApi {
-  /** Retires the person, ends their credentials and stops what runs where only they belong. */
+  /**
+   * Retires each person, ends their credentials and stops what runs where only they belong. One
+   * result per person, in the order named; a refusal for one does not stop the others.
+   */
   suspend(input: {
-    userId: string;
+    userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-  }): Promise<AccountSuspensionResult>;
+  }): Promise<AccountSuspensionBatchResult>;
   /** Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. */
   unsuspend(input: {
     userId: string;
     reason: string;
     operatorUserId: string;
   }): Promise<AccountUnsuspensionResult>;
-  /** What a suspension of this person would change; changes nothing. */
+  /** What suspending each person would change, or why it would be refused; changes nothing. */
   previewSuspension(
-    input: AccountSuspensionCaller & { userId: string },
-  ): Promise<AccountSuspensionPreview>;
+    input: AccountSuspensionCaller & { userIds: readonly string[] },
+  ): Promise<AccountSuspensionPreviewList>;
   /** The Ops page: the newest suspensions, and whether the operator can sign. */
   overview(input: AccountSuspensionCaller): Promise<AccountSuspensionList>;
   /** The ceremony over the hash of the decision and the person's current suspension. */

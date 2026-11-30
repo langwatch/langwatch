@@ -1,12 +1,13 @@
 Feature: Suspending an abusive account
   One operation switches a person off, ends every credential they hold and stops what runs in
   the organizations only they belong to. It can be undone: unsuspend gives back sign-in, never
-  the credentials. Every step calls its owner's API. ADR-209.
+  the credentials. One decision may name several people. Every step calls its owner's API, and a
+  run that fails part way is finished by a sweep, then alerted. ADR-209.
 
   Background:
     Given Olivia holds the platform-operator grant and has a passkey
     And Sam has an account, a browser session, a CLI login and an API key of his own
-    And Sam is the only member of "Sam's org", which has a project with a trigger, a virtual key, an organization API key and a workflow runner
+    And Sam is the only member of "Sam's org", which has a project with a trigger, a virtual key, an organization API key, a live legacy project key and a workflow runner
 
   @unit
   Scenario: A suspension switches the person off and ends every credential
@@ -14,6 +15,7 @@ Feature: Suspending an abusive account
     Then Sam's account is retired, which ends his browser sessions and CLI logins
     And his membership of "Sam's org" is disabled
     And his own API key and the organization's API key are revoked with the cause "suspended"
+    And the project's legacy key is retired
     And the organization's virtual key is revoked
     And the project's trigger is turned off
     And the project's workflow runner is stopped
@@ -30,8 +32,24 @@ Feature: Suspending an abusive account
     Given Sam is also a member of "Shared org", which has another enabled member, a trigger and a virtual key
     When Olivia suspends Sam
     Then Sam's membership of "Shared org" is disabled
-    And no organization key, virtual key, trigger or runner of "Shared org" changes
+    And no organization key, legacy project key, virtual key, trigger or runner of "Shared org" changes
     And the answer lists "Shared org" as needing a person, with what it holds
+
+  @unit
+  Scenario: In a shared organization only the virtual keys that are the person's own are revoked
+    Given Sam is also a member of "Shared org" with Ravi
+    And in "Shared org" Sam created one virtual key, a second is attributed to Sam and Ravi created a third
+    When Olivia suspends Sam
+    Then Sam's two virtual keys in "Shared org" are revoked and counted as attributed virtual keys
+    And Ravi's virtual key, and the triggers and runners of "Shared org", stay as they were
+    And the answer still lists "Shared org" as needing a person
+
+  @unit
+  Scenario: A failed attributed virtual key step is named and finished by the next run
+    Given the attributed virtual key step fails while suspending Sam
+    Then the suspension stays "suspending" and names "attributed_virtual_keys"
+    When the step works again and Olivia suspends Sam again
+    Then Sam's virtual keys in "Shared org" are revoked and the suspension is "active"
 
   @unit
   Scenario: Suspending twice gives the same end state
@@ -53,7 +71,7 @@ Feature: Suspending an abusive account
     When Olivia unsuspends Sam with the reason "appeal accepted"
     Then Sam's account is active again and his membership of "Sam's org" is enabled
     And his workflow runners are started again
-    And his keys, virtual keys, sessions, CLI logins and triggers stay off, and the answer says so
+    And his keys, legacy project keys, virtual keys, sessions, CLI logins and triggers stay off, and the answer says so
     And the audit log holds an "accountSuspension.lifted" row naming Olivia and the reason
 
   @unit
@@ -95,16 +113,77 @@ Feature: Suspending an abusive account
     Then the challenge for the same suspension differs, so the same signature cannot run it again
     And changing the person or the reason changes the challenge
 
+  @unit
+  Scenario: The Ops passkey signs the whole list of people
+    Given the challenge Olivia signed to suspend Sam and Tom
+    Then adding or removing a person changes the challenge
+    And naming the same people in another order does not
+
+  @unit
+  Scenario: One decision suspends several people, each on their own row
+    When Olivia suspends Sam and Tom with the reason "abuse report"
+    Then Sam and Tom each have their own suspension with that reason
+    And the answer holds one result per person, in the order named
+
+  @unit
+  Scenario: A refusal for one person does not stop the others
+    When Olivia suspends Sam, Priya who holds the platform-operator grant, herself and a user id that names nobody
+    Then Sam is suspended
+    And the answer refuses Priya with "account_suspension_operator_refused", Olivia with "account_suspension_self_refused" and the unknown id with "account_suspension_user_not_found", each by user id
+
+  @unit
+  Scenario: A decision names one to 25 different people
+    Then a decision naming 1 or 25 people is valid
+    And one naming nobody, 26 people or the same person twice is refused as invalid
+
+  @unit
+  Scenario: The sweep finishes a suspension that failed part way, without a new approval
+    Given the virtual key step failed while an approved agent suspended Sam, more than two minutes ago
+    When the virtual key step works again and the sweep runs
+    Then every step is done and the suspension is "active"
+    And it still names the agent and its approver as the actor, and nobody approved again
+
+  @unit
+  Scenario: The sweep leaves a run that may still be going alone
+    Given Sam's suspension failed part way less than two minutes ago
+    When the sweep runs
+    Then nothing is retried and its retry count stays 0
+
+  @unit
+  Scenario: A suspension that keeps failing is marked failed and raises an alert
+    Given the virtual key step fails on every run while suspending Sam
+    When the sweep has retried Sam's suspension 5 times
+    Then the suspension is "failed" and names the virtual key step
+    And the error "account suspension failed after retries" is logged once, naming the suspension, the person and the step
+    And the next sweep does not retry it
+
+  @unit
+  Scenario: An operator's run of a failed suspension retries it
+    Given Sam's suspension is "failed"
+    When the step works again and Olivia suspends Sam again
+    Then the suspension is "active" and its retry count is 0
+
+  @unit
+  Scenario: A failed suspension can still be lifted
+    Given Sam's suspension is "failed"
+    When Olivia unsuspends Sam with the reason "appeal accepted"
+    Then the suspension is "lifted"
+
+  @unit
+  Scenario: The sweep runs on the worker every five minutes
+    Then the account suspension sweep is a scheduled process manager waking every five minutes
+    And each wake asks for one sweep, keyed by the wake
+
   @integration
   Scenario: A suspension is recorded once per person in Postgres
     Given an open suspension for Sam in Postgres
     When a second open suspension for Sam is written
     Then the write is refused and the first stays
 
-  @integration
-  Scenario: Only a platform operator reaches the Ops suspension procedures
-    When a signed-in person without the platform-operator grant calls the suspension procedures
-    Then each is refused and nothing changes
+  @unit
+  Scenario: Every Ops suspension procedure asks the platform-operator permission
+    Then each suspension procedure declares "ops:manage" on the platform, hidden when refused
+    And the door refuses a signed-in person without the platform-operator grant before it runs
 
   @integration
   Scenario: The Ops suspension needs a passkey over exactly what it does
@@ -118,7 +197,21 @@ Feature: Suspending an abusive account
     Then Sam is listed as suspended with the reason and the counts
 
   @integration
+  Scenario: The Ops page suspends several accounts with one reason and one passkey
+    Given Olivia opens the suspensions page in Ops
+    When she enters the ids of Sam, Tom and Priya who holds the platform-operator grant, and a reason
+    Then the preview shows Sam and Tom, and Priya as refused
+    When she confirms with her passkey
+    Then the page lists Sam and Tom as suspended and names Priya as refused
+
+  @integration
+  Scenario: The Ops page shows a suspension that failed, with the step that failed
+    Given Sam's suspension is "failed" at the virtual key step
+    When Olivia opens the suspensions page in Ops
+    Then Sam's row says it failed, names the virtual key step and the retries
+
+  @integration
   Scenario: The Ops page lifts a suspension with a reason and a passkey
     Given Sam is listed as suspended
     When Olivia unsuspends him with a reason and her passkey
-    Then Sam is listed as lifted and the page says which credentials stay revoked
+    Then Sam is listed as lifted and the page says which credentials stay revoked, legacy project keys included

@@ -256,8 +256,7 @@ describe("given a request from your agent waiting for your passkey", () => {
       scopes: ["account:suspend"],
       organizationId: null,
       organizationName: null,
-      subjectUserId: "user_sam",
-      subjectEmail: "sam@example.test",
+      subjects: [{ userId: "user_sam", email: "sam@example.test" }],
       reason: "suspend an abusive account",
     });
     backend.overview = {

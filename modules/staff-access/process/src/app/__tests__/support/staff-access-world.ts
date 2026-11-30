@@ -132,6 +132,8 @@ export function staffAccessWorld({
     platform: platformPeerState(),
     /** Every suspension the agent route ran, as the suspension module was asked. */
     suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
+    /** People a suspension refuses as platform operators. */
+    refusedAsOperators: new Set<string>(),
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -460,18 +462,40 @@ export function staffAccessWorld({
       prompts: copy.prompts,
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
-        previewSuspension: async ({ userId }) => ({
-          userId,
-          userEmail: `${userId}@langwatch.test`,
-          userName: userId,
-          ownOrganizations: [{ organizationId: "org_own", organizationName: "Own", projects: 1 }],
-          sharedOrganizations: [],
-          openSuspension: null,
+        previewSuspension: async ({ userIds }) => ({
+          accounts: userIds.map((userId) => ({
+            userId,
+            outcome: "previewed" as const,
+            preview: {
+              userId,
+              userEmail: `${userId}@langwatch.test`,
+              userName: userId,
+              ownOrganizations: [
+                { organizationId: "org_own", organizationName: "Own", projects: 1 },
+              ],
+              sharedOrganizations: [],
+              openSuspension: null,
+            },
+          })),
         }),
-        suspend: async (input) => {
-          state.suspensions.push(input);
-          return suspensionResultOf(input);
-        },
+        suspend: async ({ userIds, reason, actor }) => ({
+          outcomes: userIds.map((userId) => {
+            if (state.refusedAsOperators.has(userId)) {
+              return {
+                userId,
+                outcome: "refused" as const,
+                code: "account_suspension_operator_refused",
+                message: "A platform operator cannot be suspended.",
+              };
+            }
+            state.suspensions.push({ userId, reason, actor });
+            return {
+              userId,
+              outcome: "suspended" as const,
+              result: suspensionResultOf({ userId, reason, actor }),
+            };
+          }),
+        }),
       }),
     },
     now: () => state.at,
@@ -529,14 +553,14 @@ export function requestBody({
   counterpartOrganization,
   reason = "fix ACME's broken evaluator",
   functions,
-  subjectUserId,
+  subjectUserIds,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
   counterpartOrganization?: string;
   reason?: string;
   functions?: string[];
-  subjectUserId?: string;
+  subjectUserIds?: string[];
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -548,7 +572,7 @@ export function requestBody({
     scopes,
     ...(namesOrganization(scopes) ? { organization } : {}),
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
-    ...(subjectUserId ? { subjectUserId } : {}),
+    ...(subjectUserIds ? { subjectUserIds } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -827,7 +851,9 @@ function suspensionResultOf(input: {
     accountRetired: true,
     memberships: 1,
     apiKeys: 2,
+    legacyProjectKeys: 1,
     virtualKeys: 1,
+    attributedVirtualKeys: 0,
     triggers: 1,
     runners: 1,
     runnersConfigured: true,
@@ -841,9 +867,11 @@ function suspensionResultOf(input: {
       reason: input.reason,
       actor: input.actor,
       failedSteps: [],
+      retries: 0,
       counts,
       needsHuman: [],
       suspendedAt: "2026-11-02T10:00:00Z",
+      lastRunAt: "2026-11-02T10:00:01Z",
       liftedAt: null,
       liftedByUserId: null,
       liftReason: null,

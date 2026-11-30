@@ -1,11 +1,11 @@
 /**
- * An approved agent suspends the one person its operator's passkey signed (ADR-209): the trail
- * row first, then the session ends, then the suspension runs through its owner's API.
+ * An approved agent suspends exactly the people its operator's passkey signed (ADR-209): the
+ * trail row first, then the session ends, then the batch runs through its owner's API.
  * Spec: modules/staff-access/specs/staff-access-suspend.feature
  */
 import type {
   AccountSuspensionApi,
-  AccountSuspensionResult,
+  AccountSuspensionBatchResult,
 } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessRevokedError } from "@langwatch/api";
 import { STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
@@ -49,7 +49,7 @@ export class StaffAccessSuspendService {
 
   /**
    * @throws {StaffAccessNotFoundError} for a requester key, or a session with no suspend scope
-   * @throws {StaffSuspendSubjectMismatchError} when the body names anyone but the signed person
+   * @throws {StaffSuspendSubjectMismatchError} when the body names other people than were signed
    * @throws {StaffAccessRevokedError} once the session already ran its suspension
    */
   async suspendAccount({
@@ -58,13 +58,19 @@ export class StaffAccessSuspendService {
   }: {
     session: StaffAccessDoorSession;
     body: StaffAccessSuspendBody;
-  }): Promise<AccountSuspensionResult> {
+  }): Promise<AccountSuspensionBatchResult> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     const [row] = await this.deps.requests.findById({ id: session.requestId });
-    if (!row || !row.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) || !row.subjectUserId) {
+    if (
+      !row ||
+      !row.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
+      row.subjectUserIds.length === 0
+    ) {
       throw new StaffAccessNotFoundError();
     }
-    if (row.subjectUserId !== body.userId) throw new StaffSuspendSubjectMismatchError();
+    if (!sameSet({ signed: row.subjectUserIds, asked: body.userIds })) {
+      throw new StaffSuspendSubjectMismatchError();
+    }
 
     try {
       await this.deps.events.create({
@@ -95,7 +101,7 @@ export class StaffAccessSuspendService {
     }
     const [requester] = await this.deps.requesters.findByIds({ ids: [row.requesterId] });
     return this.deps.accountSuspensions.suspend({
-      userId: row.subjectUserId,
+      userIds: row.subjectUserIds,
       reason: row.reason,
       actor: {
         kind: "agent",
@@ -106,4 +112,17 @@ export class StaffAccessSuspendService {
       },
     });
   }
+}
+
+/** The body names exactly the signed people, in any order. */
+function sameSet({
+  signed,
+  asked,
+}: {
+  signed: readonly string[];
+  asked: readonly string[];
+}): boolean {
+  const wanted = new Set(signed);
+  const given = new Set(asked);
+  return given.size === wanted.size && [...wanted].every((userId) => given.has(userId));
 }

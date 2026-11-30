@@ -1,0 +1,318 @@
+/**
+ * One run over a suspension row (ADR-209, decision 2): every step in order, each one owner's
+ * `*Api` call, then the audit row and the status the run earned.
+ */
+import {
+  ACCOUNT_SUSPENDED_AUDIT_ACTION,
+  type AccountSuspensionActor,
+  type AccountSuspensionCounts,
+  type AccountSuspensionResult,
+  type AccountSuspensionStep,
+} from "@langwatch/account-suspension-contract";
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
+import type { AuthApi } from "@langwatch/auth-contract";
+import type { AutomationApi } from "@langwatch/automation-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { Logger } from "@langwatch/observability";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import type { Instant } from "@langwatch/time";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
+
+import type {
+  AccountSuspensionRepository,
+  AccountSuspensionRow,
+} from "../repositories/account-suspension.repository.ts";
+import {
+  statusAfterRun,
+  sumCounts,
+  viewOf,
+  ZERO_COUNTS,
+} from "../rules/account-suspension.rules.ts";
+import {
+  AccountSuspensionStandingService,
+  type Standing,
+} from "./account-suspension-standing.service.ts";
+
+export type AccountSuspensionPeers = Readonly<{
+  auth: Pick<AuthApi, "deactivateUser">;
+  users: Pick<UserApi, "findById" | "isOperator" | "setSuspensionHold" | "reactivate">;
+  organizations: Pick<
+    OrganizationApi,
+    "organizationIdsForMember" | "listMembers" | "findProvisioningSummary" | "setMemberDisabled"
+  >;
+  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  apiKeys: Pick<ApiKeyApi, "revokeForSuspension" | "revokeLegacyProjectKeys">;
+  gateway: Pick<GatewayApi, "revokeOrganizationVirtualKeys" | "revokeVirtualKeysOfUser">;
+  automation: Pick<AutomationApi, "deactivateProjectTriggers">;
+  workflows: Pick<
+    WorkflowApi,
+    "listRunningRunners" | "stopProjectRunners" | "resumeProjectRunners"
+  >;
+  auditLog: Pick<AuditLogApi, "record">;
+}>;
+
+export type AccountSuspensionDeps = AccountSuspensionPeers &
+  Readonly<{
+    suspensions: AccountSuspensionRepository;
+    now: () => Instant;
+    newId: () => string;
+    logger?: Pick<Logger, "error">;
+  }>;
+
+type Run = { counts: AccountSuspensionCounts; failedSteps: AccountSuspensionStep[] };
+
+export class AccountSuspensionRunService {
+  private readonly standing: AccountSuspensionStandingService;
+
+  private constructor(private readonly deps: AccountSuspensionDeps) {
+    this.standing = AccountSuspensionStandingService.create(deps);
+  }
+
+  static create(deps: AccountSuspensionDeps): AccountSuspensionRunService {
+    return new AccountSuspensionRunService(deps);
+  }
+
+  /** Stops early when a lift claimed the row meanwhile; the row then says what it reached. */
+  async run({
+    user,
+    row,
+    actor,
+    retries,
+  }: {
+    user: UserProfile;
+    row: AccountSuspensionRow;
+    actor: AccountSuspensionActor;
+    retries: number;
+  }): Promise<AccountSuspensionResult> {
+    const standing = await this.standing.of({ userId: user.id });
+    const run: Run = { counts: { ...ZERO_COUNTS }, failedSteps: [] };
+
+    for (const [step, perform] of this.stepsOf({ user, row, standing, actor })) {
+      if (!(await this.stillOpen({ id: row.id }))) return this.resultOf({ id: row.id, user, run });
+      await this.attempt({ step, row, run, perform });
+    }
+    await this.attempt({
+      step: "audit",
+      row,
+      run,
+      perform: () => this.recordSuspended({ row, actor, run, standing }),
+    });
+    await this.deps.suspensions.finishRun({
+      id: row.id,
+      status: statusAfterRun({ failedSteps: run.failedSteps, retries }),
+      counts: sumCounts(row.counts, run.counts),
+      failedSteps: run.failedSteps,
+      needsHuman: standing.shared,
+      retries,
+      at: this.deps.now(),
+    });
+    return this.resultOf({ id: row.id, user, run });
+  }
+
+  /** The steps in order, each one owner's call answering what it changed. */
+  private stepsOf({
+    user,
+    row,
+    standing,
+    actor,
+  }: {
+    user: UserProfile;
+    row: AccountSuspensionRow;
+    standing: Standing;
+    actor: AccountSuspensionActor;
+  }): (readonly [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>])[] {
+    const userId = user.id;
+    const ownIds = standing.own.map((org) => org.organizationId);
+    const everyId = [...ownIds, ...standing.shared.map((org) => org.organizationId)];
+    const projectIds = standing.own.flatMap((org) => org.projectIds);
+    const actorUserId = actor.operatorUserId;
+    const ledgerActor = { type: "user" as const, id: actorUserId };
+    return [
+      [
+        "hold",
+        async () => {
+          await this.deps.users.setSuspensionHold({ id: userId, held: true });
+          return {};
+        },
+      ],
+      [
+        "account",
+        async () => {
+          await this.deps.auth.deactivateUser({ id: userId, actor: ledgerActor });
+          return { accountRetired: user.deactivatedAt === null };
+        },
+      ],
+      [
+        "api_keys",
+        async () => ({
+          apiKeys: (
+            await this.deps.apiKeys.revokeForSuspension({ userId, organizationIds: ownIds })
+          ).revoked,
+        }),
+      ],
+      [
+        "legacy_keys",
+        async () => ({
+          legacyProjectKeys: (
+            await this.deps.apiKeys.revokeLegacyProjectKeys({ projectIds, actorUserId })
+          ).revoked,
+        }),
+      ],
+      ["virtual_keys", () => this.revokeVirtualKeys({ organizationIds: ownIds, actorUserId })],
+      [
+        "attributed_virtual_keys",
+        async () => ({
+          attributedVirtualKeys: (
+            await this.deps.gateway.revokeVirtualKeysOfUser({
+              organizationIds: everyId,
+              userId,
+              actorUserId,
+            })
+          ).revoked,
+        }),
+      ],
+      ["runners", () => this.stopRunners({ row, projectIds })],
+      [
+        "triggers",
+        async () => ({
+          triggers: (await this.deps.automation.deactivateProjectTriggers({ projectIds }))
+            .deactivated,
+        }),
+      ],
+      ["memberships", () => this.disableMemberships({ row, userId, standing })],
+    ];
+  }
+
+  private async revokeVirtualKeys({
+    organizationIds,
+    actorUserId,
+  }: {
+    organizationIds: readonly string[];
+    actorUserId: string;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    let virtualKeys = 0;
+    for (const organizationId of organizationIds) {
+      const { revoked } = await this.deps.gateway.revokeOrganizationVirtualKeys({
+        organizationId,
+        actorUserId,
+      });
+      virtualKeys += revoked;
+    }
+    return { virtualKeys };
+  }
+
+  /**
+   * Records only the runners still running before stopping them, so a lift restarts what this
+   * suspension stopped and never one someone had stopped before (ADR-209, decision 14).
+   */
+  private async stopRunners({
+    row,
+    projectIds,
+  }: {
+    row: AccountSuspensionRow;
+    projectIds: string[];
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    const running = await this.deps.workflows.listRunningRunners({ projectIds });
+    await this.deps.suspensions.recordPrior({ id: row.id, stoppedProjectIds: running.projectIds });
+    const { stopped, configured } = await this.deps.workflows.stopProjectRunners({
+      projectIds: running.projectIds,
+    });
+    return { runners: stopped, runnersConfigured: configured };
+  }
+
+  /** Stops at the first membership a lift claimed meanwhile, so it never disables one after. */
+  private async disableMemberships({
+    row,
+    userId,
+    standing,
+  }: {
+    row: AccountSuspensionRow;
+    userId: string;
+    standing: Standing;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    const organizationIds = standing.enabledMemberships;
+    await this.deps.suspensions.recordPrior({
+      id: row.id,
+      disabledOrganizationIds: organizationIds,
+    });
+    let memberships = 0;
+    for (const organizationId of organizationIds) {
+      if (!(await this.stillOpen({ id: row.id }))) break;
+      await this.deps.organizations.setMemberDisabled(
+        { organizationId, userId, disabled: true },
+        null,
+      );
+      memberships += 1;
+    }
+    return { memberships };
+  }
+
+  private async recordSuspended({
+    row,
+    actor,
+    run,
+    standing,
+  }: {
+    row: AccountSuspensionRow;
+    actor: AccountSuspensionActor;
+    run: Run;
+    standing: Standing;
+  }): Promise<Partial<AccountSuspensionCounts>> {
+    await this.deps.auditLog.record({
+      userId: actor.operatorUserId,
+      action: ACCOUNT_SUSPENDED_AUDIT_ACTION,
+      targetKind: "user",
+      targetId: row.userId,
+      metadata: {
+        suspensionId: row.id,
+        reason: row.reason,
+        actor,
+        changed: run.counts,
+        failedSteps: [...run.failedSteps],
+        needsHuman: standing.shared.map((org) => org.organizationId),
+      },
+    });
+    return {};
+  }
+
+  private async attempt({
+    step,
+    row,
+    run,
+    perform,
+  }: {
+    step: AccountSuspensionStep;
+    row: AccountSuspensionRow;
+    run: Run;
+    perform: () => Promise<Partial<AccountSuspensionCounts>>;
+  }): Promise<void> {
+    try {
+      run.counts = { ...run.counts, ...(await perform()) };
+    } catch (error) {
+      run.failedSteps.push(step);
+      this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");
+    }
+  }
+
+  private async stillOpen({ id }: { id: string }): Promise<boolean> {
+    const [row] = await this.deps.suspensions.findById({ id });
+    return row !== undefined && row.liftedAt === null;
+  }
+
+  private async resultOf({
+    id,
+    user,
+    run,
+  }: {
+    id: string;
+    user: UserProfile;
+    run: Run;
+  }): Promise<AccountSuspensionResult> {
+    const [row] = await this.deps.suspensions.findById({ id });
+    if (!row) throw new Error("the suspension row disappeared");
+    return { suspension: viewOf({ row, userEmail: user.email }), changed: run.counts };
+  }
+}

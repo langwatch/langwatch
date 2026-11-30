@@ -6,7 +6,7 @@ The server half of [account-suspension](../README.md). It records one suspension
 
 ## Installation
 
-`defineProcessModule("account-suspension").withRepositories(accountSuspensionRepositories).withApi(AccountSuspensionModule).withTransports(accountSuspensionTrpcTransport)`, `src/account-suspension.module.ts:11`.
+`defineProcessModule("account-suspension").withRepositories(accountSuspensionRepositories).withApi(AccountSuspensionModule).withTransports(accountSuspensionTrpcTransport).withEventing(accountSuspensionSweepEventing)`, `src/account-suspension.module.ts:12`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -18,10 +18,10 @@ Peers call these through the token, declared at `../contract/src/account-suspens
 
 #### `suspend`
 
-Retires the person, ends their credentials and stops what runs where only they belong.
+Retires each person, ends their credentials and stops what runs where only they belong. One result per person, in the order named; a refusal for one does not stop the others.
 
 ```typescript
-suspend(input: { userId: string; reason: string; actor: AccountSuspensionActor; }): Promise<AccountSuspensionResult>;
+suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspensionActor; }): Promise<AccountSuspensionBatchResult>;
 ```
 
 #### `unsuspend`
@@ -34,10 +34,10 @@ unsuspend(input: { userId: string; reason: string; operatorUserId: string; }): P
 
 #### `previewSuspension`
 
-What a suspension of this person would change; changes nothing.
+What suspending each person would change, or why it would be refused; changes nothing.
 
 ```typescript
-previewSuspension(input: AccountSuspensionCaller & { userId: string }): Promise<AccountSuspensionPreview>;
+previewSuspension(input: AccountSuspensionCaller & { userIds: readonly string[] }): Promise<AccountSuspensionPreviewList>;
 ```
 
 #### `overview`
@@ -74,38 +74,38 @@ None: this module declares no REST family.
 
 Contract `../contract/src/account-suspension.trpc.ts:18`, router `src/transport/account-suspension.trpc.ts:17`.
 
-| Procedure                           | Kind     | Gate                             | Input                                   | Output                            |
-| ----------------------------------- | -------- | -------------------------------- | --------------------------------------- | --------------------------------- |
-| `accountSuspension.overview`        | query    | Platform permission `ops:manage` | inline                                  | `accountSuspensionListSchema`     |
-| `accountSuspension.preview`         | query    | Platform permission `ops:manage` | `accountSuspensionUserInputSchema`      | `accountSuspensionPreviewSchema`  |
-| `accountSuspension.decisionOptions` | mutation | Platform permission `ops:manage` | `accountSuspensionDecisionSchema`       | `accountSuspensionCeremonySchema` |
-| `accountSuspension.decide`          | mutation | Platform permission `ops:manage` | `accountSuspensionSignedDecisionSchema` | `accountSuspensionDecidedSchema`  |
+| Procedure                           | Kind     | Gate                             | Input                                   | Output                               |
+| ----------------------------------- | -------- | -------------------------------- | --------------------------------------- | ------------------------------------ |
+| `accountSuspension.overview`        | query    | Platform permission `ops:manage` | inline                                  | `accountSuspensionListSchema`        |
+| `accountSuspension.preview`         | query    | Platform permission `ops:manage` | `accountSuspensionUserInputSchema`      | `accountSuspensionPreviewListSchema` |
+| `accountSuspension.decisionOptions` | mutation | Platform permission `ops:manage` | `accountSuspensionDecisionSchema`       | `accountSuspensionCeremonySchema`    |
+| `accountSuspension.decide`          | mutation | Platform permission `ops:manage` | `accountSuspensionSignedDecisionSchema` | `accountSuspensionDecidedSchema`     |
 
 ```typescript
 // accountSuspension.overview
 // Input: inline, ../contract/src/account-suspension.trpc.ts:20
 type Input = unknown;
-type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:271
+type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:389
 
 // accountSuspension.preview
-// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:207
+// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:308
 interface Input {
-  userId: string;
+  userIds: string[];
 }
-type Output = z.infer<typeof accountSuspensionPreviewSchema>; // ../contract/src/account-suspension.ts:152
+type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:229
 
 // accountSuspension.decisionOptions
-// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:221
+// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:322
 interface Input {
   action: "suspend" | "unsuspend";
-  userId: string;
+  userIds: string[];
   reason: string;
 }
-type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:250
+type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:351
 
 // accountSuspension.decide
-type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:236
-type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:261
+type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:337
+type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:379
 ```
 
 ## Sockets
@@ -114,7 +114,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
-None: account-suspension declares no pipeline, process manager, subscriber or task.
+### Pipeline `account_suspension_sweep` (aggregate `global`)
+
+Declared at `src/eventing/account-suspension-sweep.pipeline.ts:31`.
+
+| Kind            | Name                     | Handles                                                                                        | Declared at                                            |
+| --------------- | ------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| process manager | `accountSuspensionSweep` | every 5 min (`ACCOUNT_SUSPENSION_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/account-suspension-sweep.pipeline.ts:36` |
 
 ## Configuration
 

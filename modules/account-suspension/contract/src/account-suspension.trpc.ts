@@ -10,7 +10,7 @@ import {
   accountSuspensionDecidedSchema,
   accountSuspensionDecisionSchema,
   accountSuspensionListSchema,
-  accountSuspensionPreviewSchema,
+  accountSuspensionPreviewListSchema,
   accountSuspensionSignedDecisionSchema,
   accountSuspensionUserInputSchema,
 } from "./account-suspension.ts";
@@ -22,7 +22,7 @@ export const accountSuspensionTrpc = defineTrpcContract("accountSuspension")
 
   .query("preview")
   .withInput(accountSuspensionUserInputSchema)
-  .withOutput(accountSuspensionPreviewSchema)
+  .withOutput(accountSuspensionPreviewListSchema)
 
   .mutation("decisionOptions")
   .withInput(accountSuspensionDecisionSchema)

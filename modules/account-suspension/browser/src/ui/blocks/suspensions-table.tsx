@@ -7,9 +7,20 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Badge, Button, Text } from "@langwatch/design-system/primitives";
 import { UserCheck } from "lucide-react";
 
-import { actorLine, changedLine, STATUS_LABEL, STEP_LABEL } from "../../model/suspension-copy.ts";
+import {
+  actorLine,
+  attentionLine,
+  changedLine,
+  STATUS_LABEL,
+} from "../../model/suspension-copy.ts";
 
-const STATUS_PALETTE = { active: "red", suspending: "orange", lifted: "gray" } as const;
+const STATUS_PALETTE = {
+  active: "red",
+  suspending: "orange",
+  failed: "red",
+  lifting: "orange",
+  lifted: "gray",
+} as const;
 
 export function SuspensionsTable({
   suspensions,
@@ -61,9 +72,9 @@ export function SuspensionsTable({
                   {`Needs a human: ${suspension.needsHuman.map((org) => org.organizationName).join(", ")}`}
                 </Text>
               )}
-              {suspension.failedSteps.length > 0 && (
+              {attentionLine(suspension) && (
                 <Text textStyle="xs" color="fg.error" data-testid="suspension-failed-steps">
-                  {`Not finished: ${suspension.failedSteps.map((step) => STEP_LABEL[step]).join(", ")}`}
+                  {attentionLine(suspension)}
                 </Text>
               )}
             </ListTable.Cell>
@@ -81,7 +92,7 @@ export function SuspensionsTable({
               </Badge>
             </ListTable.Cell>
             <ListTable.Cell>
-              {suspension.liftedAt === null ? (
+              {suspension.status !== "lifted" ? (
                 <Button size="sm" variant="outline" onClick={() => onLift(suspension)}>
                   Lift
                 </Button>

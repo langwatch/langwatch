@@ -2641,8 +2641,9 @@ const presentations = {
     describe: () => "Pick a team that belongs to this organization.",
   },
   account_email_mismatch: {
-    title: "The email does not match",
-    describe: () => "Type the email of the account this request suspends, exactly as shown.",
+    title: "The emails do not match",
+    describe: () =>
+      "Type the email of every account this request suspends, one per line, exactly as shown.",
   },
   account_not_suspended: {
     title: "This account is not suspended",

@@ -193,7 +193,7 @@ describe("given the staff access REST family", () => {
         bearer,
         body: requestBody({
           scopes: ["account:suspend"],
-          subjectUserId: "user_sam",
+          subjectUserIds: ["user_sam"],
           reason: "suspend an abusive account",
         }),
       });
@@ -221,7 +221,7 @@ describe("given the staff access REST family", () => {
           method: "POST",
           path: "/api/staff-access/ops/suspensions",
           bearer,
-          body: { userId: "user_sam" },
+          body: { userIds: ["user_sam"] },
         });
 
       const answers = await Promise.all([
@@ -259,10 +259,21 @@ describe("given the staff access REST family", () => {
         method: "POST",
         path: "/api/staff-access/ops/suspensions",
         bearer: String(redeemed.body.opsToken),
-        body: { userId: "user_sam" },
+        body: { userIds: ["user_sam"] },
       });
 
-      expect(answer).toMatchObject({ status: 200, body: { suspension: { status: "active" } } });
+      expect(answer).toMatchObject({
+        status: 200,
+        body: {
+          outcomes: [
+            {
+              userId: "user_sam",
+              outcome: "suspended",
+              result: { suspension: { status: "active" } },
+            },
+          ],
+        },
+      });
       expect(w.state.suspensions).toHaveLength(1);
     });
   });

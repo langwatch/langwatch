@@ -9,6 +9,7 @@ import type {
   OrganizationRestMemberSummary,
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import {
@@ -39,13 +40,22 @@ export class SuspensionWorld {
     organizationId: string;
     revoked: boolean;
   }[] = [];
-  readonly virtualKeys: { organizationId: string; revoked: boolean }[] = [];
+  readonly virtualKeys: {
+    organizationId: string;
+    revoked: boolean;
+    createdById?: string;
+    principalUserId?: string;
+  }[] = [];
+  /** Each project's legacy key: live until a suspension retires it. */
+  readonly legacyKeys = new Map<string, "live" | "retired">();
   readonly triggers: { projectId: string; active: boolean }[] = [];
   readonly runners = new Map<string, "running" | "stopped">();
   readonly signedIn = new Set<string>();
   readonly audit: AuditLogEntry[] = [];
   /** Owner operations that throw, by name, to model a failed step. */
   readonly failing = new Set<string>();
+  /** Every line the service logged, read back by level and message. */
+  readonly log = createTestLogger();
   /** Organizations that refuse to take a membership back (no free seat). */
   readonly seatless = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
@@ -67,7 +77,10 @@ export class SuspensionWorld {
     for (const userId of members)
       this.memberships.push({ organizationId: id, userId, disabledAt: null });
     this.projects.set(id, projects);
-    for (const projectId of projects) this.runners.set(projectId, "running");
+    for (const projectId of projects) {
+      this.runners.set(projectId, "running");
+      this.legacyKeys.set(projectId, "live");
+    }
     return this;
   }
 
@@ -108,12 +121,29 @@ export class SuspensionWorld {
           for (const key of hit) key.revoked = true;
           return { revoked: hit.length };
         },
+        revokeLegacyProjectKeys: async ({ projectIds }) => {
+          this.#fail("legacyKeys");
+          const hit = projectIds.filter((id) => this.legacyKeys.get(id) === "live");
+          for (const id of hit) this.legacyKeys.set(id, "retired");
+          return { revoked: hit.length };
+        },
       }),
       gateway: createApiFixture<GatewayApi>({
         revokeOrganizationVirtualKeys: async ({ organizationId }) => {
           this.#fail("virtualKeys");
           const hit = this.virtualKeys.filter(
             (key) => key.organizationId === organizationId && !key.revoked,
+          );
+          for (const key of hit) key.revoked = true;
+          return { revoked: hit.length };
+        },
+        revokeVirtualKeysOfUser: async ({ organizationIds, userId }) => {
+          this.#fail("attributedVirtualKeys");
+          const hit = this.virtualKeys.filter(
+            (key) =>
+              !key.revoked &&
+              organizationIds.includes(key.organizationId) &&
+              (key.createdById === userId || key.principalUserId === userId),
           );
           for (const key of hit) key.revoked = true;
           return { revoked: hit.length };
@@ -129,6 +159,10 @@ export class SuspensionWorld {
         },
       }),
       workflows: createApiFixture<WorkflowApi>({
+        listRunningRunners: async ({ projectIds }) => ({
+          projectIds: projectIds.filter((id) => this.runners.get(id) === "running"),
+          configured: true,
+        }),
         stopProjectRunners: async ({ projectIds }) => {
           const hit = projectIds.filter((id) => this.runners.get(id) === "running");
           for (const id of hit) this.runners.set(id, "stopped");
@@ -142,12 +176,14 @@ export class SuspensionWorld {
       }),
       auditLog: createApiFixture<AuditLogApi>({
         record: async (entry) => {
+          this.#fail("audit");
           this.audit.push(entry);
           return { id: `audit_${this.audit.length}`, occurredAt: this.#clock.epochMilliseconds };
         },
       }),
       now: () => this.#clock,
       newId: () => `suspension_${++this.#ids}`,
+      logger: this.log.logger,
     });
   }
 
