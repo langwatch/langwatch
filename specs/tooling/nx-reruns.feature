@@ -73,12 +73,11 @@ Feature: test:affected and lint:changed rerun only what an edit can change
 
   Scenario: Type-aware lint batches the projects Nx did not replay
     Given a full or --base lint:types run
-    Then every TypeScript project's typecheck runs or replays first, so the declarations it reads are built from hashed sources
+    Then no typecheck runs first, since tsgolint reads each dependency's source and never its emitted declarations
     And every TypeScript project's lint:types is cached on its own files and its dependencies' sources, whatever the --base value
     And the lint runner and its executor are lint globals, so a change to either relints every project
     And the projects Nx did not replay are linted in one oxlint run, each failing only on findings in its own files
     And an oxlint process that could not run fails every project in the run, printing its output once
-    And after a failed typecheck the type-aware lint still reports but caches nothing
     And the plain lint does not wait for typecheck
 
   Scenario: A nightly run checks the cache keys against an uncached run for a month

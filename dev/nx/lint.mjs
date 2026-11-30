@@ -180,24 +180,13 @@ function nxStatus(args) {
 const nx = (args) => process.exit(nxStatus(args));
 
 /**
- * Every project's `lint:types`, after every `typecheck` wrote the declarations it reads.
- * Two runs, not a dependsOn: with no task dependencies Nx batches every miss into one
- * oxlint run (dev/nx/executors/lint-types.mjs) instead of one per dependency level.
+ * Every project's `lint:types`, with no typecheck first: tsgolint reads each dependency's
+ * source, never its emitted declarations (ADR-150). With no task dependencies Nx batches
+ * every miss into one oxlint run (dev/nx/executors/lint-types.mjs).
  */
-function lintProjects() {
-  const typecheck = nxStatus(["run-many", "-t", "typecheck"]);
-  const lint = nxStatus(lintTypesArgs({ typecheck }));
+export const LINT_TYPES_ARGS = ["run-many", "-t", "lint:types"];
 
-  process.exit(typecheck || lint);
-}
-
-/** After a failed typecheck some declarations are missing: lint still reports, never caches. */
-export const lintTypesArgs = ({ typecheck }) => [
-  "run-many",
-  "-t",
-  "lint:types",
-  ...(typecheck === 0 ? [] : ["--skip-nx-cache"]),
-];
+const lintProjects = () => nx(LINT_TYPES_ARGS);
 
 /** Lints the resolved paths through Nx, which replays a run whose inputs and paths it saw. */
 function lintThroughNx({ paths }) {

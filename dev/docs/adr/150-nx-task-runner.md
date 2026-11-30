@@ -513,8 +513,7 @@ declaration build (no `tsconfig.build.json`, `types` not built), which tsc reads
 source. That walk follows a dependency's runtime dependencies only. A file a project's
 configs map in from outside it through `paths`, `include` or `files` (apps/ui reads
 `packages/browser-types`) is the project's `tsconfigReads` named input, which `lint:types`
-hashes too. After a failed typecheck `pnpm lint:types` lints with `--skip-nx-cache`, since
-missing declarations could otherwise cache a pass. Outputs are the
+hashes too. Outputs are the
 declaration globs of the 2026-09-30 amendment per project, plus build info outside dist
 (apps/docs `.tsbuild`).
 
@@ -542,8 +541,26 @@ process rebuilds its dependencies' programs. So its executor (`dev/nx/executors`
 batch one: Nx replays every project it can and hands the rest to one `dev/nx/lint.mjs
 --resolved --types` run, whose report it splits back by the project owning each file. The
 target has no task dependency, because Nx forms one batch per set of ready tasks and a
-`dependsOn` would split the run by dependency level. `pnpm lint:types` runs every
-`typecheck` first, then every `lint:types`; `--base` no longer narrows it, the cache does.
+`dependsOn` would split the run by dependency level. `pnpm lint:types` runs only the
+`lint:types` targets (amendment 2026-11-30); `--base` no longer narrows it, the cache does.
 Plain `pnpm lint` stays the tree target: one project
 at a time it took 280 s against 36 s for the tree (2026-10-05 table), and a miss of the
 tree run costs about 25 s.
+
+## Amendment, 2026-11-30: type-aware lint runs no typecheck first
+
+`pnpm lint:types` ran every `typecheck` before the `lint:types` targets, and after a
+failed typecheck it linted with `--skip-nx-cache`. Both assumed tsgolint reads the
+declarations typecheck emits. It does not: through the project references `nx sync`
+writes, it reads each workspace dependency's source. Measured: with every typecheck
+`dist` removed (267 projects; only the five `build` outputs left), a probe config of
+seven type-sensitive rules (`no-unsafe-*`, `strict-boolean-expressions`,
+`no-unnecessary-condition`, `no-floating-promises`) gave the same 9,387 findings over
+twenty module projects as with them present. Removing `packages/eventing/dist` left a
+`no-floating-promises` finding on one of its async exports in place.
+
+So `pnpm lint:types` runs only `nx run-many -t lint:types`, the cache key stays the
+sources (`default`, `^production`), and the CI `lint-types` job no longer reruns the
+typecheck the `typecheck` job already gates. In CI that step took 2 min 38 s to 3 min
+46 s whenever typecheck missed (runs 46188620841, 46391369959, 46396820816) and about
+16 s when it replayed.
