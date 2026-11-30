@@ -82,7 +82,7 @@ Feature: Share a trace behind a secret, scoped, expiring link
     @integration
     Scenario: A turned-off link's outside pictures stop loading at once
       Given a share link whose page handed its viewer a picture address
-      When the link is revoked, or either trace sharing switch is turned off with the links kept paused
+      When the link is revoked, either trace sharing switch is turned off with the links kept paused, or its project is archived
       Then the picture address answers 401 "unauthorized" on its next ask
       And the outside picture is not relayed
       And the link's page hands out no picture address

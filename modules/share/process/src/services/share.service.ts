@@ -63,7 +63,7 @@ function generateShareToken(): string {
  * The project peer, narrowed to the one answer a mint is refused by. The
  * project module owns the row both trace-sharing switches sit on.
  */
-type ShareProjectPeer = Pick<ProjectApi, "findTraceSharingConfig">;
+type ShareProjectPeer = Pick<ProjectApi, "findTraceSharingConfig" | "findById">;
 
 /** Stored-object seals, opens and relays a share page's outside pictures; share serves them. */
 type SharePicturePeer = Pick<
@@ -426,12 +426,14 @@ export class ShareService {
     return this.#options.pictures.proxySignedImage({ sig });
   }
 
-  /** The link while it still exists, sharing is on and it has not expired; else nothing. */
+  /** The link while it exists, sharing is on, it has not expired and its project is live. */
   async #liveLink(scope: { id: string; projectId: string }): Promise<ShareWithProject | null> {
     const share = await this.#options.repository.findById(scope);
-    const live = share && ShareService.#isSharingOn(share) && !ShareService.#isExpired(share);
+    if (!share || !ShareService.#isSharingOn(share) || ShareService.#isExpired(share)) return null;
+    // The share page read refuses an archived project's links; its pictures follow it.
+    const project = await this.#options.projects.findById(share.projectId);
 
-    return live ? share : null;
+    return project && !project.archivedAt ? share : null;
   }
 
   async findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {

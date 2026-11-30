@@ -1,7 +1,7 @@
 import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi, PinnedTrace } from "@langwatch/data-retention-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import type { Project, ProjectApi } from "@langwatch/project-contract";
 import {
   ImageProxyRateLimitedError,
   type StoredObjectApi,
@@ -50,7 +50,44 @@ export function createShareTestDataRetention(): DataRetentionApi {
 export function createShareTestProjects(): ProjectApi {
   return Object.assign(createApiFixture<ProjectApi>(), {
     findTraceSharingConfig: vi.fn(async () => ({ orgEnabled: true, projectEnabled: true })),
+    findById: vi.fn(async (id: string) => shareTestProject({ id })),
   });
+}
+
+/** A project row as the project peer answers it; live unless `archivedAt` is given. */
+export function shareTestProject(overrides: Partial<Project> = {}): Project {
+  const at = new Date("2026-01-01T00:00:00Z");
+  return {
+    id: "project-1",
+    name: "Project",
+    slug: "project",
+    apiKey: "",
+    lwqlKey: "",
+    teamId: "team-1",
+    language: "python",
+    framework: "openai",
+    kind: "application",
+    firstMessage: true,
+    integrated: true,
+    createdAt: at,
+    updatedAt: at,
+    userLinkTemplate: null,
+    traceSharingEnabled: true,
+    presenceEnabled: true,
+    s3Endpoint: null,
+    s3AccessKeyId: null,
+    s3SecretAccessKey: null,
+    s3Bucket: null,
+    archivedAt: null,
+    isPersonal: false,
+    ownerUserId: null,
+    personalFeatures: null,
+    departmentId: null,
+    langyEgressAllowlist: null,
+    lastCodingAgentSessionAt: null,
+    lastCodingAgentPullRequestAt: null,
+    ...overrides,
+  };
 }
 
 /** A picture the fake relays: four bytes of PNG header. */

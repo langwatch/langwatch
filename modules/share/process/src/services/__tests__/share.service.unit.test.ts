@@ -14,7 +14,10 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-import { createShareTestStoredObjects } from "../../app/__tests__/share.fixture.ts";
+import {
+  createShareTestStoredObjects,
+  shareTestProject,
+} from "../../app/__tests__/share.fixture.ts";
 import type { ShareCacheRepository } from "../../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../../repositories/share.repository.ts";
 import { ShareService } from "../share.service.ts";
@@ -59,7 +62,7 @@ describe("ShareService", () => {
   // contract types are cast in only at the `.create()` call below.
   let dataRetention: { autoUnpin: Mock; autoPin: Mock; unpin: Mock };
   let permissions: { getDecision: Mock };
-  let projects: Pick<ProjectApi, "findTraceSharingConfig">;
+  let projects: Pick<ProjectApi, "findTraceSharingConfig" | "findById">;
   let cache: ShareCacheRepository;
   let pictures: ReturnType<typeof createShareTestStoredObjects>;
   let service: ShareService;
@@ -92,6 +95,7 @@ describe("ShareService", () => {
         orgEnabled: true,
         projectEnabled: true,
       }),
+      findById: vi.fn().mockResolvedValue(shareTestProject({ id: PROJECT_ID })),
     };
     cache = {
       isNewViewing: vi.fn().mockResolvedValue(true),
@@ -615,6 +619,18 @@ describe("ShareService", () => {
           expect(pictures.relayed).toEqual([]);
         },
       );
+
+      /** @scenario "A turned-off link's outside pictures stop loading at once" */
+      it("refuses the picture once the link's project is archived", async () => {
+        vi.mocked(repo.findById).mockResolvedValue(buildShare());
+        vi.mocked(projects.findById).mockResolvedValue(
+          shareTestProject({ id: PROJECT_ID, archivedAt: new Date(0) }),
+        );
+
+        await expect(ask()).rejects.toMatchObject({ status: 401 });
+        expect(projects.findById).toHaveBeenCalledWith(PROJECT_ID);
+        expect(pictures.relayed).toEqual([]);
+      });
 
       it("hands out no picture address for a link that is no longer live", async () => {
         vi.mocked(repo.findById).mockResolvedValue(sharingOff(true, false));
