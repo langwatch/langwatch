@@ -34,7 +34,10 @@ function signed(challenge: string): PasskeyAssertionResponse {
   };
 }
 
-function decisionsOf(world: SuspensionWorld) {
+function decisionsOf(
+  world: SuspensionWorld,
+  { whileVerifying }: { whileVerifying?: () => Promise<void> } = {},
+) {
   return AccountSuspensionDecisionService.create({
     suspensions: world.repository,
     operation: world.service(),
@@ -51,6 +54,7 @@ function decisionsOf(world: SuspensionWorld) {
         if (response.response.signature !== challenge) {
           throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
         }
+        await whileVerifying?.();
         return { credentialId: response.id };
       },
     }),
@@ -205,5 +209,39 @@ describe("AccountSuspensionDecisionService", () => {
         assertion: signed(ceremony.options.challenge),
       }),
     ).rejects.toMatchObject({ code: "passkey_assertion_refused" });
+  });
+
+  /** @scenario "A lift signed for one suspension never lifts a newer one" */
+  it("refuses a signed lift when its suspension was lifted and another opened meanwhile", async () => {
+    const world = samsWorld();
+    const service = world.service();
+    const actor = { kind: "operator", operatorUserId: OLIVIA } as const;
+    await service.suspend({ userIds: [SAM], reason: "abuse report", actor });
+    const lift: AccountSuspensionDecision = {
+      action: "unsuspend",
+      userIds: [SAM],
+      reason: "appeal",
+    };
+    const decisions = decisionsOf(world, {
+      whileVerifying: async () => {
+        await service.unsuspend({ userId: SAM, reason: "other", operatorUserId: OLIVIA });
+        await service.suspend({ userIds: [SAM], reason: "again", actor });
+      },
+    });
+    const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision: lift });
+
+    const decided = await decisions.decide({
+      operatorUserId: OLIVIA,
+      decision: lift,
+      issuedAtMs: ceremony.issuedAtMs,
+      assertion: signed(ceremony.options.challenge),
+    });
+
+    expect(decided).toMatchObject({
+      action: "unsuspend",
+      outcomes: [{ userId: SAM, outcome: "refused", code: "account_not_suspended" }],
+    });
+    expect((await world.repository.findOpen({ userId: SAM }))[0]?.reason).toBe("again");
+    expect(world.users.get(SAM)?.held).toBe(true);
   });
 });

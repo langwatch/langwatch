@@ -1519,6 +1519,9 @@ const registry = {
   account_suspension_decision_expired: {
     tips: ["Start the suspension again and sign with your passkey"],
   },
+  account_suspension_lift_unfinished: {
+    tips: ["Lift the account again on Ops: suspensions, then suspend it"],
+  },
   account_suspension_operator_refused: {
     tips: ["Remove the operator grant on Ops: operators first"],
   },

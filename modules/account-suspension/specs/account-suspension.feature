@@ -94,6 +94,39 @@ Feature: Suspending an abusive account
     Then his membership of that organization ends up enabled
 
   @unit
+  Scenario: A runner the run stops as a lift lands is started again
+    Given Olivia's suspension of Sam is stopping his project's workflow runner
+    When Olivia lifts it at that moment
+    Then the runner ends up running
+
+  @unit
+  Scenario: A new suspension waits until an earlier lift has finished
+    Given Olivia's lift of Sam's suspension finished part way
+    When Olivia previews or suspends Sam again
+    Then it is refused with "account_suspension_lift_unfinished" and nothing changes
+    When Olivia lifts it again and the lift finishes
+    Then Olivia can suspend Sam again
+
+  @unit
+  Scenario: A lift signed for one suspension never lifts a newer one
+    Given Olivia signed the lift of Sam's suspension
+    When that suspension is lifted and Sam is suspended again before her lift runs
+    Then her lift is refused with "account_not_suspended" and Sam's new suspension stays open
+
+  @unit
+  Scenario: A membership a lift could not give back keeps the lift open
+    Given giving back Sam's membership of "Shared org" fails while Olivia lifts his suspension
+    Then the lift names "memberships" as not finished and the suspension stays "lifting"
+    When it works again and Olivia lifts again
+    Then his membership is enabled and the suspension is "lifted"
+
+  @unit
+  Scenario: A membership the organization refuses to take back is named and the lift finishes
+    Given "Shared org" has no free seat for Sam
+    When Olivia unsuspends Sam
+    Then the answer names "Shared org" with "member_seat_limit_reached" and the suspension is "lifted"
+
+  @unit
   Scenario: A large organization does not hide the person's own membership
     Given Sam is the last of more members than one page of an organization lists
     When Olivia suspends Sam
@@ -213,6 +246,12 @@ Feature: Suspending an abusive account
     Given an open suspension for Sam in Postgres
     When a second open suspension for Sam is written
     Then the write is refused and the first stays
+
+  @integration
+  Scenario: Postgres refuses a new suspension while a lift is still restoring
+    Given a suspension of Sam in Postgres whose lift is still restoring
+    When a new open suspension for Sam is written
+    Then the write is refused
 
   @unit
   Scenario: Every Ops suspension procedure asks the platform-operator permission

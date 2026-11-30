@@ -35,6 +35,7 @@ export const APP_ERROR_CODES = [
   "account_email_mismatch",
   "account_not_suspended",
   "account_suspension_decision_expired",
+  "account_suspension_lift_unfinished",
   "account_suspension_operator_refused",
   "account_suspension_self_refused",
   "account_suspension_user_not_found",

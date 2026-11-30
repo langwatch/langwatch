@@ -5,6 +5,7 @@
  */
 import {
   ACCOUNT_SUSPENSION_FAILED_ALERT,
+  AccountSuspensionLiftUnfinishedError,
   AccountSuspensionOperatorRefusedError,
   AccountSuspensionSelfRefusedError,
   AccountSuspensionUserNotFoundError,
@@ -132,18 +133,20 @@ export class AccountSuspensionService {
     return { retried, failed };
   }
 
-  /** @throws {AccountNotSuspendedError} when the person has no open or lifting suspension */
+  /** @throws {AccountNotSuspendedError} when nothing is left to lift, or not the one signed */
   async unsuspend({
     userId,
     reason,
     operatorUserId,
+    suspensionId,
   }: {
     userId: string;
     reason: string;
     operatorUserId: string;
+    suspensionId?: string;
   }): Promise<AccountUnsuspensionResult> {
     const user = await this.userOf({ userId });
-    return this.lifts.unsuspend({ user, reason, operatorUserId });
+    return this.lifts.unsuspend({ user, reason, operatorUserId, suspensionId });
   }
 
   private async previewOne({
@@ -192,6 +195,7 @@ export class AccountSuspensionService {
    * @throws {AccountSuspensionUserNotFoundError} for an id that names nobody
    * @throws {AccountSuspensionSelfRefusedError} when the operator names themself
    * @throws {AccountSuspensionOperatorRefusedError} for a platform operator
+   * @throws {AccountSuspensionLiftUnfinishedError} while an earlier lift is still restoring
    */
   private async refusalsBefore({
     userId,
@@ -205,6 +209,8 @@ export class AccountSuspensionService {
     if (await this.deps.users.isOperator({ userId })) {
       throw new AccountSuspensionOperatorRefusedError();
     }
+    const [newest] = await this.deps.suspensions.findNewest({ userId });
+    if (newest?.status === "lifting") throw new AccountSuspensionLiftUnfinishedError();
     return user;
   }
   private async openRow({
@@ -228,7 +234,7 @@ export class AccountSuspensionService {
       suspendedAt: this.deps.now(),
     });
     const [open] = await this.deps.suspensions.findOpen({ userId: user.id });
-    if (!open) throw new Error("the suspension row was not written");
+    if (!open) throw new AccountSuspensionLiftUnfinishedError();
     return open;
   }
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {

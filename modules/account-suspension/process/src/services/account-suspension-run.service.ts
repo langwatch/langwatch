@@ -374,8 +374,8 @@ export class AccountSuspensionRunService {
   }
 
   /**
-   * A lift claimed the row during this run: a hold or a deactivation this run wrote after the
-   * lift restored them is undone, unless a newer suspension is open (ADR-209, decision 7).
+   * A lift claimed the row during this run: a hold, a deactivation or runners this run changed
+   * after the lift restored them are given back, unless a newer suspension is open (decision 15).
    */
   private async yieldToLift({
     user,
@@ -396,6 +396,11 @@ export class AccountSuspensionRunService {
         await this.deps.users.reactivate({
           id: user.id,
           actor: { type: "user", id: current?.liftedByUserId ?? row.actor.operatorUserId },
+        });
+      }
+      if (run.counts.runners > 0) {
+        await this.deps.workflows.resumeProjectRunners({
+          projectIds: [...(current?.stoppedProjectIds ?? row.stoppedProjectIds)],
         });
       }
     }

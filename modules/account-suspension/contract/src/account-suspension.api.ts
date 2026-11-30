@@ -31,11 +31,15 @@ export interface AccountSuspensionApi {
     reason: string;
     actor: AccountSuspensionActor;
   }): Promise<AccountSuspensionBatchResult>;
-  /** Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. */
+  /**
+   * Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. With
+   * `suspensionId`, lifts only that suspension: the one the operator signed.
+   */
   unsuspend(input: {
     userId: string;
     reason: string;
     operatorUserId: string;
+    suspensionId?: string;
   }): Promise<AccountUnsuspensionResult>;
   /** What suspending each person would change, or why it would be refused; changes nothing. */
   previewSuspension(

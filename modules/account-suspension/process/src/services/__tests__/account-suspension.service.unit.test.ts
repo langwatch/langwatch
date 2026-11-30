@@ -6,7 +6,7 @@ import type {
   AccountSuspensionActor,
   AccountSuspensionResult,
 } from "@langwatch/account-suspension-contract";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { AccountSuspensionService } from "../account-suspension.service.ts";
 import { SuspensionWorld } from "./support/suspension-world.ts";
@@ -527,25 +527,6 @@ describe("AccountSuspensionService.unsuspend", () => {
   });
 
   /** @scenario "Unsuspend gives back sign-in and nothing else" */
-  it("reports a membership the organization would not take back instead of throwing", async () => {
-    const world = withSharedOrganization(samsWorld());
-    const service = world.service();
-    await suspendOne({ service });
-    world.seatless.add("org_shared");
-
-    const result = await service.unsuspend({
-      userId: SAM,
-      reason: "appeal",
-      operatorUserId: OLIVIA,
-    });
-
-    expect(result.membershipsNotRestored).toEqual([
-      { organizationId: "org_shared", code: "seat_limit_reached" },
-    ]);
-    expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
-  });
-
-  /** @scenario "Unsuspend gives back sign-in and nothing else" */
   it("leaves an account that was retired before the suspension retired", async () => {
     const world = samsWorld();
     const sam = world.users.get(SAM);
@@ -718,6 +699,124 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given Olivia lifts the suspension just as the run stops Sam's runner", () => {
+    /** @scenario "A runner the run stops as a lift lands is started again" */
+    it("starts the runner again", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.before.set("runners", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+      });
+
+      await suspendOne({ service });
+
+      expect(world.runners.get("project_sam")).toBe("running");
+    });
+  });
+
+  describe("given Olivia's lift of Sam's suspension finished part way", () => {
+    /** @scenario "A new suspension waits until an earlier lift has finished" */
+    it("refuses a preview and a new suspension until the lift finishes", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      await suspendOne({ service });
+      world.failing.add("audit");
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      world.failing.delete("audit");
+
+      const { outcomes } = await service.suspend({
+        userIds: [SAM],
+        reason: "again",
+        actor: AS_OLIVIA,
+      });
+      const { accounts } = await service.preview({ userIds: [SAM], operatorUserId: OLIVIA });
+
+      const refused = { outcome: "refused", code: "account_suspension_lift_unfinished" };
+      expect(outcomes).toEqual([expect.objectContaining(refused)]);
+      expect(accounts).toEqual([expect.objectContaining(refused)]);
+      expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      expect((await suspendOne({ service, reason: "again" })).suspension.status).toBe("active");
+    });
+  });
+
+  describe("given the open suspension is no longer the one Olivia signed the lift for", () => {
+    /** @scenario "A lift signed for one suspension never lifts a newer one" */
+    it("refuses the lift and leaves the newer suspension open", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      const signedFor = (await suspendOne({ service })).suspension.id;
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      const newer = (await suspendOne({ service, reason: "again" })).suspension.id;
+
+      await expect(
+        service.unsuspend({
+          userId: SAM,
+          reason: "appeal",
+          operatorUserId: OLIVIA,
+          suspensionId: signedFor,
+        }),
+      ).rejects.toMatchObject({ code: "account_not_suspended" });
+
+      expect((await world.repository.findOpen({ userId: SAM }))[0]?.id).toBe(newer);
+      expect(world.users.get(SAM)?.held).toBe(true);
+    });
+  });
+});
+
+describe("AccountSuspensionService.unsuspend, when a membership is not given back", () => {
+  let world: SuspensionWorld;
+  let service: AccountSuspensionService;
+
+  beforeEach(async () => {
+    world = withSharedOrganization(samsWorld());
+    service = world.service();
+    await suspendOne({ service });
+  });
+
+  /** @scenario "A membership a lift could not give back keeps the lift open" */
+  it("stays lifting naming the memberships step, and the next lift finishes it", async () => {
+    world.failing.add("memberships");
+
+    const first = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+
+    expect(first.failedSteps).toEqual(["memberships"]);
+    expect(first.suspension.status).toBe("lifting");
+    world.failing.delete("memberships");
+    const second = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+    expect(second.suspension.status).toBe("lifted");
+    expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
+  });
+
+  /** @scenario "A membership the organization refuses to take back is named and the lift finishes" */
+  it("names the organization with its refusal and finishes the lift", async () => {
+    world.seatless.add("org_shared");
+
+    const result = await service.unsuspend({
+      userId: SAM,
+      reason: "appeal",
+      operatorUserId: OLIVIA,
+    });
+
+    expect(result.membershipsNotRestored).toEqual([
+      { organizationId: "org_shared", code: "member_seat_limit_reached" },
+    ]);
+    expect(result.failedSteps).toEqual([]);
+    expect(result.suspension.status).toBe("lifted");
+    expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+  });
+});
+
+describe("AccountSuspensionService.suspend, in a large organization", () => {
   describe("given Sam is listed after more members than one page holds", () => {
     /** @scenario "A large organization does not hide the person's own membership" */
     it("disables his membership and reports the organization as shared", async () => {

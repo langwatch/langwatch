@@ -26,5 +26,5 @@ CREATE TABLE IF NOT EXISTS "AccountSuspension" (
 CREATE INDEX IF NOT EXISTS "AccountSuspension_userId_idx" ON "AccountSuspension"("userId");
 CREATE INDEX IF NOT EXISTS "AccountSuspension_suspendedAt_idx" ON "AccountSuspension"("suspendedAt");
 CREATE INDEX IF NOT EXISTS "AccountSuspension_status_idx" ON "AccountSuspension"("status");
--- At most one open suspension per person.
-CREATE UNIQUE INDEX IF NOT EXISTS "AccountSuspension_open_userId_key" ON "AccountSuspension"("userId") WHERE "liftedAt" IS NULL;
+-- At most one suspension per person that is not lifted: a new one waits for a lift to finish.
+CREATE UNIQUE INDEX IF NOT EXISTS "AccountSuspension_unlifted_userId_key" ON "AccountSuspension"("userId") WHERE "status" <> 'lifted';

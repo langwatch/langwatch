@@ -35,10 +35,10 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
 
   /** Checks and inserts without yielding, so two racing calls never both open a row. */
   async createOpen(row: NewAccountSuspension): Promise<boolean> {
-    const open = [...this.#rows.values()].some(
-      (existing) => existing.userId === row.userId && !existing.liftedAt,
+    const unlifted = [...this.#rows.values()].some(
+      (existing) => existing.userId === row.userId && existing.status !== "lifted",
     );
-    if (open) return false;
+    if (unlifted) return false;
     this.#rows.set(row.id, {
       ...row,
       status: "suspending",

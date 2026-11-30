@@ -26,10 +26,10 @@ suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspe
 
 #### `unsuspend`
 
-Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off.
+Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. With `suspensionId`, lifts only that suspension: the one the operator signed.
 
 ```typescript
-unsuspend(input: { userId: string; reason: string; operatorUserId: string; }): Promise<AccountUnsuspensionResult>;
+unsuspend(input: { userId: string; reason: string; operatorUserId: string; suspensionId?: string; }): Promise<AccountUnsuspensionResult>;
 ```
 
 #### `previewSuspension`

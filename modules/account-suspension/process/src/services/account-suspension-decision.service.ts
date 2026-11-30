@@ -3,6 +3,7 @@
  * with their passkey over a server-issued moment and each person's newest suspension, then it runs.
  */
 import {
+  AccountNotSuspendedError,
   AccountSuspensionDecisionExpiredError,
   type AccountSuspensionCeremony,
   type AccountSuspensionDecided,
@@ -24,6 +25,8 @@ import {
 import type { AccountSuspensionService } from "./account-suspension.service.ts";
 
 const RECENT_SHOWN = 50;
+
+type Basis = { userId: string; suspensionId: string | undefined; basis: string };
 
 type Deps = Readonly<{
   suspensions: AccountSuspensionRepository;
@@ -88,7 +91,8 @@ export class AccountSuspensionDecisionService {
     if (!isDecisionFresh({ issuedAtMs, nowMs: this.deps.now().epochMilliseconds })) {
       throw new AccountSuspensionDecisionExpiredError();
     }
-    const challenge = await this.challengeOf({ operatorUserId, decision, issuedAtMs });
+    const bases = await this.basesOf({ userIds: decision.userIds });
+    const challenge = this.challengeOver({ operatorUserId, decision, issuedAtMs, bases });
     await this.deps.auth.verifyPasskeyAssertion({
       userId: operatorUserId,
       challenge,
@@ -106,7 +110,14 @@ export class AccountSuspensionDecisionService {
     const outcomes: Extract<AccountSuspensionDecided, { action: "unsuspend" }>["outcomes"] = [];
     for (const userId of new Set(userIds)) {
       try {
-        const result = await this.deps.operation.unsuspend({ userId, reason, operatorUserId });
+        const suspensionId = bases.find((basis) => basis.userId === userId)?.suspensionId;
+        if (suspensionId === undefined) throw new AccountNotSuspendedError();
+        const result = await this.deps.operation.unsuspend({
+          userId,
+          reason,
+          operatorUserId,
+          suspensionId,
+        });
         outcomes.push({ userId, outcome: "lifted", result });
       } catch (error) {
         outcomes.push(refusalOf({ userId, error }));
@@ -124,15 +135,34 @@ export class AccountSuspensionDecisionService {
     decision: AccountSuspensionDecision;
     issuedAtMs: number;
   }): Promise<string> {
-    const bases = await Promise.all(
-      decision.userIds.map(async (userId) => {
+    const bases = await this.basesOf({ userIds: decision.userIds });
+    return this.challengeOver({ operatorUserId, decision, issuedAtMs, bases });
+  }
+
+  /** Each person's newest suspension, which the signature binds and a lift claims. */
+  private async basesOf({ userIds }: { userIds: readonly string[] }): Promise<Basis[]> {
+    return Promise.all(
+      userIds.map(async (userId) => {
         const [newest] = await this.deps.suspensions.findNewest({ userId });
-        return { userId, basis: suspensionBasisOf(newest) };
+        return { userId, suspensionId: newest?.id, basis: suspensionBasisOf(newest) };
       }),
     );
+  }
+
+  private challengeOver({
+    operatorUserId,
+    decision,
+    issuedAtMs,
+    bases,
+  }: {
+    operatorUserId: string;
+    decision: AccountSuspensionDecision;
+    issuedAtMs: number;
+    bases: readonly Basis[];
+  }): string {
     return decisionChallengeOf({
       action: decision.action,
-      bases,
+      bases: bases.map(({ userId, basis }) => ({ userId, basis })),
       reason: decision.reason,
       operatorUserId,
       issuedAtMs,

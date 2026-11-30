@@ -109,6 +109,38 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       ).resolves.toBe(true);
     });
 
+    /** @scenario "Postgres refuses a new suspension while a lift is still restoring" */
+    it("refuses a new open row while the person's lift is still restoring", async () => {
+      const liftingUser = `user_lifting_${run}`;
+      written.push(liftingUser);
+      const base = { userId: liftingUser, reason: "abuse report", actor: ACTOR };
+      const first = `suspension_lifting_${run}`;
+      await repository.createOpen({
+        ...base,
+        id: first,
+        wasDeactivated: false,
+        counts: ZERO_COUNTS,
+        suspendedAt: AT,
+      });
+      await repository.claimLift({
+        id: first,
+        liftedByUserId: "user_olivia",
+        liftReason: "appeal",
+        at: AT,
+      });
+      const next = {
+        ...base,
+        id: `suspension_next_${run}`,
+        wasDeactivated: false,
+        counts: ZERO_COUNTS,
+        suspendedAt: AT.add({ seconds: 1 }),
+      };
+
+      await expect(repository.createOpen(next)).resolves.toBe(false);
+      await repository.finishLift({ id: first });
+      await expect(repository.createOpen(next)).resolves.toBe(true);
+    });
+
     /** @scenario "The sweep leaves a run that may still be going alone" */
     it("finds a quiet suspending row, claims its rerun once, and never a fresh or failed one", async () => {
       const stuckUser = `user_stuck_${run}`;

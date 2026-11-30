@@ -2653,6 +2653,11 @@ const presentations = {
     title: "The passkey confirmation ran out",
     describe: () => "A suspension is signed for five minutes. Start again and sign once more.",
   },
+  account_suspension_lift_unfinished: {
+    title: "An earlier lift has not finished",
+    describe: () =>
+      "The last lift of this account finished part way. Lift it again, then suspend it.",
+  },
   account_suspension_operator_refused: {
     title: "A platform operator cannot be suspended",
     describe: () => "Remove their platform operator grant first, then suspend the account.",

@@ -7,6 +7,7 @@ import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   CannotDisableLastAdminError,
   MemberNotFoundError,
+  MemberSeatLimitReachedError,
   type OrganizationApi,
   type OrganizationRestMemberSummary,
 } from "@langwatch/organization-contract";
@@ -168,6 +169,7 @@ export class SuspensionWorld {
           configured: true,
         }),
         stopProjectRunners: async ({ projectIds }) => {
+          await this.#before("runners");
           const hit = projectIds.filter((id) => this.runners.get(id) === "running");
           for (const id of hit) this.runners.set(id, "stopped");
           return { stopped: hit.length, configured: true };
@@ -282,7 +284,7 @@ export class SuspensionWorld {
       setMemberDisabled: async ({ organizationId, userId, disabled }) => {
         this.#fail("memberships");
         if (!disabled && this.seatless.has(organizationId)) {
-          throw Object.assign(new Error("no seat"), { code: "seat_limit_reached" });
+          throw new MemberSeatLimitReachedError();
         }
         if (disabled) await this.#before("memberships");
         if (disabled && this.#isLastActive(organizationId, userId)) {

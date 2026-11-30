@@ -75,7 +75,7 @@ export class PrismaAccountSuspensionRepository
       VALUES (${row.id}, ${row.userId}, 'suspending', ${row.reason},
               ${JSON.stringify(row.actor)}::jsonb, ${JSON.stringify(row.counts)}::jsonb,
               ${row.wasDeactivated}, ${toDate(row.suspendedAt)}, now())
-      ON CONFLICT ("userId") WHERE "liftedAt" IS NULL DO NOTHING`;
+      ON CONFLICT ("userId") WHERE "status" <> 'lifted' DO NOTHING`;
     return inserted === 1;
   }
 

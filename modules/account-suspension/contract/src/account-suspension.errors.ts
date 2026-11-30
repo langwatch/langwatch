@@ -54,6 +54,20 @@ export class AccountNotSuspendedError extends HandledError {
   }
 }
 
+/** An earlier lift is still restoring the account; it finishes before a new suspension. */
+export class AccountSuspensionLiftUnfinishedError extends HandledError {
+  declare readonly code: "account_suspension_lift_unfinished";
+
+  constructor() {
+    super(
+      "account_suspension_lift_unfinished",
+      "An earlier lift of this account has not finished. Lift it again first.",
+      { httpStatus: 409, fault: "customer", ...remediation("account_suspension_lift_unfinished") },
+    );
+    this.name = "AccountSuspensionLiftUnfinishedError";
+  }
+}
+
 /** The passkey signature is older than its five minutes, or names another moment. */
 export class AccountSuspensionDecisionExpiredError extends HandledError {
   declare readonly code: "account_suspension_decision_expired";

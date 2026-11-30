@@ -145,6 +145,13 @@
     active administrator (`cannot_disable_last_admin`), which every sole-member organization's
     member is. That membership stays enabled and is not a failed step: the account is retired, so
     it signs nobody in. A lift re-enables only a membership it finds disabled.
+18. **One suspension at a time, lift included.** Postgres keeps at most one row per person that is
+    not `lifted`, so a new suspension is refused (`account_suspension_lift_unfinished`) while an
+    earlier lift is still restoring, and that lift never clears a newer suspension's hold. A lift
+    claims only the suspension the operator signed; a newer one is refused as not suspended. A
+    run that stopped runners as a lift landed starts them again. A membership the lift could not
+    give back keeps it `lifting`, unless the organization refused it (no free seat): that one is
+    named for an organization administrator and the lift finishes.
 
 ## Constants
 
