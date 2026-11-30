@@ -211,6 +211,46 @@ describe("given a project whose studio engine needs a function", () => {
       ).toEqual({ ...desired, UNMANAGED: "keep-me" });
     });
 
+    it("writes the drift against the revision it read", async () => {
+      const carrying = deployed({
+        RevisionId: "rev-3",
+        Environment: { Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand" } },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)[0]!.input).toMatchObject({ RevisionId: "rev-3" });
+    });
+
+    it("leaves the function as it is when its revision moved since the read", async () => {
+      class Moved extends Error {
+        override readonly name = "PreconditionFailedException";
+      }
+      const carrying = deployed({
+        RevisionId: "rev-3",
+        Environment: { Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand" } },
+      });
+      const { subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+        ],
+        rejectUpdateWith: new Moved("the revision moved"),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+        unprotected: true,
+      });
+    });
+
     /** @scenario "A Lambda still on the old 1024 MB default is raised to 2048" */
     it("raises a 1024 MB function to 2048", async () => {
       const small = deployed({ MemorySize: 1024 });

@@ -243,12 +243,16 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     }
 
     const deployedImage = details.Code?.ImageUri;
+    let revisionId = (details.Configuration ?? input.existing).RevisionId;
     if (deployedImage && deployedImage !== config.imageUri) {
       const updated = await this.updateImage({
         functionName: input.functionName,
         projectId: input.projectId,
       });
-      if (updated) current = updated;
+      if (updated) {
+        current = updated;
+        revisionId = updated.RevisionId;
+      }
     }
 
     // Read before either update and still a correct baseline: an image update
@@ -257,6 +261,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       functionName: input.functionName,
       projectId: input.projectId,
       deployed: details.Configuration ?? input.existing,
+      revisionId,
     });
     if (reconciled.kind === "blocked") return unprotected;
 
@@ -350,6 +355,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     functionName: string;
     projectId: string;
     deployed: FunctionConfiguration;
+    revisionId: string | undefined;
   }): Promise<
     | { kind: "level" }
     | { kind: "updated"; configuration: FunctionConfiguration }
@@ -370,8 +376,9 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       const configuration = await this.options.lambda.send(
         new UpdateFunctionConfigurationCommand({
           FunctionName: input.functionName,
-          // Merged rather than replaced: a variable set out of band is not
-          // this code's to clobber.
+          // Merged rather than replaced, on the revision that was read: a
+          // variable set out of band is not this code's to clobber.
+          RevisionId: input.revisionId,
           Environment: { Variables: { ...deployedEnv, ...desired } },
           MemorySize: NLP_LAMBDA_MEMORY_SIZE_MB,
           Timeout: LAMBDA_INVOCATION_TIMEOUT_SECONDS,
@@ -380,10 +387,10 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
 
       return { kind: "updated", configuration };
     } catch (error) {
-      if (isUpdateInProgress(error)) {
+      if (isUpdateInProgress(error) || nameOf(error) === "PreconditionFailedException") {
         this.options.logger?.info(
           { projectId: input.projectId },
-          "another update is in flight; leaving the configuration",
+          "another update is in flight or landed since the read; leaving the configuration",
         );
 
         return { kind: "blocked" };
