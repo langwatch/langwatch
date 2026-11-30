@@ -2645,7 +2645,7 @@ function buildSubqueryTimeseriesQuery({
 
 function joinedMetricProjection(expression: string, metric: SeriesMetric): string {
   const value = stripSelectExpressionAlias(expression, metric.alias);
-  // ClickHouse fills unmatched joins with the column's default. Nullable metrics retain missing values.
+  // A nullable join column keeps an unmatched bucket distinct from a measured zero.
   const joinedValue = metric.shouldZeroWhenAbsent ? value : `toNullable(${value})`;
   return `${joinedValue} AS ${quoteIdentifier(metric.alias)}`;
 }
