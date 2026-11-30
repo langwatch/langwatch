@@ -1484,6 +1484,7 @@ export interface LwqlClickHouseRows {
     readonly _size_bytes: "UInt32";
     readonly EarliestSpanStartMs: "UInt64";
     readonly IdLayout: "LowCardinality(Nullable(String))";
+    readonly Origin: "LowCardinality(String)";
   };
   readonly trace_summaries_id_index: {
     readonly TenantId: "String";

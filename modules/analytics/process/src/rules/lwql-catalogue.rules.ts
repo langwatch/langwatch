@@ -252,6 +252,7 @@ export const LWQL_TRACES_CATALOGUE = defineTableCatalogue({
     _retention_days: "omit",
     _size_bytes: "omit",
     EarliestSpanStartMs: "omit",
+    Origin: "omit",
   },
 });
 

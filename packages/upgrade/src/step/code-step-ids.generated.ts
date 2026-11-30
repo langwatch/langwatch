@@ -84,6 +84,7 @@ export type CodeStepId =
   | "trace:link-unowned-trace-media"
   | "trace:track-updated-at-index-materialisation"
   | "trace:track-analytics-metadata-columns-materialisation"
+  | "trace:track-origin-column-materialisation"
   | "trace:replay-trace-analytics-widget-columns"
   | "trace:replay-span-analytics"
   | "trace:send-month-trace-ids"

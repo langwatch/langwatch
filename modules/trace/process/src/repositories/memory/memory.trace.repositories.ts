@@ -38,6 +38,7 @@ import { MemoryTraceIndexMaterialisationRepository } from "./memory.trace-index-
 import { MemoryTraceIngestSourceBillingRepository } from "./memory.trace-ingest-source-billing.repository.ts";
 import { MemoryTraceInstantEvalRunsRepository } from "./memory.trace-instant-eval-runs.repository.ts";
 import { MemoryTraceModelSpendRepository } from "./memory.trace-model-spend.repository.ts";
+import { MemoryTraceOriginColumnRepository } from "./memory.trace-origin-column.repository.ts";
 import { MemoryTracePlanLimitRefusalsRepository } from "./memory.trace-plan-limit-refusals.repository.ts";
 import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "./memory.trace-span-dedup.repository.ts";
@@ -185,6 +186,7 @@ export class MemoryTraceRepositories {
       usageCount: MemoryTraceUsageCountRepository.create(),
       agentTraffic: MemoryTraceAgentTrafficRepository.create(),
       indexMaterialisation: MemoryTraceIndexMaterialisationRepository.create(),
+      originColumn: MemoryTraceOriginColumnRepository.create(),
       modelSpend: MemoryTraceModelSpendRepository.create(),
       attributeSpend: MemoryTraceAttributeSpendRepository.create(),
       attributedRollup: MemoryNullTraceAttributedRollupRepository.create(),

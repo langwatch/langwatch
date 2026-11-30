@@ -1,3 +1,4 @@
+import type { IdIndexFillTarget } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 /** One `system.mutations` row for a materialisation the trace module waits on. */
@@ -24,9 +25,12 @@ export const ANALYTICS_METADATA_COLUMNS = [
   "MetadataTopic",
 ] as const;
 
+/** One ClickHouse server a whole-table materialisation runs on: `shared`, or one private URL. */
+export type MaterialisationTarget = IdIndexFillTarget;
+
 /**
  * The shared ClickHouse target's progress materialising goose 00103's `idx_updated_at` and
- * goose 00126's metadata columns.
+ * goose 00126's metadata columns, and every target's for goose 00137's Origin column.
  */
 export abstract class TraceIndexMaterialisationRepository {
   /** Newest first; empty once ClickHouse pruned the finished mutation, or before one was issued. */
@@ -39,4 +43,14 @@ export abstract class TraceIndexMaterialisationRepository {
   abstract countPartsMissingAnalyticsMetadataColumns(): Promise<number>;
   /** Starts storing the metadata columns in every part again, as one mutation. */
   abstract materialiseAnalyticsMetadataColumns(): Promise<void>;
+  /** The shared target first, then one per private ClickHouse URL. */
+  abstract originColumnTargets(): readonly MaterialisationTarget[];
+  /** Newest first: the target's mutations whose command stores trace_summaries' Origin column. */
+  abstract findOriginColumnMutations(input: {
+    target: MaterialisationTarget;
+  }): Promise<MaterialisationMutation[]>;
+  /** The target's active `trace_summaries` parts that do not yet store Origin on disk. */
+  abstract countPartsMissingOriginColumn(input: { target: MaterialisationTarget }): Promise<number>;
+  /** Starts storing Origin in every part of the target's `trace_summaries`, as one mutation. */
+  abstract materialiseOriginColumn(input: { target: MaterialisationTarget }): Promise<void>;
 }

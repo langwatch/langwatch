@@ -44,6 +44,7 @@ import {
 } from "./services/trace-evaluation-outcomes-migration.service.ts";
 import {
   materialisationProgressSchema,
+  originColumnProgressSchema,
   TraceIndexMaterialisationService,
 } from "./services/trace-index-materialisation.service.ts";
 import { traceMonthIdsReportSchema } from "./services/trace-month-ids-migration.service.ts";
@@ -230,6 +231,26 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
               signal,
               onPoll: (progress) => checkpoint.save({ report: progress }),
             }),
+        }),
+        defineMigrationStep({
+          id: "trace:track-origin-column-materialisation",
+          kind: "data",
+          mode: "background",
+          description:
+            "Waits for ClickHouse to store the trace summaries origin column in existing rows, on every ClickHouse server.",
+          // An older writer still fills it: the column's DEFAULT computes the same origin.
+          needsOldWritersGone: false,
+          run: ({ checkpoint, dryRun, signal }) => {
+            const resumed = originColumnProgressSchema.safeParse(checkpoint.resumeFrom);
+            return TraceIndexMaterialisationService.create({
+              mutations: repositories.indexMaterialisation,
+            }).waitForOriginColumn({
+              dryRun,
+              resumeFrom: resumed.success ? resumed.data : null,
+              signal,
+              onPoll: (progress) => checkpoint.save({ report: progress }),
+            });
+          },
         }),
         replayTraceAnalytics,
         defineProjectionReplayStep({

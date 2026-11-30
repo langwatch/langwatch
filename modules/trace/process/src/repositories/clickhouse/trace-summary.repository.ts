@@ -15,6 +15,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
+  deriveTraceOrigin,
   firstUsableAnchor,
   isStorageAnchoredVersion,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
@@ -122,6 +123,8 @@ type ClickHouseSummaryWriteRecord = Omit<
   CreatedAt: Date;
   UpdatedAt: Date;
   LastEventOccurredAt: Date;
+  /** Goose 00137's column, from the rule every origin reader applies; written, never read back. */
+  Origin: string;
 };
 
 /**
@@ -639,6 +642,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       TraceId: data.traceId,
       Version: version,
       Attributes: data.attributes,
+      Origin: deriveTraceOrigin(data.attributes),
       // OccurredAt is the storage / partition / TTL anchor (ADR-087). The span
       // timing baseline is persisted separately so a late earlier-starting span
       // cannot move this address.

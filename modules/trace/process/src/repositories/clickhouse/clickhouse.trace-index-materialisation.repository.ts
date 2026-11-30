@@ -1,4 +1,5 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { idIndexFillTargets, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { TRACE_ORIGIN_COLUMN } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import {
@@ -6,6 +7,7 @@ import {
   TraceIndexMaterialisationRepository,
   materialisationMutationSchema,
   type MaterialisationMutation,
+  type MaterialisationTarget,
 } from "../trace-index-materialisation.repository.ts";
 
 const mutationRowsSchema = z.array(
@@ -25,7 +27,20 @@ const MATERIALISE_METADATA_COLUMNS = ANALYTICS_METADATA_COLUMNS.map(
   (column) => `MATERIALIZE COLUMN ${column}`,
 ).join(", ");
 
-/** Reads and starts the trace module's materialisations on the shared ClickHouse target. */
+/** Where a target's statements go: the shared client, or the private route of its organisation. */
+function routeOf(target: MaterialisationTarget | undefined): {
+  tenantId: string;
+  organizationId?: string;
+} {
+  return target?.organizationId
+    ? { tenantId: "", organizationId: target.organizationId }
+    : { tenantId: "" };
+}
+
+/**
+ * Reads and starts the trace module's materialisations: the index and metadata columns on the
+ * shared ClickHouse target, the Origin column on every target.
+ */
 export class ClickHouseTraceIndexMaterialisationRepository extends TraceIndexMaterialisationRepository {
   readonly #clickhouse: ClickHouseQueryClient;
 
@@ -80,6 +95,64 @@ export class ClickHouseTraceIndexMaterialisationRepository extends TraceIndexMat
     return partCountSchema.parse(rows)[0]?.parts ?? 0;
   }
 
+  originColumnTargets(): readonly MaterialisationTarget[] {
+    return idIndexFillTargets({ privateRoutes: this.#clickhouse.privateRoutes() });
+  }
+
+  async findOriginColumnMutations({
+    target,
+  }: {
+    target: MaterialisationTarget;
+  }): Promise<MaterialisationMutation[]> {
+    // The whole column name: a bare substring would also match a longer name.
+    return this.mutationsOf({
+      table: "trace_summaries",
+      matching: "has(extractAll(command, 'MATERIALIZE COLUMN ([A-Za-z0-9_]+)'), {column:String})",
+      params: { column: TRACE_ORIGIN_COLUMN },
+      target,
+    });
+  }
+
+  async countPartsMissingOriginColumn({
+    target,
+  }: {
+    target: MaterialisationTarget;
+  }): Promise<number> {
+    const { rows } = await this.#clickhouse.query<unknown>({
+      ...routeOf(target),
+      table: "system.parts_columns",
+      kind: "read",
+      sql: `
+        SELECT toUInt32(count()) AS parts
+        FROM (
+          SELECT name
+          FROM system.parts_columns
+          WHERE database = currentDatabase()
+            AND table = 'trace_summaries'
+            AND active
+          GROUP BY name
+          HAVING countIf(column = {column:String}) = 0
+        )
+      `,
+      params: { column: TRACE_ORIGIN_COLUMN },
+      // A part's stored columns belong to the whole table, which no tenant owns.
+      SKIP_TENANT_CHECK: true,
+    });
+    return partCountSchema.parse(rows)[0]?.parts ?? 0;
+  }
+
+  async materialiseOriginColumn({ target }: { target: MaterialisationTarget }): Promise<void> {
+    await this.#clickhouse.command({
+      ...routeOf(target),
+      table: "trace_summaries",
+      kind: "write",
+      sql: `ALTER TABLE trace_summaries MATERIALIZE COLUMN ${TRACE_ORIGIN_COLUMN}`,
+      // Filling a column in every part is a whole-table mutation on the target, which no tenant
+      // owns.
+      SKIP_TENANT_CHECK: true,
+    });
+  }
+
   async materialiseUpdatedAtIndex(): Promise<void> {
     await this.#clickhouse.command({
       tenantId: "",
@@ -109,13 +182,15 @@ export class ClickHouseTraceIndexMaterialisationRepository extends TraceIndexMat
     table,
     matching,
     params,
+    target,
   }: {
     table: string;
     matching: string;
     params: Record<string, unknown>;
+    target?: MaterialisationTarget;
   }): Promise<MaterialisationMutation[]> {
     const { rows } = await this.#clickhouse.query<unknown>({
-      tenantId: "",
+      ...routeOf(target),
       table: "system.mutations",
       kind: "read",
       sql: `

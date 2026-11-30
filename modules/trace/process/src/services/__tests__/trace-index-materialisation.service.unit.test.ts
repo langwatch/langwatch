@@ -45,6 +45,18 @@ class IndexlessTable extends TraceIndexMaterialisationRepository {
   async materialiseAnalyticsMetadataColumns() {
     this.started += 1;
   }
+  originColumnTargets() {
+    return [];
+  }
+  async findOriginColumnMutations() {
+    return [];
+  }
+  async countPartsMissingOriginColumn() {
+    return 0;
+  }
+  async materialiseOriginColumn() {
+    this.started += 1;
+  }
 }
 
 /** A table whose started column mutation is not listed yet; its parts store them by check 3. */

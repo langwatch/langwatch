@@ -11,6 +11,7 @@ import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse/clickho
 import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/clickhouse.trace-index-materialisation.repository.ts";
 import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.trace-member-client.repository.ts";
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
+import { ClickHouseTraceOriginColumnRepository } from "../clickhouse/clickhouse.trace-origin-column.repository.ts";
 import { LogRecordStorageClickHouseRepository } from "../clickhouse/log-record-storage.repository.ts";
 import { SessionGroupsClickHouseRepository } from "../clickhouse/session-groups.repository.ts";
 import { SpanAnalyticsClickHouseRepository } from "../clickhouse/span-analytics.repository.ts";
@@ -127,6 +128,9 @@ export class PostgresTraceRepositories {
       indexMaterialisation: ClickHouseTraceIndexMaterialisationRepository.create(
         members.clickhouse,
       ),
+      originColumn: ClickHouseTraceOriginColumnRepository.create({
+        resolveClient: traceClickHouse,
+      }),
       modelSpend: ClickHouseTraceModelSpendRepository.create(members.clickhouse),
       attributeSpend: ClickHouseTraceAttributeSpendRepository.create(members.clickhouse),
       attributedRollup: ClickHouseTraceAttributedRollupRepository.create(members.clickhouse),

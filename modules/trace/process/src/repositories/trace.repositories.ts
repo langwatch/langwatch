@@ -30,6 +30,7 @@ import type { TraceExistenceRepository } from "./trace-existence.repository.ts";
 import type { TraceIndexMaterialisationRepository } from "./trace-index-materialisation.repository.ts";
 import type { TraceInstantEvalRunsReadRepository } from "./trace-instant-eval-runs.repository.ts";
 import type { TraceModelSpendRepository } from "./trace-model-spend.repository.ts";
+import type { TraceOriginColumnRepository } from "./trace-origin-column.repository.ts";
 import type { TracePayloadReaderRepository } from "./trace-payload-reader.repository.ts";
 import type { TraceProjectedReadRepository } from "./trace-projected-read.repository.ts";
 import type { TraceSpanDedupRepository } from "./trace-span-dedup.repository.ts";
@@ -93,6 +94,8 @@ export interface TraceRepositories {
   readonly agentTraffic: TraceAgentTrafficRepository;
   /** Goose 00103's `idx_updated_at` materialisation, which a background step waits on. */
   readonly indexMaterialisation: TraceIndexMaterialisationRepository;
+  /** Whether a tenant's target has goose 00137's Origin column, so searches read it. */
+  readonly originColumn: TraceOriginColumnRepository;
   readonly modelSpend: TraceModelSpendRepository;
   readonly attributeSpend: TraceAttributeSpendRepository;
   /** Other modules' rollups over attributed traces (Q207: they read through TraceApi). */

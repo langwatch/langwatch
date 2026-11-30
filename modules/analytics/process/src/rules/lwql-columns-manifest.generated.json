@@ -7160,6 +7160,11 @@
           "name": "IdLayout",
           "type": "LowCardinality(Nullable(String))",
           "comment": ""
+        },
+        {
+          "name": "Origin",
+          "type": "LowCardinality(String)",
+          "comment": ""
         }
       ]
     },

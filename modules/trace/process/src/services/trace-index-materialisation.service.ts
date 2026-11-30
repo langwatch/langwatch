@@ -5,6 +5,7 @@ import { z } from "zod";
 import type {
   TraceIndexMaterialisationRepository,
   MaterialisationMutation,
+  MaterialisationTarget,
 } from "../repositories/trace-index-materialisation.repository.ts";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -15,6 +16,14 @@ export const materialisationProgressSchema = z.object({
   partsToDo: z.number(),
 });
 export type MaterialisationProgress = Readonly<z.infer<typeof materialisationProgressSchema>>;
+
+/** The Origin step's checkpoint: the targets finished, and the one it is waiting on. */
+export const originColumnProgressSchema = z.object({
+  ...materialisationProgressSchema.shape,
+  targetsDone: z.array(z.string()),
+  target: z.string().nullable(),
+});
+export type OriginColumnProgress = Readonly<z.infer<typeof originColumnProgressSchema>>;
 
 type WaitArguments = Readonly<{
   dryRun: boolean;
@@ -82,6 +91,53 @@ export class TraceIndexMaterialisationService {
         built: async () => (await this.mutations.countPartsMissingAnalyticsMetadataColumns()) === 0,
       },
     });
+  }
+
+  /**
+   * Waits on goose 00137's Origin mutation on each target in turn, shared first. A target in the
+   * checkpoint's `targetsDone` is skipped; the one it was waiting on resumes without a restart.
+   */
+  async waitForOriginColumn({
+    dryRun,
+    resumeFrom,
+    signal,
+    onPoll,
+  }: Omit<WaitArguments, "resumed" | "onPoll"> & {
+    resumeFrom: OriginColumnProgress | null;
+    onPoll: (progress: OriginColumnProgress) => Promise<void>;
+  }): Promise<OriginColumnProgress> {
+    const done = [...(resumeFrom?.targetsDone ?? [])];
+    let last: OriginColumnProgress = {
+      targetsDone: done,
+      target: null,
+      mutationId: null,
+      partsToDo: 0,
+    };
+    for (const target of this.mutations.originColumnTargets()) {
+      if (done.includes(target.key)) continue;
+      const progress = await this.waitFor({
+        dryRun,
+        resumed: resumeFrom?.target === target.key,
+        signal,
+        onPoll: (polled) => onPoll({ targetsDone: [...done], target: target.key, ...polled }),
+        materialisation: this.originColumnOn(target),
+      });
+      last = { targetsDone: [...done], target: target.key, ...progress };
+      if (signal.aborted || (dryRun && progress.partsToDo > 0)) return last;
+      done.push(target.key);
+      last = { targetsDone: [...done], target: null, mutationId: null, partsToDo: 0 };
+      if (!dryRun) await onPoll(last);
+    }
+    return last;
+  }
+
+  private originColumnOn(target: MaterialisationTarget): Materialisation {
+    return {
+      find: () => this.mutations.findOriginColumnMutations({ target }),
+      start: () => this.mutations.materialiseOriginColumn({ target }),
+      builds: `the trace_summaries Origin column on ClickHouse target "${target.key}"`,
+      built: async () => (await this.mutations.countPartsMissingOriginColumn({ target })) === 0,
+    };
   }
 
   private async waitFor({

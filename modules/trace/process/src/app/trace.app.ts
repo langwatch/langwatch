@@ -137,6 +137,7 @@ import {
   TraceApi as TraceApiToken,
   DEFAULT_PII_REDACTION_LEVEL,
   explorerHiddenOrigins,
+  traceOriginSql,
   FilterParseError,
   type LangWatchQLTraceFilter,
   type ResolvedInstantEvalRun,
@@ -414,6 +415,7 @@ import type { TraceAttributedRollupRepository } from "../repositories/trace-attr
 import type { TraceEvaluationRunsReadRepository } from "../repositories/trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "../repositories/trace-existence.repository.ts";
 import type { TraceModelSpendRepository } from "../repositories/trace-model-spend.repository.ts";
+import type { TraceOriginColumnRepository } from "../repositories/trace-origin-column.repository.ts";
 import type { TracePayloadReaderRepository } from "../repositories/trace-payload-reader.repository.ts";
 import type { TraceProjectedReadRepository } from "../repositories/trace-projected-read.repository.ts";
 import { TraceRecordRepository } from "../repositories/trace-record.repository.ts";
@@ -824,6 +826,8 @@ export interface TraceAppDependencies {
   broadcast: TracesTrpcEmitters;
   /** The unmapped-model hint the span detail carries; read after the span is protected. */
   spanCostSuggestions: TraceSpanCostSuggestion;
+  /** Whether a tenant's target has the Origin column yet; absent, every target has it. */
+  originColumn?: Pick<TraceOriginColumnRepository, "hasOriginColumn">;
   /** Evaluation's shared runs (R40), which `readEvaluationRuns` answers from. */
   evaluationRuns: Pick<
     TraceEvaluationRunsReadRepository,
@@ -1389,6 +1393,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         },
       },
       projects: options.projects,
+      originColumn: options.repositories.originColumn,
       spanCostSuggestions: SpanCostSuggestionService.create({
         modelProviders: options.modelProviders,
       }),
@@ -3004,11 +3009,22 @@ export class TraceModule implements TraceApi, CollectorApp {
     const hiddenOrigins = input.originNamed
       ? []
       : await this.#explorerHiddenOrigins({ projectId: input.tenantId, query: input.query });
+    if (hiddenOrigins.length === 0) return andFilterConditions(compiled ? [compiled] : []);
 
     return andFilterConditions([
       ...(compiled ? [compiled] : []),
-      ...findHiddenOriginConditions({ hiddenOrigins }),
+      ...findHiddenOriginConditions({
+        hiddenOrigins,
+        origin: await this.#traceOriginSql({ tenantId: input.tenantId }),
+      }),
     ]);
+  }
+
+  /** The Origin column once the tenant's target has it (goose 00137), else the Attributes map. */
+  async #traceOriginSql({ tenantId }: { tenantId: string }): Promise<string> {
+    const { originColumn } = this.#dependencies;
+    const hasOriginColumn = originColumn ? await originColumn.hasOriginColumn({ tenantId }) : true;
+    return traceOriginSql({ hasOriginColumn });
   }
 
   /** Langy's turns are the owner's own traffic in a personal project, so it hides nothing. */
@@ -3157,6 +3173,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           projectId: input.projectId,
           query: input.query,
         }),
+        origin: await this.#traceOriginSql({ tenantId: input.projectId }),
       }),
     });
 

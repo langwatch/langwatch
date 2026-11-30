@@ -3,7 +3,7 @@
  * Which origins those are is the contract's `explorerHiddenOrigins`.
  */
 
-import { TRACE_ORIGIN_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
+import { TRACE_ORIGIN_COLUMN } from "@langwatch/trace-contract";
 
 /** One compiled condition: a boolean expression and the values it binds. */
 export interface TraceFilterWhere {
@@ -14,20 +14,22 @@ export interface TraceFilterWhere {
 export const HIDDEN_ORIGINS_PARAM = "hiddenOrigins";
 
 /**
- * The exclusion of the hidden origins, or nothing when none are hidden. It
- * reads the origin the way every other reader does, so an unstamped trace
- * still counts as "application" and is kept.
+ * The exclusion of the hidden origins, or nothing when none are hidden. `origin` is how the
+ * statement reads a row's origin (`traceOriginSql`): the Origin column, which never loads the
+ * Attributes map; either way an unstamped trace counts as "application" and is kept.
  */
 export function findHiddenOriginConditions({
   hiddenOrigins,
+  origin = TRACE_ORIGIN_COLUMN,
 }: {
   hiddenOrigins: readonly string[];
+  origin?: string;
 }): TraceFilterWhere[] {
   if (hiddenOrigins.length === 0) return [];
 
   return [
     {
-      sql: `${TRACE_ORIGIN_CLICKHOUSE_EXPRESSION} NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
+      sql: `${origin} NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
       params: { [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins] },
     },
   ];
@@ -47,10 +49,12 @@ export function andFilterConditions(conditions: readonly TraceFilterWhere[]): Tr
 /** The Explorer's hide step: a filter with the hidden origins ANDed in, or nothing at all. */
 export function explorerOriginExclusion({
   hiddenOrigins,
+  origin,
 }: {
   hiddenOrigins: readonly string[];
+  origin?: string;
 }): (filter: TraceFilterWhere | undefined) => TraceFilterWhere | undefined {
-  const hidden = findHiddenOriginConditions({ hiddenOrigins });
+  const hidden = findHiddenOriginConditions({ hiddenOrigins, ...(origin ? { origin } : {}) });
 
   return (filter) => {
     const conditions = [...(filter ? [filter] : []), ...hidden];

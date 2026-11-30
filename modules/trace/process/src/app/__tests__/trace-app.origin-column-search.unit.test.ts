@@ -64,6 +64,7 @@ async function searchStatements(
     projectId: PROJECT_ID,
     startDate: window.from,
     endDate: window.to,
+    filters: {},
     pageSize: 1000,
   };
   await read.listAllTracesForProject(search, PROTECTIONS, {

@@ -662,6 +662,14 @@
     "needsOldWritersGone": false
   },
   {
+    "id": "trace:track-origin-column-materialisation",
+    "kind": "data",
+    "mode": "background",
+    "owner": "trace",
+    "description": "Waits for ClickHouse to store the trace summaries origin column in existing rows, on every ClickHouse server.",
+    "needsOldWritersGone": false
+  },
+  {
     "id": "trace:replay-trace-analytics-widget-columns",
     "kind": "data",
     "mode": "background",
