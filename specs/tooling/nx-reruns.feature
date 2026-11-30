@@ -67,6 +67,11 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     When that file changes
     Then the typecheck of every project that depends on it runs, rather than replaying from the cache
 
+  Scenario: Every exported entry of a declaration-built package reaches its dependants through dist
+    Given a package with a declaration build whose exports name types under dist
+    Then its declaration build compiles the source of every such export, test fixtures included
+    So a dependant reads the export's declarations from dist, which it hashes, and never falls back to the source
+
   Scenario: Generated sources and built declarations exist before a project's typecheck
     Given a project whose sources import a generated file, or whose published types its build writes
     Then its typecheck runs that generator or that build first

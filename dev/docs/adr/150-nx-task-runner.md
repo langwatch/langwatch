@@ -518,7 +518,10 @@ declaration build (no `tsconfig.build.json`, `types` not built), which tsc reads
 source, and every committed `.d.ts` of every dependency. tsc never copies an input
 declaration file to `dist`, so a dependant reads it in place: the MCP server exports
 `src/config.d.ts` as its types, and the analytics contract's `dist` imports its
-committed vega-lite validator declarations (amended 2026-11-30). That walk follows a dependency's runtime dependencies only. A file a project's
+committed vega-lite validator declarations (amended 2026-11-30). Every export of a
+package with a declaration build names `types` its build writes: an export whose source
+the build excludes (a test fixture) has no `dist` file, so tsc falls back to the source,
+which no dependant hashes; a unit test refuses that. That walk follows a dependency's runtime dependencies only. A file a project's
 configs map in from outside it through `paths`, `include` or `files` (apps/ui reads
 `packages/browser-types`) is the project's `tsconfigReads` named input, which `lint:types`
 hashes too. Outputs are the
