@@ -76,7 +76,30 @@ describe.skipIf(!redisUrl)("RedisInstantEvalRateLimitRepository on a real Redis"
       });
 
       expect(aligned).toBe(1_000);
+      expect(skewed).toBeGreaterThanOrEqual(aligned);
       expect(skewed).toBeLessThanOrEqual(aligned + BUCKETS.capacity);
+    });
+  });
+
+  describe("given a bucket drained by a pod whose clock is twenty milliseconds ahead", () => {
+    /** @scenario "A pod whose clock is behind waits until the bucket can grant it" */
+    it("tells the pod behind to wait long enough that asking again is granted", async () => {
+      const repository = RedisInstantEvalRateLimitRepository.create(redis);
+      await redis.del(GLOBAL_BUCKET_KEY);
+      const startMs = 1_000_020_000;
+      const take = (nowMs: number) =>
+        repository.take({
+          wanted: WANTED,
+          tenantId: `clock-behind-${process.pid}`,
+          nowMs,
+          buckets: BUCKETS,
+        });
+      while ((await take(startMs + 20)) === 0);
+
+      const wait = await take(startMs);
+
+      expect(wait).toBe(30);
+      expect(await take(startMs + wait)).toBe(0);
     });
   });
 });

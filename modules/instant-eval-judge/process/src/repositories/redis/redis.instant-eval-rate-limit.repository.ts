@@ -57,17 +57,18 @@ local function refilled(key, capacity, refill)
   return math.min(capacity, tokens + elapsed * refill), math.max(at, now)
 end
 
-local function wait_for(tokens, refill)
+-- A bucket whose refill is ahead of this pod's clock refills nothing until the clock reaches it.
+local function wait_for(tokens, refill, at)
   if tokens >= wanted then return 0 end
-  return math.ceil(((wanted - tokens) / refill) * 1000)
+  return math.max(0, at - now) + math.ceil(((wanted - tokens) / refill) * 1000)
 end
 
 local global_tokens, global_at = refilled(KEYS[1], global_capacity, global_refill)
 local tenant_tokens, tenant_at = refilled(KEYS[2], tenant_capacity, tenant_refill)
 
 local wait = math.max(
-  wait_for(global_tokens, global_refill),
-  wait_for(tenant_tokens, tenant_refill)
+  wait_for(global_tokens, global_refill, global_at),
+  wait_for(tenant_tokens, tenant_refill, tenant_at)
 )
 local granted = 0
 if wait == 0 then

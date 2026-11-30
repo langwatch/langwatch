@@ -293,6 +293,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the bucket grants one second of its refill, as it does for pods whose clocks agree
     And a pod whose clock is behind never moves the bucket's last refill back in time
 
+  @integration @regression
+  Scenario: A pod whose clock is behind waits until the bucket can grant it
+    Given a bucket drained by a pod whose clock is twenty milliseconds ahead
+    When a pod whose clock is behind asks for ten tokens
+    Then its wait covers both the gap between the two clocks and the refill it needs
+    And asking again after that wait is granted
+
   @unit
   Scenario: Both buckets share one Redis Cluster hash tag
     Given a classification taking its tokens
