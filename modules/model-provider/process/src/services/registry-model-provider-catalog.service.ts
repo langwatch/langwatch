@@ -372,8 +372,8 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
   }
 
   /**
-   * On the hosted deployment only what the row stores: the environment there is LangWatch's
-   * own, and the AI gateway serves a row from its stored keys alone.
+   * With `isSaas`, only what the row stores. The module wires `isSaas: false` today, so the
+   * hosted deployment rests on `providerFallbacks` (the environment) holding no API key.
    */
   pickSwitchOnValue(input: {
     customKeys: Record<string, unknown> | null;

@@ -411,6 +411,8 @@ Feature: Credential Validation
     And a self-hosted deployment's own setting, a managed provider or a stored key still lets it save
 
   @unit
+  # The module wires isSaas false today: the hosted deployment rests on its provider
+  # fallbacks holding base URLs, region and project but never an API key.
   Scenario: On the hosted deployment only a stored key lets a provider be switched on
     Given the hosted deployment, whose environment holds LangWatch's own provider keys
     When a provider with no stored key is created switched on, or switched on later

@@ -47,17 +47,21 @@ function keyedRow(overrides: Partial<ModelProvider> = {}): ModelProvider {
 function catalogFor({
   environment = {},
   managedOrganizationIds = [],
+  managedProviders,
   isSaas = false,
 }: {
   environment?: Record<string, string>;
   managedOrganizationIds?: string[];
+  managedProviders?: string[];
   isSaas?: boolean;
 }) {
   return RegistryModelProviderCatalogService.create({
     managed:
       managedOrganizationIds.length > 0
         ? ManagedModelProviderGatewayService.create({
-            managed: createModelProviderTestManagedProviders(managedOrganizationIds),
+            managed: createModelProviderTestManagedProviders(managedOrganizationIds, {
+              providers: managedProviders,
+            }),
             projects: createModelProviderTestProjects(),
           })
         : UnmanagedModelProviderGatewayService.create(),
@@ -71,18 +75,22 @@ async function appWith({
   row,
   environment,
   managedOrganizationIds,
+  managedProviders,
   isSaas,
 }: {
   row?: ModelProvider;
   environment?: Record<string, string>;
   managedOrganizationIds?: string[];
+  managedProviders?: string[];
   isSaas?: boolean;
 }) {
   const repositories = MemoryModelProviderRepositories.create();
   if (row) await repositories.providers.create(row);
   const app = createModelProviderTestApp({
     repositories,
-    infrastructure: { catalog: catalogFor({ environment, managedOrganizationIds, isSaas }) },
+    infrastructure: {
+      catalog: catalogFor({ environment, managedOrganizationIds, managedProviders, isSaas }),
+    },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         getDecision: async () => ({ permitted: true, organizationRole: null }),
@@ -305,6 +313,42 @@ describe("ModelProviderModule.upsert, switching on a provider", () => {
         const { app } = await appWith({
           isSaas: true,
           environment: { OPENAI_API_KEY: "sk-langwatch-system" },
+        });
+
+        expect(await codeOf(app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER))).toBe(
+          "model_provider_credentials_required",
+        );
+      });
+    });
+  });
+
+  describe("given an organization LangWatch manages OpenAI for, on the hosted deployment", () => {
+    const managedOpenAi = {
+      isSaas: true,
+      environment: { OPENAI_API_KEY: "sk-langwatch-system" },
+      managedProviders: ["openai"],
+    };
+
+    describe("when OpenAI is created enabled with only the managed marker", () => {
+      /** @scenario "A managed marker does not switch on a provider LangWatch does not manage" */
+      it("saves it enabled", async () => {
+        const { app } = await appWith({
+          ...managedOpenAi,
+          managedOrganizationIds: ["organization-1"],
+        });
+
+        const saved = await app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER);
+
+        expect(saved.enabled).toBe(true);
+      });
+    });
+
+    describe("when another organization creates OpenAI enabled with only the managed marker", () => {
+      /** @scenario "A managed marker does not switch on a provider LangWatch does not manage" */
+      it("refuses with model_provider_credentials_required", async () => {
+        const { app } = await appWith({
+          ...managedOpenAi,
+          managedOrganizationIds: ["organization-2"],
         });
 
         expect(await codeOf(app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER))).toBe(
