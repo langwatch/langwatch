@@ -495,6 +495,7 @@ describe("UpgradeStepsTab", () => {
         expect(row).toHaveTextContent("about 21 more minutes");
       });
 
+      /** @scenario "A step held by the grace still says why it waits when it kept progress from an earlier run" */
       it("still says why it waits when it kept progress from an earlier run", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(new Date("2026-11-24T10:00:00.000Z"));

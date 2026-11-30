@@ -26,7 +26,8 @@ services:
     pull_policy: always
     ports:
       - "5560:5560"
-    # Audio, images and documents lifted out of traces, shared with the workers.
+    # Stored objects (dataset files; audio, images and documents lifted out of traces), shared
+    # with the workers. With no object storage configured, this volume is their only copy.
     volumes:
       - stored-objects:/var/lib/langwatch/objects
     depends_on:

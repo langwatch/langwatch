@@ -316,6 +316,12 @@ Feature: Ops shows an installation's release upgrades, read-only
     Then the waiting step says about 21 minutes more, without a new read from the server
 
   @integration
+  Scenario: A step held by the grace still says why it waits when it kept progress from an earlier run
+    Given a background step waiting out the grace whose checkpoint report holds 40 of 100 done
+    When an operator opens "Finishing in background" on the Steps tab
+    Then the step shows 40% and says it waits about 23 minutes more
+
+  @integration
   Scenario: A failed background step offers Retry to a manager
     Given a background step that failed
     When an operator holding ops:manage opens the list
