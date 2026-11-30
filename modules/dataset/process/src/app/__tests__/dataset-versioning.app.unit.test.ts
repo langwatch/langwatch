@@ -1258,17 +1258,18 @@ describe("given a restore whose transaction fails to commit after its writes", (
   it("deletes no chunk, so the dataset still reads from both chunks it names", async () => {
     const datasetId = await twoChunksOverVersionOne();
     const lock = repositories.content.withDatasetLock.bind(repositories.content);
+    const failure = new Error("the commit failed");
     // The callback runs, its content update is rolled back, then the commit fails.
     vi.spyOn(repositories.content, "withDatasetLock").mockImplementation(async (id, mutate) => {
       await lock(id, (tx) =>
         mutate(Object.assign(Object.create(tx), { updateContent: async () => undefined })),
       );
-      throw new Error("the commit failed");
+      throw failure;
     });
 
     await expect(
       app.restoreVersion({ projectId: PROJECT, datasetId, version: 1, editedBy: ALICE }),
-    ).rejects.toThrow("the commit failed");
+    ).rejects.toBe(failure);
     vi.restoreAllMocks();
 
     expect(await readIds(datasetId)).toContain("c");
