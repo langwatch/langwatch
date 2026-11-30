@@ -388,6 +388,13 @@ Feature: Scenario run hooks: setup and teardown
       Then the second call and the teardown receive the state accountId "acc_2"
       And the run state the simulated user and the judge read is accountId "acc_2"
 
+    @integration
+    Scenario: A call-only connector's state reaches the simulated user and the judge
+      Given a connector agent with a call block and no setup or teardown
+      And its call block returns a reply and the state accountId "acc_2"
+      When the turn is played
+      Then the simulated user and the judge each read the state accountId "acc_2"
+
     @unit
     Scenario: A connector call block that returns only a reply keeps the run state
       Given a setup block that returns the state accountId "acc_1"
@@ -408,6 +415,13 @@ Feature: Scenario run hooks: setup and teardown
       Given a call block that returns a state holding a secret the connector names
       When the turn is played
       Then the run state holds "[redacted]" in its place
+
+    @unit
+    Scenario: A number in a connector call block's state that equals a secret is scrubbed
+      Given a connector that names the secret value "123456789"
+      And a call block that returns the state token 123456789
+      When the turn is played
+      Then the run state holds "[redacted]" for token
 
     @unit
     Scenario: Agent testing never runs a connector agent's call block

@@ -5,6 +5,7 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
+import * as ScenarioRunner from "@langwatch/scenario";
 import type { ConnectorAgentData } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +14,8 @@ import { HttpConnectorBlockChannel } from "../channels/http/http.connector-block
 import { HttpSerializedConnectorAgentChannel } from "../channels/http/http.serialized-connector-agent.channel.ts";
 import { SerializedAgentChannelRegistry } from "../channels/serialized-agent-channels.registry.ts";
 import { CONNECTOR_BLOCK_NODE_ID } from "../rules/connector-block.rules.ts";
+import { RunStateRolesService } from "../services/run-state-roles.service.ts";
+import { runStateReaderOf } from "../services/scenario-child-execution.service.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
   ScenarioRunHooksError,
@@ -132,6 +135,31 @@ function turnInput(text: string, earlier: { role: "user" | "assistant"; content:
     scenarioState: {} as never,
     scenarioConfig: {} as never,
   };
+}
+
+/** A simulated user that remembers the messages it was given on each call. */
+class RecordingUser extends ScenarioRunner.UserSimulatorAgentAdapter {
+  name = "RecordingUser";
+  role = ScenarioRunner.AgentRole.USER;
+  readonly seen: ScenarioRunner.AgentInput["messages"][] = [];
+
+  async call(input: ScenarioRunner.AgentInput) {
+    this.seen.push(input.messages);
+    return "next question";
+  }
+}
+
+/** A judge that remembers the messages it was given on each call. */
+class RecordingJudge extends ScenarioRunner.JudgeAgentAdapter {
+  name = "RecordingJudge";
+  role = ScenarioRunner.AgentRole.JUDGE;
+  criteria = ["Moves the account"];
+  readonly seen: ScenarioRunner.AgentInput["messages"][] = [];
+
+  async call(input: ScenarioRunner.AgentInput) {
+    this.seen.push(input.messages);
+    return null;
+  }
 }
 
 function runWith({
@@ -292,6 +320,31 @@ describe("ScenarioRunHooksService over a connector agent", () => {
       expect(connector.runState).toEqual({ accountId: "acc_2" });
       expect(hooks.setup?.state).toEqual({ accountId: "acc_1" });
       expect(hooks.teardown?.state).toEqual({ accountId: "acc_2" });
+    });
+  });
+
+  describe("when a connector has only a call block and it returns a state", () => {
+    /** @scenario "A call-only connector's state reaches the simulated user and the judge" */
+    it("shows the state to the simulated user and the judge", async () => {
+      const runner = fakeCodeRunner({
+        calls: [{ outputs: { reply: "Account moved.", state: { accountId: "acc_2" } } }],
+      });
+      const callOnly = { ...baseConfig, setup: undefined, teardown: undefined };
+      const { connector, channel } = runWith({ config: callOnly, runner });
+      const readState = runStateReaderOf({ adapter: channel, hookTarget: null });
+      const roles = { userSimulator: new RecordingUser(), judge: new RecordingJudge() };
+      const { userSimulator, judge } = RunStateRolesService.create({
+        readState: readState ?? (() => null),
+      }).wrap(roles);
+
+      await channel.call(turnInput("first"));
+      await userSimulator.call(turnInput("next"));
+      await judge.call(turnInput("next"));
+
+      const note = { role: "system", content: 'Current test state: {"accountId":"acc_2"}' };
+      expect(connector.declared).toEqual({ setup: false, teardown: false });
+      expect(roles.userSimulator.seen.at(-1)?.at(-1)).toEqual(note);
+      expect(roles.judge.seen.at(-1)?.at(-1)).toEqual(note);
     });
   });
 

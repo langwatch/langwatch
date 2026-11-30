@@ -558,6 +558,18 @@ describe("ScenarioConnectorService", () => {
 
       expect(connector.runState).toEqual({ key: "[redacted]" });
     });
+
+    /** @scenario "A number in a connector call block's state that equals a secret is scrubbed" */
+    it("scrubs a number leaf equal to a named secret", async () => {
+      const { connector } = connectorWith(
+        { secrets: { PIN: "123456789" } },
+        { call: { reply: "hi", state: { token: 123456789, count: 2 } } },
+      );
+
+      await connector.callTurn(turn);
+
+      expect(connector.runState).toEqual({ token: "[redacted]", count: 2 });
+    });
   });
 
   describe("when the call block returns no reply", () => {

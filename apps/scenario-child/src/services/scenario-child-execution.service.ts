@@ -162,7 +162,7 @@ function buildRunCast({
   jobData: ChildProcessJobData;
   adapter: ScenarioRunner.AgentAdapter;
   nlpInternalSecret: string | undefined;
-  /** The run's hook state, which the simulated user and the judge then see on every turn. */
+  /** The run's state, which the simulated user and the judge then see on every turn. */
   readState?: () => Record<string, unknown> | null;
 }): {
   agents: ScenarioRunner.AgentAdapter[];
@@ -388,6 +388,23 @@ function hookTargetOf({
   return { caller: adapter, declared };
 }
 
+/**
+ * What the simulated user and the judge read each turn: a connector's run state always, since its
+ * call block can return state with no setup or teardown declared; else the hook target's, if any.
+ */
+export function runStateReaderOf({
+  adapter,
+  hookTarget,
+}: {
+  adapter: ScenarioRunner.AgentAdapter;
+  hookTarget: { caller: ScenarioHookCaller } | null;
+}): (() => Record<string, unknown> | null) | undefined {
+  if (adapter instanceof HttpSerializedConnectorAgentChannel) {
+    return () => adapter.connector.runState;
+  }
+  return hookTarget ? () => hookTarget.caller.runState : undefined;
+}
+
 /** The scenario run every connected agent call names (ADR-180). */
 function callRunOf(jobData: ChildProcessJobData): ConnectedCallRun {
   return {
@@ -491,11 +508,12 @@ async function executeScenarioChildValue({
     threadId,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
+  const readState = runStateReaderOf({ adapter, hookTarget });
   const cast = buildRunCast({
     jobData,
     adapter,
     nlpInternalSecret: runtime.nlpInternalSecret,
-    ...(hookTarget ? { readState: () => hookTarget.caller.runState } : {}),
+    ...(readState ? { readState } : {}),
   });
   const { voiceMetadata, callLimitTimer } = buildVoiceRunSetup({ jobData, adapter, runtime });
   const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata, threadId });

@@ -452,8 +452,11 @@ export function secretScrubberOf(values: readonly string[]): SecretScrubber {
     }
     return scrubbed;
   };
+  const known = new Set(values);
   const scrub = (item: unknown): unknown => {
     if (typeof item === "string") return text(item);
+    // A number leaf holds no text to search, so a numeric secret matches it whole.
+    if (typeof item === "number" && known.has(String(item))) return REDACTED_PLACEHOLDER;
     if (Array.isArray(item)) return item.map(scrub);
     if (isObject(item)) {
       return Object.fromEntries(
