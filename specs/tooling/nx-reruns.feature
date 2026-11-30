@@ -47,6 +47,13 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     Then that package's typecheck runs
     And its dependants' typecheck replays from the cache, because the declarations they hash are unchanged
 
+  Scenario: A change to the SDK's generated CLI sources replays the SDK's dependants
+    Given a change to a compiled skill or the feature map, which the SDK build writes into its generated CLI sources
+    And the SDK's published declarations are unchanged
+    When pnpm typecheck runs
+    Then the SDK's own typecheck runs
+    And every package that reaches the SDK replays from the cache, because a dependant hashes a declaration-built dependency's dist, not its generated sources
+
   Scenario: A typecheck hashes the configs it extends and the sources of dependencies with no declarations
     Given a project whose tsconfig extends a config outside the project
     And a dependency that publishes no declarations, so tsc reads its sources
@@ -54,6 +61,16 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     And so is every file its configs map in from outside the project through paths, include or files, for typecheck and lint:types alike
     And so are the production files of that dependency, and of such dependencies further down
     But a dependency's devDependencies are not
+
+  Scenario: A change to a dependency's committed declaration file reruns its dependants' typecheck
+    Given a dependency with a committed .d.ts file, which tsc reads in place because it never copies one to dist
+    When that file changes
+    Then the typecheck of every project that depends on it runs, rather than replaying from the cache
+
+  Scenario: Every exported entry of a declaration-built package reaches its dependants through dist
+    Given a package with a declaration build whose exports name types under dist
+    Then its declaration build compiles the source of every such export, test fixtures included
+    So a dependant reads the export's declarations from dist, which it hashes, and never falls back to the source
 
   Scenario: Generated sources and built declarations exist before a project's typecheck
     Given a project whose sources import a generated file, or whose published types its build writes
