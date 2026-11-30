@@ -94,6 +94,8 @@ import type {
 import type {
   IngestionSourceCreateInput,
   IngestionSourceUpdateInput,
+  TestAgentListingInput,
+  TestAgentListingResult,
 } from "./features/ingestion/ingestion-sources.trpc.ts";
 import type {
   ArchiveIngestionTemplateInput,
@@ -124,6 +126,15 @@ import type {
   OcsfIngestRequest,
   OcsfIngestResponse,
 } from "./features/ocsf/ocsf-siem.ts";
+import type {
+  SecurityLakeConnectionTest,
+  SecurityLakeConnectionTestInput,
+  SecurityLakeSource,
+  SecurityLakeSourceCreateInput,
+  SecurityLakeCallers,
+  SecurityLakeSourceHealth,
+  SecurityLakeSourceUpdateInput,
+} from "./features/ocsf/security-lake.ts";
 import type { PersonaResolution } from "./features/personal/persona-home.ts";
 import type { GovernanceBudgetOverviewForUser } from "./features/personal/personal-budget-overview.ts";
 import type {
@@ -138,10 +149,12 @@ import type {
   ArdSearchRequest,
   ArdSearchResponse,
 } from "./features/registry/agent-registry-ard.ts";
+import type { AgentRegistrySettings } from "./features/registry/agent-registry-settings.ts";
 import type {
   AgentRegistryEntry,
   AgentRegistryEventPage,
   AgentRegistryPage,
+  AgentRegistryPosture,
   AgentRegistryStatus,
 } from "./features/registry/agent-registry.ts";
 import type {
@@ -424,6 +437,13 @@ export interface GovernanceRestApi {
   }): Promise<IngestionSourceDto>;
   ingestionSourceValidateOttl(input: { statements: string[] }): Promise<OttlValidationResult>;
   ingestionSourceOttlStarter(input: { sourceType: string }): OttlStarterTemplate;
+  /** Lists the provider's agents for an unsaved configuration, recording nothing. */
+  ingestionSourceTestAgentListing(input: TestAgentListingInput): Promise<TestAgentListingResult>;
+  /** Lists a saved source's agents, recording nothing; another organisation's source is a 404. */
+  ingestionSourceTestAgentListingForSource(input: {
+    organizationId: string;
+    sourceId: string;
+  }): Promise<TestAgentListingResult>;
   governanceSetupState(input: { organizationId: string }): Promise<GovernanceSetupState>;
   governanceResolveHome(
     input: { organizationId: string },
@@ -500,6 +520,7 @@ export interface GovernanceRestApi {
     cursor?: string;
     updatedSince?: string;
     status?: AgentRegistryStatus;
+    posture?: AgentRegistryPosture;
   }): Promise<AgentRegistryPage>;
   /** Throws `agent_registry_entry_not_found` for an id outside the organisation. */
   getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry>;
@@ -521,6 +542,12 @@ export interface GovernanceRestApi {
     organizationId: string;
     request: ArdSearchRequest;
   }): Promise<ArdSearchResponse>;
+  /** The organisation's dormancy window; 30 days until it saves one. */
+  getRegistrySettings(input: { organizationId: string }): Promise<AgentRegistrySettings>;
+  saveRegistrySettings(input: {
+    organizationId: string;
+    dormantAfterDays: number;
+  }): Promise<AgentRegistrySettings>;
 
   // The agent kill switch (specs/agent-kill-switch.feature).
   findAgentKillSwitchSummaries(input: {
@@ -619,6 +646,22 @@ export interface GovernanceRestApi {
   ingestOcsfEvents(
     input: OcsfIngestRequest & { organizationId: string },
   ): Promise<OcsfIngestResponse>;
+  securityLakeSourceCreate(
+    input: SecurityLakeSourceCreateInput & { organizationId: string; actorUserId: string | null },
+  ): Promise<SecurityLakeSource>;
+  securityLakeSourceUpdate(
+    input: SecurityLakeSourceUpdateInput & { id: string; organizationId: string },
+  ): Promise<SecurityLakeSource>;
+  /** The source with the external id LangWatch generated, for the trust policy. */
+  securityLakeSourceGet(input: { id: string; organizationId: string }): Promise<SecurityLakeSource>;
+  securityLakeSourceTest(
+    input: SecurityLakeConnectionTestInput & { id: string; organizationId: string },
+  ): Promise<SecurityLakeConnectionTest>;
+  securityLakeSourceHealth(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<SecurityLakeSourceHealth>;
+  securityLakeCallersWithoutTraces(input: { organizationId: string }): Promise<SecurityLakeCallers>;
 }
 
 /** The window and cursor every OCSF export stream takes. */

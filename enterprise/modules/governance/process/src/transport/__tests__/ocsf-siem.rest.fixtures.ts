@@ -18,6 +18,7 @@ import { HandledError } from "@langwatch/handled-error";
 import type { LogApi } from "@langwatch/log-contract";
 import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { InternalProject, ProjectApi } from "@langwatch/project-contract";
@@ -175,6 +176,7 @@ export async function buildApi({
     repositories,
     dependencies: {
       webhooks: createApiFixture<WebhookApi>({ getAll: async () => [] }),
+      notifications: createApiFixture<NotificationService>(),
       agents: createApiFixture<AgentApi>(),
       projects: createApiFixture<ProjectApi>({
         getOrganizationId: async () => ORG,
@@ -183,7 +185,10 @@ export async function buildApi({
         findLiveNonGovernanceIdsByOrganization: async () => PROJECTS,
       }),
       auth: createApiFixture<AuthApi>(),
-      entitlements: createApiFixture<EntitlementApi>(),
+      entitlements: createApiFixture<EntitlementApi>({
+        getActivePlan: async () =>
+          ({ type: planType }) as Awaited<ReturnType<EntitlementApi["getActivePlan"]>>,
+      }),
       organizations: createApiFixture<OrganizationApi>(),
       permissions: createApiFixture<AuthzApi>(),
       scim: createApiFixture<ScimApi>(),
@@ -258,7 +263,7 @@ export async function buildApi({
   const seatReports = () =>
     repositories.ocsfEvents.findLatestSeatReports({ tenantId: TENANT, actionName: "seat_report" });
 
-  return { get, post, seed, audits, seatReports, hono };
+  return { get, post, seed, audits, seatReports, hono, repositories };
 }
 
 export type Page = {

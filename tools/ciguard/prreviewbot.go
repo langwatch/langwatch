@@ -2,6 +2,7 @@ package ciguard
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -63,11 +64,10 @@ var prReviewBotRequiredPermissions = map[string]string{
 // workflow's pins are allowed to carry.
 var fullSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// PRReviewBot reports every way the PR Review Bot workflow has drifted from
-// the invariants specs/ci/pr-review-bot.feature describes: the wait for
-// ci-complete, the wait for every other check, the skip gate, the trigger
-// types that can run a review, single-review-in-flight concurrency, full-SHA
-// pinning on every action it uses, and the required permissions block.
+// PRReviewBot reports every drift of the PR Review Bot workflow from
+// specs/ci/pr-review-bot.feature: the waits for ci-complete and every other check, the
+// skip gate, trigger types, concurrency, full-SHA pinning, the permissions block, and the
+// Laze wake comment.
 func PRReviewBot(repoRoot string) ([]string, error) {
 	workflow, err := ciscan.Load(repoRoot, PRReviewBotWorkflow)
 	if err != nil {
@@ -78,6 +78,7 @@ func PRReviewBot(repoRoot string) ([]string, error) {
 	problems = append(problems, prReviewBotNeeds(workflow)...)
 	problems = append(problems, prReviewBotGates(workflow)...)
 	problems = append(problems, prReviewBotWaitsForChecks(workflow)...)
+	problems = append(problems, prReviewBotWake(workflow)...)
 	problems = append(problems, prReviewBotTriggers(workflow)...)
 	problems = append(problems, prReviewBotConcurrency(workflow)...)
 	problems = append(problems, prReviewBotPermissions(workflow)...)
@@ -232,10 +233,19 @@ func minutes(value any) (int, bool) {
 	return n, n > 0
 }
 
+// prReviewBotRequiredFromBranch is the wait step's env var naming the branch
+// whose required checks it waits for; without it the wait reads every check.
+const prReviewBotRequiredFromBranch = "REQUIRED_FROM_BRANCH"
+
 // waitStepProblems reports every way the wait step can pass while the checks
 // it waits for have not: a swallowed failure, or a condition that skips it.
+// It also requires the base branch, so an optional workflow never holds it.
 func waitStepProblems(step ciscan.Step) []string {
 	var problems []string
+	if strings.TrimSpace(step.Env[prReviewBotRequiredFromBranch]) == "" {
+		problems = append(problems, fmt.Sprintf(
+			"%s review job's wait step sets no %s, so it waits for every optional check too", PRReviewBotWorkflow, prReviewBotRequiredFromBranch))
+	}
 	if coe := step.ContinueOnError; coe != nil && fmt.Sprint(coe) != "false" {
 		problems = append(problems, fmt.Sprintf(
 			"%s review job's wait step sets continue-on-error, so a failed check would not stop the bot", PRReviewBotWorkflow))
@@ -265,6 +275,122 @@ func botOrderProblems(steps []ciscan.Step, waits int) []string {
 	}
 
 	return nil
+}
+
+// prReviewBotWakeCommand is how the wake step posts; the guard finds that step by it.
+const prReviewBotWakeCommand = "gh pr comment"
+
+// prReviewBotWakeTimeoutMax bounds the wake step's timeout-minutes, so a hung post
+// cannot hold up the review.
+const prReviewBotWakeTimeoutMax = 5
+
+// prReviewBotWakeMention opens the wake comment; the bot's Laze watch wakes on it.
+const prReviewBotWakeMention = "@langwatch-pr-review-bot review at"
+
+// prReviewBotRetiredWakeKey is the Laze key the wake step used to post with; the
+// comment needs only the job's own token, so no step may be handed it again.
+const prReviewBotRetiredWakeKey = "LAZE_WAKE_KEY"
+
+// prReviewBotWake checks the step that wakes the Laze review bot: it comments
+// after the wait and before the bot, mentions the bot, cannot fail or hang the
+// job, and nothing in the workflow still references the retired Laze key.
+func prReviewBotWake(workflow *ciscan.Workflow) []string {
+	job, ok := workflow.Jobs[prReviewBotReviewJob]
+	if !ok { // prReviewBotGates reports a missing job
+		return nil
+	}
+
+	wake := slices.IndexFunc(job.Steps, func(step ciscan.Step) bool {
+		return strings.Contains(step.Run, prReviewBotWakeCommand)
+	})
+	if wake < 0 {
+		return []string{fmt.Sprintf(
+			"%s review job has no step running %s to wake the Laze review bot", PRReviewBotWorkflow, prReviewBotWakeCommand)}
+	}
+
+	problems := wakeOrderProblems(job.Steps, wake)
+	problems = append(problems, wakeStepProblems(job.Steps[wake])...)
+
+	return append(problems, retiredWakeKeyReferences(workflow)...)
+}
+
+// wakeOrderProblems requires the wake after the wait and before the bot. A
+// missing wait or bot is prReviewBotWaitsForChecks's to report.
+func wakeOrderProblems(steps []ciscan.Step, wake int) []string {
+	waits := slices.IndexFunc(steps, func(step ciscan.Step) bool {
+		return strings.Contains(step.Run, prReviewBotWaitCommand)
+	})
+	bot := slices.IndexFunc(steps, func(step ciscan.Step) bool {
+		return strings.HasPrefix(step.Uses, prReviewBotBotAction)
+	})
+	switch {
+	case waits >= 0 && wake < waits:
+		return []string{fmt.Sprintf("%s review job wakes the Laze review bot before the wait for the other checks", PRReviewBotWorkflow)}
+	case bot >= 0 && wake > bot:
+		return []string{fmt.Sprintf("%s review job wakes the Laze review bot after the bot step", PRReviewBotWorkflow)}
+	}
+
+	return nil
+}
+
+// wakeStepProblems reports a wake step that can fail or hang the job, or mentions nobody.
+func wakeStepProblems(step ciscan.Step) []string {
+	var problems []string
+	if fmt.Sprint(step.ContinueOnError) != "true" {
+		problems = append(problems, fmt.Sprintf(
+			"%s review job's wake step does not set continue-on-error: true, so a failed comment would fail the review", PRReviewBotWorkflow))
+	}
+	if limit, ok := minutes(step.TimeoutMinutes); !ok || limit > prReviewBotWakeTimeoutMax {
+		problems = append(problems, fmt.Sprintf(
+			"%s review job's wake step has no whole-number timeout-minutes of at most %d, so a hung post holds up the review",
+			PRReviewBotWorkflow, prReviewBotWakeTimeoutMax))
+	}
+	if !strings.Contains(step.Run, prReviewBotWakeMention) {
+		problems = append(problems, fmt.Sprintf(
+			"%s review job's wake comment does not contain %q, so it wakes nobody", PRReviewBotWorkflow, prReviewBotWakeMention))
+	}
+
+	return problems
+}
+
+// retiredWakeKeyReferences reports the workflow env, and every job env or step,
+// that still names the retired Laze key.
+func retiredWakeKeyReferences(workflow *ciscan.Workflow) []string {
+	var problems []string
+	if envNamesRetiredWakeKey(workflow.Env) {
+		problems = append(problems, fmt.Sprintf(
+			"%s workflow env references %s; the wake comment needs no Laze key", PRReviewBotWorkflow, prReviewBotRetiredWakeKey))
+	}
+	for _, name := range slices.Sorted(maps.Keys(workflow.Jobs)) {
+		job := workflow.Jobs[name]
+		if envNamesRetiredWakeKey(job.Env) {
+			problems = append(problems, fmt.Sprintf(
+				"%s job %q env references %s; the wake comment needs no Laze key", PRReviewBotWorkflow, name, prReviewBotRetiredWakeKey))
+		}
+		for i := range job.Steps {
+			step := &job.Steps[i]
+			if !envNamesRetiredWakeKey(step.Env) &&
+				!strings.Contains(step.Run+"\n"+step.If+"\n"+fmt.Sprint(step.With), prReviewBotRetiredWakeKey) {
+				continue
+			}
+			problems = append(problems, fmt.Sprintf(
+				"%s job %q step %q references %s; the wake comment needs no Laze key",
+				PRReviewBotWorkflow, name, stepLabel(step, i), prReviewBotRetiredWakeKey))
+		}
+	}
+
+	return problems
+}
+
+// envNamesRetiredWakeKey reports whether an env block names the retired key or passes its secret.
+func envNamesRetiredWakeKey(env map[string]string) bool {
+	for name, value := range env {
+		if name == prReviewBotRetiredWakeKey || strings.Contains(value, prReviewBotRetiredWakeKey) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // prReviewBotTriggers checks the pull_request trigger still fires on every
