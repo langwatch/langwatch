@@ -215,7 +215,7 @@ type fakePR struct {
 type verdictCase struct {
 	PRs         []fakePR
 	Permissions map[string]string // repository role by login
-	Checks      []string          // earlier review check runs on the head, oldest first: success, failure or pending
+	Checks      []string          // earlier review check runs on the head, oldest first: success, failure, stale or pending
 	FailOn      string            // an endpoint part on which gh fails
 }
 
@@ -417,6 +417,11 @@ func TestReviewCheckResetsADismissedVerdict(t *testing.T) {
 	}
 	dismissed.Checks = []string{"success", "pending"}
 	assert.Empty(t, conclusion(t, dismissed), "a check already pending stays as it is")
+	dismissed.Checks = []string{"success", "pending", "stale"}
+	fields, out, err := runVerdict(t, dismissed)
+	require.NoError(t, err, out)
+	assert.Nil(t, fields, "a pending check that went stale still blocks, so nothing is posted")
+	assert.Contains(t, out, "went stale")
 	dismissed.Checks = nil
 	assert.Empty(t, conclusion(t, dismissed), "with no earlier check there is nothing to reset")
 
@@ -443,6 +448,24 @@ func TestReviewCheckJudgesEveryPullRequestWithTheHead(t *testing.T) {
 	assert.Equal(t, "failure", conclusion(t, verdictCase{PRs: []fakePR{approved, asked}}), "a request for changes on any of them fails the head")
 	gone := verdictCase{PRs: []fakePR{unreviewed}, Checks: []string{"success"}}
 	assert.Equal(t, "pending", conclusion(t, gone), "with no verdict left on any of them the pass is reset")
+}
+
+// @scenario "Another pull request's approval never passes a pull request the Laze bot opened"
+func TestReviewCheckNeedsTheBotsPullRequestToHaveItsOwnWriter(t *testing.T) {
+	permissions := map[string]string{"writer": "write"}
+	contributor := fakePR{Number: 7, Author: "contributor", Reviews: []fakeReview{botReview("APPROVED", headSHA)}}
+	botOwn := fakePR{Number: 8, Author: ReviewBot}
+	botWriter := fakePR{Number: 8, Author: ReviewBot, Reviews: []fakeReview{personReview("writer", "APPROVED", headSHA)}}
+	asked := fakePR{Number: 7, Author: "contributor", Reviews: []fakeReview{botReview("CHANGES_REQUESTED", headSHA)}}
+
+	assert.Empty(t, conclusion(t, verdictCase{PRs: []fakePR{contributor, botOwn}, Permissions: permissions}),
+		"the bot's approval of a contributor's pull request does not pass the bot's own pull request on that head")
+	reset := verdictCase{PRs: []fakePR{contributor, botOwn}, Permissions: permissions, Checks: []string{"success"}}
+	assert.Equal(t, "pending", conclusion(t, reset), "an earlier pass without the bot's pull request's own writer is reset")
+	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{contributor, botWriter}, Permissions: permissions}),
+		"each pull request passes under its own rule")
+	assert.Equal(t, "failure", conclusion(t, verdictCase{PRs: []fakePR{asked, botWriter}, Permissions: permissions}),
+		"a request for changes on either fails the head")
 }
 
 // @scenario "A review of a commit that is no longer the head posts nothing"
@@ -484,11 +507,20 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 		c.Permissions = permissions
 		assert.Equal(t, "success", conclusion(t, c), login)
 	}
-	for _, login := range []string{"reader", "triager", "stranger"} {
+	for _, login := range []string{"reader", "triager"} {
 		c := onePR(ReviewBot, personReview(login, "APPROVED", headSHA))
 		c.Permissions = permissions
-		assert.Empty(t, conclusion(t, c), login+" has no write access; a 404 for a stranger counts as none")
+		assert.Empty(t, conclusion(t, c), login+" has no write access")
 	}
+	withReader := onePR(ReviewBot, personReview("reader", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
+	withReader.Permissions = permissions
+	assert.Empty(t, conclusion(t, withReader), "a 404 for a stranger counts as no access")
+	onlyStrangers := onePR(ReviewBot, personReview("stranger", "APPROVED", headSHA), personReview("visitor", "APPROVED", headSHA))
+	onlyStrangers.Permissions = permissions
+	fields, out, err := runVerdict(t, onlyStrangers)
+	require.Error(t, err, "every lookup on the pull request 404ing looks like a token or repository fault: %s", out)
+	assert.Nil(t, fields)
+	assert.Contains(t, out, "every permission lookup on #7 returned 404")
 	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	strangerFirst.Permissions = permissions
 	assert.Equal(t, "success", conclusion(t, strangerFirst), "a stranger's 404 is skipped, not a failed run")

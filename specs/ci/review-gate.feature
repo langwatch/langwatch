@@ -9,7 +9,8 @@ Feature: The required review check reflects a real review
   #
   # Two workflows turn that verdict into the check:
   # - review-gate.yml ("review gate") starts on each submitted or dismissed review
-  #   and is one step that only echoes, with no env, if, shell, container or defaults. Its job is not named "review", so a comment
+  #   and is one step that only echoes, with no env, if, shell, container or defaults.
+  #   Its job is not named "review", so a comment
   #   review from CodeRabbit or a person never turns the required check red, and it
   #   holds no token. Its name stays "review gate", the name GitHub registered the
   #   file under, so review-check.yml's workflow_run filter matches it.
@@ -19,21 +20,25 @@ Feature: The required review check reflects a real review
   #   which makes it a GitHub Actions check. The newest check run of that name wins.
   #
   # The verdict is per commit, over every open pull request whose head is that commit.
-  # A request for changes on the head in any of them fails it. Otherwise one approval
-  # of the head passes it: a pull request with no verdict on the head (a duplicate, or
-  # one opened from the same branch later) has nothing to judge and holds no one back,
-  # and each pull request still needs its own human approval to merge.
+  # Each is judged under its own rule. A request for changes on the head in any of them
+  # fails it. It passes on one approval of the head when every pull request the bot
+  # opened has its own writer's approval: another pull request's approval (a fork's on
+  # the same head, say) never passes the bot's. A contributor's pull request with no
+  # verdict on the head (a duplicate, or one opened from the same branch later) has
+  # nothing to judge and holds no one back; each still needs its own human approval.
   #
-  # Dismissed reviews no longer stand. When no verdict on the head stands any more and
+  # Dismissed reviews no longer stand. When no passing verdict on the head stands and
   # the newest "review" check passed or failed, a new pending (queued) check replaces
   # it, so a dismissed approval cannot keep the head green and a dismissed request for
   # changes cannot keep it red. Dismissing an older request for changes right after
-  # an approval leaves the approval standing, so the head stays green.
+  # an approval leaves the approval standing, so the head stays green. GitHub marks a
+  # queued check stale after 14 days; stale does not pass, so it is left as it is.
   #
   # On a pull request the bot opened, write access is .permission admin or write:
   # maintain and custom roles built on write show as write there. A 404 (not a
-  # collaborator, or a deleted account) counts as no access; any other failed GitHub
-  # call fails the run and posts nothing.
+  # collaborator, or a deleted account) counts as no access, but when every lookup on
+  # a pull request is a 404, a token or repository fault is likelier, so the run fails.
+  # Any other failed GitHub call fails the run and posts nothing too.
   #
   # Nothing runs on a push: a new head has no "review" check, so it waits as
   # expected. A red check on push would stop the bot, which wakes only once every
@@ -103,7 +108,14 @@ Feature: The required review check reflects a real review
     Given several open pull requests share the head commit
     When review-check.yml judges that commit
     Then it posts "review" as failed when any has changes requested on the head, as passed when any has the head approved
-    And a pull request with no verdict on the head does not revoke the pass, while a pass with no verdict left is reset to pending
+    And a contributor's pull request with no verdict on the head does not revoke the pass, while a pass with no verdict left is reset to pending
+
+  @unit
+  Scenario: Another pull request's approval never passes a pull request the Laze bot opened
+    Given a pull request the Laze bot opened and a contributor's pull request share the head commit
+    When the bot approves the contributor's pull request but no writer approved the bot's
+    Then review-check.yml posts no pass, and resets an earlier pass to pending
+    And it passes once a writer approves the bot's pull request, and fails on a request for changes on either
 
   @unit
   Scenario: A review of a commit that is no longer the head posts nothing
@@ -113,7 +125,8 @@ Feature: The required review check reflects a real review
 
   @unit
   Scenario: A failing GitHub call fails the run and posts nothing
-    When listing the pull requests, their reviews, a reviewer's permission (other than a 404) or the earlier checks fails, or the post itself fails
+    When listing the pull requests, their reviews, a reviewer's permission or the earlier checks fails, or the post itself fails
+    And a 404 counts as a failure only when every permission lookup on a pull request the bot opened is one
     Then review-check.yml's run fails and no check is posted from a partial read
 
   @unit

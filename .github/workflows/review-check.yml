@@ -39,12 +39,14 @@ jobs:
             exit 0
           fi
           # write_access: admin or write in .permission (maintain and custom write roles show as write); a 404 is none.
+          err=$(mktemp)
           write_access() {
-            local out err
-            err=$(mktemp)
+            local out
+            looked=$((looked + 1))
             if out=$(gh api "repos/$REPO/collaborators/$1/permission" --jq .permission </dev/null 2>"$err"); then
               [ "$out" = admin ] || [ "$out" = write ]
             elif grep -q "HTTP 404" "$err"; then
+              missing=$((missing + 1))
               return 1
             else
               cat "$err" >&2
@@ -52,7 +54,7 @@ jobs:
             fi
           }
           mapfile -t prs <<<"$heads"
-          approved=false changes=false notes=""
+          approved=false changes=false unapproved_bot=false notes=""
           for pr in "${prs[@]}"; do
             read -r number author <<<"$pr"
             # Standing verdicts only, newest first: comments, pending and dismissed reviews drop out.
@@ -63,12 +65,16 @@ jobs:
               # The bot cannot approve its own pull request: the latest writer decides.
               want="a person with write access"
               listed=$(jq -r '.[] | select(.type == "User") | "\(.login) \(.state) \(.commit)"' <<<"$reviews")
-              people=()
+              people=() looked=0 missing=0
               [ -z "$listed" ] || mapfile -t people <<<"$listed"
               for person in "${people[@]}"; do
                 read -r login state commit <<<"$person"
                 if write_access "$login"; then verdict="$state $commit"; break; fi
               done
+              if [ "$looked" -gt 0 ] && [ "$missing" = "$looked" ]; then
+                echo "review: every permission lookup on #$number returned 404; check the token and the repository." >&2
+                exit 1
+              fi
             else
               want="$BOT"
               verdict=$(jq -r --arg bot "$BOT" 'map(select(.login == $bot)) | .[0] // {state: "NONE", commit: "-"} | "\(.state) \(.commit)"' <<<"$reviews")
@@ -79,6 +85,7 @@ jobs:
               APPROVED) approved=true ;;
               CHANGES_REQUESTED) changes=true ;;
             esac
+            if [ "$author" = "$BOT" ] && [ "$state" != APPROVED ]; then unapproved_bot=true; fi
             echo "review: #$number: $state from $want on $HEAD_SHA."
             notes="$notes#$number: $state from $want. "
           done
@@ -88,16 +95,19 @@ jobs:
             gh api -X POST "repos/$REPO/check-runs" "${fields[@]}" </dev/null >/dev/null
             echo "review: posted $2 on $HEAD_SHA."
           }
-          # A pull request with no verdict on the head does not hold the others back; any request for changes does.
+          # Any request for changes fails the head. A pass needs one approval and no bot-opened pull request
+          # without its own writer's approval; another pull request's approval never passes the bot's.
           if [ "$changes" = true ]; then post completed failure; exit 0; fi
-          if [ "$approved" = true ]; then post completed success; exit 0; fi
-          # No verdict stands any more: replace an earlier pass or fail with a pending check, never a stale one.
+          if [ "$approved" = true ] && [ "$unapproved_bot" = false ]; then post completed success; exit 0; fi
+          # No pass stands: replace an earlier pass or fail with a pending check, never a stale one.
           latest=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review&filter=all&per_page=100" \
             --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.id) \(.status) \(.conclusion)"' </dev/null | sort -n | tail -n 1)
           case "$latest" in
             *" completed success" | *" completed failure")
-              notes="${notes}No verdict on the head stands any more."
+              notes="${notes}No passing verdict on the head stands any more."
               post queued pending
               ;;
+            # GitHub marks a queued check stale after 14 days; stale does not pass, so it still blocks the merge.
+            *" completed stale") echo "review: the pending check on $HEAD_SHA went stale; it still blocks until a verdict." ;;
             *) echo "review: no verdict on $HEAD_SHA yet; the check stays pending." ;;
           esac
