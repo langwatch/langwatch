@@ -1,6 +1,6 @@
 module github.com/langwatch/langwatch/sdks/go/instrumentation/azureopenai
 
-go 1.25.0
+go 1.26.0
 
 replace github.com/langwatch/langwatch/sdks/go => ../../
 
