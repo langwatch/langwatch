@@ -61,7 +61,23 @@ describe("redactSparingNamesAndPlaces", () => {
         kind: "unplaceable",
       });
     });
+  });
 
+  describe("given findings that are not in the expected shape", () => {
+    it.each([
+      ["missing", undefined],
+      ["not a list", { start: 0 }],
+      ["missing a position", [{ entity_type: "PHONE_NUMBER", score: 1 }]],
+    ])("cannot place them when they are %s", (_why, findings) => {
+      expect(redactSparingNamesAndPlaces({ text: "claude-sonnet-4-6", findings })).toEqual({
+        kind: "unplaceable",
+      });
+    });
+  });
+});
+
+describe("clearingOfAnswer", () => {
+  describe("given a spared text that starts with whitespace only Python strips", () => {
     it.each([
       [
         "a card",
@@ -93,17 +109,5 @@ describe("redactSparingNamesAndPlaces", () => {
         expect(clearing).toEqual({ kind: "redacted", text: stored });
       },
     );
-  });
-
-  describe("given findings that are not in the expected shape", () => {
-    it.each([
-      ["missing", undefined],
-      ["not a list", { start: 0 }],
-      ["missing a position", [{ entity_type: "PHONE_NUMBER", score: 1 }]],
-    ])("cannot place them when they are %s", (_why, findings) => {
-      expect(redactSparingNamesAndPlaces({ text: "claude-sonnet-4-6", findings })).toEqual({
-        kind: "unplaceable",
-      });
-    });
   });
 });
