@@ -117,7 +117,7 @@ cachePayload(input: SharedPayloadCacheInput & { payload: unknown }): Promise<voi
 
 #### `GET /api/share/picture` · `proxySharePicture`
 
-Public: signed URL: the seal names one outside address and one share link, and lapses within the hour; relays are counted per link and per network address, and every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/share-picture.rest.ts:27`.
+Public: signed URL: the seal names one outside address and one share link, and lapses within the hour; every ask is counted per link and per network address before the link is read, and every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/share-picture.rest.ts:27`.
 
 Answers at `/api/share/picture`.
 

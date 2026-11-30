@@ -58,7 +58,11 @@ function door() {
     app: () => ({ proxyPicture: (input) => shares.proxyPicture(input) }),
     onError: canonicalErrorResponse,
     // Stands in for the door's resolved address, which an in-process request does not carry.
-    middlewareContext: [bindMiddlewareContext(callerAddressContext, () => "203.0.113.9")],
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, (request) =>
+        request.headers.get("x-test-address"),
+      ),
+    ],
   });
 
   /** The address the share page hands its viewer for CAT, while the link is live. */
@@ -71,9 +75,9 @@ function door() {
     expect(addresses[CAT]).toMatch(/^\/api\/share\/picture\?sig=/);
     return addresses[CAT] ?? "";
   };
-  /** Asked as the viewer's browser asks: no session. */
-  const open = async (address: string): Promise<Response> =>
-    hono.fetch(new Request(`http://api.test${address}`));
+  /** Asked as the viewer's browser asks: no session, from one network address. */
+  const open = async (address: string, from = "203.0.113.9"): Promise<Response> =>
+    hono.fetch(new Request(`http://api.test${address}`, { headers: { "x-test-address": from } }));
 
   return { shares, pictures, addressOf, open };
 }
@@ -97,6 +101,39 @@ describe("GET /api/share/picture", () => {
       expect(response.status).toBe(200);
       expect(new Uint8Array(await response.arrayBuffer())).toEqual(SHARE_TEST_PICTURE);
       expect(pictures.relayed).toHaveLength(1);
+    });
+
+    /** @scenario "A share picture asked past its allowance is refused before the link is read" */
+    it("counts each ask against the network address the door resolved", async () => {
+      const { shares, pictures, addressOf, open } = door();
+      const link = await shares.createShare({
+        projectId: PROJECT_ID,
+        resourceType: "TRACE",
+        resourceId: "trace-1",
+      });
+      const address = await addressOf(link.id);
+
+      await open(address, "203.0.113.9");
+      await open(address, "198.51.100.7");
+
+      expect(pictures.opened.map(({ callerAddress }) => callerAddress)).toEqual([
+        "203.0.113.9",
+        "198.51.100.7",
+      ]);
+    });
+  });
+
+  describe("given a seal asked past stored-object's allowance", () => {
+    /** @scenario "A share picture asked past its allowance is refused before the link is read" */
+    it("answers 429 with a Retry-After and relays nothing", async () => {
+      const { pictures, open } = door();
+
+      const response = await open(`/api/share/picture?sig=limited.share-1.${PROJECT_ID}`);
+
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(await response.json()).toMatchObject({ code: "image_proxy_rate_limited" });
+      expect(pictures.relayed).toEqual([]);
     });
   });
 

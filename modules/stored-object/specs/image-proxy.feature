@@ -40,7 +40,7 @@ Feature: The image proxy shows a picture from an outside address
     Given signed addresses a share page was handed
     When one network address asks for them more than 300 times in a minute
     Or the share's addresses are asked for more than 3000 times in a minute in all
-    Then the next ask answers 429 with a Retry-After header
+    Then opening the next seal is refused with 429 "image_proxy_rate_limited" and a wait to retry after
     And the outside address is not fetched for it
 
   @unit

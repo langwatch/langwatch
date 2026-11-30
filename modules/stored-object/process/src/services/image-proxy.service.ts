@@ -5,6 +5,7 @@ import {
 } from "@langwatch/api/rest";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
+  ImageProxyRateLimitedError,
   imageProxySealsInputSchema,
   isReadbackSafe,
   storedObjectUploadSignatureSchema,
@@ -33,7 +34,7 @@ const IMAGE_CACHE_CONTROL = "private, max-age=31536000";
 const SIGNED_ADDRESS_LIFETIME_MINUTES = 60;
 
 /**
- * Relays a minute per network address and per share, as the share read counts per token and per
+ * Asks a minute per network address and per share, as the share read counts per token and per
  * address. A page shows at most 100 pictures and the share read allows 60 opens a minute.
  */
 const SIGNED_RELAY_WINDOW_SECONDS = 60;
@@ -129,22 +130,18 @@ export class ImageProxyService {
     return sealed;
   }
 
-  /** The link and project a seal names, so share can ask whether that link is still live. */
-  openSeal({ sig }: SignedImageProxyRequest): ImageProxySealOwner {
+  /**
+   * The link and project a seal names, once the ask is counted per link and per network address,
+   * so share's liveness read never runs past the allowance.
+   */
+  async openSeal({
+    sig,
+    callerAddress,
+  }: SignedImageProxyRequest & { callerAddress: string | null }): Promise<ImageProxySealOwner> {
     const { shareId, projectId } = this.#signer.openImageProxy({
       signature: sig,
       now: this.#now(),
     });
-
-    return { shareId, projectId };
-  }
-
-  /** The picture a seal names, once it opens, holds and counts. Share asks liveness first. */
-  async proxySigned({
-    sig,
-    callerAddress,
-  }: SignedImageProxyRequest & { callerAddress: string | null }): Promise<Response> {
-    const { url, shareId } = this.#signer.openImageProxy({ signature: sig, now: this.#now() });
     const limit = (key: string, requests: number) =>
       this.#rateLimits.check(key, { requests, seconds: SIGNED_RELAY_WINDOW_SECONDS });
     const decisions = await Promise.all([
@@ -155,15 +152,17 @@ export class ImageProxyService {
     ]);
     const refused = decisions.find((decision) => !decision.allowed);
     if (refused) {
-      return relayed(
-        new TextEncoder().encode(JSON.stringify({ error: "Too many requests" })),
-        429,
-        {
-          "Content-Type": "application/json",
-          "Retry-After": String(refused.retryAfterSeconds ?? SIGNED_RELAY_WINDOW_SECONDS),
-        },
+      throw new ImageProxyRateLimitedError(
+        (refused.retryAfterSeconds ?? SIGNED_RELAY_WINDOW_SECONDS) * 1000,
       );
     }
+
+    return { shareId, projectId };
+  }
+
+  /** The picture a seal names, once it opens; share has counted it and asked liveness first. */
+  async proxySigned({ sig }: SignedImageProxyRequest): Promise<Response> {
+    const { url } = this.#signer.openImageProxy({ signature: sig, now: this.#now() });
 
     return this.proxy({ url });
   }

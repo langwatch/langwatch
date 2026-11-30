@@ -575,7 +575,22 @@ describe("ShareService", () => {
 
       expect(response.status).toBe(200);
       expect(repo.findById).toHaveBeenCalledWith({ id: "share_1", projectId: PROJECT_ID });
+      expect(pictures.opened).toEqual([{ sig: SEAL, callerAddress: "203.0.113.9" }]);
       expect(pictures.relayed).toEqual([SEAL]);
+    });
+
+    describe("given a seal asked past stored-object's allowance", () => {
+      /** @scenario "A share picture asked past its allowance is refused before the link is read" */
+      it("refuses with 429 without reading the link or relaying", async () => {
+        const limited = service.proxyPicture({
+          sig: `limited.share_1.${PROJECT_ID}`,
+          callerAddress: "203.0.113.9",
+        });
+
+        await expect(limited).rejects.toMatchObject({ code: "image_proxy_rate_limited" });
+        expect(repo.findById).not.toHaveBeenCalled();
+        expect(pictures.relayed).toEqual([]);
+      });
     });
 
     describe("given the link has been turned off", () => {

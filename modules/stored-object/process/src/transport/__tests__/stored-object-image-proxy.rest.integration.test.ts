@@ -182,8 +182,9 @@ describe("GET /api/image-proxy", () => {
 
 describe("a share page's picture seals, relayed for share's picture route", () => {
   const LINK = { shareId: "share_1", projectId: "project_1" };
-  const relay = (app: ReturnType<typeof proxy>["app"], sig: string, address = "203.0.113.9") =>
-    app.proxySignedImage({ sig, callerAddress: address });
+  const relay = (app: ReturnType<typeof proxy>["app"], sig: string) =>
+    app.proxySignedImage({ sig });
+  const ADDRESS = "203.0.113.9";
 
   describe("given the seal a share page was handed", () => {
     /** @scenario "the image proxy serves a share's picture at its signed address to a browser with no session" */
@@ -195,7 +196,10 @@ describe("a share page's picture seals, relayed for share's picture route", () =
         urls: [CAT],
       });
 
-      const owner = await ask.app.openImageProxySeal({ sig: sealed[CAT] ?? "" });
+      const owner = await ask.app.openImageProxySeal({
+        sig: sealed[CAT] ?? "",
+        callerAddress: ADDRESS,
+      });
       const response = await relay(ask.app, sealed[CAT] ?? "");
 
       expect(owner).toEqual(LINK);
@@ -218,7 +222,9 @@ describe("a share page's picture seals, relayed for share's picture route", () =
       });
       const sig = altered(sealed[CAT] ?? "");
 
-      await expect(ask.app.openImageProxySeal({ sig })).rejects.toMatchObject({ status: 401 });
+      await expect(
+        ask.app.openImageProxySeal({ sig, callerAddress: ADDRESS }),
+      ).rejects.toMatchObject({ status: 401 });
       await expect(relay(ask.app, sig)).rejects.toMatchObject({ status: 401 });
       expect(ask.images.requested).toEqual([]);
     });

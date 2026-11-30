@@ -205,15 +205,18 @@ export interface StoredObjectApi {
    * lapses within the hour and never after `notAfter`. Share serves the picture route.
    */
   sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls>;
-  /** The link and project a seal names; one that does not open or has lapsed is a 401. */
-  openImageProxySeal(input: SignedImageProxyRequest): Promise<ImageProxySealOwner>;
   /**
-   * The outside picture a seal names, counted per link and caller, fetched behind the fence.
-   * It does not ask whether the link is live: call it only after share has (its picture route).
+   * The link and project a seal names, counting the ask per link and caller first, so share's
+   * liveness read stays behind the limit. 401 if it does not open or has lapsed, 429 past it.
    */
-  proxySignedImage(
+  openImageProxySeal(
     input: SignedImageProxyRequest & { callerAddress: string | null },
-  ): Promise<Response>;
+  ): Promise<ImageProxySealOwner>;
+  /**
+   * The outside picture a seal names, fetched behind the fence. It neither counts nor asks
+   * whether the link is live: call it only after `openImageProxySeal` and share's liveness check.
+   */
+  proxySignedImage(input: SignedImageProxyRequest): Promise<Response>;
   /** Throws `StoredObjectNotFoundError` when the project holds no such row. */
   readById(input: { projectId: string; id: string }): Promise<StoredObjectFileRead>;
   /** Throws `StoredObjectNotFoundError` when no instance holds the id. */

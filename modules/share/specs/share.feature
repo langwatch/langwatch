@@ -94,6 +94,14 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Then the picture address answers 401 "unauthorized" from that moment
       And every picture address the page hands out lapses no later than the link
 
+    @integration
+    Scenario: A share picture asked past its allowance is refused before the link is read
+      Given a picture address a share page handed its viewer
+      When one network address, or all callers of that link together, ask for it past the minute's allowance
+      Then the picture address answers 429 "image_proxy_rate_limited" with a Retry-After header
+      And the link is not read and the outside picture is not relayed
+      And each ask is counted against the network address the door resolved for it
+
   Rule: Links expire by time or by view count
 
     @integration

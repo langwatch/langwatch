@@ -2,7 +2,10 @@ import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi, PinnedTrace } from "@langwatch/data-retention-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
-import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import {
+  ImageProxyRateLimitedError,
+  type StoredObjectApi,
+} from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
@@ -55,18 +58,22 @@ export const SHARE_TEST_PICTURE = new Uint8Array([137, 80, 78, 71]);
 
 /**
  * Stored-object's picture seals, as share sees them: a seal reads `seal.<link>.<project>` and
- * relays a PNG; one naming no link does not open. Records every relay and every seal asked.
+ * relays a PNG; `limited.<link>.<project>` is past its allowance (429); one naming no link does
+ * not open. Records every open with its caller, every relay and every seal asked.
  */
 export function createShareTestStoredObjects() {
   const relayed: string[] = [];
+  const opened: { sig: string; callerAddress: string | null }[] = [];
   const sealed: { shareId: string; projectId: string; notAfter: Date | null }[] = [];
   const api = createApiFixture<StoredObjectApi>({
     sealImageProxyAddresses: async ({ shareId, projectId, notAfter, urls }) => {
       sealed.push({ shareId, projectId, notAfter });
       return Object.fromEntries(urls.map((url) => [url, `seal.${shareId}.${projectId}`]));
     },
-    openImageProxySeal: async ({ sig }) => {
+    openImageProxySeal: async ({ sig, callerAddress }) => {
+      opened.push({ sig, callerAddress });
       const [kind, shareId, projectId] = sig.split(".");
+      if (kind === "limited") throw new ImageProxyRateLimitedError(30_000);
       if (kind !== "seal" || !shareId || !projectId) {
         throw new UnauthorizedError("unauthenticated");
       }
@@ -78,5 +85,5 @@ export function createShareTestStoredObjects() {
     },
   });
 
-  return Object.assign(api, { relayed, sealed });
+  return Object.assign(api, { relayed, opened, sealed });
 }

@@ -251,9 +251,7 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
   }
 
   /** The outside picture a share page's seal names; share's picture route asks it. */
-  proxySignedImage(
-    input: SignedImageProxyRequest & { callerAddress: string | null },
-  ): Promise<Response> {
+  proxySignedImage(input: SignedImageProxyRequest): Promise<Response> {
     return this.#images.proxySigned(input);
   }
 
@@ -262,8 +260,10 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     return this.#images.sealsFor(input);
   }
 
-  /** The link and project a share picture's seal names. */
-  async openImageProxySeal(input: SignedImageProxyRequest): Promise<ImageProxySealOwner> {
+  /** The link and project a share picture's seal names, once its ask is counted. */
+  async openImageProxySeal(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<ImageProxySealOwner> {
     return this.#images.openSeal(input);
   }
 

@@ -30,8 +30,8 @@ export const sharePictureRest = defineRestRouter(SharePictureApi)
     publicRoute({
       reason:
         "signed URL: the seal names one outside address and one share link, and lapses within " +
-        "the hour; relays are counted per link and per network address, and every address is " +
-        "still fenced by the SSRF egress policy",
+        "the hour; every ask is counted per link and per network address before the link is " +
+        "read, and every address is still fenced by the SSRF egress policy",
     }),
   )
   .withMiddlewareContext(callerAddressContext)

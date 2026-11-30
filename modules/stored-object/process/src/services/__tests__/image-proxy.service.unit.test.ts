@@ -3,6 +3,7 @@
  * address holds for an hour. Covers @unit scenarios from
  * specs/security/image-proxy-response-hardening.feature and modules/share/specs/share.feature.
  */
+import { HandledError } from "@langwatch/handled-error";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -162,10 +163,10 @@ describe("ImageProxyService.sealsFor", () => {
       const sig = service.sealsFor({ ...LINK, notAfter: null, urls: [url] })[url] ?? "";
 
       now = now.add({ minutes: 59 });
-      expect((await service.proxySigned({ sig, callerAddress: null })).status).toBe(200);
+      expect((await service.proxySigned({ sig })).status).toBe(200);
 
       now = now.add({ minutes: 2 });
-      await expect(service.proxySigned({ sig, callerAddress: null })).rejects.toMatchObject({
+      await expect(service.proxySigned({ sig })).rejects.toMatchObject({
         status: 401,
       });
     });
@@ -189,12 +190,14 @@ describe("ImageProxyService.sealsFor, for a link that expires within the hour", 
     const sig = service.sealsFor({ ...LINK, notAfter, urls: [url] })[url] ?? "";
 
     now = now.add({ minutes: 9, seconds: 59 });
-    expect(service.openSeal({ sig })).toEqual(LINK);
-    expect((await service.proxySigned({ sig, callerAddress: null })).status).toBe(200);
+    await expect(service.openSeal({ sig, callerAddress: null })).resolves.toEqual(LINK);
+    expect((await service.proxySigned({ sig })).status).toBe(200);
 
     now = now.add({ seconds: 1 });
-    expect(() => service.openSeal({ sig })).toThrow(expect.objectContaining({ status: 401 }));
-    await expect(service.proxySigned({ sig, callerAddress: null })).rejects.toMatchObject({
+    await expect(service.openSeal({ sig, callerAddress: null })).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(service.proxySigned({ sig })).rejects.toMatchObject({
       status: 401,
     });
   });
@@ -235,38 +238,55 @@ describe("ImageProxyService, for a share page's signed addresses", () => {
     return { service, images, sig };
   }
 
+  /** Opens the seal as share's picture route does, then relays it if the ask was allowed. */
+  const ask = async (
+    service: ImageProxyService,
+    sig: string,
+    callerAddress: string | null,
+  ): Promise<number> => {
+    try {
+      await service.openSeal({ sig, callerAddress });
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "image_proxy_rate_limited") {
+        expect(error.meta.retryAfterMs).toBeGreaterThan(0);
+        return error.httpStatus;
+      }
+      throw error;
+    }
+    return (await service.proxySigned({ sig })).status;
+  };
+
   describe("when one network address asks past its minute's allowance", () => {
     /** @scenario "the image proxy limits how often signed addresses are relayed" */
-    it("answers 429 with a Retry-After and fetches nothing for it", async () => {
+    it("refuses the seal with 429 and a wait, and fetches nothing for it", async () => {
       const { service, images, sig } = signedService();
-      for (let ask = 0; ask < 300; ask += 1) {
-        expect((await service.proxySigned({ sig, callerAddress: "203.0.113.1" })).status).toBe(200);
+      for (let n = 0; n < 300; n += 1) {
+        expect(await ask(service, sig, "203.0.113.1")).toBe(200);
       }
 
-      const refused = await service.proxySigned({ sig, callerAddress: "203.0.113.1" });
-      const elsewhere = await service.proxySigned({ sig, callerAddress: "203.0.113.2" });
+      const refused = await ask(service, sig, "203.0.113.1");
+      const elsewhere = await ask(service, sig, "203.0.113.2");
 
-      expect(refused.status).toBe(429);
-      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
-      expect(elsewhere.status).toBe(200);
+      expect(refused).toBe(429);
+      expect(elsewhere).toBe(200);
       expect(images.requested).toHaveLength(301);
     });
   });
 
   describe("when a share's addresses are asked past the share's minute's allowance", () => {
     /** @scenario "the image proxy limits how often signed addresses are relayed" */
-    it("answers 429 to every address, and to callers with no known address", async () => {
+    it("refuses every address with 429, and callers with no known address", async () => {
       const { service, images, sig } = signedService();
-      for (let ask = 0; ask < 3000; ask += 1) {
-        const callerAddress = `10.0.${Math.floor(ask / 250)}.${ask % 250}`;
-        expect((await service.proxySigned({ sig, callerAddress })).status).toBe(200);
+      for (let n = 0; n < 3000; n += 1) {
+        const callerAddress = `10.0.${Math.floor(n / 250)}.${n % 250}`;
+        expect(await ask(service, sig, callerAddress)).toBe(200);
       }
 
-      const fresh = await service.proxySigned({ sig, callerAddress: "198.51.100.7" });
-      const unknown = await service.proxySigned({ sig, callerAddress: null });
+      const fresh = await ask(service, sig, "198.51.100.7");
+      const unknown = await ask(service, sig, null);
 
-      expect(fresh.status).toBe(429);
-      expect(unknown.status).toBe(429);
+      expect(fresh).toBe(429);
+      expect(unknown).toBe(429);
       expect(images.requested).toHaveLength(3000);
     });
   });

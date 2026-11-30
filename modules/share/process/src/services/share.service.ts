@@ -414,12 +414,16 @@ export class ShareService {
     sig,
     callerAddress,
   }: SharePictureRequest & { callerAddress: string | null }): Promise<Response> {
-    const { shareId, projectId } = await this.#options.pictures.openImageProxySeal({ sig });
+    // Opening counts the ask, so a held seal cannot drive the link read past the limit.
+    const { shareId, projectId } = await this.#options.pictures.openImageProxySeal({
+      sig,
+      callerAddress,
+    });
     if (!(await this.#liveLink({ id: shareId, projectId }))) {
       throw new UnauthorizedError("unauthenticated");
     }
 
-    return this.#options.pictures.proxySignedImage({ sig, callerAddress });
+    return this.#options.pictures.proxySignedImage({ sig });
   }
 
   /** The link while it still exists, sharing is on and it has not expired; else nothing. */
