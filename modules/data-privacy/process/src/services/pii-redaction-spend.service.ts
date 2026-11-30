@@ -3,6 +3,7 @@
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { isQueueStagingClosed } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -14,7 +15,10 @@ import {
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 
-type SpendLogger = { error(fields: Record<string, unknown>, message: string): void };
+type SpendLogger = {
+  error(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+};
 
 /** One call the model answered, as the model service saw it. */
 type PiiRedactionAnsweredCall = Readonly<{
@@ -91,14 +95,23 @@ export class PiiRedactionSpendService {
     try {
       await this.deps.recordSpendPriced(fact);
     } catch (error) {
+      const fields = {
+        organizationId: fact.organizationId,
+        projectId: fact.projectId,
+        requestId: fact.requestId,
+        priceNanoUsd: fact.priceNanoUsd,
+      };
+      // A free call bills nothing, so a shutdown refusal loses no charge. A priced one can be
+      // lost for good (a worker job that outlives the drain is not retried), so it stays an error.
+      if (isQueueStagingClosed(error) && fact.priceNanoUsd === 0) {
+        this.deps.log.warn(
+          fields,
+          "Free PII redaction call not recorded: shutdown closed queue staging",
+        );
+        return;
+      }
       this.deps.log.error(
-        {
-          organizationId: fact.organizationId,
-          projectId: fact.projectId,
-          requestId: fact.requestId,
-          priceNanoUsd: fact.priceNanoUsd,
-          errorName: error instanceof Error ? error.name : typeof error,
-        },
+        { ...fields, errorName: error instanceof Error ? error.name : typeof error },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
     }

@@ -163,6 +163,8 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		HardGrace:       time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
 		ConfigTTL:       time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
 		FailClosedAfter: time.Duration(cfg.AuthCache.FailClosedAfterSeconds) * time.Second,
+		KeyRecheckAfter: time.Duration(cfg.AuthCache.KeyRecheckAfterSeconds) * time.Second,
+		KeyRecheckWait:  time.Duration(cfg.AuthCache.KeyRecheckWaitSeconds) * time.Second,
 	})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("auth service init: %w", err)

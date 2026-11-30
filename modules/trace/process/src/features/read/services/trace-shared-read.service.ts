@@ -12,6 +12,7 @@ import {
   type ShareApi,
   type ShareViewer,
 } from "@langwatch/share-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import {
   evaluationSchema,
   SHARE_MAX_FULL_SPANS,
@@ -27,6 +28,7 @@ import {
   type TraceResourceInfoDto,
 } from "@langwatch/trace-contract";
 
+import { sharedTraceImageAddresses } from "../../../rules/shared-trace-image-addresses.rules.ts";
 import {
   deriveTraceDropPrivacy,
   mapLegacySpanSummaryToTreeNode,
@@ -69,6 +71,8 @@ type TraceSharedReadDependencies = Readonly<{
   /** Fences the shared trace's reads to its own project: a public read widens through no grant. */
   authorize: FoldReadAuthorizer;
   share: Pick<ShareApi, "resolveForViewer" | "findCachedPayload" | "cachePayload">;
+  /** Signs one proxy address per outside picture: the plain proxy refuses a no-session viewer. */
+  images: Pick<StoredObjectApi, "getImageProxyUrls">;
   projects: Readonly<{
     findById(
       id: string,
@@ -132,6 +136,10 @@ export class TraceSharedReadService {
     const dto = await this.assemble({ projectId, traceId: share.resourceId, protections });
     const payload: SharedTraceDto = {
       ...dto,
+      imageProxyUrls: await this.deps.images.getImageProxyUrls({
+        shareId: share.id,
+        urls: sharedTraceImageAddresses(dto),
+      }),
       project: {
         id: projectId,
         name: project.name ?? "",
@@ -165,7 +173,7 @@ export class TraceSharedReadService {
     projectId: string;
     traceId: string;
     protections: Protections;
-  }): Promise<Omit<SharedTraceDto, "project">> {
+  }): Promise<Omit<SharedTraceDto, "project" | "imageProxyUrls">> {
     const { reads, mappers, authorize } = this.deps;
     const visibilityCutoffMs = protections.visibilityCutoffMs ?? null;
     const authorization = await authorize({
