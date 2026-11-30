@@ -25,7 +25,7 @@ import { digestOpsRest } from "../digest-ops.rest.ts";
 
 const OPS_API_KEY = "ops-operator-key";
 const OWNER_EMAIL = "owner@example.test";
-const PATH = "/api/ops/digest/owner-tests";
+const PATH = "/api/digest/owner-tests";
 
 const owner: UserProfile = {
   id: "user_owner",
@@ -106,7 +106,7 @@ async function mount({ configured }: { configured: string | undefined }) {
   return { post, testsOf };
 }
 
-describe("POST /api/ops/digest/owner-tests", () => {
+describe("POST /api/digest/owner-tests", () => {
   describe("when the caller presents no key or a wrong one", () => {
     /** @scenario "The agent endpoint answers only the deployment's ops operator key" */
     it("answers 401 and sends nothing", async () => {

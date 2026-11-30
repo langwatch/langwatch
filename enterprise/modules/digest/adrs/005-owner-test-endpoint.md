@@ -16,7 +16,7 @@ ClickHouse EXPLAIN route (`/api/ops/clickhouse/explain`) answers behind.
 
 ## Decision
 
-- **One route among the ops functions.** `POST /api/ops/digest/owner-tests`
+- **One route among the ops functions.** `POST /api/digest/owner-tests`
   (`transport/digest-ops.rest.ts`), literal, no `/api/v1` twin, hidden from the API docs. It
   takes no input and answers `DigestMyTests`, as "Send me my digests" does.
 - **The ops operator key is the whole gate.** The route names the `internal_secret` credential,

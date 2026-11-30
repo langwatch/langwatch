@@ -105,13 +105,13 @@ resubscribe(input: DigestTokenCall): Promise<void>;
 | Addressing  | literal                                |
 | Credential  | project                                |
 
-#### `POST /api/ops/digest/owner-tests` · `sendDigestOwnerTests`
+#### `POST /api/digest/owner-tests` · `sendDigestOwnerTests`
 
 Mail the deployment's owner their own weekly digest tests
 
 Authenticated: the caller is the deployment's operator, not a tenant: the ops operator key is the whole gate, and the only recipient is the owner config names, so no RBAC grain applies. Credential `internal_secret`. Hidden from the OpenAPI document. Declared at `src/transport/digest-ops.rest.ts:24`.
 
-Answers at `/api/ops/digest/owner-tests`.
+Answers at `/api/digest/owner-tests`.
 
 ```typescript
 // Body: digestNoInputSchema, ../contract/src/digest.ts:40

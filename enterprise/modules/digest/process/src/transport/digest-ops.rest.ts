@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * `/api/ops/digest/owner-tests`: a caller holding the deployment's ops operator key
+ * `/api/digest/owner-tests`: a caller holding the deployment's ops operator key
  * (`LANGWATCH_OPS_API_KEY`) mails the configured owner their own test digests, and nothing else
  * (ADR-005). Spec: digest.feature.
  */
@@ -17,11 +17,11 @@ const OPERATOR_KEY_IS_THE_GATE =
   "gate, and the only recipient is the owner config names, so no RBAC grain applies";
 
 export const digestOpsRest = defineRestRouter(DigestApi)
-  .withNamespace("digest-ops")
+  .withNamespace("digest")
   .withVersion(MANAGEMENT_API_VERSION)
   .withAddressing("literal", { v1Twin: false })
 
-  .post("/api/ops/digest/owner-tests", "sendDigestOwnerTests")
+  .post("/api/digest/owner-tests", "sendDigestOwnerTests")
   // A test send writes no record: no DigestSend row, and its mail is tagged as a test.
   .keepsRecords()
   .withAudit("digest.ownerTests")
