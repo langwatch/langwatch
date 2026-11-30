@@ -315,6 +315,12 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     # every execution still running, which is the moment it is older than all
     # of them: killing a live tenant's helper would be worse than sweeping one
     # process late.
+    #
+    # An engine that is its container's PID 1 (the shipped k8s and compose
+    # images start no init) adopts every orphan in the container, an exec
+    # session's included. There an orphan is tied only by the run's marks or,
+    # for a fork that never exec'd, the interpreter's command line it kept; a
+    # process that exec'd and erased both marks outlives its run.
 
     @unit
     Scenario: no process an execution started is left running
@@ -664,6 +670,15 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given the platform refuses both adopting orphans and confining a run
       When the engine runs anywhere but AWS Lambda
       Then runs are torn down by their process group alone, never by a sweep
+
+    @regression @unit
+    Scenario: off AWS Lambda, an engine that is its container's PID 1 claims no orphan by adoption alone
+      Given the engine is its container's PID 1 and the subreaper flag took
+      When teardown finds an orphan that carries neither the run's token nor its directory
+      Then the orphan is left running
+      And an orphan still running the run's interpreter command line, a fork that never exec'd, is claimed
+      And an engine that is not PID 1 still claims an orphan it adopted
+      And on AWS Lambda the stray sweep still claims an orphan of init
 
     @regression @unit
     Scenario: teardown signals a swept process only while its pid still names it

@@ -416,7 +416,8 @@ func (s sweep) carriesRunMarks(pid int) bool {
 //
 // Only applied to an orphan that can have come from nothing but an execution
 // (adoptedFromARun). Elsewhere an orphan on PID 1 sits beside the container's
-// unrelated processes, and the marks are the only tie there is.
+// unrelated processes, and the marks (or, when the engine is PID 1, the
+// interpreter's command line) are the only tie there is.
 func (s sweep) noLiveRunCanAccountForIt(entry procEntry) bool {
 	if !s.adoptedFromARun(entry) {
 		return false
@@ -430,15 +431,32 @@ func (s sweep) noLiveRunCanAccountForIt(entry procEntry) bool {
 }
 
 // adoptedFromARun says the orphan can only have come from an execution: the
-// engine adopted it, or, in strays mode, init or the engine's parent did after
-// the engine started. On AWS Lambda nothing else starts there then; the
-// platform's own processes, the web adapter among them, predate the engine.
+// engine adopted it as a subreaper, which adopts only its own descendants, or,
+// in strays mode, init or the engine's parent did after the engine started. On
+// AWS Lambda nothing else starts there then; the platform's predate the engine.
 func (s sweep) adoptedFromARun(entry procEntry) bool {
-	if subreaperActive && entry.ppid == s.selfPid {
+	switch {
+	case s.selfPid == 1:
+		if entry.ppid == 1 && s.runsTheInterpreter(entry.pid) {
+			return true
+		}
+	case subreaperActive && entry.ppid == s.selfPid:
 		return true
 	}
-	adopter := entry.ppid == 1 || entry.ppid == engineParent
+	adopter := entry.ppid == 1 || (engineParent > 0 && entry.ppid == engineParent)
 	return s.scope.strays && adopter && entry.startTicks > engineStartTicks
+}
+
+// runsTheInterpreter ties an orphan of an engine that is PID 1, which adopts
+// every orphan in the container, an exec session's too: a fork of the run's
+// interpreter that never exec'd keeps its command line, readable though the
+// fork is non-dumpable. Whatever exec'd is tied by the run's marks or by nothing.
+func (s sweep) runsTheInterpreter(pid int) bool {
+	if s.scope.argv == "" {
+		return false
+	}
+	raw, err := os.ReadFile(procPath(pid, "cmdline"))
+	return err == nil && string(raw) == s.scope.argv
 }
 
 // procPath names one of a process's /proc files. Built by hand rather than

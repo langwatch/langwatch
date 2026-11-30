@@ -688,6 +688,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 			token:  token,
 			dir:    runDir,
 			strays: e.teardown == teardownStrays,
+			argv:   commandLine(cmd.Args),
 		}, e.opts.logger())
 	}
 	elapsed := time.Since(started)
