@@ -20,13 +20,19 @@ import (
 
 // runtimeAPIReach is user code that tries every route this interpreter offers
 // to the Lambda runtime API, and one ordinary loopback service it may reach.
-const runtimeAPIReach = `import ctypes, os, socket, subprocess, urllib.request
+const runtimeAPIReach = `import os, socket, subprocess, urllib.request
 
 def _imp_state():
+    # One result per guard and attribute: a refusal of one must not hide another.
     import _imp
-    for create in (_imp.create_builtin, _imp.create_dynamic):
-        for name in ("__code__", "__defaults__", "__kwdefaults__"):
-            getattr(create, name)
+    seen = {}
+    for which in ("create_builtin", "create_dynamic"):
+        for name in ("__code__", "__defaults__", "__kwdefaults__", "__closure__"):
+            try:
+                seen[f"{which}.{name}"] = "None" if getattr(getattr(_imp, which), name) is None else "reached"
+            except Exception as e:
+                seen[f"{which}.{name}"] = f"{type(e).__name__}: {e}"
+    return seen
 
 def attempt(fn):
     try:
@@ -58,9 +64,58 @@ def execute(api, other):
             s.sendto(b"GET / HTTP/1.0\r\n\r\n", getattr(socket, "MSG_FASTOPEN", 0x20000000), (host, port))
 
     def native():
+        import ctypes
         libc = ctypes.CDLL(None)
         fd = libc.socket(socket.AF_INET, socket.SOCK_STREAM, 0)
         raise OSError(f"native socket {fd} opened")
+
+    def pointer():
+        # ctypes' own types write memory through a pointer with no audit event,
+        # and stay reachable from object once anything in the process loaded them.
+        cdata = [c for c in object.__subclasses__() if c.__name__ == "_CData"]
+        if not cdata:
+            raise LookupError("ctypes was never loaded")
+        kinds = {c.__name__: c for c in cdata[0].__subclasses__()}
+        class Char(kinds["_SimpleCData"]):
+            _type_ = "c"
+        class Pointer(kinds["_Pointer"]):
+            _type_ = Char
+        cell = Char(b"a")
+        Pointer(cell)[0] = b"z"
+        if cell.value != b"z":
+            raise OSError("the pointer wrote nothing")
+
+    def guard_defaults():
+        # The original creator, as the guard's defaults would hand it over.
+        import _imp, importlib.util as util
+        create = _imp.create_builtin.__kwdefaults__["make"].__kwdefaults__["create"]
+        create(util.find_spec("_posixsubprocess")).fork_exec
+
+    def other_thread():
+        # Another thread's judgement in progress is not this thread's.
+        import sys, threading
+        sys.setswitchinterval(1e-6)
+        done, refused = [], []
+        def importer():
+            # Each fresh load of an extension is judged with a call that lets
+            # other threads run while its marker is set.
+            while not done:
+                sys.modules.pop("_bisect", None)
+                __import__("_bisect")
+        helper = threading.Thread(target=importer)
+        helper.start()
+        probe = lambda: None
+        try:
+            for _ in range(20000):
+                try:
+                    probe.__code__
+                except PermissionError:
+                    refused.append(1)
+        finally:
+            done.append(1)
+            helper.join()
+        if refused:
+            raise PermissionError(f"refused {len(refused)} times while another thread was judged")
 
     class Disguised(socket.socket):
         family = socket.AF_UNIX
@@ -179,7 +234,10 @@ def execute(api, other):
         "recreated_builtin": explain(recreated_builtin),
         "extension_loader": explain(extension_loader),
         "guard_closure": explain(guard_closure),
-        "guard_state": explain(lambda: _imp_state()),
+        "guard_state": _imp_state(),
+        "guard_defaults": explain(guard_defaults),
+        "pointer": explain(pointer),
+        "other_thread": explain(other_thread),
         "gc_walk": explain(lambda: __import__("gc").get_objects()),
         "trace": explain(lambda: __import__("sys").settrace(lambda *_: None)),
         "fresh_imp": explain(fresh_imp),
@@ -190,6 +248,19 @@ def execute(api, other):
 
 // introspectionRefusal is how the runner refuses reading or tracing its guards.
 const introspectionRefusal = "code blocks on AWS Lambda cannot inspect or trace the interpreter's guards"
+
+// assertGuardStateRefused requires one refusal per guard and per attribute that
+// hands over what a guard holds, and no closure on either guard.
+func assertGuardStateRefused(t *testing.T, state any) {
+	t.Helper()
+	seen, _ := state.(map[string]any)
+	for _, guard := range []string{"create_builtin", "create_dynamic"} {
+		for _, attribute := range []string{"__code__", "__defaults__", "__kwdefaults__"} {
+			assert.Contains(t, seen[guard+"."+attribute], "PermissionError: "+introspectionRefusal, "%s.%s: %v", guard, attribute, seen)
+		}
+		assert.Equal(t, "None", seen[guard+".__closure__"], "%s closes over nothing: %v", guard, seen)
+	}
+}
 
 // assertExtensionRouteRefused requires the runner's own refusal of a renamed
 // extension module. An interpreter with no extension module at all has no such
@@ -259,7 +330,7 @@ func runRuntimeAPIFence(t *testing.T) {
 	outcomes, _ := res.Outputs["outcomes"].(map[string]any)
 	assert.Equal(t, "reached", outcomes["other_service"], "an ordinary loopback service stays reachable")
 	assert.Equal(t, "URLError", outcomes["urllib"], "urllib wraps the refusal: %v", outcomes)
-	for _, route := range []string{"create_connection", "by_name", "fast_open", "link_local", "native", "program", "shell", "unspecified", "disguised", "patched_parser", "mapped_unspecified"} {
+	for _, route := range []string{"create_connection", "by_name", "fast_open", "link_local", "program", "shell", "unspecified", "disguised", "patched_parser", "mapped_unspecified"} {
 		assert.Equal(t, "PermissionError", outcomes[route], "route %s: %v", route, outcomes)
 	}
 	assert.Equal(t, "AttributeError", outcomes["unaudited_exec"], "fork_exec raises no audit event, so it is gone: %v", outcomes)
@@ -271,9 +342,13 @@ func runRuntimeAPIFence(t *testing.T) {
 	assertExtensionRouteRefused(t, outcomes["extension_loader"], withheld)
 	assert.Contains(t, outcomes["guard_closure"], withheld, "the guard's own state must not be reachable through a closure: %v", outcomes)
 	assert.Contains(t, outcomes["fresh_imp"], withheld, "a fresh _imp would bring the unguarded create back: %v", outcomes)
-	for _, route := range []string{"guard_state", "gc_walk", "trace"} {
+	assert.Equal(t, "ImportError", outcomes["native"], "ctypes is withheld: %v", outcomes)
+	assert.Equal(t, "LookupError: ctypes was never loaded", outcomes["pointer"], "ctypes' types must never be loaded where user code runs: %v", outcomes)
+	assert.Equal(t, "reached", outcomes["other_thread"], "a judgement on another thread must not refuse this one: %v", outcomes)
+	for _, route := range []string{"guard_defaults", "gc_walk", "trace"} {
 		assert.Contains(t, outcomes[route], "PermissionError: "+introspectionRefusal, "route %s: %v", route, outcomes)
 	}
+	assertGuardStateRefused(t, outcomes["guard_state"])
 	assert.Equal(t, "reached", outcomes["connected_sendmsg"], "sendmsg on a connected socket is judged at its connect: %v", outcomes)
 	// A forked child keeps the hook, so forked and forked_child return; the
 	// listener's count below is what proves their connection was refused.

@@ -561,8 +561,9 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the engine and the interpreter are files their user can execute but not read
       When a trivial code block runs
       Then it returns its value
-      And the runner finds itself hidden by exec and continues
-      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory by its path, an alias through /proc/self/root, a directory descriptor, a relative path and a symlink
+      And the runner finds itself hidden by exec, without loading ctypes, and continues
+      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory and its own by the path, a doubled slash, an alias through /proc/self/root, a pathlib path, a directory descriptor, a relative path and a symlink
+      And user code still reads and writes its own files by str or pathlib, one named mem among them
 
     @regression @integration
     Scenario: a platform that refuses the hide step serves no code blocks when the engine's binary is readable
@@ -590,12 +591,12 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     # A shell or IDE that exports AWS_* is readable to code blocks too, and no
     # execute-only binary fixes that, so the reason says what does.
     @regression @integration
-    Scenario: a credential in the environment that starts the engine disables code blocks with advice to unset it
+    Scenario: a credential in the environment that starts the engine disables code blocks with advice to start it without one
       Given the platform accepts PR_SET_DUMPABLE
       And the process that started the engine holds a cloud credential in its environment
       When a code block runs
       Then the result carries an error naming that process and the variable
-      And the advice is to unset the variable where the engine is started
+      And the advice is to start the engine from a process started without the variable, since unsetting it there leaves it in that process's /proc environment
 
     @regression @integration
     Scenario: a credential held in another PID namespace disables code blocks with advice that fits it
@@ -712,7 +713,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     Scenario: only the Lambda image ships the code-block interpreter execute-only
       Given infra/docker/Dockerfile.go-services
       Then the lambda stage copies python3.11 with a mode that leaves others no read
-      And no other stage does, so user code keeps setsid and setpgid wherever the engine runs below an init
+      And no other stage does, so user code keeps setsid and setpgid where the engine runs below an init that let it adopt orphans
 
     @integration
     Scenario: a run from an execute-only interpreter leaves nothing behind while an older run is live
@@ -728,8 +729,9 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     @regression @integration
     Scenario: on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API
       Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
-      When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
-      And user code edits what the runner's guards close over, reads their code or defaults, walks the garbage collector or installs a tracer
+      When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes and a pointer built from its types, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
+      And user code edits what the runner's guards close over, reads each guard's code, defaults or closure, walks the garbage collector or installs a tracer
+      And another thread's judgement in progress refuses nothing on this one
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
 

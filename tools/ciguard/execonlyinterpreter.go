@@ -16,33 +16,51 @@ import (
 // an engine under an init keep both, so only the lambda stage may ship it
 // execute-only, and it must (specs/nlp-go/_shared/contract.md §7).
 
+// interpreterMode is what a stage leaves the interpreter as.
+type interpreterMode int
+
+const (
+	modeReadable interpreterMode = iota
+	modeExecOnly
+	// modeUnknown: a copy from outside this file without --chmod, or a chmod
+	// that may not run, which this guard cannot resolve.
+	modeUnknown
+)
+
 // ExecOnlyInterpreter reports a stage other than lambda that leaves the python
-// interpreter execute-only, and a lambda stage that does not. The last
-// instruction naming the interpreter decides; a stage starts from its parent.
+// interpreter execute-only, a lambda stage that does not, and a stage whose
+// interpreter mode it cannot resolve. The last instruction naming the
+// interpreter decides; a stage starts from its parent.
 func ExecOnlyInterpreter(repoRoot string) ([]string, error) {
 	body, err := os.ReadFile(filepath.Join(repoRoot, GoServicesDockerfile))
 	if err != nil {
 		return nil, err
 	}
 	var problems []string
-	stages, execOnly := interpreterFinalModes(string(body))
+	stages, modes := interpreterFinalModes(string(body))
 	for _, stage := range stages {
-		if execOnly[stage] && !strings.EqualFold(stage, LambdaStage) {
+		switch {
+		case modes[stage] == modeUnknown:
+			problems = append(problems, fmt.Sprintf("%s: stage %q sets the interpreter's mode in a way this guard cannot resolve; copy it with --chmod or from a stage of this file, and chmod it unconditionally", GoServicesDockerfile, stage))
+		case modes[stage] == modeExecOnly && stage != LambdaStage:
 			problems = append(problems, fmt.Sprintf("%s: stage %q ships the interpreter execute-only; only the %s stage may", GoServicesDockerfile, stage, LambdaStage))
+		case modes[stage] != modeExecOnly && stage == LambdaStage:
+			problems = append(problems, fmt.Sprintf("%s: the %s stage does not ship the interpreter execute-only (COPY --chmod=0711 .../python3.11)", GoServicesDockerfile, LambdaStage))
 		}
 	}
-	if !execOnly[LambdaStage] {
+	if !slices.Contains(stages, LambdaStage) {
 		problems = append(problems, fmt.Sprintf("%s: the %s stage does not ship the interpreter execute-only (COPY --chmod=0711 .../python3.11)", GoServicesDockerfile, LambdaStage))
 	}
 
 	return problems, nil
 }
 
-// interpreterFinalModes walks the stages in order and says, per stage,
-// whether the interpreter ends it execute-only.
-func interpreterFinalModes(dockerfile string) ([]string, map[string]bool) {
+// interpreterFinalModes walks the stages in order and says, per stage, what
+// the interpreter ends it as. Stage names are case-insensitive, as Docker's
+// are, so they are kept lower-case; an unnamed stage goes by its index.
+func interpreterFinalModes(dockerfile string) ([]string, map[string]interpreterMode) {
 	var stages []string
-	execOnly := map[string]bool{}
+	modes := map[string]interpreterMode{}
 	stage := ""
 	for _, line := range joinedInstructions(dockerfile) {
 		fields := strings.Fields(line)
@@ -51,28 +69,31 @@ func interpreterFinalModes(dockerfile string) ([]string, map[string]bool) {
 		}
 		if strings.EqualFold(fields[0], "FROM") {
 			from := fromStage(fields[1:])
-			stage = from.name
+			stage = strings.ToLower(from.name)
+			if stage == "" {
+				stage = strconv.Itoa(len(stages))
+			}
 			stages = append(stages, stage)
-			execOnly[stage] = execOnly[from.from]
-		} else if mode, names := interpreterMode(fields); names {
-			execOnly[stage] = mode
+			modes[stage] = modes[strings.ToLower(from.from)]
+		} else if mode, names := instructionMode(fields, modes); names {
+			modes[stage] = mode
 		}
 	}
 
-	return stages, execOnly
+	return stages, modes
 }
 
-// interpreterMode judges one COPY or RUN: whether it names the interpreter,
-// and if so whether it leaves it execute-only.
-func interpreterMode(fields []string) (execOnly, names bool) {
+// instructionMode judges one COPY or RUN: whether it names the interpreter,
+// and if so what it leaves it as. modes holds the earlier stages'.
+func instructionMode(fields []string, modes map[string]interpreterMode) (interpreterMode, bool) {
 	switch strings.ToUpper(fields[0]) {
 	case "COPY":
-		return copiedInterpreterMode(fields[1:])
+		return copiedInterpreterMode(fields[1:], modes)
 	case "RUN":
 		return chmodedInterpreterMode(fields[1:])
 	}
 
-	return false, false
+	return modeReadable, false
 }
 
 // joinedInstructions splits a Dockerfile into instructions, joining a line
@@ -94,24 +115,37 @@ func joinedInstructions(dockerfile string) []string {
 }
 
 // copiedInterpreterMode reads `COPY [--flag...] src... dst`: a copy that
-// names the interpreter (as a source or the destination) is execute-only when
-// its --chmod is; without one the copy keeps the source's readable mode.
-func copiedInterpreterMode(args []string) (execOnly, names bool) {
-	mode := ""
+// names the interpreter (as a source or the destination) takes its --chmod;
+// without one it keeps the source's mode, known only for a stage of this file.
+func copiedInterpreterMode(args []string, modes map[string]interpreterMode) (interpreterMode, bool) {
+	chmod, source, names := "", "", false
 	for _, arg := range args {
 		if value, ok := strings.CutPrefix(arg, "--chmod="); ok {
-			mode = value
+			chmod = value
+		} else if value, ok := strings.CutPrefix(arg, "--from="); ok {
+			source = strings.ToLower(value)
 		} else if !strings.HasPrefix(arg, "--") && namesInterpreter(arg) {
 			names = true
 		}
 	}
+	if !names {
+		return modeReadable, false
+	}
+	if chmod != "" {
+		return octalOrSymbolicMode(chmod), true
+	}
+	if mode, built := modes[source]; built && source != "" {
+		return mode, true
+	}
 
-	return names && mode != "" && executeOnly(mode), names
+	return modeUnknown, true
 }
 
 // chmodedInterpreterMode reads a RUN for `chmod [flags] <mode> ...python3...`
-// commands: the last one that names the interpreter decides.
-func chmodedInterpreterMode(args []string) (execOnly, names bool) {
+// commands: the last one that names the interpreter decides. In a RUN that
+// joins commands with ||, a chmod may not run, so the mode is unknown.
+func chmodedInterpreterMode(args []string) (interpreterMode, bool) {
+	mode, names := modeReadable, false
 	for _, command := range shellCommands(args) {
 		at := slices.IndexFunc(command, func(arg string) bool { return filepath.Base(arg) == "chmod" })
 		if at < 0 {
@@ -119,11 +153,14 @@ func chmodedInterpreterMode(args []string) (execOnly, names bool) {
 		}
 		operands := slices.DeleteFunc(slices.Clone(command[at+1:]), chmodFlag)
 		if len(operands) > 1 && slices.ContainsFunc(operands[1:], namesInterpreter) {
-			execOnly, names = executeOnly(operands[0]), true
+			mode, names = octalOrSymbolicMode(operands[0]), true
 		}
 	}
+	if names && slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, "||") }) {
+		return modeUnknown, true
+	}
 
-	return execOnly, names
+	return mode, names
 }
 
 // shellCommands splits a RUN's words into its commands at &&, ||, | and ;.
@@ -151,6 +188,15 @@ var interpreterName = regexp.MustCompile(`^python3(\.[0-9]+)?$`)
 
 func namesInterpreter(path string) bool {
 	return interpreterName.MatchString(filepath.Base(path))
+}
+
+// octalOrSymbolicMode is the interpreter mode a chmod argument leaves.
+func octalOrSymbolicMode(mode string) interpreterMode {
+	if executeOnly(mode) {
+		return modeExecOnly
+	}
+
+	return modeReadable
 }
 
 // executeOnly is true for a mode others may execute but not read: octal with

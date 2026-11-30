@@ -66,7 +66,7 @@ func credentialHolderExposure(pid int, name string) string {
 	held := fmt.Sprintf("process %d holds %s and its environment is readable by user code", pid, name)
 	switch {
 	case startedTheEngine(pid):
-		return held + "; it started the engine, so unset " + name + " in the environment the engine is started from"
+		return held + "; it started the engine, and /proc shows the environment it was started with, so unsetting " + name + " there is not enough: start the engine from a process started without " + name
 	case inAnotherPIDNamespace(pid):
 		return held + "; it runs in another PID namespace, so stop it or run the engine in a PID namespace of its own"
 	}

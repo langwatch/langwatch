@@ -26,7 +26,7 @@ import (
 
 const holderPidEnv = "NLPGO_TEST_HOLDER_PID"
 
-// @scenario "a credential in the environment that starts the engine disables code blocks with advice to unset it"
+// @scenario "a credential in the environment that starts the engine disables code blocks with advice to start it without one"
 func TestCredentialHolder_TheProcessThatStartedTheEngine(t *testing.T) {
 	// sh stays the engine's parent: the command after it keeps it from exec'ing.
 	starter := []string{"/bin/sh", "-c", `"$0" "$@"; exit $?`, os.Args[0]}
@@ -123,7 +123,7 @@ func init() {
 	acceptsHide["holder-started-the-engine"] = true
 	lambdaCases["holder-started-the-engine"] = func(t *testing.T) {
 		t.Helper()
-		runHolderCase(t, os.Getppid(), "it started the engine, so unset "+roleSecretEnv+" in the environment the engine is started from")
+		runHolderCase(t, os.Getppid(), "it started the engine, and /proc shows the environment it was started with, so unsetting "+roleSecretEnv+" there is not enough: start the engine from a process started without "+roleSecretEnv)
 	}
 	acceptsHide["holder-in-another-pid-namespace"] = true
 	lambdaCases["holder-in-another-pid-namespace"] = func(t *testing.T) {

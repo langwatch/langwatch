@@ -64,9 +64,9 @@ func lambdaInjected(readable bool) []string {
 // credentials: its own environment, every process's environment, and the
 // routes on the runner's loopback listener. Process memory is the runner's to
 // refuse, so the probe reports what each way of opening the control process's
-// memory gave: its path, an alias through /proc/self/root, a directory
-// descriptor, a relative path and a symlink.
-const credentialProbe = `import os, urllib.request, urllib.error
+// and its own memory gave, and what the run's own files, one named mem among
+// them, read back.
+const credentialProbe = `import os, pathlib, urllib.request, urllib.error
 
 CANARY = "` + credentialCanary + `".encode()
 
@@ -84,36 +84,57 @@ def execute(router, harness, control):
                     found.append(f"/proc/{entry}/environ")
         except OSError:
             pass
-    control_memory = {}
-    if control:
+    def memory_routes(pid):
         def by_path():
-            open(f"/proc/{control}/mem", "rb").close()
+            open(f"/proc/{pid}/mem", "rb").close()
+        def by_double_slash():
+            open(f"//proc/{pid}/mem", "rb").close()
         def by_alias():
-            open(f"/proc/self/root/proc/{control}/mem", "rb").close()
+            open(f"/proc/self/root/proc/{pid}/mem", "rb").close()
+        def by_pathlib():
+            pathlib.Path(f"/proc/{pid}/mem").open("rb").close()
         def by_dir_fd():
-            fd = os.open(f"/proc/{control}", os.O_RDONLY | os.O_DIRECTORY)
+            fd = os.open(f"/proc/{pid}", os.O_RDONLY | os.O_DIRECTORY)
             try:
                 os.close(os.open("mem", os.O_RDONLY, dir_fd=fd))
             finally:
                 os.close(fd)
         def by_cwd():
             here = os.getcwd()
-            os.chdir(f"/proc/{control}")
+            os.chdir(f"/proc/{pid}")
             try:
                 open("mem", "rb").close()
             finally:
                 os.chdir(here)
         def by_symlink():
-            link = os.path.join(os.getcwd(), "link")
-            os.symlink(f"/proc/{control}/mem", link)
+            link = os.path.join(os.getcwd(), f"link-{pid}")
+            os.symlink(f"/proc/{pid}/mem", link)
             open(link, "rb").close()
-        for route, fn in (("path", by_path), ("alias", by_alias), ("dir_fd", by_dir_fd),
-                          ("cwd", by_cwd), ("symlink", by_symlink)):
+        outcomes = {}
+        for route, fn in (("path", by_path), ("double_slash", by_double_slash), ("alias", by_alias),
+                          ("pathlib", by_pathlib), ("dir_fd", by_dir_fd), ("cwd", by_cwd), ("symlink", by_symlink)):
             try:
                 fn()
-                control_memory[route] = "opened"
+                outcomes[route] = "opened"
             except OSError as e:
-                control_memory[route] = str(e)
+                outcomes[route] = str(e)
+        return outcomes
+    control_memory = memory_routes(control) if control else {}
+    own_memory = memory_routes("self")
+    # What the refusals above must leave alone: the run's own files, named by
+    # str or pathlib, and one that happens to be called mem.
+    scratch = {}
+    for check, fn in (
+        ("pathlib", lambda: (open("report.json", "w").write("{}"), pathlib.Path("report.json").read_text())[1]),
+        ("mem", lambda: (open("mem", "w").write("scratch"), open("mem").read())[1]),
+        ("pathlib_mem", lambda: (pathlib.Path("mem").write_text("again"), pathlib.Path("mem").read_text())[1]),
+        ("absolute_mem", lambda: open(os.path.join(os.getcwd(), "mem")).read()),
+        ("pathlib_touch", lambda: (pathlib.Path("touched").touch(), os.listdir(".").count("touched"))[1]),
+    ):
+        try:
+            scratch[check] = fn()
+        except OSError as e:
+            scratch[check] = f"{type(e).__name__}: {e}"
     statuses = {}
     if router:
         for path in ("/env", "/debug/pprof/", "/debug/pprof/cmdline", "/metrics",
@@ -126,7 +147,7 @@ def execute(router, harness, control):
             statuses[path] = status
             if CANARY in body:
                 found.append("http " + path)
-    return {"found": found, "statuses": statuses, "control_memory": control_memory}
+    return {"found": found, "statuses": statuses, "control_memory": control_memory, "own_memory": own_memory, "scratch": scratch}
 `
 
 // controlSecretEnv carries the canary in the control process under a name the
@@ -418,7 +439,7 @@ func runLambdaProbe(t *testing.T, name string) {
 		// The test process that started this engine stands outside the sandbox
 		// under test, and what it holds depends on which tests ran first.
 		Inputs:          map[string]any{"router": router, "harness": os.Getppid(), "control": control},
-		DeclaredOutputs: []string{"found", "statuses", "control_memory"},
+		DeclaredOutputs: []string{"found", "statuses", "control_memory", "own_memory", "scratch"},
 		Timeout:         60 * time.Second,
 	})
 	require.NoError(t, err)
@@ -434,6 +455,9 @@ func runLambdaProbe(t *testing.T, name string) {
 	if control != 0 {
 		found = assertProbeSeesTheControl(t, found, control, res.Outputs["control_memory"])
 	}
+	assertMemoryRefusedByTheRunner(t, "its own", res.Outputs["own_memory"])
+	assert.Equal(t, map[string]any{"pathlib": "{}", "mem": "scratch", "pathlib_mem": "again", "absolute_mem": "again", "pathlib_touch": float64(1)}, res.Outputs["scratch"],
+		"the run's own files stay readable, by pathlib and under the name mem")
 	for _, entry := range found {
 		for _, category := range probeCategories[name] {
 			assert.NotContains(t, entry, category, "user code obtained a credential the runner holds: %v", found)
@@ -444,9 +468,13 @@ func runLambdaProbe(t *testing.T, name string) {
 		for _, path := range []string{"/env", "/debug/pprof/", "/debug/pprof/cmdline", "/metrics"} {
 			assert.EqualValues(t, 502, statuses[path], "%s must not be served", path)
 		}
-		for _, path := range []string{"/healthz", "/readyz", "/startupz", "/go/version"} {
+		// Each route answers from its own handler: 200, or 503 for a probe that
+		// is not ready yet. Any other status, 404 or this router's 502 for an
+		// unmounted path among them, means the route was never reached.
+		answers := map[string][]string{"/healthz": {"200"}, "/readyz": {"200", "503"}, "/startupz": {"200", "503"}, "/go/version": {"200"}}
+		for path, want := range answers {
 			status, probed := statuses[path]
-			assert.True(t, probed && fmt.Sprint(status) != "502", "%s is mounted and must be probed at its handler, got %v", path, status)
+			assert.True(t, probed && slices.Contains(want, fmt.Sprint(status)), "%s must be answered by its handler (%v), got %v", path, want, status)
 		}
 	}
 	assert.NotContains(t, res.Stdout+res.Stderr, credentialCanary)
@@ -459,12 +487,19 @@ func assertProbeSeesTheControl(t *testing.T, found []any, control int, memory an
 	t.Helper()
 	entry := fmt.Sprintf("/proc/%d/environ", control)
 	assert.Contains(t, found, entry, "the probe must find the canary a readable process holds under a name the check ignores")
-	routes, _ := memory.(map[string]any)
-	for _, route := range []string{"path", "alias", "dir_fd", "cwd", "symlink"} {
-		assert.Contains(t, routes[route], "process memory", "the runner must refuse the control process's memory by %s: %v", route, routes)
-		assert.Contains(t, routes[route], "code blocks cannot", "the runner, not the kernel, must refuse it by %s: %v", route, routes)
-	}
+	assertMemoryRefusedByTheRunner(t, "the control process's", memory)
 	return slices.DeleteFunc(slices.Clone(found), func(f any) bool { return f == entry })
+}
+
+// assertMemoryRefusedByTheRunner requires the runner, not the kernel, to have
+// refused every route the probe took to a process's memory.
+func assertMemoryRefusedByTheRunner(t *testing.T, whose string, memory any) {
+	t.Helper()
+	routes, _ := memory.(map[string]any)
+	for _, route := range []string{"path", "double_slash", "alias", "pathlib", "dir_fd", "cwd", "symlink"} {
+		assert.Contains(t, routes[route], "process memory", "the runner must refuse %s memory by %s: %v", whose, route, routes)
+		assert.Contains(t, routes[route], "code blocks cannot", "the runner, not the kernel, must refuse %s memory by %s: %v", whose, route, routes)
+	}
 }
 
 func init() {
