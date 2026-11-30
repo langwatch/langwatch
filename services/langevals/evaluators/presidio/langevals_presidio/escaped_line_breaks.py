@@ -1,60 +1,75 @@
 """How detection reads content that is not JSON but holds escaped line breaks.
 
 A cut piece of an escaped chat log is not JSON, so `evaluate` does not unfold
-it. Its \\n, \\t and \\r then stay a backslash and a letter, and spaCy reads
-"\\nMathilde" as one token: the surname is masked and the first name left.
-Detection reads a copy instead where each escape is a space and the character
-it stands for, the spaces of a run first, so the line break stands right
-before the next word as in unfolded text. The copy keeps every offset, so the
-findings index the content as sent and the anonymized text keeps its escapes.
-An escaped backslash stays, so the "n" of "\\\\n" stays a letter; every other
-escape, \\" included, stays as unfolded JSON keeps it.
+it, and spaCy reads "\\nMathilde" as one token: the surname is masked and the
+first name left. Detection reads a copy instead where \\n, \\t, \\r, their
+\\u000a, \\u000d, \\u0009 forms and their double-escaped forms \\\\n, \\\\t, \\\\r
+(a tool call's arguments inside a chat log) read as the character they stand
+for. Each escape keeps its length: a run reads as spaces and then its
+characters, so the line break stands right before the next word as in
+unfolded text, and the findings index the content as sent.
+
+Trade-off: a backslash and an "n", "t" or "r" in plain text, such as the
+Windows path C:\\new or C:\\\\new, reads as a line break or a tab too. An
+escaped backslash before anything else passes whole; every other escape,
+\\" and \\\\\\" included, stays as written. The PII redaction model reads
+content the same way; tests/test_escaped_line_breaks.py holds the shared cases.
 """
 
 from typing import Any
 
 _READ = {"n": "\n", "t": "\t", "r": "\r"}
+_UNICODE_READ = {"000a": "\n", "000d": "\r", "0009": "\t"}
 
 
-def read_escapes(text: str) -> tuple[str, list[int]]:
-    """The copy detection reads, and the offset of each backslash it read.
+def _escape_at(text: str, i: int) -> tuple[str, int]:
+    """The character the escape at `text[i]`, a backslash, stands for and its length, or ("", 0)."""
+    if text[i + 1 : i + 2] in _READ:
+        return _READ[text[i + 1]], 2
+    if text[i + 1 : i + 2] == "u" and text[i + 2 : i + 6].lower() in _UNICODE_READ:
+        return _UNICODE_READ[text[i + 2 : i + 6].lower()], 6
+    if text[i + 1 : i + 2] == "\\" and text[i + 2 : i + 3] in _READ:
+        return _READ[text[i + 2]], 3
+    return "", 0
 
-    A run of escapes, such as \\r\\n or \\n\\n, reads as its spaces first and then
-    its characters, so what stands right before the next word is what unfolded
-    text has there.
-    """
+
+def read_escapes(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """The copy detection reads, and the [start, end) range of each run of escapes it read."""
     if "\\" not in text:
         return text, []
     out: list[str] = []
-    escapes: list[int] = []
-    run: list[str] = []
+    runs: list[tuple[int, int]] = []
+    chars: list[str] = []
+    run_start = run_length = 0
+
+    def flush() -> None:
+        nonlocal run_length
+        if run_length:
+            out.append(" " * (run_length - len(chars)) + "".join(chars))
+            runs.append((run_start, run_start + run_length))
+            chars.clear()
+            run_length = 0
+
     i = 0
     while i < len(text):
-        pair = text[i : i + 2]
-        if len(pair) == 2 and pair[0] == "\\" and pair[1] in _READ:
-            escapes.append(i)
-            run.append(_READ[pair[1]])
-            i += 2
+        char, length = _escape_at(text, i) if text[i] == "\\" else ("", 0)
+        if length:
+            if not run_length:
+                run_start = i
+            chars.append(char)
+            run_length += length
+            i += length
             continue
-        out.append(" " * len(run) + "".join(run))
-        run = []
-        step = 2 if pair == "\\\\" else 1
+        flush()
+        step = 2 if text[i : i + 2] == "\\\\" else 1
         out.append(text[i : i + step])
         i += step
-    out.append(" " * len(run) + "".join(run))
-    return "".join(out), escapes
+    flush()
+    return "".join(out), runs
 
 
-def cover_escapes(results: list[Any], escapes: list[int]) -> list[Any]:
-    """Widens a result with an edge inside a run of escapes over the run, so no mask splits one."""
-    if not escapes:
-        return results
-    runs: list[tuple[int, int]] = []
-    for at in escapes:
-        if runs and runs[-1][1] == at:
-            runs[-1] = (runs[-1][0], at + 2)
-        else:
-            runs.append((at, at + 2))
+def cover_escapes(results: list[Any], runs: list[tuple[int, int]]) -> list[Any]:
+    """Widens a result with an edge inside a run of escapes over the whole run, so no mask splits one."""
     for result in results:
         for start, end in runs:
             if start < result.start < end:

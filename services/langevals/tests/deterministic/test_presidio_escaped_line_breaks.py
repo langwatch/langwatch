@@ -124,13 +124,13 @@ def test_a_first_name_after_an_escaped_line_break_is_masked(evaluator):
     )
 
 
-@pytest.mark.parametrize("escape", [r"\n", r"\r\n"])
+@pytest.mark.parametrize("escape", [r"\n", r"\r\n", r"\\n", r"\u000a"])
 def test_no_first_name_is_left_beside_its_masked_surname(evaluator, escape):
     piece = "Transactions:" + escape + escape.join(transaction_lines())
 
     masked = anonymized(evaluator, piece)
 
-    left = [first for first in FIRST_NAMES if rf"\n{first} <" in masked]
+    left = [first for first in FIRST_NAMES if f"{escape}{first} <" in masked]
     assert left == [], masked
 
 
@@ -176,4 +176,22 @@ def test_json_content_is_still_unfolded_and_folded_back(evaluator):
 
     assert (
         anonymized(evaluator, content) == '{"msg": "Transactions:\\n<PERSON>: NETFLIX"}'
+    )
+
+
+def test_a_name_in_a_tool_call_argument_is_masked(evaluator):
+    """A tool call's arguments inside an escaped chat log escape their line breaks twice."""
+    piece = (
+        r'"arguments": "{\"report\": \"Transactions:\\nMathilde Dupont: NETFLIX'
+        r'\\nPaul Martin: LUNCH\\nValérie Lambert: TEGELS\"}"}'
+    )
+
+    masked = anonymized(evaluator, piece)
+
+    assert masked.startswith(
+        r'"arguments": "{\"report\": \"Transactions:\\n<PERSON>: NETFLIX\\n<PERSON>: LUNCH\\n<PERSON>'
+    ), masked
+    assert not any(
+        name in masked
+        for name in ("Mathilde", "Dupont", "Paul", "Martin", "Valérie", "Lambert")
     )
