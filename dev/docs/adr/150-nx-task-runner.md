@@ -511,11 +511,14 @@ only through its `dist`: the SDK build writes its CLI's bundle of skills and the
 map into `src/internal/generated`, and hashing those made every package that reaches the
 SDK (through observability and vitest-config, about 258 of 273) miss on a skills edit
 (amended 2026-11-30). A dependency's body change that keeps its `.d.ts` leaves
-every dependant's hash unchanged. Two inputs cover what tsc reads outside that: the
+every dependant's hash unchanged. Three inputs cover what tsc reads outside that: the
 configs a project's own configs extend from outside it (`tsconfig.emit.json`,
-`tsconfig.base.json`), and the `production` files of every dependency with no
+`tsconfig.base.json`), the `production` files of every dependency with no
 declaration build (no `tsconfig.build.json`, `types` not built), which tsc reads from
-source. That walk follows a dependency's runtime dependencies only. A file a project's
+source, and every committed `.d.ts` of every dependency. tsc never copies an input
+declaration file to `dist`, so a dependant reads it in place: the MCP server exports
+`src/config.d.ts` as its types, and the analytics contract's `dist` imports its
+committed vega-lite validator declarations (amended 2026-11-30). That walk follows a dependency's runtime dependencies only. A file a project's
 configs map in from outside it through `paths`, `include` or `files` (apps/ui reads
 `packages/browser-types`) is the project's `tsconfigReads` named input, which `lint:types`
 hashes too. Outputs are the

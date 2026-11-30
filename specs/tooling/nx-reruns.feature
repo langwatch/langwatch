@@ -62,6 +62,11 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     And so are the production files of that dependency, and of such dependencies further down
     But a dependency's devDependencies are not
 
+  Scenario: A change to a dependency's committed declaration file reruns its dependants' typecheck
+    Given a dependency with a committed .d.ts file, which tsc reads in place because it never copies one to dist
+    When that file changes
+    Then the typecheck of every project that depends on it runs, rather than replaying from the cache
+
   Scenario: Generated sources and built declarations exist before a project's typecheck
     Given a project whose sources import a generated file, or whose published types its build writes
     Then its typecheck runs that generator or that build first

@@ -76,6 +76,20 @@ void describe("per-project typecheck", () => {
     assert.ok(reads(sdk, "dev/tests/e2e-stack/src/generated/file.ts"));
   });
 
+  /** @scenario "A change to a dependency's committed declaration file reruns its dependants' typecheck" */
+  void it("hashes every dependency's committed declaration files", () => {
+    const dirsByName = new Map([
+      ["@langwatch/mcp-server", "mcp/typescript"],
+      ["@langwatch/hosted-mcp-contract", "modules/hosted-mcp/contract"],
+    ]);
+    const { inputs } = typecheckTarget(workspaceRoot, "modules/hosted-mcp/process", dirsByName);
+    const globs = inputs.filter((input) => typeof input === "string" && input.includes(".d."));
+    const reads = (path) => globs.some((glob) => matchesGlob(`{workspaceRoot}/${path}`, glob));
+    assert.ok(reads("mcp/typescript/src/config.d.ts"));
+    assert.ok(!reads("mcp/typescript/src/index.ts"));
+    assert.ok(!reads("modules/hosted-mcp/process/src/ambient.d.ts"));
+  });
+
   /** @scenario "A project's typecheck replays unless its own files or its dependencies' declarations changed" */
   void it("declares the declarations it writes as globs, never a dist directory", () => {
     assert.ok(time.outputs.includes("{workspaceRoot}/packages/time/dist/**/*.d.ts"));
