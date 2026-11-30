@@ -9,6 +9,8 @@ import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
+import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
+
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
 /** Mirrors evaluations-legacy.rest.ts, so guardrail costs share the ledger's id prefix. */
@@ -85,7 +87,9 @@ export class EvaluationGuardrailCheckService {
     input: GuardrailCheckInput;
     result: SingleEvaluationResult;
   }): Promise<void> {
-    if (result.status === "error" || !result.cost) return;
+    const billed = billedCostOf(result);
+    if (billed.kind === "unbilled") return;
+    const { cost } = billed;
 
     try {
       await this.ledger.recordCost({
@@ -95,8 +99,8 @@ export class EvaluationGuardrailCheckService {
         costName: input.guardrail.name,
         referenceType: "CHECK",
         referenceId: input.guardrail.monitorId,
-        amount: result.cost.amount,
-        currency: result.cost.currency,
+        amount: cost.amount,
+        currency: cost.currency,
         extraInfo: {
           guardrail_id: input.guardrail.id,
           decision: result.status === "processed" && result.passed === false ? "block" : "allow",
