@@ -203,6 +203,42 @@ describe("given a judge that keeps failing with no Retry-After", () => {
   });
 });
 
+describe("given a judge whose answer body cannot be read", () => {
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("retries a 200 that is not JSON, and reads the next answer", async () => {
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, "<html>proxy error</html>", { headers: { "content-type": "text/html" } });
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(200, ANSWER);
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text: "text",
+      questions: [QUESTION],
+    });
+
+    expect(waits).toEqual([1_000]);
+    expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.9 }]);
+  });
+
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("skips the row as failed when no attempt is readable", async () => {
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, "<html>proxy error</html>")
+      .times(5);
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text: "text",
+      questions: [QUESTION],
+    });
+
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+    expect(judgement.skippedReason).toBe("classifier_failed");
+  });
+});
+
 describe("given a judge that is down for every send", () => {
   const TEXTS = 5;
 
