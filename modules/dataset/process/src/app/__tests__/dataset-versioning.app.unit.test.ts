@@ -1307,13 +1307,14 @@ describe("given a restore whose commit fails", () => {
     expect(
       (await repositories.content.getOne({ id: datasetId, projectId: PROJECT })).chunkCount,
     ).toBe(2);
+    const failure = new Error("the database went away");
     const lock = repositories.content.withDatasetLock.bind(repositories.content);
     vi.spyOn(repositories.content, "withDatasetLock").mockImplementation((id, mutate) =>
       lock(id, (tx) =>
         mutate(
           Object.assign(Object.create(tx), {
             updateContent: async () => {
-              throw new Error("the database went away");
+              throw failure;
             },
           }),
         ),
@@ -1322,7 +1323,7 @@ describe("given a restore whose commit fails", () => {
 
     await expect(
       app.restoreVersion({ projectId: PROJECT, datasetId, version: 1, editedBy: ALICE }),
-    ).rejects.toThrow("the database went away");
+    ).rejects.toBe(failure);
     vi.restoreAllMocks();
 
     const current = await app.getDatasetWithRecords({
