@@ -1,6 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { storedObjectUploadSignatureSchema } from "./uploads.ts";
+
 /**
  * The byte door's own params — looser than `storedObjectIdentitySchema` (`ids.ts`)
  * on purpose: tightening to the regex-validated id schemas would 400 URLs the door
@@ -113,3 +115,33 @@ export interface ImageProxyQuerySchema extends Named<typeof imageProxyQuerySchem
 export const imageProxyQuerySchema: ImageProxyQuerySchema = imageProxyQuerySchemaDefinition;
 
 export type ImageProxyRequest = z.infer<typeof imageProxyQuerySchema>;
+
+/** `GET /api/image-proxy/signed?sig=` - the sealed address a share page hands a viewer. */
+const signedImageProxyQuerySchemaDefinition = z.object({ sig: storedObjectUploadSignatureSchema });
+export interface SignedImageProxyQuerySchema extends Named<
+  typeof signedImageProxyQuerySchemaDefinition
+> {}
+export const signedImageProxyQuerySchema: SignedImageProxyQuerySchema =
+  signedImageProxyQuerySchemaDefinition;
+
+export type SignedImageProxyRequest = z.infer<typeof signedImageProxyQuerySchema>;
+
+/** The most outside addresses one share payload has signed; a peer asking for more is refused. */
+export const IMAGE_PROXY_MAX_URLS = 100;
+
+/** The outside addresses a share page shows, and the signed proxy address for each. */
+const imageProxyUrlsInputSchemaDefinition = z.object({
+  shareId: z.string().min(1),
+  urls: z.array(z.string()).max(IMAGE_PROXY_MAX_URLS),
+});
+export interface ImageProxyUrlsInputSchema extends Named<
+  typeof imageProxyUrlsInputSchemaDefinition
+> {}
+export const imageProxyUrlsInputSchema: ImageProxyUrlsInputSchema =
+  imageProxyUrlsInputSchemaDefinition;
+export type ImageProxyUrlsInput = z.infer<typeof imageProxyUrlsInputSchema>;
+
+const imageProxyUrlsSchemaDefinition = z.record(z.string(), z.string());
+export interface ImageProxyUrlsSchema extends Named<typeof imageProxyUrlsSchemaDefinition> {}
+export const imageProxyUrlsSchema: ImageProxyUrlsSchema = imageProxyUrlsSchemaDefinition;
+export type ImageProxyUrls = z.infer<typeof imageProxyUrlsSchema>;

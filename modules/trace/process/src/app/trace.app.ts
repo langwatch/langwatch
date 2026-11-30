@@ -1676,6 +1676,7 @@ export class TraceModule implements TraceApi, CollectorApp {
                 await authorizeRead({ ...params, codePath: "api/routers/sharedTrace" }),
               ),
             share: dependencies.share,
+            images: dependencies.storedObjects,
             projects: dependencies.projects,
             protections: dependencies.protections,
             rateLimiter: dependencies.shareReadLimiter,

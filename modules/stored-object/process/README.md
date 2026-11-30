@@ -6,7 +6,7 @@ The server half of [stored-object](../README.md). Stored objects: uploads and st
 
 ## Installation
 
-`defineProcessModule("stored-object").withRepositories(storedObjectRepositories).withChannels(storedObjectChannels).withApi(StoredObjectModule).withTransports(storedObjectRest, storedObjectFileRest, storedObjectImageProxyRest, storedObjectTrpcTransport).withEventing(storedObjectRetentionEventing).withEventing(storedObjectEventing).withMigrations(…)`, `src/stored-object.module.ts:19`.
+`defineProcessModule("stored-object").withRepositories(storedObjectRepositories).withChannels(storedObjectChannels).withApi(StoredObjectModule).withTransports(storedObjectRest, storedObjectFileRest, storedObjectImageProxyRest, storedObjectTrpcTransport).provideMiddlewareContext(…).withEventing(storedObjectRetentionEventing).withEventing(storedObjectEventing).withMigrations(…)`, `src/stored-object.module.ts:20`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete process capability exposed by the stored-object feature.
 
-Peers call these through the token, declared at `../contract/src/stored-object.api.ts:141`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/stored-object.api.ts:142`; nothing else in this package is public.
 
 #### `storeFromBytes`
 
@@ -118,6 +118,14 @@ Internal: called only by the signed read route. The signature is the credential.
 getSignedContent(input: { objectId: string; signature: string; }): Promise<StoredObjectSignedContent>;
 ```
 
+#### `getImageProxyUrls`
+
+For a share page: a short-lived `/api/image-proxy/signed` address per outside address, sealed for that address and share, so a viewer with no session loads it through the fence.
+
+```typescript
+getImageProxyUrls(input: ImageProxyUrlsInput): Promise<ImageProxyUrls>;
+```
+
 #### `readById`
 
 Throws `StoredObjectNotFoundError` when the project holds no such row.
@@ -168,7 +176,7 @@ Authenticated: an object is addressed by its id, so the project that owns it is 
 Answers at `/api/files/:projectId/:storedObjectId/:filename`, `/api/v1/files/:projectId/:storedObjectId/:filename`.
 
 ```typescript
-// Params: storedObjectFileRouteNamedParamsSchema, ../contract/src/stored-object-file-route.ts:31
+// Params: storedObjectFileRouteNamedParamsSchema, ../contract/src/stored-object-file-route.ts:33
 interface Params {
   projectId: string;
   storedObjectId: string;
@@ -185,12 +193,12 @@ Authenticated: an object is addressed by its id, so the project that owns it is 
 Answers at `/api/files/:projectId/:storedObjectId`, `/api/v1/files/:projectId/:storedObjectId`.
 
 ```typescript
-// Params: storedObjectFileRouteScopedParamsSchema, ../contract/src/stored-object-file-route.ts:17
+// Params: storedObjectFileRouteScopedParamsSchema, ../contract/src/stored-object-file-route.ts:19
 interface Params {
   projectId: string;
   storedObjectId: string;
 }
-// Query: storedObjectFileRouteFilenameQuerySchema, ../contract/src/stored-object-file-route.ts:56
+// Query: storedObjectFileRouteFilenameQuerySchema, ../contract/src/stored-object-file-route.ts:58
 interface Query {
   filename?: string;
 }
@@ -205,11 +213,11 @@ Authenticated: an object is addressed by its id, so the project that owns it is 
 Answers at `/api/files/:storedObjectId`, `/api/v1/files/:storedObjectId`.
 
 ```typescript
-// Params: storedObjectFileRouteIdParamsSchema, ../contract/src/stored-object-file-route.ts:41
+// Params: storedObjectFileRouteIdParamsSchema, ../contract/src/stored-object-file-route.ts:43
 interface Params {
   storedObjectId: string;
 }
-type Query = z.infer<typeof storedObjectFileRouteFilenameQuerySchema>; // ../contract/src/stored-object-file-route.ts:56
+type Query = z.infer<typeof storedObjectFileRouteFilenameQuerySchema>; // ../contract/src/stored-object-file-route.ts:58
 // Response: inline, src/transport/stored-object-file.rest.ts:98
 type Response = unknown;
 ```
@@ -218,23 +226,38 @@ type Response = unknown;
 
 |             |                                                      |
 | ----------- | ---------------------------------------------------- |
-| Declared at | `src/transport/stored-object-image-proxy.rest.ts:17` |
+| Declared at | `src/transport/stored-object-image-proxy.rest.ts:35` |
 | Base URL    | none: each route's path is its address               |
 | Addressing  | literal                                              |
-| Credential  | project                                              |
+| Credential  | browser                                              |
 
 #### `GET /api/image-proxy` · `proxyExternalImage`
 
-Public: an <img> fires with no credential; every address is fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:22`.
+Authenticated: the address names no project or organization, so a signed-in session is the whole gate; every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:41`.
 
 Answers at `/api/image-proxy`.
 
 ```typescript
-// Query: imageProxyQuerySchema, ../contract/src/stored-object-file-route.ts:113
+// Query: imageProxyQuerySchema, ../contract/src/stored-object-file-route.ts:115
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:30
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:50
+type Response = unknown;
+```
+
+#### `GET /api/image-proxy/signed` · `proxySignedExternalImage`
+
+Public: signed URL: the sealed signature names the one outside address and lapses within the hour; relays are counted per share and per network address, and every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:55`.
+
+Answers at `/api/image-proxy/signed`.
+
+```typescript
+// Query: signedImageProxyQuerySchema, ../contract/src/stored-object-file-route.ts:125
+interface Query {
+  sig: string;
+}
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:66
 type Response = unknown;
 ```
 

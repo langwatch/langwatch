@@ -243,6 +243,8 @@ func TestLoadConfig_AuthCacheSecondsFields(t *testing.T) {
 	t.Setenv("LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS", "21600")
 	t.Setenv("LW_GATEWAY_AUTH_CACHE_CONFIG_TTL_SECONDS", "90")
 	t.Setenv("LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS", "60")
+	t.Setenv("LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS", "45")
+	t.Setenv("LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS", "1")
 
 	cfg, err := LoadConfig(context.Background())
 	if err != nil {
@@ -259,6 +261,26 @@ func TestLoadConfig_AuthCacheSecondsFields(t *testing.T) {
 	}
 	if cfg.AuthCache.FailClosedAfterSeconds != 60 {
 		t.Errorf("AuthCache.FailClosedAfterSeconds = %d, want 60", cfg.AuthCache.FailClosedAfterSeconds)
+	}
+	if cfg.AuthCache.KeyRecheckAfterSeconds != 45 {
+		t.Errorf("AuthCache.KeyRecheckAfterSeconds = %d, want 45", cfg.AuthCache.KeyRecheckAfterSeconds)
+	}
+	if cfg.AuthCache.KeyRecheckWaitSeconds != 1 {
+		t.Errorf("AuthCache.KeyRecheckWaitSeconds = %d, want 1", cfg.AuthCache.KeyRecheckWaitSeconds)
+	}
+}
+
+// @scenario "a negative or out-of-range key re-check wait is refused at startup"
+func TestLoadConfig_RefusesBadKeyRecheckWait(t *testing.T) {
+	for _, v := range []string{"-1", "9000000000000"} {
+		clearGatewayEnv(t)
+		t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+		t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+		t.Setenv("LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS", v)
+		_, err := LoadConfig(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS") {
+			t.Errorf("value %s: want a startup error naming the variable, got %v", v, err)
+		}
 	}
 }
 
@@ -514,6 +536,8 @@ func clearGatewayEnv(t *testing.T) {
 		"LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS",
 		"LW_GATEWAY_AUTH_CACHE_CONFIG_TTL_SECONDS",
 		"LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS",
+		"LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS",
+		"LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS",
 		"LW_GATEWAY_AUTH_CACHE_SOFT_BUMP",
 		"LW_GATEWAY_AUTH_CACHE_HARD_GRACE",
 		"LW_GATEWAY_AUTH_CACHE_CONFIG_TTL",

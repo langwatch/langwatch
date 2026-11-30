@@ -102,6 +102,10 @@ function sharedApp() {
       },
       "share",
     ),
+    storedObjects: createApiFixture<TraceAppDependencies["storedObjects"]>(
+      { getImageProxyUrls: async () => ({}) },
+      "storedObjects",
+    ),
     projects: createApiFixture<TraceAppDependencies["projects"]>(
       {
         findById: async () =>

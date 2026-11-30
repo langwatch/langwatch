@@ -1,14 +1,20 @@
 /**
- * The proxy's media type is bare and its disposition filename is sanitised.
- * Covers @unit scenarios from specs/security/image-proxy-response-hardening.feature.
+ * The proxy's media type is bare, its disposition filename is sanitised, and a share's signed
+ * address holds for an hour. Covers @unit scenarios from
+ * specs/security/image-proxy-response-hardening.feature and modules/share/specs/share.feature.
  */
+import { createTestLogger } from "@langwatch/test-harness";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
+import { createStoredObjectTestSigner } from "../../app/__tests__/stored-object.fixture.ts";
 import {
   type ExternalImageResponse,
   ExternalImageTooLargeError,
 } from "../../channels/external-image.channel.ts";
 import { MemoryExternalImageChannel } from "../../channels/memory/memory.external-image.channel.ts";
+import { MemoryStoredObjectRateLimitRepository } from "../../repositories/memory/memory.stored-object-rate-limit.repository.ts";
 import { ImageProxyService } from "../image-proxy.service.ts";
 
 const BYTES = new Uint8Array([137, 80, 78, 71]);
@@ -23,6 +29,8 @@ const upstream = (contentType: string): ExternalImageResponse => ({
 
 const proxied = (url: string, contentType: string) =>
   ImageProxyService.create({
+    signer: createStoredObjectTestSigner(),
+    rateLimits: MemoryStoredObjectRateLimitRepository.create(),
     images: MemoryExternalImageChannel.create({ [url]: upstream(contentType) }),
   }).proxy({ url });
 
@@ -35,7 +43,7 @@ describe("ImageProxyService.proxy", () => {
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
-        expect(response.headers.get("cache-control")).toBe("public, max-age=31536000");
+        expect(response.headers.get("cache-control")).toBe("private, max-age=31536000");
         expect(response.headers.get("content-disposition")).toBe('inline; filename="logo.png"');
       });
     });
@@ -77,6 +85,8 @@ describe("ImageProxyService.proxy", () => {
       /** @scenario "A picture over the size limit is refused rather than relayed" */
       it("answers 413 with the read headers", async () => {
         const response = await ImageProxyService.create({
+          signer: createStoredObjectTestSigner(),
+          rateLimits: MemoryStoredObjectRateLimitRepository.create(),
           images: {
             fetch: async () => {
               throw new ExternalImageTooLargeError();
@@ -88,6 +98,157 @@ describe("ImageProxyService.proxy", () => {
         expect(await response.json()).toEqual({ error: "Image is too large" });
         expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       });
+    });
+  });
+
+  describe("given a picture fetched from an outside host", () => {
+    const url = "https://pics.host.test/private/cat.png?token=abc";
+
+    describe("when the proxy relays it", () => {
+      /** @scenario "the image proxy records the host it fetched from, never the full address" */
+      it("logs the host alone", async () => {
+        const { logger, lines } = createTestLogger();
+
+        await ImageProxyService.create({
+          signer: createStoredObjectTestSigner(),
+          rateLimits: MemoryStoredObjectRateLimitRepository.create(),
+          images: MemoryExternalImageChannel.create({ [url]: upstream("image/png") }),
+          logger,
+        }).proxy({ url });
+
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({ host: "pics.host.test", status: 200 });
+        expect(JSON.stringify(lines)).not.toMatch(/private|cat\.png|token/);
+      });
+    });
+
+    describe("when the proxy refuses it", () => {
+      /** @scenario "the image proxy records the host it fetched from, never the full address" */
+      it("logs the refusal with the host alone", async () => {
+        const { logger, lines } = createTestLogger();
+
+        await ImageProxyService.create({
+          signer: createStoredObjectTestSigner(),
+          rateLimits: MemoryStoredObjectRateLimitRepository.create(),
+          images: MemoryExternalImageChannel.create(),
+          logger,
+        }).proxy({ url });
+
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({ host: "pics.host.test", status: 500 });
+        expect(JSON.stringify(lines)).not.toMatch(/private|cat\.png|token/);
+      });
+    });
+  });
+});
+
+describe("ImageProxyService.signedUrlsFor", () => {
+  describe("given an outside address a share page was handed a signed address for", () => {
+    const url = "https://pics.host.test/cat.png";
+
+    /** @scenario "A shared trace hands its viewer a short-lived signed address for each outside picture" */
+    it("serves the picture within the hour and refuses it after", async () => {
+      let now = Temporal.Instant.from("2026-01-01T00:00:00Z");
+      const service = ImageProxyService.create({
+        signer: createStoredObjectTestSigner(),
+        rateLimits: MemoryStoredObjectRateLimitRepository.create(),
+        images: MemoryExternalImageChannel.create({ [url]: upstream("image/png") }),
+        now: () => now,
+        logger: createTestLogger().logger,
+      });
+      const signed = service.signedUrlsFor({ shareId: "share_1", urls: [url] });
+      const sig = new URL(signed[url] ?? "", "http://api.test").searchParams.get("sig") ?? "";
+
+      now = now.add({ minutes: 59 });
+      expect((await service.proxySigned({ sig, callerAddress: null })).status).toBe(200);
+
+      now = now.add({ minutes: 2 });
+      await expect(service.proxySigned({ sig, callerAddress: null })).rejects.toMatchObject({
+        status: 401,
+      });
+    });
+  });
+});
+
+describe("ImageProxyService, for a share page's signed addresses", () => {
+  const url = "https://pics.host.test/cat.png";
+
+  function signedService() {
+    const images = MemoryExternalImageChannel.create({ [url]: upstream("image/png") });
+    const service = ImageProxyService.create({
+      signer: createStoredObjectTestSigner(),
+      rateLimits: MemoryStoredObjectRateLimitRepository.create(),
+      images,
+      logger: createTestLogger().logger,
+    });
+    const signed = service.signedUrlsFor({ shareId: "share_1", urls: [url] });
+    const sig = new URL(signed[url] ?? "", "http://api.test").searchParams.get("sig") ?? "";
+
+    return { service, images, sig };
+  }
+
+  describe("when one network address asks past its minute's allowance", () => {
+    /** @scenario "the image proxy limits how often signed addresses are relayed" */
+    it("answers 429 with a Retry-After and fetches nothing for it", async () => {
+      const { service, images, sig } = signedService();
+      for (let ask = 0; ask < 300; ask += 1) {
+        expect((await service.proxySigned({ sig, callerAddress: "203.0.113.1" })).status).toBe(200);
+      }
+
+      const refused = await service.proxySigned({ sig, callerAddress: "203.0.113.1" });
+      const elsewhere = await service.proxySigned({ sig, callerAddress: "203.0.113.2" });
+
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(elsewhere.status).toBe(200);
+      expect(images.requested).toHaveLength(301);
+    });
+  });
+
+  describe("when a share's addresses are asked past the share's minute's allowance", () => {
+    /** @scenario "the image proxy limits how often signed addresses are relayed" */
+    it("answers 429 to every address, and to callers with no known address", async () => {
+      const { service, images, sig } = signedService();
+      for (let ask = 0; ask < 3000; ask += 1) {
+        const callerAddress = `10.0.${Math.floor(ask / 250)}.${ask % 250}`;
+        expect((await service.proxySigned({ sig, callerAddress })).status).toBe(200);
+      }
+
+      const fresh = await service.proxySigned({ sig, callerAddress: "198.51.100.7" });
+      const unknown = await service.proxySigned({ sig, callerAddress: null });
+
+      expect(fresh.status).toBe(429);
+      expect(unknown.status).toBe(429);
+      expect(images.requested).toHaveLength(3000);
+    });
+  });
+
+  describe("when a peer asks for signed addresses", () => {
+    /** @scenario "the image proxy signs only outside web addresses it can seal" */
+    it("refuses more than a hundred addresses at once", () => {
+      const { service } = signedService();
+      const many = Array.from({ length: 101 }, (_, index) => `https://pics.host.test/${index}.png`);
+
+      expect(() => service.signedUrlsFor({ shareId: "share_1", urls: many })).toThrow(z.ZodError);
+    });
+
+    /** @scenario "the image proxy signs only outside web addresses it can seal" */
+    it("signs the web addresses it can seal and leaves the rest unsigned", () => {
+      const { service } = signedService();
+      const tooWideToSeal = `https://pics.host.test/${"\u732b".repeat(1500)}.png`;
+
+      const signed = service.signedUrlsFor({
+        shareId: "share_1",
+        urls: [
+          url,
+          "javascript:alert(1)",
+          "ftp://pics.host.test/cat.png",
+          "/api/files/x",
+          tooWideToSeal,
+        ],
+      });
+
+      expect(Object.keys(signed)).toEqual([url]);
     });
   });
 });
