@@ -912,6 +912,26 @@ func TestExecute_AClientThatStopsAtARedirectKeepsItsAnswer(t *testing.T) {
 	assert.Equal(t, http.StatusFound, res.StatusCode, "the redirect is answered, never followed")
 }
 
+// @scenario "A workflow HTTP call never reaches a link-local address"
+func TestExecute_AClientThatStopsAtACrossOriginRedirectKeepsItsAnswerWithCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	exec := httpblock.New(httpblock.Options{
+		Client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		SSRF:   httpblock.SSRFOptions{AllowLocal: true},
+	})
+	res, err := exec.Execute(context.Background(), httpblock.Request{
+		Method: http.MethodGet, URL: srv.URL + "/start", Headers: map[string]string{"Authorization": "Bearer t"},
+	})
+	require.NotErrorIs(t, err, httpblock.ErrCrossOriginRedirect, "a hop the client does not follow carries nothing anywhere")
+	require.NotErrorIs(t, err, httpblock.ErrSSRFBlocked, "a hop the client does not follow is never judged")
+	require.NotNil(t, res)
+	assert.Equal(t, http.StatusFound, res.StatusCode, "the redirect is answered, never followed")
+}
+
 // stallingResolver answers slow.example only after a few seconds, or when released.
 func stallingResolver(calls *int, release <-chan struct{}) func(string) ([]net.IP, error) {
 	return func(host string) ([]net.IP, error) {
