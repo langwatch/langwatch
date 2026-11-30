@@ -630,3 +630,90 @@ describe("AccountSuspensionService.preview", () => {
     expect(world.audit).toEqual([]);
   });
 });
+
+describe("AccountSuspensionService.suspend, against what changes under it", () => {
+  describe("given the organizations Sam belongs to cannot be read", () => {
+    /** @scenario "A suspension whose organizations cannot be read still switches the account off" */
+    it("still holds and retires Sam, then a run that can read them finishes it", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.failing.add("standing");
+
+      const first = await suspendOne({ service });
+
+      const sam = world.users.get(SAM);
+      expect(sam?.held).toBe(true);
+      expect(sam?.deactivatedAt).not.toBeNull();
+      expect(world.apiKeys.find((key) => key.id === "key_personal")?.revoked).toBe(true);
+      expect(first.suspension.status).toBe("suspending");
+      expect(first.suspension.failedSteps).toEqual([
+        "api_keys",
+        "legacy_keys",
+        "virtual_keys",
+        "attributed_virtual_keys",
+        "runners",
+        "triggers",
+        "memberships",
+      ]);
+
+      world.failing.delete("standing");
+      const second = await suspendOne({ service });
+      expect(second.suspension.status).toBe("active");
+      expect(world.apiKeys.find((key) => key.id === "key_org")?.revoked).toBe(true);
+    });
+  });
+
+  describe("given Olivia lifts the suspension just as the run sets Sam's hold", () => {
+    /** @scenario "A lift claimed while a run is under way leaves the account lifted" */
+    it("stops the run, and Sam ends up active with no hold", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.before.set("hold", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+      });
+
+      await suspendOne({ service });
+
+      const sam = world.users.get(SAM);
+      expect(sam?.held).toBe(false);
+      expect(sam?.deactivatedAt).toBeNull();
+      expect(world.apiKeys.find((key) => key.id === "key_personal")?.revoked).toBe(false);
+    });
+  });
+
+  describe("given Olivia lifts the suspension just as the run disables Sam's membership", () => {
+    /** @scenario "A membership the run disables as a lift lands is enabled again" */
+    it("enables the membership again", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.before.set("memberships", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+      });
+
+      await suspendOne({ service });
+
+      expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
+      expect(world.users.get(SAM)?.held).toBe(false);
+    });
+  });
+
+  describe("given Sam is the last of more members than one page lists", () => {
+    /** @scenario "A large organization does not hide the person's own membership" */
+    it("disables his membership and reports the organization as shared", async () => {
+      const world = samsWorld().addOrganization("org_big", { members: [] });
+      for (let index = 0; index < 500; index += 1) {
+        world.memberships.push({
+          organizationId: "org_big",
+          userId: `user_${String(index).padStart(3, "0")}`,
+          disabledAt: world.now(),
+        });
+      }
+      world.memberships.push({ organizationId: "org_big", userId: SAM, disabledAt: null });
+
+      const result = await suspendOne({ service: world.service() });
+
+      expect(world.membershipOf("org_big", SAM).disabledAt).not.toBeNull();
+      expect(result.suspension.needsHuman.map((org) => org.organizationId)).toContain("org_big");
+    });
+  });
+});

@@ -20,6 +20,9 @@ import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
 const API_KEY_KSUID_RESOURCE = "apikey";
 
 /** The same observable behaviour as the Prisma repository, over arrays. */
+/** How far back a key written revoked may still be waiting for its activation. */
+const PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export class MemoryApiKeyRepository implements ApiKeyRepository {
   #database: MemoryApiKeyDatabase;
 
@@ -54,7 +57,10 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
   }
 
   async activate(input: { id: string }): Promise<ApiKeyRow> {
-    return this.#write(input.id, (key) => ({ ...key, revokedAt: null }));
+    return this.#write(input.id, (key) => {
+      if (key.revocationCause != null) throw new ApiKeyAlreadyRevokedError(input.id);
+      return { ...key, revokedAt: null };
+    });
   }
 
   async findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
@@ -149,6 +155,16 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     for (const key of live) {
       this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
     }
+    const pending = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt !== null &&
+          key.revokedAt.getTime() > now.getTime() - PENDING_WINDOW_MS &&
+          key.revocationCause == null &&
+          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of pending) this.#database.replaceKey({ ...key, revocationCause: input.cause });
 
     return live.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }

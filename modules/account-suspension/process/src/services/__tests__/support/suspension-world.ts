@@ -4,9 +4,10 @@ import type { AuditLogApi, AuditLogEntry } from "@langwatch/audit-log-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
-import type {
-  OrganizationApi,
-  OrganizationRestMemberSummary,
+import {
+  MemberNotFoundError,
+  type OrganizationApi,
+  type OrganizationRestMemberSummary,
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -54,6 +55,8 @@ export class SuspensionWorld {
   readonly audit: AuditLogEntry[] = [];
   /** Owner operations that throw, by name, to model a failed step. */
   readonly failing = new Set<string>();
+  /** Runs once just before the named owner call takes effect, to model a race with it. */
+  readonly before = new Map<string, () => Promise<void>>();
   /** Every line the service logged, read back by level and message. */
   readonly log = createTestLogger();
   /** Organizations that refuse to take a membership back (no free seat). */
@@ -191,6 +194,12 @@ export class SuspensionWorld {
     if (this.failing.has(name)) throw new Error(`${name} is down`);
   }
 
+  async #before(name: string): Promise<void> {
+    const race = this.before.get(name);
+    this.before.delete(name);
+    await race?.();
+  }
+
   private auth(): Pick<AuthApi, "deactivateUser"> {
     return createApiFixture<AuthApi>({
       deactivateUser: async ({ id }) => {
@@ -213,6 +222,7 @@ export class SuspensionWorld {
       setSuspensionHold: async ({ id, held }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
+        if (held) await this.#before("hold");
         user.held = held;
       },
       reactivate: async ({ id }) => {
@@ -227,16 +237,34 @@ export class SuspensionWorld {
 
   private organizationApi(): Pick<
     OrganizationApi,
-    "organizationIdsForMember" | "listMembers" | "findProvisioningSummary" | "setMemberDisabled"
+    | "organizationIdsForMember"
+    | "listMembers"
+    | "getMember"
+    | "findProvisioningSummary"
+    | "setMemberDisabled"
   > {
     return createApiFixture<OrganizationApi>({
-      organizationIdsForMember: async ({ userId }) =>
-        this.memberships.filter((row) => row.userId === userId).map((row) => row.organizationId),
-      listMembers: async ({ organizationId }) => {
+      organizationIdsForMember: async ({ userId }) => {
+        this.#fail("standing");
+        return this.memberships
+          .filter((row) => row.userId === userId)
+          .map((row) => row.organizationId);
+      },
+      getMember: async ({ organizationId, userId }) => {
+        const row = this.memberships.find(
+          (member) => member.organizationId === organizationId && member.userId === userId,
+        );
+        if (!row) throw new MemberNotFoundError(userId);
+        return {
+          ...summaryOf(row, this.users.get(userId)?.email ?? null, this.#clock),
+          teams: [],
+        };
+      },
+      listMembers: async ({ organizationId, limit }) => {
         const members = this.memberships
           .filter((row) => row.organizationId === organizationId)
           .map((row) => summaryOf(row, this.users.get(row.userId)?.email ?? null, this.#clock));
-        return { members, totalCount: members.length };
+        return { members: members.slice(0, limit), totalCount: members.length };
       },
       findProvisioningSummary: async (organizationId) => {
         const name = this.organizations.get(organizationId);
@@ -247,6 +275,7 @@ export class SuspensionWorld {
         if (!disabled && this.seatless.has(organizationId)) {
           throw Object.assign(new Error("no seat"), { code: "seat_limit_reached" });
         }
+        if (disabled) await this.#before("memberships");
         this.membershipOf(organizationId, userId).disabledAt = disabled ? this.#clock : null;
       },
     });

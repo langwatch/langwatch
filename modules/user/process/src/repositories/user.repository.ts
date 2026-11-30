@@ -78,6 +78,10 @@ export type PasswordHolderRow = Readonly<{
   passwordResetRequiredAt: Instant | null;
 }>;
 
+export type UserReactivationOutcome =
+  | { outcome: "reactivated"; user: UserProfile }
+  | { outcome: "held" };
+
 export interface UserRepository {
   findProfiles(userIds: string[]): Promise<UserFullProfile[]>;
   findById(id: string): Promise<UserProfile | null>;
@@ -134,6 +138,8 @@ export interface UserRepository {
   /** The moment a suspension started holding the account; null releases it (ADR-209). */
   setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void>;
   isSuspensionHeld(id: string): Promise<boolean>;
+  /** Clears the deactivation in the same write that finds no hold, so a hold set meanwhile wins. */
+  reactivateUnlessHeld(input: { id: string }): Promise<UserReactivationOutcome>;
   /** Deactivates `id` only while one of `others` stays active; two racing never both pass. */
   deactivateWhileOthersActive(input: {
     id: string;

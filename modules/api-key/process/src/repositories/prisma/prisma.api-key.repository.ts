@@ -43,11 +43,13 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       },
     });
   }
-  activate(input: { id: string }): Promise<ApiKeyRow> {
-    return this.database.apiKey.update({
-      where: { id: input.id },
+  async activate(input: { id: string }): Promise<ApiKeyRow> {
+    const { count } = await this.database.apiKey.updateMany({
+      where: { id: input.id, revocationCause: null },
       data: { revokedAt: null },
     });
+    if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
+    return this.database.apiKey.findUniqueOrThrow({ where: { id: input.id } });
   }
   findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
     return this.database.apiKey.findFirst({
@@ -141,7 +143,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     organizationIds: readonly string[];
     cause: ApiKeyRevocationCause;
   }): Promise<SuspensionRevokedKey[]> {
-    return this.database.$queryRaw<SuspensionRevokedKey[]>`
+    const revoked = await this.database.$queryRaw<SuspensionRevokedKey[]>`
       ${skipTenantCheck({
         // One person's own keys across their organizations, plus the organizations named.
         SKIP_TENANT_CHECK: true,
@@ -155,6 +157,21 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
               OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
       RETURNING "id", "organizationId", "lookupId"
     `;
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A key written revoked and not yet activated gets a cause, so activate refuses it.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "ApiKey"
+         SET "revocationCause" = ${input.cause},
+             "updatedAt" = now()
+       WHERE "revokedAt" IS NOT NULL
+         AND "revocationCause" IS NULL
+         AND "revokedAt" > now() - interval '1 day'
+         AND ("userId" = ${input.userId}
+              OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
+    `;
+    return revoked;
   }
   /** SQL for the same reason as `revoke`: the fence must be re-checked under the row lock. */
   async rotateSecret(input: {

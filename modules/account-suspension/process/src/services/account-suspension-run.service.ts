@@ -41,7 +41,11 @@ export type AccountSuspensionPeers = Readonly<{
   users: Pick<UserApi, "findById" | "isOperator" | "setSuspensionHold" | "reactivate">;
   organizations: Pick<
     OrganizationApi,
-    "organizationIdsForMember" | "listMembers" | "findProvisioningSummary" | "setMemberDisabled"
+    | "organizationIdsForMember"
+    | "listMembers"
+    | "getMember"
+    | "findProvisioningSummary"
+    | "setMemberDisabled"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   apiKeys: Pick<ApiKeyApi, "revokeForSuspension" | "revokeLegacyProjectKeys">;
@@ -61,6 +65,17 @@ export type AccountSuspensionDeps = AccountSuspensionPeers &
     newId: () => string;
     logger?: Pick<Logger, "error">;
   }>;
+
+/** The steps whose scope comes from the person's standing in each organization. */
+const ORGANIZATION_STEPS: ReadonlySet<AccountSuspensionStep> = new Set([
+  "api_keys",
+  "legacy_keys",
+  "virtual_keys",
+  "attributed_virtual_keys",
+  "runners",
+  "triggers",
+  "memberships",
+]);
 
 type Run = { counts: AccountSuspensionCounts; failedSteps: AccountSuspensionStep[] };
 
@@ -87,13 +102,16 @@ export class AccountSuspensionRunService {
     actor: AccountSuspensionActor;
     retries: number;
   }): Promise<AccountSuspensionResult> {
-    const standing = await this.standing.of({ userId: user.id });
     const run: Run = { counts: { ...ZERO_COUNTS }, failedSteps: [] };
+    const standing = await this.standingOf({ row, userId: user.id });
 
     for (const [step, perform] of this.stepsOf({ user, row, standing, actor })) {
-      if (!(await this.stillOpen({ id: row.id }))) return this.resultOf({ id: row.id, user, run });
+      if (!(await this.stillOpen({ id: row.id }))) return this.yieldToLift({ user, row, run });
       await this.attempt({ step, row, run, perform });
+      const unscoped = standing.unknown && ORGANIZATION_STEPS.has(step);
+      if (unscoped && !run.failedSteps.includes(step)) run.failedSteps.push(step);
     }
+    if (!(await this.stillOpen({ id: row.id }))) return this.yieldToLift({ user, row, run });
     await this.attempt({
       step: "audit",
       row,
@@ -223,7 +241,7 @@ export class AccountSuspensionRunService {
     return { runners: stopped, runnersConfigured: configured };
   }
 
-  /** Stops at the first membership a lift claimed meanwhile, so it never disables one after. */
+  /** A membership disabled as a lift claimed the row is enabled again, so the lift wins. */
   private async disableMemberships({
     row,
     userId,
@@ -245,6 +263,13 @@ export class AccountSuspensionRunService {
         { organizationId, userId, disabled: true },
         null,
       );
+      if (!(await this.stillOpen({ id: row.id }))) {
+        await this.deps.organizations.setMemberDisabled(
+          { organizationId, userId, disabled: false },
+          null,
+        );
+        break;
+      }
       memberships += 1;
     }
     return { memberships };
@@ -295,6 +320,57 @@ export class AccountSuspensionRunService {
       run.failedSteps.push(step);
       this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");
     }
+  }
+
+  /**
+   * Where the person stands, or `unknown` when an owner could not answer: every step still runs
+   * on what it knows (the person's own keys), and each organization step is left failed.
+   */
+  private async standingOf({
+    row,
+    userId,
+  }: {
+    row: AccountSuspensionRow;
+    userId: string;
+  }): Promise<Standing & { unknown: boolean }> {
+    try {
+      return { ...(await this.standing.of({ userId })), unknown: false };
+    } catch (error) {
+      this.deps.logger?.error(
+        { error, suspensionId: row.id },
+        "a suspension could not read standing",
+      );
+      return { own: [], shared: [], enabledMemberships: [], unknown: true };
+    }
+  }
+
+  /**
+   * A lift claimed the row during this run: a hold or a deactivation this run wrote after the
+   * lift restored them is undone, unless a newer suspension is open (ADR-209, decision 7).
+   */
+  private async yieldToLift({
+    user,
+    row,
+    run,
+  }: {
+    user: UserProfile;
+    row: AccountSuspensionRow;
+    run: Run;
+  }): Promise<AccountSuspensionResult> {
+    const [[open], [current]] = await Promise.all([
+      this.deps.suspensions.findOpen({ userId: user.id }),
+      this.deps.suspensions.findById({ id: row.id }),
+    ]);
+    if (!open) {
+      await this.deps.users.setSuspensionHold({ id: user.id, held: false });
+      if (!row.wasDeactivated) {
+        await this.deps.users.reactivate({
+          id: user.id,
+          actor: { type: "user", id: current?.liftedByUserId ?? row.actor.operatorUserId },
+        });
+      }
+    }
+    return this.resultOf({ id: row.id, user, run });
   }
 
   private async stillOpen({ id }: { id: string }): Promise<boolean> {

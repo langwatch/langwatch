@@ -58,6 +58,10 @@ export type KeyLiveness = {
 /** Private persistence boundary for the API-key aggregate. */
 export abstract class ApiKeyRepository {
   abstract create(input: ApiKeyCreateRecord): Promise<ApiKeyRow>;
+  /**
+   * Activates a key written revoked, unless something revoked it for a cause meanwhile.
+   * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first
+   */
   abstract activate(input: { id: string }): Promise<ApiKeyRow>;
   abstract findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null>;
   abstract findById(input: { id: string }): Promise<ApiKeyRow | null>;

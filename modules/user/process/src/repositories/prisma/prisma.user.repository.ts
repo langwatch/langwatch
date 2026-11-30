@@ -44,6 +44,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserReactivationOutcome,
   UserRepository,
   StoredProfileChange,
 } from "../user.repository.ts";
@@ -728,6 +729,20 @@ export class PrismaUserRepository
       where: { id: input.id },
       data: { suspensionHeldAt: input.heldAt ? toDate(input.heldAt) : null },
     });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserReactivationOutcome> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { deactivatedAt: null },
+    });
+    const row = await this.prisma.user.findUnique({
+      where: { id: input.id },
+      select: userProfileSelect,
+    });
+    if (!row) throw new UserNotFoundError(input.id);
+    if (count === 0) return { outcome: "held" };
+    return { outcome: "reactivated", user: userProfileSchema.parse(row) };
   }
 
   async isSuspensionHeld(id: string): Promise<boolean> {

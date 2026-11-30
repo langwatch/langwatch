@@ -36,6 +36,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserReactivationOutcome,
   UserRepository,
   StoredProfileChange,
 } from "../user.repository.ts";
@@ -476,6 +477,15 @@ export class MemoryUserRepository implements UserRepository {
 
   async setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void> {
     this.#database.writeUser({ ...this.#require(input.id), suspensionHeldAt: input.heldAt });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserReactivationOutcome> {
+    const row = this.#require(input.id);
+    if ((row.suspensionHeldAt ?? null) !== null) return { outcome: "held" };
+    return {
+      outcome: "reactivated",
+      user: await this.setDeactivatedAt({ id: input.id, deactivatedAt: null }),
+    };
   }
 
   async isSuspensionHeld(id: string): Promise<boolean> {

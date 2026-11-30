@@ -66,6 +66,33 @@ Feature: Suspending an abusive account
     Then every step is done and the suspension is "active"
 
   @unit
+  Scenario: A suspension whose organizations cannot be read still switches the account off
+    Given the organizations Sam belongs to cannot be read
+    When Olivia suspends Sam
+    Then Sam is held, his account is retired and his own keys are revoked
+    And the suspension stays "suspending" and names every organization step as failed
+    When the organizations can be read again and the next run finishes it
+    Then the suspension is "active"
+
+  @unit
+  Scenario: A lift claimed while a run is under way leaves the account lifted
+    Given Olivia's suspension of Sam is setting his hold
+    When Olivia lifts it at that moment
+    Then the run stops, and Sam ends up active with no hold
+
+  @unit
+  Scenario: A membership the run disables as a lift lands is enabled again
+    Given Olivia's suspension of Sam just disabled his membership of "Sam's org"
+    When Olivia lifts it at that moment
+    Then his membership of "Sam's org" ends up enabled
+
+  @unit
+  Scenario: A large organization does not hide the person's own membership
+    Given Sam is the last of more members than one page of an organization lists
+    When Olivia suspends Sam
+    Then his membership of that organization is disabled and reported as shared
+
+  @unit
   Scenario: Unsuspend gives back sign-in and nothing else
     Given Olivia suspended Sam
     When Olivia unsuspends Sam with the reason "appeal accepted"
@@ -215,3 +242,9 @@ Feature: Suspending an abusive account
     Given Sam is listed as suspended
     When Olivia unsuspends him with a reason and her passkey
     Then Sam is listed as lifted and the page says which credentials stay revoked, legacy project keys included
+
+  @integration
+  Scenario: The Ops page names the steps a lift could not finish
+    Given Olivia lifts Sam's suspension and giving his account back fails
+    Then the dialog says the lift finished part way and names the step
+    And it does not say his account stays deactivated

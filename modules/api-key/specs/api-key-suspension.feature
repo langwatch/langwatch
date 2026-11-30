@@ -17,6 +17,13 @@ Feature: A suspension revokes a person's API keys
     Then it answers 0 and a key revoked earlier for another cause keeps that cause
 
   @unit
+  Scenario: A key being created as the suspension runs is never activated
+    Given a key of "org_sam" was written and is waiting to be activated
+    When the suspension revokes keys for Sam naming "org_sam"
+    Then activating that key is refused with "api_key_already_revoked"
+    And the suspension does not count it as a key it revoked
+
+  @unit
   Scenario: A suspension retires the legacy project keys of the person's own organizations
     Given project "P1" has a live legacy key and project "P2" a legacy key revoked earlier
     And a request with P1's legacy key was answered, so its answer is held in the cache

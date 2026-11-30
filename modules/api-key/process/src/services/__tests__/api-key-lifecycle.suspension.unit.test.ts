@@ -74,7 +74,12 @@ function harness() {
       },
     },
   );
-  const key = (name: string, organizationId: string, userId: string | null) =>
+  const key = (
+    name: string,
+    organizationId: string,
+    userId: string | null,
+    { startsDisabled = false }: { startsDisabled?: boolean } = {},
+  ) =>
     repository.create({
       name,
       description: null,
@@ -87,7 +92,7 @@ function harness() {
       expiresAt: null,
       ingestSourceType: null,
       ingestionTemplateId: null,
-      startsDisabled: false,
+      startsDisabled,
       grants: [],
     });
 
@@ -195,6 +200,26 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
         const row = await repository.findById({ id: keys.ownInOwn.id });
         expect(row?.revocationCause).toBe("user");
       });
+    });
+  });
+
+  describe("given a key of the person's own organization written and waiting to be activated", () => {
+    /** @scenario "A key being created as the suspension runs is never activated" */
+    it("refuses its activation after the suspension, and does not count it", async () => {
+      const { lifecycle, repository, key } = harness();
+      const pending = await key("pending-in-own", OWN_ORG, null, { startsDisabled: true });
+
+      const answer = await lifecycle.revokeForSuspension({
+        userId: SUSPENDED,
+        organizationIds: [OWN_ORG],
+      });
+
+      expect(answer).toEqual({ revoked: 0 });
+      await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+        code: "api_key_already_revoked",
+      });
+      const row = await repository.findById({ id: pending.id });
+      expect(row?.revokedAt).not.toBeNull();
     });
   });
 });

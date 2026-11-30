@@ -8,6 +8,7 @@ import { ZodError } from "zod";
 
 import type {
   UserDeactivationOutcome,
+  UserReactivationOutcome,
   UserRepository,
 } from "../../repositories/user.repository.ts";
 import type { UserAvatarStorage } from "../user-avatar-object.service.ts";
@@ -110,6 +111,9 @@ class StubRepository implements UserRepository {
   setDeactivatedAt = vi.fn(async () => user);
   setSuspensionHeldAt = vi.fn(async () => undefined);
   isSuspensionHeld = vi.fn(async () => false);
+  reactivateUnlessHeld = vi.fn(
+    async (): Promise<UserReactivationOutcome> => ({ outcome: "reactivated", user }),
+  );
   deactivateWhileOthersActive = vi.fn(async (): Promise<UserDeactivationOutcome> => ({
     outcome: "deactivated",
     user,
@@ -263,10 +267,18 @@ describe("UserService", () => {
   it("clears the deactivation stamp when a user is reactivated", async () => {
     const { service, repository } = createService();
     await service.reactivate({ id: "user-1", actor: { type: "system", id: null } });
-    expect(repository.setDeactivatedAt).toHaveBeenCalledWith({
-      id: "user-1",
-      deactivatedAt: null,
-    });
+    expect(repository.reactivateUnlessHeld).toHaveBeenCalledWith({ id: "user-1" });
+  });
+
+  /** @scenario "A hold set while a reactivation is under way still keeps the account deactivated" */
+  it("refuses a reactivation whose write finds a hold, and records nothing", async () => {
+    const { service, repository } = createService();
+    repository.reactivateUnlessHeld.mockResolvedValueOnce({ outcome: "held" });
+
+    await expect(
+      service.reactivate({ id: "user-1", actor: { type: "system", id: null } }),
+    ).rejects.toMatchObject({ code: "user_suspended" });
+    expect(repository.setDeactivatedAt).not.toHaveBeenCalled();
   });
 
   /** @scenario "Changing an email stores the normalized address" */

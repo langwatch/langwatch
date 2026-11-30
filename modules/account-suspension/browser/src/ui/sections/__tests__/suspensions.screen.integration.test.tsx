@@ -130,6 +130,39 @@ describe("given an operator with a passkey", () => {
     ]);
   });
 
+  /** @scenario "The Ops page names the steps a lift could not finish" */
+  it("says the lift finished part way and names the account step", async () => {
+    backend.overview = { hasPasskey: true, suspensions: [suspension()] };
+    backend.handlers.decide = () => ({
+      action: "unsuspend",
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "lifted",
+          result: {
+            suspension: suspension({ status: "lifting" }),
+            accountReactivated: false,
+            membershipsRestored: 1,
+            membershipsNotRestored: [],
+            runnersResumed: 0,
+            failedSteps: ["account"],
+            staysOff: ["api_keys"],
+          },
+        },
+      ],
+    });
+    renderSuspensions(<SuspensionsContent />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Lift" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByTestId("suspension-lift-reason-input"), "appeal");
+    await userEvent.click(within(dialog).getByTestId("suspension-lift-submit"));
+
+    expect(await screen.findByText("Suspension lifted part way")).toBeVisible();
+    expect(screen.getByTestId("suspension-lift-failed-steps")).toHaveTextContent("Lift again");
+    expect(screen.queryByText(/stays deactivated/)).toBeNull();
+  });
+
   /** @scenario "The Ops page suspends several accounts with one reason and one passkey" */
   it("previews several people, signs once and names the one refused", async () => {
     backend.previews.set("user_tom", {

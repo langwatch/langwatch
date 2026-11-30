@@ -129,7 +129,18 @@
 14. **Unsuspend can be finished.** The lift claim moves the row to `lifting`, which stops a run
     still going; when every restore step worked the row is `lifted`, otherwise it stays `lifting`
     and the next unsuspend finishes it. Only runners the suspension itself stopped are recorded
-    and restarted, so a runner someone had stopped before stays stopped.
+    and restarted, so a runner someone had stopped before stays stopped. A reservation set by hand
+    above 0 comes back unreserved: no product path sets one.
+15. **A lift always wins a race with a run.** A run that finds its row lifted gives back a hold or
+    a deactivation it wrote after the lift restored them, unless a newer suspension is open, and
+    enables again a membership it disabled as the lift landed. A reactivation writes only when no
+    hold is set in the same statement, so a hold set meanwhile is never cleared by it. A key written
+    revoked and still waiting for its activation in the suspended scope gets the cause
+    `suspended`, so its activation is refused.
+16. **An unknown standing does not stop the account steps.** When an owner cannot say which
+    organizations the person is in, the hold, the account and the person's own keys still go;
+    every organization step is named failed, and the next run finishes it. The person's own
+    membership is read by itself, never found in a page of members.
 
 ## Constants
 

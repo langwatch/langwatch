@@ -1,6 +1,6 @@
 /** Where a person stands in each organization they belong to: their own, or shared (ADR-209). */
 import type { SharedOrganization } from "@langwatch/account-suspension-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import { MemberNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 /** How many other members a shared organization names in the answer. */
@@ -17,7 +17,7 @@ export type Standing = Readonly<{
 type Peers = Readonly<{
   organizations: Pick<
     OrganizationApi,
-    "organizationIdsForMember" | "listMembers" | "findProvisioningSummary"
+    "organizationIdsForMember" | "listMembers" | "getMember" | "findProvisioningSummary"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
 }>;
@@ -39,22 +39,22 @@ export class AccountSuspensionStandingService {
     const shared: SharedOrganization[] = [];
     const enabledMemberships: string[] = [];
     for (const organizationId of [...new Set(organizationIds)].toSorted()) {
-      const [{ members }, summary, projectIds] = await Promise.all([
+      const [{ members, totalCount }, enabled, summary, projectIds] = await Promise.all([
         this.peers.organizations.listMembers({
           organizationId,
           includeDisabled: true,
           limit: MEMBERS_READ,
         }),
+        this.isEnabledMember({ organizationId, userId }),
         this.peers.organizations.findProvisioningSummary(organizationId),
         this.peers.projects.listIdsByOrganization({ organizationId }),
       ]);
       const organizationName = summary?.name ?? organizationId;
-      const mine = members.find((member) => member.userId === userId);
-      if (mine && mine.disabledAt === null) enabledMemberships.push(organizationId);
+      if (enabled) enabledMemberships.push(organizationId);
       const others = members.filter(
         (member) => member.userId !== userId && member.disabledAt === null,
       );
-      if (others.length === 0 && members.length < MEMBERS_READ) {
+      if (others.length === 0 && totalCount <= members.length) {
         own.push({ organizationId, organizationName, projectIds });
         continue;
       }
@@ -69,5 +69,22 @@ export class AccountSuspensionStandingService {
       });
     }
     return { own, shared, enabledMemberships };
+  }
+
+  /** Read by itself, never from a page of members, so a large organization cannot hide it. */
+  private async isEnabledMember({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<boolean> {
+    try {
+      const member = await this.peers.organizations.getMember({ organizationId, userId });
+      return member.disabledAt === null;
+    } catch (error) {
+      if (error instanceof MemberNotFoundError) return false;
+      throw error;
+    }
   }
 }

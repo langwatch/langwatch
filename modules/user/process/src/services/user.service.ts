@@ -5,6 +5,7 @@ import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 import {
   UserLastPlatformOperatorError,
   UserNotFoundError,
+  UserSuspendedError,
   createCredentialUserInputSchema,
   createPasskeyUserInputSchema,
   createUserInputSchema,
@@ -444,7 +445,9 @@ export class UserService {
   async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const parsed = userLifecycleChangeInputSchema.parse(input);
     const at = await this.repository.readClock();
-    const user = await this.repository.setDeactivatedAt({ id: parsed.id, deactivatedAt: null });
+    const written = await this.repository.reactivateUnlessHeld({ id: parsed.id });
+    if (written.outcome === "held") throw new UserSuspendedError(parsed.id);
+    const user = written.user;
     await this.lifecycle.reactivated({ userId: parsed.id, actor: parsed.actor, at });
 
     return user;

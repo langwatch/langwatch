@@ -113,7 +113,7 @@ export class AccountSuspensionLiftService {
     };
   }
 
-  /** A lift left part way, or the open suspension this call claims. */
+  /** A lift left part way, or the open suspension this call claims, read after the claim. */
   private async liftableOf({
     userId,
     reason,
@@ -134,7 +134,8 @@ export class AccountSuspensionLiftService {
       at: this.deps.now(),
     });
     if (!claimed) throw new AccountNotSuspendedError();
-    return open;
+    const [lifting] = await this.deps.suspensions.findById({ id: open.id });
+    return lifting ?? open;
   }
 }
 

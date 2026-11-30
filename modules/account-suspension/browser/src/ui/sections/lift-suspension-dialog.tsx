@@ -75,21 +75,24 @@ export function LiftSuspensionDialog({
   }
   if (outcome?.outcome === "lifted") {
     const { result } = outcome;
+    const unfinished = result.failedSteps.length > 0;
     return (
       <Dialog
         open
         onClose={close}
-        title="Suspension lifted"
+        title={unfinished ? "Suspension lifted part way" : "Suspension lifted"}
         size="md"
         cancelLabel={null}
         primaryAction={{ label: "Done", onClick: close, "data-testid": "suspension-lift-done" }}
       >
         <VStack align="stretch" gap={3} data-testid="suspension-lift-summary">
-          <Text>
-            {result.accountReactivated
-              ? `${who} can sign in again.`
-              : `${who} stays deactivated: it was deactivated before the suspension.`}
-          </Text>
+          {!result.failedSteps.includes("account") && (
+            <Text>
+              {result.accountReactivated
+                ? `${who} can sign in again.`
+                : `${who} stays deactivated: it was deactivated before the suspension.`}
+            </Text>
+          )}
           <Alert.Root status="info">
             <Alert.Indicator />
             <Alert.Content>
@@ -99,7 +102,7 @@ export function LiftSuspensionDialog({
               </Alert.Description>
             </Alert.Content>
           </Alert.Root>
-          {result.failedSteps.length > 0 && (
+          {unfinished && (
             <Alert.Root status="error">
               <Alert.Indicator />
               <Alert.Content>

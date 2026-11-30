@@ -109,6 +109,13 @@ Feature: Canonical user lifecycle
     Then the account can be reactivated
 
   @unit
+  Scenario: A hold set while a reactivation is under way still keeps the account deactivated
+    Given a reactivation found no suspension hold on the account
+    And a suspension holds the account before the reactivation writes
+    When the reactivation writes
+    Then it is refused with "user_suspended" and nothing is recorded
+
+  @unit
   Scenario: An impersonated session cannot reactivate any account
     Given a platform operator impersonating a customer
     When they reactivate a deactivated account
