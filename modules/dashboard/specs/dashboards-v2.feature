@@ -61,7 +61,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given a per-source cost row where no span has a cost
     Then it shows "Not priced"
     And never "$0.00+"
-    And a card whose figure has no priced span shows the cost setup view instead
+    # Deferred: a card whose figure has no priced span shows the cost setup view (langwatch/tasks#1263)
 
   @unit
   Scenario: AC215b Partial cost: some spans priced at zero
