@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
   "ipykernel>=7.3.0",
   "langwatch",
-  "litellm>=1.100.4", # security: litellm advisories up to GHSA-7hp6-4w63-5g45, fixed in 1.100.4
+  "litellm>=1.110.0", # security: litellm advisories up to CVE-2026-93355 and GHSA-w4c7-34wj-hqm8, fixed in 1.110.0
   "mcp[cli]>=2.2.0", # security: MCP SDK unbounded StreamableHTTP sessions, fixed in 2.2.0 (#2823)
   "pandas>=2.3.2",
   "tenacity>=9.1.4",
