@@ -99,6 +99,7 @@ export class GatewayChangeFeedWatchService {
       // Idle for a whole tick: the next waiter rebases on the feed's head, not the gap.
       this.#high = null;
       this.#seen.clear();
+      this.#failed = false;
       return;
     }
     this.#scanning = true;

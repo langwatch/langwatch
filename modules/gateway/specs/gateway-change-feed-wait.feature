@@ -49,6 +49,31 @@ Feature: A waiting /changes long-poll reads the change feed only when it moved
     Then the scan reads the feed's newest revision at once, not after an interval
     And a change committed between the poll's feed read and that baseline stays inside the late-commit window
 
+  @unit
+  Scenario: A revision that commits after a higher one still wakes its waiters
+    Given the scan has already seen a higher revision of another organization
+    When a lower revision of the waiting organization becomes visible later
+    Then the next scan rereads the late-commit window and wakes that waiter
+
+  @unit
+  Scenario: A scan that fails keeps the watch running
+    Given a long-poll waiting on a quiet organization
+    When a scan or the baseline read fails
+    Then the watch scans again after an interval
+    And a later change still wakes the waiting long-poll
+
+  @unit
+  Scenario: A waiter after a failed scan and an idle tick still anchors at once
+    Given a scan failed and then no long-poll waited for a whole scan interval
+    When a long-poll starts waiting
+    Then the scan reads the feed's newest revision at once, not after an interval
+
+  @unit
+  Scenario: A wait whose deadline has passed answers at once
+    Given a long-poll whose deadline has already passed
+    When it starts waiting
+    Then it times out at once without starting a scan
+
   @integration
   Scenario: A hint the feed does not confirm does not wake the poll again
     Given the scan reports a revision the organization's feed no longer holds
