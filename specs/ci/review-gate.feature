@@ -36,8 +36,9 @@ Feature: The required review check reflects a real review
   #
   # On a pull request the bot opened, write access is .permission admin or write:
   # maintain and custom roles built on write show as write there. A 404 (not a
-  # collaborator, a drive-by reviewer or a deleted account) always counts as no access,
-  # so a token or repository fault fails safe: no writer is found and the check stays
+  # collaborator or a deleted account) always counts as no access. Drive-by reviewers
+  # get `read`, not a 404, so a 404 comes only from someone with no access or from a
+  # fault, and either way it fails safe: no writer is found and the check stays
   # pending or red, never green. Any other failed GitHub call fails the run and posts
   # nothing.
   #
