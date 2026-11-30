@@ -59,7 +59,6 @@ var (
 		"tools/herrgen",
 		"tools/ciguard",
 		"cmd/lambdaextension",
-		"tools/waitforchecks",
 		"tools/waitcontainers",
 		"tools/deployimpact",
 		"tools/operatornotes",

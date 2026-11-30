@@ -264,8 +264,6 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The Lambda extension launcher: only its Go tests assert which variables the
   // web adapter starts without (specs/nlp-go/code-block.feature).
   "cmd/lambdaextension",
-  // The review job's wait for the other checks (specs/ci/pr-review-bot.feature).
-  "tools/waitforchecks",
   // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
   "tools/waitcontainers",
   "tools/deployimpact",
