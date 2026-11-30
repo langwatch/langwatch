@@ -96,4 +96,28 @@ describe("euroUsagePriceErrors()", () => {
       expect(errors).toEqual([expect.stringContaining("GROWTH_INSTANT_EVAL_EUR")]);
     });
   });
+
+  describe("given an annual euro price mapped with a monthly interval", () => {
+    /** @scenario "An annual euro usage price that does not bill yearly is refused" */
+    it("refuses it, naming the annual interval it must have", () => {
+      const annualId = committed.mapping.GROWTH_INSTANT_EVAL_EUR_ANNUAL?.test ?? "";
+      const annual = committed.prices[annualId];
+      expect(annual?.recurring?.interval).toBe("year");
+
+      const errors = euroUsagePriceErrors({
+        file: {
+          ...committed,
+          prices: {
+            ...committed.prices,
+            [annualId]: { ...annual!, recurring: { interval: "month", intervalCount: 1 } },
+          },
+        },
+        environment: "test",
+      });
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("GROWTH_INSTANT_EVAL_EUR_ANNUAL");
+      expect(errors[0]).toContain("billed every year");
+    });
+  });
 });

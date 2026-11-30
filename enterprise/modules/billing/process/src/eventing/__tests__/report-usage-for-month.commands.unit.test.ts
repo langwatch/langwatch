@@ -125,9 +125,19 @@ let countedEventId: string | undefined;
 let instantEvalMeterProvisioned = true;
 /** Whether the catalogue maps the PII redaction meter in the mode under test. */
 let piiRedactionMeterProvisioned = true;
-/** Both currencies' prices on each usage meter, as the report asks for either. */
-const INSTANT_EVAL_PRICES = ["GROWTH_INSTANT_EVAL_USD", "GROWTH_INSTANT_EVAL_EUR"];
-const PII_REDACTION_PRICES = ["GROWTH_PII_REDACTION_USD", "GROWTH_PII_REDACTION_EUR"];
+/** Every interval and currency price on each usage meter, as the report asks for any. */
+const INSTANT_EVAL_PRICES = [
+  "GROWTH_INSTANT_EVAL_USD",
+  "GROWTH_INSTANT_EVAL_EUR",
+  "GROWTH_INSTANT_EVAL_USD_ANNUAL",
+  "GROWTH_INSTANT_EVAL_EUR_ANNUAL",
+];
+const PII_REDACTION_PRICES = [
+  "GROWTH_PII_REDACTION_USD",
+  "GROWTH_PII_REDACTION_EUR",
+  "GROWTH_PII_REDACTION_USD_ANNUAL",
+  "GROWTH_PII_REDACTION_EUR_ANNUAL",
+];
 /** The prices the customer's subscription has no line on; every other price it carries. */
 let missingPrices: string[] = [];
 /** A priced line that carries no read start, so the month keeps its other bounds. */

@@ -2,6 +2,7 @@ import {
   BILLING_REPORT_COMMAND_TYPES,
   GROWTH_INSTANT_EVAL_PRICE_NAMES,
   GROWTH_PII_REDACTION_PRICE_NAMES,
+  usagePriceNames,
   reportUsageForMonthCommandDataSchema,
   type ReportUsageForMonthCommandData,
   type StripePriceName,
@@ -45,8 +46,8 @@ import type { UsageReportingService } from "../services/usage-reporting.service.
 const logger = createLogger("langwatch:billing-reporting:report-usage-for-month");
 
 /** Either currency's price prices a usage meter; a subscription has one currency. */
-const INSTANT_EVAL_PRICES = Object.values(GROWTH_INSTANT_EVAL_PRICE_NAMES);
-const PII_REDACTION_PRICES = Object.values(GROWTH_PII_REDACTION_PRICE_NAMES);
+const INSTANT_EVAL_PRICES = usagePriceNames(GROWTH_INSTANT_EVAL_PRICE_NAMES);
+const PII_REDACTION_PRICES = usagePriceNames(GROWTH_PII_REDACTION_PRICE_NAMES);
 
 const NOT_USAGE_BILLED_LOG: Record<Exclude<NotUsageBilledReason, "not_found">, string> = {
   not_usage_priced: "organization is not on usage-based pricing, skipping usage reporting",

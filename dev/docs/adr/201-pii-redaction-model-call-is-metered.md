@@ -26,6 +26,10 @@ the acceptance (decision 15). The free list is now read when the batch is routed
 one sends the batch to Presidio (decision 7, which recorded nothing and logged the full price
 before).
 
+**Revised 2026-11-30:** an annual Growth subscription takes an annual PII redaction price in its
+currency, on the same meter at the same unit amount, and both Stripe modes map every price
+(decision 11, ADR-174 v24).
+
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
 > `gateway_spend` as request type `pii_redaction`; billing reports the month's dollars on a
@@ -117,10 +121,10 @@ before).
     same dollar meter at 85 euro cents per dollar of redaction usage: the dollar price's unit
     amount times 0.85, the seat ratio of EUR 29 to USD 34. The currency is
     the one Stripe holds the customer in, never `Organization.currency`, which can disagree.
-    Neither mode maps a euro id yet; until an operator creates the price under that lookup key
-    and the price sync maps it, a euro checkout carries no PII line. Live ids, dollar and euro
-    alike, wait until annual checkout is settled: Checkout refuses these monthly lines on an
-    annual plan (ADR-174 decision 18 and its open question). The settings page quotes Strict at
+    An annual checkout carries `GROWTH_PII_REDACTION_USD_ANNUAL` or
+    `GROWTH_PII_REDACTION_EUR_ANNUAL` instead, on the same meter at the same unit amount, since
+    Checkout refuses a monthly line on an annual plan (ADR-174 v24). Both modes map every one of
+    these ids. The settings page quotes Strict at
     0.425 euros per 1M characters to a euro Growth subscription, read off its plan type
     (`GROWTH_SEAT_EUR_*`). That is display only; the charge follows the Stripe subscription. The
     page quotes dollars when the reader may not read the plan, or the plan is no
