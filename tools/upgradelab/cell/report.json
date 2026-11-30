@@ -1,0 +1,38 @@
+{
+  "cell": "cloud_s_typical_1",
+  "deployment": "cloud",
+  "tier": "S",
+  "shape": "typical",
+  "release": "main@abc",
+  "head": "",
+  "headCommit": "dfdfe14bbd + 33 local changes",
+  "started": "2026-11-30T16:11:31Z",
+  "error": "step build: open node_modules/.upgradelab-build: no such file or directory",
+  "timings": [
+    {
+      "step": "build",
+      "ms": 4785
+    }
+  ],
+  "marks": null,
+  "phases": null,
+  "verdicts": null,
+  "traffic": null,
+  "statusTimeline": null,
+  "queue": {
+    "samples": null,
+    "baseline": 0,
+    "drainLimit": 0,
+    "depthAtCut": 0,
+    "peak": 0,
+    "peakAtMs": 0,
+    "drainedAfterWorkerMs": 0,
+    "slopeLast10MinPerMin": 0,
+    "finalDepth": 0,
+    "finalNotDue": 0,
+    "readErrors": 0,
+    "byQueueAtEnd": "",
+    "byKindAtEnd": ""
+  },
+  "shots": null
+}
