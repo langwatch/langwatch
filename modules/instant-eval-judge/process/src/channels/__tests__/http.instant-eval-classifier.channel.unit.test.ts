@@ -5,6 +5,9 @@
  * @see modules/instant-eval/specs/classifier.feature
  */
 
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import {
   estimateJudgedTextTokens,
   estimateTokensFromBytes,
@@ -236,6 +239,82 @@ describe("given a judge whose answer body cannot be read", () => {
 
     expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
     expect(judgement.skippedReason).toBe("classifier_failed");
+  });
+});
+
+/** A real judge on loopback, so a body can be cut off mid-read; `answer` handles each send. */
+async function loopbackJudge(answer: (res: ServerResponse, send: number) => void) {
+  let sends = 0;
+  const server: Server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => answer(res, ++sends));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const channel = HttpInstantEvalClassifierChannel.create({
+    apiKey: "test-key",
+    baseUrl: `http://127.0.0.1:${port}`,
+    sleep: async (ms: number) => {
+      waits.push(ms);
+    },
+  });
+  const limiter = MemoryInstantEvalRateLimiter.create();
+  return {
+    classify: (signal?: AbortSignal) =>
+      channel.classify(
+        { projectId: "project-1", text: "text", questions: [QUESTION], limiter },
+        signal,
+      ),
+    sends: () => sends,
+    close: async () => {
+      await channel.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** Headers and half a body, then the socket is dropped. */
+function cutOff(res: ServerResponse): void {
+  res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+  res.write('{"model":"jev","answ');
+  setTimeout(() => res.socket?.destroy(), 20);
+}
+
+describe("given a judge whose answer body is cut off", () => {
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("retries the cut-off send, and reads the next answer", async () => {
+    const judgeOnLoopback = await loopbackJudge((res, send) => {
+      if (send === 1) return cutOff(res);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(ANSWER));
+    });
+    try {
+      const judgement = await judgeOnLoopback.classify();
+
+      expect(judgeOnLoopback.sends()).toBe(2);
+      expect(waits).toEqual([1_000]);
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.9 }]);
+    } finally {
+      await judgeOnLoopback.close();
+    }
+  });
+
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("rethrows a caller's stop during the read instead of retrying it", async () => {
+    const stop = new AbortController();
+    const judgeOnLoopback = await loopbackJudge((res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+      res.write('{"model":"jev","answ', () => setTimeout(() => stop.abort(), 20));
+    });
+    try {
+      await expect(judgeOnLoopback.classify(stop.signal)).rejects.toBeDefined();
+
+      expect(judgeOnLoopback.sends()).toBe(1);
+      expect(waits).toEqual([]);
+    } finally {
+      await judgeOnLoopback.close();
+    }
   });
 });
 
