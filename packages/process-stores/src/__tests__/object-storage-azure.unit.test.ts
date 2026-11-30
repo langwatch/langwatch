@@ -220,6 +220,18 @@ describe("given object storage on Azure Blob with an account key", () => {
         }
       }
     });
+
+    it("keeps a 501, which no retry changes, out of storage_unavailable", async () => {
+      status = 501;
+      errorCode = "NotImplemented";
+
+      const refusal = await backend()
+        .read(at)
+        .catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(Error);
+      expect(refusal).not.toMatchObject({ code: "storage_unavailable" });
+    });
   });
 
   describe("when Azure refuses the identity's data access", () => {

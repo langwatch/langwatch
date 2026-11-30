@@ -364,6 +364,7 @@ describe("given object storage on S3 that answers a server fault or a throttle",
     exists: () => backend.exists(at),
     digest: () => backend.digest(at),
     remove: () => backend.remove(at),
+    probe: () => backend.probe(),
   });
   const answers = [
     { name: "InternalError", status: 500, fault: "server" },
@@ -396,5 +397,18 @@ describe("given object storage on S3 that answers a server fault or a throttle",
 
     expect(refusal).toBeInstanceOf(S3ServiceException);
     expect(refusal).not.toMatchObject({ code: "storage_unavailable" });
+  });
+
+  it("keeps a 501, which no retry changes, as it was, for every operation", async () => {
+    const backend = failing({ name: "NotImplemented", status: 501, fault: "server" });
+
+    for (const [name, operation] of Object.entries(operations(backend))) {
+      const refusal = await operation().then(
+        () => `${name} resolved`,
+        (error: unknown) => error,
+      );
+      expect(refusal, name).toBeInstanceOf(S3ServiceException);
+      expect(refusal, name).not.toMatchObject({ code: "storage_unavailable" });
+    }
   });
 });
