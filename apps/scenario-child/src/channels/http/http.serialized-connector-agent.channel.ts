@@ -33,13 +33,20 @@ export class HttpSerializedConnectorAgentChannel extends SerializedAgentChannel 
     this.connector = connector;
   }
 
-  /** The last user message as the call block's `message`, the whole conversation as `history`. */
+  /**
+   * The last user message as the call block's `message`, the whole conversation as `history`, and
+   * the scenario's conversation id as `threadId`, as a connected agent's turn carries it.
+   */
   async call(input: AgentInput): Promise<string> {
     const history: ConnectorMessage[] = input.messages.map((message) => ({
       role: message.role,
       content: message.content,
     }));
     const lastUser = input.messages.findLast((message) => message.role === "user");
-    return this.connector.callTurn({ message: textOf(lastUser?.content), history });
+    return this.connector.callTurn({
+      message: textOf(lastUser?.content),
+      history,
+      threadId: input.threadId,
+    });
   }
 }

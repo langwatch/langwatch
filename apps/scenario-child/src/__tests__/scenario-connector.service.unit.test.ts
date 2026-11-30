@@ -9,7 +9,11 @@ import type { ConnectorAgentData } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import type { ConnectorBlockChannel } from "../channels/connector-block.channel.ts";
-import { CONNECTOR_BLOCK_NODE_ID, ConnectorBlockError } from "../rules/connector-block.rules.ts";
+import {
+  CONNECTOR_BLOCK_NODE_ID,
+  ConnectorBlockError,
+  connectorRunThreadId,
+} from "../rules/connector-block.rules.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
   ScenarioRunHooksError,
@@ -72,6 +76,16 @@ async function recordedHooks(run: Promise<unknown>) {
   return (failure as ScenarioRunHooksError).hooks;
 }
 
+describe("connectorRunThreadId", () => {
+  /** @scenario "Only a connector run gets its conversation id from the child" */
+  it("mints a conversation id for a connector run only", () => {
+    expect(connectorRunThreadId({ adapterType: "connector" })).toMatch(/^scenariothread_/);
+    for (const adapterType of ["connected", "http", "code", "prompt", "workflow", "voice"]) {
+      expect(connectorRunThreadId({ adapterType })).toBeUndefined();
+    }
+  });
+});
+
 describe("ScenarioConnectorService", () => {
   describe("when setup, a call and teardown run", () => {
     /** @scenario "Every connector block gets the run, the parameters, the fixture rows and its idempotency key" */
@@ -123,6 +137,29 @@ describe("ScenarioConnectorService", () => {
       expect(
         posts.map(({ input }) => (input as { idempotencyKey: string }).idempotencyKey),
       ).toEqual(["run_1:att_1:call:0", "run_1:att_1:call:1"]);
+    });
+
+    /** @scenario "Every connector block gets the scenario's conversation id" */
+    it("sends setup, the call and teardown the run's conversation id", async () => {
+      const { channel, posts } = fakeChannel();
+      const connector = ScenarioConnectorService.create({
+        config,
+        channel,
+        projectApiKey: "sk-lw-run-key-value",
+        threadId: "thread_1",
+      });
+      const hooks = ScenarioRunHooksService.create({
+        caller: connector,
+        declared: connector.declared,
+      });
+
+      await hooks.around(() => connector.callTurn(turn));
+
+      expect(posts.map(({ kind, input }) => [kind, input.threadId])).toEqual([
+        ["setup", "thread_1"],
+        ["call", "thread_1"],
+        ["teardown", "thread_1"],
+      ]);
     });
 
     it("posts each block as the one code node of its workflow, the code under its budget", async () => {
@@ -470,6 +507,56 @@ describe("ScenarioConnectorService", () => {
       const { hooks } = connectorWith({}, { setup: { state: {}, secrets: secretsOf(50) } });
 
       await expect(hooks.around(async () => "turns")).resolves.toBeDefined();
+    });
+  });
+
+  describe("when the call block returns a state", () => {
+    const setupState = { setup: { state: { accountId: "acc_1" } } };
+
+    /** The state the call blocks and teardown were posted with, in order. */
+    const statesPosted = (posts: Posted[]) =>
+      posts.filter(({ kind }) => kind !== "setup").map(({ input }) => input.state);
+
+    /** @scenario "A connector call block that returns only a reply keeps the run state" */
+    it("keeps the run state when the call returns only a reply", async () => {
+      const { connector, hooks, posts } = connectorWith({}, setupState);
+
+      await hooks.around(async () => {
+        await connector.callTurn(turn);
+        await connector.callTurn(turn);
+      });
+
+      expect(statesPosted(posts)).toEqual([
+        { accountId: "acc_1" },
+        { accountId: "acc_1" },
+        { accountId: "acc_1" },
+      ]);
+      expect(connector.runState).toEqual({ accountId: "acc_1" });
+    });
+
+    /** @scenario "A connector call block's state that is not an object or over 64 KiB fails the turn" */
+    it.each([
+      ["not an object", "acc_2", "JSON object"],
+      ["over 64 KiB", { blob: "x".repeat(65 * 1024) }, "64 KiB"],
+    ])("fails the turn on a state %s and keeps the run state", async (_, state, named) => {
+      const { connector } = connectorWith({}, { ...setupState, call: { reply: "hi", state } });
+      await connector.callHook({ kind: "setup", timeoutMs: 1_000 });
+
+      await expect(connector.callTurn(turn)).rejects.toThrow(named);
+
+      expect(connector.runState).toEqual({ accountId: "acc_1" });
+    });
+
+    /** @scenario "A connector call block's state is scrubbed of secrets before it is kept" */
+    it("scrubs a named secret out of the state it keeps", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", state: { key: "shop-admin-key-value" } } },
+      );
+
+      await connector.callTurn(turn);
+
+      expect(connector.runState).toEqual({ key: "[redacted]" });
     });
   });
 

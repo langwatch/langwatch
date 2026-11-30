@@ -41,6 +41,7 @@ import {
   buildAgentGreetsFirstScript,
 } from "../rules/agent-first-script.rules.ts";
 import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator.rules.ts";
+import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
 import {
   addOpeningUserTurn,
   ATTACKER_EMPTY_REPLY_RETRIES,
@@ -402,11 +403,13 @@ function runScenarioTurns({
   runtime,
   cast,
   voiceMetadata,
+  threadId,
 }: {
   jobData: ChildProcessJobData;
   runtime: ScenarioChildRuntime;
   cast: ReturnType<typeof buildRunCast>;
   voiceMetadata: Record<string, unknown>;
+  threadId: string | undefined;
 }): ReturnType<typeof ScenarioRunner.run> {
   const { context, scenario, parameters, target } = jobData;
   const { langwatchEndpoint, langwatchApiKey } = runtime;
@@ -416,6 +419,7 @@ function runScenarioTurns({
       name: scenario.name,
       description: scenario.situation,
       setId: context.setId,
+      ...(threadId ? { threadId } : {}),
       agents: cast.agents,
       ...(cast.script ? { script: cast.script } : {}),
       verbose: runtime.verbose,
@@ -465,6 +469,7 @@ async function executeScenarioChildValue({
   const { parameters, adapterData, modelParams, nlpServiceUrl, executeSyncRoute } = jobData;
 
   const { langwatchApiKey, logger } = runtime;
+  const threadId = connectorRunThreadId({ adapterType: adapterData.type });
 
   // The run's minted key rides LANGWATCH_API_KEY, the telemetry channel every
   // child already gets, so the job payload never carries it. The workflow and
@@ -483,6 +488,7 @@ async function executeScenarioChildValue({
     httpPort: runtime.httpPort,
     logger,
     run: callRunOf(jobData),
+    threadId,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
   const cast = buildRunCast({
@@ -492,7 +498,7 @@ async function executeScenarioChildValue({
     ...(hookTarget ? { readState: () => hookTarget.caller.runState } : {}),
   });
   const { voiceMetadata, callLimitTimer } = buildVoiceRunSetup({ jobData, adapter, runtime });
-  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata });
+  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata, threadId });
 
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };
