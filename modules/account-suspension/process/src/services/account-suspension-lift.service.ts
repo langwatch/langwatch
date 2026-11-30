@@ -67,6 +67,8 @@ export class AccountSuspensionLiftService {
     }
     for (const organizationId of row.disabledOrganizationIds) {
       try {
+        const member = await this.deps.organizations.getMember({ organizationId, userId });
+        if (member.disabledAt === null) continue;
         await this.deps.organizations.setMemberDisabled(
           { organizationId, userId, disabled: false },
           null,

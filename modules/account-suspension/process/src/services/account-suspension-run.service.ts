@@ -15,7 +15,10 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { Logger } from "@langwatch/observability";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  CannotDisableLastAdminError,
+  type OrganizationApi,
+} from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
@@ -264,10 +267,7 @@ export class AccountSuspensionRunService {
     });
     for (const organizationId of organizationIds) {
       if (!(await this.stillOpen({ id: row.id }))) break;
-      await this.deps.organizations.setMemberDisabled(
-        { organizationId, userId, disabled: true },
-        null,
-      );
+      if (!(await this.disableMembership({ organizationId, userId }))) continue;
       if (!(await this.stillOpen({ id: row.id }))) {
         await this.deps.organizations.setMemberDisabled(
           { organizationId, userId, disabled: false },
@@ -278,6 +278,29 @@ export class AccountSuspensionRunService {
       run.counts = { ...run.counts, memberships: run.counts.memberships + 1 };
     }
     return {};
+  }
+
+  /**
+   * False when the organization keeps the membership as its last administrator: the account is
+   * retired, so it signs nobody in, and the organization is never left without one (decision 17).
+   */
+  private async disableMembership({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<boolean> {
+    try {
+      await this.deps.organizations.setMemberDisabled(
+        { organizationId, userId, disabled: true },
+        null,
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof CannotDisableLastAdminError) return false;
+      throw error;
+    }
   }
 
   private async recordSuspended({

@@ -5,6 +5,7 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
+  CannotDisableLastAdminError,
   MemberNotFoundError,
   type OrganizationApi,
   type OrganizationRestMemberSummary,
@@ -194,6 +195,14 @@ export class SuspensionWorld {
     if (this.failing.has(name)) throw new Error(`${name} is down`);
   }
 
+  /** Every member is an administrator here, so the last enabled one cannot be disabled. */
+  #isLastActive(organizationId: string, userId: string): boolean {
+    return !this.memberships.some(
+      (row) =>
+        row.organizationId === organizationId && row.userId !== userId && row.disabledAt === null,
+    );
+  }
+
   async #before(name: string): Promise<void> {
     const race = this.before.get(name);
     this.before.delete(name);
@@ -276,6 +285,9 @@ export class SuspensionWorld {
           throw Object.assign(new Error("no seat"), { code: "seat_limit_reached" });
         }
         if (disabled) await this.#before("memberships");
+        if (disabled && this.#isLastActive(organizationId, userId)) {
+          throw new CannotDisableLastAdminError();
+        }
         this.membershipOf(organizationId, userId).disabledAt = disabled ? this.#clock : null;
       },
     });

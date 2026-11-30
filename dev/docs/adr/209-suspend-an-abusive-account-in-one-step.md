@@ -52,8 +52,8 @@
    runners; the answer lists it under `needsHuman` with its other members. The person's own
    membership there is still disabled and their own keys (`ApiKey.userId` is them) are still
    revoked. An abuser who shares an organization with a second account of theirs is caught by
-   suspending that account too: its membership is then disabled, and a rerun of either
-   suspension finds the organization sole.
+   suspending that account too: the second run finds the organization sole and switches it off
+   (decision 17 keeps that last membership).
 4. **Idempotent by the row, prior state first.** At most one open suspension per person (a
    partial unique index on `userId` where `liftedAt` is null). The row records what it is about
    to change before the change: whether the account was already retired, and each membership it
@@ -141,6 +141,10 @@
     organizations the person is in, the hold, the account and the person's own keys still go;
     every organization step is named failed, and the next run finishes it. The person's own
     membership is read by itself, never found in a page of members.
+17. **An organization keeps its last administrator.** Organization refuses to disable the last
+    active administrator (`cannot_disable_last_admin`), which every sole-member organization's
+    member is. That membership stays enabled and is not a failed step: the account is retired, so
+    it signs nobody in. A lift re-enables only a membership it finds disabled.
 
 ## Constants
 

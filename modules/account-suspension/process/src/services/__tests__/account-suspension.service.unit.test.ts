@@ -81,7 +81,8 @@ describe("AccountSuspensionService.suspend", () => {
 
       expect(world.users.get(SAM)).toMatchObject({ held: true, deactivatedAt: expect.anything() });
       expect(world.signedIn.has(SAM)).toBe(false);
-      expect(world.membershipOf("org_sam", SAM).disabledAt).not.toBeNull();
+      // Sam is the last administrator of his own organization, so it keeps his membership.
+      expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
       expect(world.apiKeys.every((key) => key.revoked)).toBe(true);
       expect(world.legacyKeys.get("project_sam")).toBe("retired");
       expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
@@ -89,7 +90,7 @@ describe("AccountSuspensionService.suspend", () => {
       expect(world.runners.get("project_sam")).toBe("stopped");
       expect(changed).toEqual({
         accountRetired: true,
-        memberships: 1,
+        memberships: 0,
         apiKeys: 2,
         legacyProjectKeys: 1,
         virtualKeys: 1,
@@ -242,7 +243,6 @@ describe("AccountSuspensionService.suspend", () => {
         failedSteps: ["virtual_keys"],
       });
       expect(world.runners.get("project_sam")).toBe("stopped");
-      expect(world.membershipOf("org_sam", SAM).disabledAt).not.toBeNull();
 
       world.failing.delete("virtualKeys");
       const finished = await suspendOne({ service });
@@ -454,7 +454,7 @@ describe("AccountSuspensionService.retryStuck", () => {
 describe("AccountSuspensionService.unsuspend", () => {
   /** @scenario "Unsuspend gives back sign-in and nothing else" */
   it("gives back the account, the membership and the runners, and says what stays off", async () => {
-    const world = samsWorld();
+    const world = withSharedOrganization(samsWorld());
     const service = world.service();
     await suspendOne({ service });
 
@@ -465,12 +465,14 @@ describe("AccountSuspensionService.unsuspend", () => {
     });
 
     expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
-    expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
+    expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
     expect(world.runners.get("project_sam")).toBe("running");
-    expect(world.apiKeys.every((key) => key.revoked)).toBe(true);
+    expect(world.apiKeys.find((key) => key.id === "key_personal")?.revoked).toBe(true);
     expect(world.legacyKeys.get("project_sam")).toBe("retired");
-    expect(world.virtualKeys.every((key) => key.revoked)).toBe(true);
-    expect(world.triggers.every((trigger) => !trigger.active)).toBe(true);
+    expect(world.virtualKeys.find((key) => key.organizationId === "org_sam")?.revoked).toBe(true);
+    expect(world.triggers.find((trigger) => trigger.projectId === "project_sam")?.active).toBe(
+      false,
+    );
     expect(result).toMatchObject({
       accountReactivated: true,
       membershipsRestored: 1,
@@ -526,10 +528,10 @@ describe("AccountSuspensionService.unsuspend", () => {
 
   /** @scenario "Unsuspend gives back sign-in and nothing else" */
   it("reports a membership the organization would not take back instead of throwing", async () => {
-    const world = samsWorld();
+    const world = withSharedOrganization(samsWorld());
     const service = world.service();
     await suspendOne({ service });
-    world.seatless.add("org_sam");
+    world.seatless.add("org_shared");
 
     const result = await service.unsuspend({
       userId: SAM,
@@ -538,7 +540,7 @@ describe("AccountSuspensionService.unsuspend", () => {
     });
 
     expect(result.membershipsNotRestored).toEqual([
-      { organizationId: "org_sam", code: "seat_limit_reached" },
+      { organizationId: "org_shared", code: "seat_limit_reached" },
     ]);
     expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
   });
@@ -663,10 +665,13 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
-  describe("given disabling Sam's second membership fails", () => {
+  describe("given disabling Sam's second shared membership fails", () => {
     /** @scenario "A step that fails part way keeps the count of what it changed" */
     it("counts the membership already disabled and names the step", async () => {
-      const world = samsWorld().addOrganization("org_sam_too", { members: [SAM] });
+      const world = samsWorld()
+        .addUser("user_ravi")
+        .addOrganization("org_a", { members: [SAM, "user_ravi"] })
+        .addOrganization("org_b", { members: [SAM, "user_ravi"] });
       world.before.set("memberships", async () => {
         world.failing.add("memberships");
       });
@@ -700,7 +705,7 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
   describe("given Olivia lifts the suspension just as the run disables Sam's membership", () => {
     /** @scenario "A membership the run disables as a lift lands is enabled again" */
     it("enables the membership again", async () => {
-      const world = samsWorld();
+      const world = withSharedOrganization(samsWorld());
       const service = world.service();
       world.before.set("memberships", async () => {
         await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
@@ -708,12 +713,12 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
 
       await suspendOne({ service });
 
-      expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
+      expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
       expect(world.users.get(SAM)?.held).toBe(false);
     });
   });
 
-  describe("given Sam is the last of more members than one page lists", () => {
+  describe("given Sam is listed after more members than one page holds", () => {
     /** @scenario "A large organization does not hide the person's own membership" */
     it("disables his membership and reports the organization as shared", async () => {
       const world = samsWorld().addOrganization("org_big", { members: [] });
@@ -721,7 +726,7 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
         world.memberships.push({
           organizationId: "org_big",
           userId: `user_${String(index).padStart(3, "0")}`,
-          disabledAt: world.now(),
+          disabledAt: index === 0 ? null : world.now(),
         });
       }
       world.memberships.push({ organizationId: "org_big", userId: SAM, disabledAt: null });

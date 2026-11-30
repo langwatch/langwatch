@@ -13,7 +13,7 @@ Feature: Suspending an abusive account
   Scenario: A suspension switches the person off and ends every credential
     When Olivia suspends Sam with the reason "abuse report"
     Then Sam's account is retired, which ends his browser sessions and CLI logins
-    And his membership of "Sam's org" is disabled
+    And his membership of "Sam's org" stays enabled, since an organization keeps its last administrator
     And his own API key and the organization's API key are revoked with the cause "suspended"
     And the project's legacy key is retired
     And the organization's virtual key is revoked
@@ -76,7 +76,7 @@ Feature: Suspending an abusive account
 
   @unit
   Scenario: A step that fails part way keeps the count of what it changed
-    Given Sam is the only member of two organizations
+    Given Sam shares two organizations with Ravi
     And disabling his second membership fails
     When Olivia suspends Sam
     Then the answer counts the one membership that was disabled and names the step as failed
@@ -89,9 +89,9 @@ Feature: Suspending an abusive account
 
   @unit
   Scenario: A membership the run disables as a lift lands is enabled again
-    Given Olivia's suspension of Sam just disabled his membership of "Sam's org"
+    Given Olivia's suspension of Sam is disabling his membership of a shared organization
     When Olivia lifts it at that moment
-    Then his membership of "Sam's org" ends up enabled
+    Then his membership of that organization ends up enabled
 
   @unit
   Scenario: A large organization does not hide the person's own membership
@@ -103,7 +103,7 @@ Feature: Suspending an abusive account
   Scenario: Unsuspend gives back sign-in and nothing else
     Given Olivia suspended Sam
     When Olivia unsuspends Sam with the reason "appeal accepted"
-    Then Sam's account is active again and his membership of "Sam's org" is enabled
+    Then Sam's account is active again and his membership of the organization he shares is enabled again
     And his workflow runners are started again
     And his keys, legacy project keys, virtual keys, sessions, CLI logins and triggers stay off, and the answer says so
     And the audit log holds an "accountSuspension.lifted" row naming Olivia and the reason
