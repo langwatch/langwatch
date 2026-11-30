@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { redactSparingNamesAndPlaces } from "../pii-analysis.rules.ts";
+import { clearingOfAnswer, redactSparingNamesAndPlaces } from "../pii-analysis.rules.ts";
 
 const PHONE = { entity_type: "PHONE_NUMBER", start: 18, end: 29, score: 0.75 };
 
@@ -51,11 +51,48 @@ describe("redactSparingNamesAndPlaces", () => {
       ["surrounding whitespace", " claude-sonnet-4-6"],
       ["an escape the JSON unfolding would change", "model\\n4"],
       ["a character outside the BMP", "model-\u{1F600}"],
+      ["a leading next-line character", "\u0085claude-sonnet-4-6"],
+      ["a leading file separator", "\u001cclaude-sonnet-4-6"],
+      ["a leading unit separator", "\u001fclaude-sonnet-4-6"],
+      ["a trailing next-line character", "claude-sonnet-4-6\u0085"],
+      ["a space before a next-line character", " \u0085claude-sonnet-4-6"],
     ])("cannot place the findings when it has %s", (_why, text) => {
       expect(redactSparingNamesAndPlaces({ text, findings: [PHONE] })).toEqual({
         kind: "unplaceable",
       });
     });
+
+    it.each([
+      [
+        "a card",
+        "\u0085Card 4111111111111111",
+        "CREDIT_CARD",
+        "Card <CREDIT_CARD>",
+        "Card [CREDIT_CARD]",
+      ],
+      [
+        "an email",
+        "\u001cmail lucie@example.com",
+        "EMAIL_ADDRESS",
+        "mail <EMAIL_ADDRESS>",
+        "mail [EMAIL_ADDRESS]",
+      ],
+    ])(
+      "stores the service's own redaction of %s after a whitespace only Python strips",
+      (_what, input, entity, anonymized, stored) => {
+        // The model strips the leading character, so its finding starts at 5 of "Card …".
+        const clearing = clearingOfAnswer({
+          input,
+          rawResponse: {
+            results: [{ entity_type: entity, start: 5, end: input.length - 1, score: 1 }],
+            anonymized,
+          },
+          spareNamesAndPlaces: true,
+        });
+
+        expect(clearing).toEqual({ kind: "redacted", text: stored });
+      },
+    );
   });
 
   describe("given findings that are not in the expected shape", () => {
