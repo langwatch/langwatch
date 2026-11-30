@@ -32,6 +32,8 @@ type Backend = Readonly<{
   theirs: () => string;
   /** Marks a dataset as keeping its rows in object storage, as the content move does. */
   moveToObjectStorage: (input: { datasetId: string; projectId: string }) => Promise<void>;
+  /** Marks a records-table dataset as one older single file, as a previous release wrote it. */
+  markSingleFile: (input: { datasetId: string; projectId: string }) => Promise<void>;
 }>;
 
 const columns = [{ name: "input", type: "string" as const }];
@@ -79,6 +81,60 @@ function contractCases(backend: Backend): void {
           ),
       ).rejects.toMatchObject(refused);
       await expect(backend.records().count({ datasetId: dataset.id, projectId })).resolves.toBe(0);
+    });
+
+    /** @scenario "A records-table write for a dataset kept in object storage is refused" */
+    it("refuses a column change under the lock once the dataset has moved", async () => {
+      const dataset = await create("moved-columns");
+      const projectId = backend.mine();
+      await backend.moveToObjectStorage({ datasetId: dataset.id, projectId });
+
+      await expect(
+        backend
+          .records()
+          .withDatasetLock({ datasetId: dataset.id, projectId }, (locked) =>
+            locked.setColumnTypes([{ name: "output", type: "string" }]),
+          ),
+      ).rejects.toMatchObject({
+        code: "dataset_records_table_write_refused",
+        meta: { datasetId: dataset.id },
+      });
+      const kept = await backend.datasets().findById({ id: dataset.id, projectId });
+      expect(kept?.columnTypes).toEqual(columns);
+    });
+
+    /** @scenario "A records-table write for a dataset kept in object storage is refused" */
+    it("refuses a write for a dataset kept as one older single file", async () => {
+      const dataset = await create("single-file");
+      const projectId = backend.mine();
+      await backend.markSingleFile({ datasetId: dataset.id, projectId });
+
+      await expect(
+        backend.records().createMany({
+          datasetId: dataset.id,
+          projectId,
+          entries: [{ id: "single-1", input: "one" }],
+        }),
+      ).rejects.toMatchObject({
+        code: "dataset_records_table_write_refused",
+        meta: { datasetId: dataset.id },
+      });
+      await expect(backend.records().count({ datasetId: dataset.id, projectId })).resolves.toBe(0);
+    });
+  });
+
+  describe("when the dataset does not exist", () => {
+    /** @scenario "A records-table write for a dataset that does not exist is refused" */
+    it("refuses to add rows for it and adds none", async () => {
+      const projectId = backend.mine();
+      const datasetId = `dataset_gone_${nanoid(8)}`;
+
+      await expect(
+        backend
+          .records()
+          .createMany({ datasetId, projectId, entries: [{ id: "gone-1", input: "one" }] }),
+      ).rejects.toMatchObject({ code: "dataset_not_found" });
+      await expect(backend.records().count({ datasetId, projectId })).resolves.toBe(0);
     });
   });
 
@@ -522,6 +578,9 @@ describe("given the memory dataset repositories", () => {
         contentLayout: "s3_jsonl",
       });
     },
+    markSingleFile: async ({ datasetId, projectId }) => {
+      database.putDataset({ ...database.getDataset(projectId, datasetId), useS3: true });
+    },
   });
 });
 
@@ -635,6 +694,9 @@ describe.skipIf(!databaseUrl)("given the Postgres dataset repositories", () => {
         where: { id: datasetId, projectId },
         data: { contentLayout: "s3_jsonl" },
       });
+    },
+    markSingleFile: async ({ datasetId, projectId }) => {
+      await prisma().dataset.update({ where: { id: datasetId, projectId }, data: { useS3: true } });
     },
   });
 });
