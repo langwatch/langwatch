@@ -1,7 +1,7 @@
 /**
  * Email preferences: the weekly digest, on or off for you across every organization you are in;
  * the email's one-click unsubscribe writes the same choice. Staff holding ops:manage can also
- * send themselves their own or a person's digests, marked [Test]. Spec: digest.feature
+ * send test digests to themselves or a person. Spec: digest.feature
  */
 
 import {
@@ -20,6 +20,7 @@ import { ToggleRow } from "@langwatch/design-system/toggle-row";
 import type {
   DigestMyTest,
   DigestTemplateId,
+  DigestTestDelivery,
   DigestTestTemplate,
 } from "@langwatch/enterprise-digest-contract";
 import { Mail } from "lucide-react";
@@ -38,20 +39,14 @@ const EMAIL_PREFERENCES_ANCHOR = "email-preferences";
 const OPS_MANAGE_PERMISSION = "ops:manage";
 
 const TEMPLATE_LABELS: Record<DigestTemplateId, string> = {
-  "digest-plan-pressure": "Plan usage",
-  "digest-scenarios-trend": "Scenarios trend",
-  "digest-coding-agent-week": "Coding-agent week",
-  "digest-traces-week": "Traces week",
-  "digest-whats-new": "What's new",
+  "digest-week": "Weekly digest",
+  "digest-traces-week": "Weekly digest, simple stats",
 };
 
 /** The choices for a person's test, in the order offered; "auto" is the weekly send's own pick. */
 const TEST_TEMPLATE_LABELS: Record<DigestTestTemplate, string> = {
   auto: "What they'd get",
-  "digest-plan-pressure": TEMPLATE_LABELS["digest-plan-pressure"],
-  "digest-scenarios-trend": TEMPLATE_LABELS["digest-scenarios-trend"],
-  "digest-coding-agent-week": TEMPLATE_LABELS["digest-coding-agent-week"],
-  "digest-traces-week": TEMPLATE_LABELS["digest-traces-week"],
+  "every-row": "Every row with data",
 };
 
 type SkipLabels = Record<Extract<DigestMyTest, { outcome: "skipped" }>["reason"], string>;
@@ -60,14 +55,18 @@ const MY_SKIP_LABELS: SkipLabels = {
   nothing_to_send: "Skipped: nothing to show you this week",
   opted_out: "Skipped: you turned the weekly digest off",
   not_a_member: "Skipped: you are no longer a member",
-  no_data_for_template: "Skipped: no data for this digest",
+  deactivated: "Skipped: your account is deactivated",
+  no_address: "Skipped: your account has no email address",
+  no_data_for_template: "Skipped: no row has data here",
 };
 
 const THEIR_SKIP_LABELS: SkipLabels = {
   nothing_to_send: "Skipped: nothing to show them this week",
   opted_out: "Skipped: they turned the weekly digest off",
   not_a_member: "Skipped: they are no longer a member",
-  no_data_for_template: "Skipped: no data for this digest",
+  deactivated: "Skipped: their account is deactivated, so nothing was sent to them",
+  no_address: "Skipped: they have no email address, so nothing was sent to them",
+  no_data_for_template: "Skipped: no row has data here",
 };
 
 export function EmailPreferencesSection() {
@@ -191,16 +190,17 @@ function SendMyDigests() {
   );
 }
 
-/** Staff only: a person's digests, by their address, mailed to you as tests and never to them. */
+/** Staff only: a person's digests, by their address, mailed as tests to you or to them. */
 function SendTestFor() {
   const host = usePersonalWorkspaceHost();
   const send = api.digest.sendTestFor.useMutation();
   const [email, setEmail] = useState("");
   const [template, setTemplate] = useState<DigestTestTemplate>("auto");
+  const [deliverTo, setDeliverTo] = useState<DigestTestDelivery>("me");
 
   const press = async () => {
     try {
-      await send.mutateAsync({ email: email.trim(), template });
+      await send.mutateAsync({ email: email.trim(), template, deliverTo });
     } catch (error) {
       host.failed({ error, fallbackTitle: "Couldn't send their digests" });
     }
@@ -214,8 +214,9 @@ function SendTestFor() {
           <Badge size="sm">Staff</Badge>
         </HStack>
         <Text textStyle="sm" color="fg.muted">
-          Emails you, marked [Test], a person's digest for each organization they are in: what
-          they'd get this week, or one digest forced. Nothing is sent to them.
+          Emails, marked [Test], a person's digest for each organization they are in: what they'd
+          get this week, or every row with data, past the thresholds. It goes to you unless you
+          choose to send it to them.
         </Text>
       </Stack>
       <HStack gap={2}>
@@ -230,7 +231,7 @@ function SendTestFor() {
         />
         <NativeSelect.Root size="sm" width="auto" flexShrink={0}>
           <NativeSelect.Field
-            aria-label="Which digest"
+            aria-label="Which rows"
             value={template}
             onChange={(event) => setTemplate(event.target.value as DigestTestTemplate)}
             data-testid="send-test-for-template"
@@ -243,6 +244,18 @@ function SendTestFor() {
           </NativeSelect.Field>
           <NativeSelect.Indicator />
         </NativeSelect.Root>
+        <NativeSelect.Root size="sm" width="auto" flexShrink={0}>
+          <NativeSelect.Field
+            aria-label="Send to"
+            value={deliverTo}
+            onChange={(event) => setDeliverTo(event.target.value as DigestTestDelivery)}
+            data-testid="send-test-for-deliver-to"
+          >
+            <option value="me">Send to me</option>
+            <option value="person">Send to them</option>
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
         <Button
           size="xs"
           variant="outline"
@@ -252,7 +265,7 @@ function SendTestFor() {
           onClick={() => void press()}
           data-testid="send-test-for-button"
         >
-          Send test to me
+          {deliverTo === "person" ? "Send test to them" : "Send test to me"}
         </Button>
       </HStack>
       {send.data ? (

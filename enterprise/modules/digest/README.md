@@ -1,6 +1,6 @@
 # digest
 
-Weekly digest emails, on for every organization: folds each organization's week, picks a template per person and organization and sends it. One email per person per organization; one opt-out per person.
+Weekly digest emails, on for every organization: folds each organization's week, picks up to five rows per person and organization and sends them as one feed email, or, to the half of people in the simple stats arm, their busiest project's week in numbers ([ADR-004](adrs/004-digest-ab-test.md)). One email per person per organization; one opt-out per person.
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
@@ -11,7 +11,7 @@ Weekly digest emails, on for every organization: folds each organization's week,
 | Classification | enterprise (`modules/catalogue.json`)                                                            |
 | Subjects       | digest                                                                                           |
 | Halves         | [contract](contract) · [process](process/README.md)                                              |
-| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:61` (9 operations) |
+| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:62` (9 operations) |
 | Installed by   | api, worker, tasks (process)                                                                     |
 
 ## What digest owns

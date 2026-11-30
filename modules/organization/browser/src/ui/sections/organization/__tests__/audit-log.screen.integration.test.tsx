@@ -447,6 +447,33 @@ describe("given a user search that names nobody in the organization", () => {
   });
 });
 
+describe("given a reader working inside one project", () => {
+  describe("when the audit page opens with no project in the address", () => {
+    /** @scenario The audit table opens on the whole organization */
+    it("reads the whole organization, so rows that belong to no project show", () => {
+      renderWithOrganizationHost(<AuditLogScreen />, planHost({ scope: { projectId: "proj-1" } }));
+
+      expect(calls.listQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: "org-1", projectId: undefined }),
+      );
+    });
+  });
+
+  describe("when the address names a project", () => {
+    /** @scenario The audit table opens on the whole organization */
+    it("reads only that project", () => {
+      renderWithOrganizationHost(
+        <AuditLogScreen />,
+        planHost({ scope: { projectId: "proj-1" }, query: { projectId: "proj-2" } }),
+      );
+
+      expect(calls.listQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: "proj-2" }),
+      );
+    });
+  });
+});
+
 describe("given a reader who arrived from a Virtual Key detail page", () => {
   const deepLinked = () =>
     planHost({
@@ -701,7 +728,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.totalCount = 1;
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       expect(calls.listQuery).toHaveBeenLastCalledWith(
@@ -722,7 +752,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.fetchPages = [{ auditLogs: [auditRow()], totalCount: 1 }];
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       rerenderWithHost(planHost({ scope: { organizationId: "org-2", projectId: void 0 } }));
@@ -742,7 +775,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.totalCount = 1;
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       rerenderWithHost(planHost({ scope: { organizationId: "org-2", projectId: void 0 } }));

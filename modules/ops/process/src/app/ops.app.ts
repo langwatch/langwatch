@@ -23,6 +23,7 @@ import {
   type DataRetentionApi as DataRetentionApiContract,
 } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import {
   DEFAULT_LICENSE_PUBLIC_KEY,
   LicensingApi,
@@ -263,12 +264,17 @@ import {
   type OpsUpgradeStepPage,
   type OpsUpgradeTenantPage,
   type OpsUpgradeTargetSummary,
+  type OpsServingProcess,
   type OpsFeatureFlagTarget,
   type OpsFindFeatureFlagTargetsInput,
   type OpsSearchFeatureFlagTargetsInput,
   tenantQueueCountInputSchema,
   type TenantQueueCount,
   type TenantQueueCountInput,
+  clickHouseQueryErrorsInputSchema,
+  type ClickHouseQueryErrorGroup,
+  type ClickHouseQueryErrorsInput,
+  type ClickHouseServerHealth,
 } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup, ResourceOwnership, ServerRole } from "@langwatch/process";
@@ -310,6 +316,7 @@ import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
 import { BugReportInboxService } from "#services/bug-report-inbox.service";
 import { BugReportIntakeService } from "#services/bug-report-intake.service";
+import { ClickHouseServerReadService } from "#services/clickhouse-server-read.service";
 import { OpsExplainService } from "#services/ops-clickhouse-explain.service";
 
 import type { OpsChannels } from "../channels/ops.channels.ts";
@@ -348,6 +355,7 @@ import {
   type AdminAccessServiceOptions,
 } from "../services/admin-access.service.ts";
 import { AdminAuditService } from "../services/admin-audit.service.ts";
+import type { AdminSubscriptionRule } from "../services/admin-subscription-write.service.ts";
 import { AnomalyDetectorService } from "../services/anomaly-detector.service.ts";
 import { BlobStoreService } from "../services/blob-store.service.ts";
 import { EventExplorerService } from "../services/event-explorer.service.ts";
@@ -605,6 +613,8 @@ export interface OpsAppDependencies {
   >;
   /** The daily insight schedules the operator scheduler lists; insight owns every write. */
   insights: Pick<InsightApi, "findOperatorDailySchedules">;
+  /** The one live plan an organization holds, asked before Cloud admin writes a subscription. */
+  billing: AdminSubscriptionRule;
 }
 
 /** The process-owned adapters used to make one Ops capability at boot. */
@@ -752,6 +762,8 @@ type OpsRuntimeDependencies = Readonly<{
   inbox: BugReportInboxService;
   intake: BugReportIntakeService;
   explain: OpsExplainService;
+  /** The shared ClickHouse's query log and health, for ops functions. */
+  clickhouseServer: ClickHouseServerReadService;
   /** The rules dialog's target search; absent where a composition built none. */
   featureFlagTargets: FeatureFlagTargetDirectoryService | undefined;
   /** Settings, Checkup and the usage report; absent where a composition built none. */
@@ -846,6 +858,7 @@ export class OpsModule implements OpsApi {
     notifications: NotificationApi,
     storedObjects: StoredObjectApi,
     analytics: AnalyticsApi,
+    billing: BillingApi,
   };
   static readonly config = opsConfig;
   static readonly secrets = {
@@ -1031,6 +1044,10 @@ export class OpsModule implements OpsApi {
       }),
       upgradeDiagnostics,
       featureFlagTargets,
+      clickhouseServer: ClickHouseServerReadService.create({
+        repository: repositories.clickhouseServer,
+        cluster: setup.config.clickhouseCluster,
+      }),
     });
     return app;
   }
@@ -1053,6 +1070,7 @@ export class OpsModule implements OpsApi {
     upgradeAlerts?: UpgradeAlertsService;
     upgradeDiagnostics?: UpgradeDiagnosticsService;
     featureFlagTargets?: FeatureFlagTargetDirectoryService;
+    clickhouseServer?: ClickHouseServerReadService;
   }): OpsModule {
     const { infrastructure: members, dependencies, repositories } = setup;
 
@@ -1110,6 +1128,9 @@ export class OpsModule implements OpsApi {
       upgradeAlerts: setup.upgradeAlerts,
       upgradeDiagnostics: setup.upgradeDiagnostics,
       featureFlagTargets: setup.featureFlagTargets,
+      clickhouseServer:
+        setup.clickhouseServer ??
+        ClickHouseServerReadService.create({ repository: repositories.clickhouseServer }),
       operatorSeed: members.operatorSeed,
       findOpsApiKey: () => members.findOpsApiKey(),
       findProductAnalyticsTargets: () => members.findProductAnalyticsTargets(),
@@ -1489,6 +1510,16 @@ export class OpsModule implements OpsApi {
     return this.#dependencies.ops.countQueueGroupsForTenants(
       tenantQueueCountInputSchema.parse(input),
     );
+  }
+  findClickHouseQueryErrors(
+    input: ClickHouseQueryErrorsInput,
+  ): Promise<ClickHouseQueryErrorGroup[]> {
+    return this.#dependencies.clickhouseServer.findQueryErrors(
+      clickHouseQueryErrorsInputSchema.parse(input),
+    );
+  }
+  getClickHouseHealth(): Promise<ClickHouseServerHealth> {
+    return this.#dependencies.clickhouseServer.getHealth();
   }
   pauseQueuePipeline(input: PauseQueuePipelineInput): Promise<void> {
     return this.#dependencies.ops.pauseQueuePipeline(input);
@@ -2178,6 +2209,10 @@ export class OpsModule implements OpsApi {
     return this.#dependencies.upgrades.listTargets();
   }
 
+  findServingProcesses(): Promise<OpsServingProcess[]> {
+    return this.#dependencies.upgrades.findServingProcesses();
+  }
+
   retryUpgradeStep(input: OpsUpgradeIdInput): Promise<OpsUpgradeStepDetail> {
     return this.#dependencies.upgrades.retryStep(input);
   }
@@ -2636,6 +2671,7 @@ function buildOpsInfrastructure(input: {
         users: dependencies.users,
         accounts: dependencies.auth,
         shares: dependencies.shares,
+        billing: dependencies.billing,
         scheduler: {
           schedules: dependencies.automations,
           projects: dependencies.projects,
@@ -2760,6 +2796,8 @@ interface OpsOperationsOptions {
   users: UserApi;
   accounts: InstanceAdminAccounts;
   shares: InstanceAdminShares;
+  /** Billing's one-live-plan rule; absent where nothing edits a subscription. */
+  billing?: AdminSubscriptionRule | undefined;
   /** Whether one organization's own connection decides its sign-in. */
   ssoRouting?: OrganizationSsoRouting | undefined;
   scheduler: {
@@ -2803,6 +2841,7 @@ export class OpsOperations {
         audit: this.options.audit,
         projects: this.options.scheduler.projects,
         shares: this.options.shares,
+        billing: this.options.billing,
         ssoRouting: this.options.ssoRouting,
         operatorAddressesFixed: this.options.operatorAddressesFixed,
       }),

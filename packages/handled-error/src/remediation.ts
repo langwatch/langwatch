@@ -33,6 +33,18 @@ const registry = {
       "A key that reads exactly one project, such as a project API key, needs none: it defaults to that project",
     ],
   },
+  billing_facts_unavailable: {
+    tips: [
+      "Read billing facts from the LangWatch Cloud deployment that bills the organization",
+      "On Cloud, check that the Stripe secret key is configured when the price catalogue is refused",
+    ],
+  },
+  billing_price_catalogue_too_large: {
+    tips: [
+      "Archive retired prices in the Stripe dashboard to bring the catalogue under the read's cap",
+      "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",
@@ -1183,6 +1195,53 @@ const registry = {
     tips: ["An update interrupted this reply; resend the message"],
   },
 
+  // ---- billing ----
+  seat_payment_unavailable: {
+    tips: [
+      "Stripe held the seat change for payment but answered no hosted invoice page; the invoice was voided",
+    ],
+  },
+  seat_payment_waiting: {
+    tips: [
+      "One seat payment waits per organization: pay or let the waiting seat invoice lapse first",
+    ],
+  },
+  seat_request_full_member: {
+    tips: [
+      "A seat request is for Lite Members: a full member refused an action is missing a permission instead",
+    ],
+  },
+  seat_request_no_email: {
+    tips: [
+      "A seat request is filed and answered by email: the account needs an email address, or an admin changes the role directly",
+    ],
+  },
+  seat_change_needs_support: {
+    tips: [
+      "The organization's active subscription is ENTERPRISE or carries limits an operator set, so no card checkout is offered",
+      "Change the seats in Ops on that subscription; billing does not adopt or close such a row on its own",
+    ],
+  },
+  seat_checkout_required: {
+    tips: [
+      "Open a seat checkout with subscription.createSeatCheckout; its completion links the existing row",
+      "The organization's only active subscription has no Stripe subscription id, usually an Ops-added row",
+    ],
+  },
+  subscription_ambiguous: {
+    tips: [
+      "Ops are alerted with the organization and both subscription ids; nothing was charged",
+      "In Ops, cancel the subscription that is not the live Stripe one, then retry the seat change",
+    ],
+  },
+
+  // ---- ops Cloud admin ----
+  ops_subscription_already_active: {
+    tips: [
+      "Keep the row linked to the live Stripe subscription; seat changes refuse while two are active",
+    ],
+  },
+
   // ---- licensing ----
   license_in_use: {
     tips: [
@@ -1403,6 +1462,11 @@ const registry = {
   },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
+  },
+  staff_webhook_not_allowed: {
+    tips: [
+      "Use an email or Slack destination, or ask a member of the organization to add the webhook",
+    ],
   },
   staff_access_audit_unavailable: {
     tips: ["Try again in a moment"],
