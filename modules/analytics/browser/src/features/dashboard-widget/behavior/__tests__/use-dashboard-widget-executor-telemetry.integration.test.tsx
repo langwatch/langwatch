@@ -76,7 +76,8 @@ describe("given a card that re-renders over the same window", () => {
   /** @scenario "Telemetry: the query log line says who ran it and how it ended" */
   it("hands back the same params and executeQuery, so the frame posts no context change", async () => {
     const user = userEvent.setup();
-    const seen: Array<Pick<ReturnType<typeof useDashboardWidgetExecutor>, "params" | "executeQuery">> = [];
+    const seen: Pick<ReturnType<typeof useDashboardWidgetExecutor>, "params" | "executeQuery">[] =
+      [];
     function Card() {
       const [renders, setRenders] = useState(0);
       // The window object is built afresh each render; only its values stay the same.
