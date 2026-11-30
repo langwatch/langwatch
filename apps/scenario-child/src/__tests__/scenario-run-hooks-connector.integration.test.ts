@@ -125,7 +125,7 @@ function fakeCodeRunner(
 function turnInput(text: string, earlier: { role: "user" | "assistant"; content: string }[] = []) {
   const message = { role: "user" as const, content: text };
   return {
-    threadId: "thread_1",
+    threadId: "thread_lib",
     messages: [...earlier, message],
     newMessages: [message],
     requestedRole: "Agent" as never,
@@ -254,18 +254,18 @@ describe("ScenarioRunHooksService over a connector agent", () => {
   });
 
   describe("when the scenario plays its turns on a conversation", () => {
-    /** @scenario "The connector agent hands the call block the conversation id of the turn" */
-    it("gives setup, every call and teardown the conversation id", async () => {
+    /** @scenario "Every connector block gets the child's conversation id, not the turn's" */
+    it("gives setup, every call and teardown the child's conversation id", async () => {
       const runner = fakeCodeRunner({ setup: setupReturningAccount });
-      const { service, turns } = runWith({ runner, threadId: "thread_1" });
+      const { service, turns } = runWith({ runner, threadId: "thread_child" });
 
       await service.around(turns());
 
       expect(runner.calls.map(({ kind, input }) => [kind, input.threadId])).toEqual([
-        ["setup", "thread_1"],
-        ["call", "thread_1"],
-        ["call", "thread_1"],
-        ["teardown", "thread_1"],
+        ["setup", "thread_child"],
+        ["call", "thread_child"],
+        ["call", "thread_child"],
+        ["teardown", "thread_child"],
       ]);
     });
   });

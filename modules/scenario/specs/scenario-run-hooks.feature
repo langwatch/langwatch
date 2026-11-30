@@ -368,17 +368,17 @@ Feature: Scenario run hooks: setup and teardown
       Then each receives the threadId "thread_1"
 
     @integration
-    Scenario: The connector agent hands the call block the conversation id of the turn
-      Given a connector agent built for a run under the conversation id "thread_1"
-      When the scenario plays a turn on the conversation "thread_1"
-      Then setup, the call block and teardown each receive the threadId "thread_1"
+    Scenario: Every connector block gets the child's conversation id, not the turn's
+      Given a connector agent built for a run under the conversation id "thread_child"
+      When the scenario plays its turns on the conversation "thread_lib"
+      Then setup, the call block and teardown each receive the threadId "thread_child"
 
     @unit
     Scenario: Only a connector run gets its conversation id from the child
       Given a scenario run against a connector agent, and one against any other target
-      When the child prepares each run
-      Then the connector run gets a conversation id before setup, which the scenario library plays under
-      And the other run hands the scenario library no conversation id, so the library mints it as before
+      When the child picks each run's conversation id
+      Then the connector run gets a conversation id of its own
+      And the other run gets none, so the scenario library mints it as before
 
     @integration
     Scenario: A connector call block's state replaces the run state for later calls, teardown and the judge

@@ -36,8 +36,8 @@ import type { ScenarioHookCaller } from "./scenario-run-hooks.service.ts";
 
 type HookKind = Exclude<ConnectorBlockKind, "call">;
 
-/** One turn as the call block gets it; `threadId` is the conversation the scenario plays. */
-export type ConnectorTurn = { message: string; history: ConnectorMessage[]; threadId?: string };
+/** One turn as the call block gets it. */
+export type ConnectorTurn = { message: string; history: ConnectorMessage[] };
 
 type ScenarioConnectorOptions = {
   config: ConnectorAgentData;
@@ -188,7 +188,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     const input = connectorBlockInput({
       kind,
       run: this.run,
-      threadId: turn?.threadId ?? this.threadId,
+      threadId: this.threadId,
       idempotencyKey: connectorIdempotencyKey({
         run: this.run,
         attemptId: this.attemptId,
