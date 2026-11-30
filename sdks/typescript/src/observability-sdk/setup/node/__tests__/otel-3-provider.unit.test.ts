@@ -7,7 +7,9 @@ import { context, logs, propagation, trace } from "@opentelemetry/api";
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
+  type SpanProcessor,
   TracerProvider,
+  type TracerProviderOptions,
 } from "@opentelemetry/sdk-trace";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -41,15 +43,18 @@ const start = (options: SetupObservabilityOptions, logger: Logger): Observabilit
   return handle;
 };
 
-const registerProvider = (): TracerProvider => {
-  const provider = new TracerProvider();
+const registerProvider = (options: TracerProviderOptions = {}): TracerProvider => {
+  const provider = new TracerProvider(options);
   providers.push(provider);
   trace.setGlobalTracerProvider(provider);
   return provider;
 };
 
+const registeredProcessors = (provider: unknown): unknown[] =>
+  listProcessorRegistryCandidates(provider).find(Array.isArray) ?? [];
+
 const registeredProcessorCount = (provider: unknown): number =>
-  listProcessorRegistryCandidates(provider).find(Array.isArray)?.length ?? 0;
+  registeredProcessors(provider).length;
 
 afterEach(async () => {
   for (const handle of started.splice(0)) {
@@ -141,6 +146,79 @@ describe("given an OpenTelemetry JS 3.x TracerProvider", () => {
   });
 });
 
+describe("given span processors the caller built a provider from", () => {
+  describe("when setup attaches to that provider as the global one", () => {
+    /** @scenario "Attaching leaves the caller's span processor array untouched" */
+    it("leaves the array and a second provider built from it unchanged", async () => {
+      const callerProcessor = new SimpleSpanProcessor({ exporter: new InMemorySpanExporter() });
+      const callerProcessors = [callerProcessor];
+      const provider = registerProvider({ spanProcessors: callerProcessors });
+      const sibling = new TracerProvider({ spanProcessors: callerProcessors });
+      providers.push(sibling);
+
+      const handle = start(
+        {
+          langwatch: "disabled",
+          traceExporter: new InMemorySpanExporter(),
+          advanced: { attachToExistingProvider: true },
+        },
+        createRecordingLogger(),
+      );
+
+      expect(callerProcessors).toEqual([callerProcessor]);
+      expect(registeredProcessors(sibling)).toEqual([callerProcessor]);
+      expect(registeredProcessors(provider)).toHaveLength(2);
+
+      await handle.shutdown();
+      expect(registeredProcessors(provider)).toEqual([callerProcessor]);
+    });
+  });
+
+  describe("when setup is given that provider as its dedicated provider", () => {
+    /** @scenario "A dedicated provider leaves the caller's span processor array untouched" */
+    it("leaves the array unchanged and removes only its own processor on shutdown", async () => {
+      const callerProcessor = new SimpleSpanProcessor({ exporter: new InMemorySpanExporter() });
+      const callerProcessors = [callerProcessor];
+      const provider = new TracerProvider({ spanProcessors: callerProcessors });
+      providers.push(provider);
+
+      const handle = start(
+        { tracerProvider: provider, langwatch: { apiKey: "test-key" } },
+        createRecordingLogger(),
+      );
+
+      expect(callerProcessors).toEqual([callerProcessor]);
+      expect(registeredProcessors(provider)).toHaveLength(2);
+
+      await handle.shutdown();
+      expect(registeredProcessors(provider)).toEqual([callerProcessor]);
+    });
+  });
+
+  describe("when the caller froze the array", () => {
+    /** @scenario "A provider built from a frozen span processor array can still be joined" */
+    it("still sends spans to the exporter setup was given", async () => {
+      const callerProcessors: SpanProcessor[] = [];
+      const provider = registerProvider({ spanProcessors: callerProcessors });
+      Object.freeze(callerProcessors);
+      const exporter = new InMemorySpanExporter();
+
+      start(
+        {
+          langwatch: "disabled",
+          traceExporter: exporter,
+          advanced: { attachToExistingProvider: true },
+        },
+        createRecordingLogger(),
+      );
+      trace.getTracer("otel-3").startSpan("frozen").end();
+      await provider.forceFlush();
+
+      expect(exporter.getFinishedSpans().map((span) => span.name)).toEqual(["frozen"]);
+    });
+  });
+});
+
 describe("given a Node process LangWatch sets up on its own", () => {
   describe("when the Next.js runtime re-checks the global provider", () => {
     /** @scenario "The Next.js re-check finds the 3.x provider LangWatch registered" */
@@ -157,6 +235,7 @@ describe("given a Node process LangWatch sets up on its own", () => {
 
       const provider = getConcreteProvider(trace.getTracerProvider());
       expect(provider).toBeInstanceOf(TracerProvider);
+      expect(logger.lines).toContain("The global proxy already delegates to the tracer provider");
       expect(logger.lines.filter((line) => line.startsWith("Could not find"))).toEqual([]);
 
       trace.getTracer("otel-3").startSpan("through-the-global-provider").end();

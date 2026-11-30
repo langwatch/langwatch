@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { context, logs, propagation, trace } from "@opentelemetry/api";
 import { ExportResultCode, type ExportResult } from "@opentelemetry/core";
@@ -125,12 +125,8 @@ describe("given a Node process setting up LangWatch observability", () => {
       const traceProviderEntry = createRequire(PACKAGE_JSON_PATH).resolve(
         "@opentelemetry/sdk-trace",
       );
-      const traceProviderRoot = traceProviderEntry.slice(
-        0,
-        traceProviderEntry.lastIndexOf("/dist/"),
-      );
       const traceProviderManifest: { dependencies: Record<string, string> } = JSON.parse(
-        readFileSync(resolve(traceProviderRoot, "package.json"), "utf8"),
+        readFileSync(resolve(dirname(traceProviderEntry), "../package.json"), "utf8"),
       );
       expect(
         Object.keys(traceProviderManifest.dependencies).filter(
@@ -226,7 +222,7 @@ describe("given a Node process setting up LangWatch observability", () => {
 
   describe("when any code asks the OpenTelemetry API for a tracer", () => {
     /** @scenario "The tracer provider is the global one" */
-    it("hands back the registered provider, which the Next.js fix also finds", async () => {
+    it("hands back the API's proxy, which delegates to the registered provider", async () => {
       const logger = createRecordingLogger();
       const exporter = new RecordingSpanExporter();
       process.env.NEXT_RUNTIME = "nodejs";
@@ -239,7 +235,8 @@ describe("given a Node process setting up LangWatch observability", () => {
         await new Promise((done) => setImmediate(done));
 
         expect(getConcreteProvider(trace.getTracerProvider())).toBeInstanceOf(TracerProvider);
-        expect(logger.lines).toContain(
+        expect(logger.lines).toContain("The global proxy already delegates to the tracer provider");
+        expect(logger.lines).not.toContain(
           "Successfully registered the tracer provider globally for Next.js 15",
         );
 

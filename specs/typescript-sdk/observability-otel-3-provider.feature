@@ -42,11 +42,36 @@ Feature: Joining an OpenTelemetry JS 3.x tracer provider
     And no global provider is registered
 
   @unit
+  Scenario: Attaching leaves the caller's span processor array untouched
+    Given two TracerProviders built from the same array of the caller's span processors
+    And the first one registered as the global tracer provider
+    When setup attaches to the existing provider
+    Then the caller's array still holds only the caller's processors
+    And the second provider gains no processor
+    And shutdown removes only the processors setup added
+
+  @unit
+  Scenario: A dedicated provider leaves the caller's span processor array untouched
+    Given a TracerProvider built from an array of the caller's span processors
+    And that provider passed to setup as its dedicated provider
+    When setup runs
+    Then the caller's array still holds only the caller's processors
+    And shutdown removes only the processor setup added
+
+  @unit
+  Scenario: A provider built from a frozen span processor array can still be joined
+    Given a TracerProvider built from a frozen array and registered as the global tracer provider
+    And setup is asked to attach to it with an exporter of the caller's
+    When a span ends
+    Then the caller's exporter receives it
+
+  @unit
   Scenario: The Next.js re-check finds the 3.x provider LangWatch registered
     Given the Next.js Node runtime
     And LangWatch sets up observability on its own
     When the global provider is checked again a tick later
     Then the provider found behind the proxy is an OpenTelemetry JS 3.x TracerProvider
+    And the re-check reports that the proxy already delegates to it
     And no missing-provider error is logged
     And spans still reach the exporter
 

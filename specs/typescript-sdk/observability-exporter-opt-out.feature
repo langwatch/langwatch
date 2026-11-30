@@ -57,7 +57,7 @@ Feature: Choosing an OTLP exporter without paying for the ones you do not use
   Scenario: The tracer provider is the global one
     Given observability has started
     When any code asks the OpenTelemetry API for a tracer
-    Then it receives the provider this setup registered, not a proxy
+    Then it receives the API's proxy, which delegates to the provider this setup registered
 
   @unit
   Scenario: Shutdown flushes what is buffered

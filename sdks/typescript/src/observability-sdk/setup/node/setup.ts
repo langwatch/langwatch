@@ -27,12 +27,13 @@ import {
   getBatchSpanProcessorOptionsFromEnv,
 } from "../../otel-env";
 import {
+  appendToProcessorRegistry,
   callMember,
   createMergedResource,
   getConcreteProvider,
   isConcreteProvider,
-  listProcessorRegistryCandidates,
   readMember,
+  removeFromProcessorRegistries,
 } from "../utils";
 import { NodeSdk } from "./node-sdk";
 import { loadInstrumentation } from "./optional-peers";
@@ -347,13 +348,7 @@ function attachToExistingProviderOrNoOp(
 }
 
 function detachProcessors(provider: unknown, addedProcessors: SpanProcessor[]): void {
-  for (const arr of listProcessorRegistryCandidates(provider)) {
-    if (!Array.isArray(arr)) continue;
-    for (const p of addedProcessors) {
-      const idx = arr.indexOf(p);
-      if (idx !== -1) arr.splice(idx, 1);
-    }
-  }
+  removeFromProcessorRegistries({ provider, processors: addedProcessors });
 }
 
 function addBraidProcessors({
@@ -392,8 +387,8 @@ function setupDedicatedProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else if (Array.isArray(internalArray)) {
-      internalArray.push(processor);
+    } else {
+      appendToProcessorRegistry({ provider, processor });
     }
   };
 
@@ -475,8 +470,8 @@ function attachToExistingProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else if (Array.isArray(internalArray)) {
-      internalArray.push(processor);
+    } else {
+      appendToProcessorRegistry({ provider, processor });
     }
   };
 
@@ -537,33 +532,46 @@ function attachToExistingProvider(
 function applyNextJsProviderWorkaround(logger: Logger): void {
   // Fix for Next.js 15: Explicitly verify and register provider if still proxy
   // See: https://github.com/langwatch/langwatch/issues/753
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    // Wait a tick to ensure SDK initialization completes
-    setImmediate(() => {
-      const globalProvider = trace.getTracerProvider();
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-      // Check if provider is still a proxy (Next.js 15 issue)
-      if (globalProvider.constructor.name === "ProxyTracerProvider") {
-        logger.warn(
-          "Global provider is still ProxyTracerProvider after SDK start - applying Next.js 15 workaround",
-        );
+  // Wait a tick to ensure SDK initialization completes
+  setImmediate(() => {
+    const globalProvider = trace.getTracerProvider();
 
-        // Access the real provider from the delegate
-        const realProvider: unknown = Reflect.get(globalProvider, "_delegate");
+    // Check if provider is still a proxy (Next.js 15 issue)
+    if (globalProvider.constructor.name !== "ProxyTracerProvider") {
+      logger.debug(`Provider registered correctly: ${globalProvider.constructor.name}`);
+      return;
+    }
 
-        if (isAttachableTracerProvider(realProvider)) {
-          // Explicitly register the real provider globally
-          trace.setGlobalTracerProvider(realProvider);
-          logger.info("Successfully registered the tracer provider globally for Next.js 15");
-        } else {
-          logger.error(
-            "Could not find a tracer provider in the proxy delegate - spans may not be exported",
-          );
-        }
-      } else {
-        logger.debug(`Provider registered correctly: ${globalProvider.constructor.name}`);
-      }
-    });
+    logger.warn(
+      "Global provider is still ProxyTracerProvider after SDK start - applying Next.js 15 workaround",
+    );
+    registerProxyDelegate({ globalProvider, logger });
+  });
+}
+
+function registerProxyDelegate({
+  globalProvider,
+  logger,
+}: {
+  globalProvider: apiModule.TracerProvider;
+  logger: Logger;
+}): void {
+  const realProvider: unknown = Reflect.get(globalProvider, "_delegate");
+
+  if (!isAttachableTracerProvider(realProvider)) {
+    logger.error(
+      "Could not find a tracer provider in the proxy delegate - spans may not be exported",
+    );
+    return;
+  }
+
+  // The API refuses a second registration; the proxy then keeps its delegate.
+  if (trace.setGlobalTracerProvider(realProvider)) {
+    logger.info("Successfully registered the tracer provider globally for Next.js 15");
+  } else {
+    logger.debug("The global proxy already delegates to the tracer provider");
   }
 }
 

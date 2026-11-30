@@ -47,12 +47,55 @@ export function callMember(target: unknown, key: string, args: unknown[]): unkno
   return Reflect.apply(member, target, args);
 }
 
-export function listProcessorRegistryCandidates(provider: unknown): unknown[] {
+interface ProcessorRegistry {
+  owner: unknown;
+  key: string;
+}
+
+function listProcessorRegistries(provider: unknown): ProcessorRegistry[] {
   return [
-    readMember(readMember(provider, "_activeSpanProcessor"), "_spanProcessors"),
-    readMember(readMember(provider, "activeSpanProcessor"), "_spanProcessors"),
-    readMember(provider, "_registeredSpanProcessors"),
+    { owner: readMember(provider, "_activeSpanProcessor"), key: "_spanProcessors" },
+    { owner: readMember(provider, "activeSpanProcessor"), key: "_spanProcessors" },
+    { owner: provider, key: "_registeredSpanProcessors" },
   ];
+}
+
+export function listProcessorRegistryCandidates(provider: unknown): unknown[] {
+  return listProcessorRegistries(provider).map(({ owner, key }) => readMember(owner, key));
+}
+
+/**
+ * sdk-trace 3.x keeps the caller's `spanProcessors` array as its registry, so a
+ * registry is replaced with a new array and never mutated in place.
+ */
+export function appendToProcessorRegistry({
+  provider,
+  processor,
+}: {
+  provider: unknown;
+  processor: unknown;
+}): boolean {
+  const owner = readMember(provider, "_activeSpanProcessor");
+  const current = readMember(owner, "_spanProcessors");
+  if (!Array.isArray(current)) return false;
+
+  return Reflect.set(Object(owner), "_spanProcessors", [...current, processor]);
+}
+
+export function removeFromProcessorRegistries({
+  provider,
+  processors,
+}: {
+  provider: unknown;
+  processors: unknown[];
+}): void {
+  for (const { owner, key } of listProcessorRegistries(provider)) {
+    const current = readMember(owner, key);
+    if (!Array.isArray(current)) continue;
+
+    const kept = current.filter((p) => !processors.includes(p));
+    if (kept.length !== current.length) Reflect.set(Object(owner), key, kept);
+  }
 }
 
 function hasAttachableProcessorRegistry(obj: unknown): boolean {
