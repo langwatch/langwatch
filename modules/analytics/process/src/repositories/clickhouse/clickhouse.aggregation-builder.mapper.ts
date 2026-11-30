@@ -2744,44 +2744,15 @@ function buildPipelineFinalSelect({
   pipelineMetrics: SeriesMetric[];
   groupByColumn: string | null;
 }): string {
-  const hasSimple = simpleMetrics.length > 0;
-  // Build final SELECT — join all CTEs on (period, date[, group_key])
-  const joinKeys = groupByColumn ? ["period", "date", "group_key"] : ["period", "date"];
+  const keys = groupByColumn ? "period, date, group_key" : "period, date";
+  const [first, ...rest] = [
+    ...(simpleMetrics.length > 0 ? ["simple_metrics"] : []),
+    ...pipelineMetrics.map((metric) => `cte_${metric.alias}`),
+  ];
+  // USING retains buckets from either side, including when the first series has no row.
+  const sources = [first, ...rest.map((cte) => `FULL OUTER JOIN ${cte} USING (${keys})`)];
 
-  // Determine the anchor CTE (first source in the FROM/JOIN chain)
-  const firstPipelineCteName = `cte_${pipelineMetrics[0]!.alias}`;
-  const anchorCte = hasSimple ? "simple_metrics" : firstPipelineCteName;
-
-  if (!hasSimple && pipelineMetrics.length === 1) {
-    // Single pipeline metric, no simple metrics — simple path
-    return `SELECT * FROM ${firstPipelineCteName} WHERE period IS NOT NULL ORDER BY period, date`;
-  }
-
-  // Multiple sources: FULL OUTER JOIN on (period, date[, group_key])
-  let joinSql = anchorCte;
-  const selectCols = joinKeys.map((k) => `${anchorCte}.${k}`);
-
-  // Add simple metric columns from anchor
-  for (const m of simpleMetrics) {
-    selectCols.push(`${anchorCte}.${quoteIdentifier(m.alias)}`);
-  }
-
-  // Determine which pipeline CTEs need joining (skip anchor if it's the first pipeline CTE)
-  const pipelineCTEsToJoin = hasSimple ? pipelineMetrics : pipelineMetrics.slice(1);
-
-  // If anchor is the first pipeline CTE, add its column
-  if (!hasSimple) {
-    selectCols.push(`${firstPipelineCteName}.${quoteIdentifier(pipelineMetrics[0]!.alias)}`);
-  }
-
-  for (const metric of pipelineCTEsToJoin) {
-    const cteName = `cte_${metric.alias}`;
-    const onClause = joinKeys.map((k) => `${anchorCte}.${k} = ${cteName}.${k}`).join(" AND ");
-    joinSql += `\n    FULL OUTER JOIN ${cteName} ON ${onClause}`;
-    selectCols.push(`${cteName}.${quoteIdentifier(metric.alias)}`);
-  }
-
-  return `SELECT ${selectCols.join(", ")} FROM ${joinSql} WHERE ${anchorCte}.period IS NOT NULL ORDER BY ${anchorCte}.period, ${anchorCte}.date`;
+  return `SELECT * FROM ${sources.join("\n    ")} WHERE period IS NOT NULL ORDER BY period, date`;
 }
 
 /**

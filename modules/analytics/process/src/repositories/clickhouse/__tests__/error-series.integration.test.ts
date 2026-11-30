@@ -119,6 +119,26 @@ describe("per-series filters and percentage mode", () => {
     });
   });
 
+  it("keeps the date and all later series when the first pipeline has no matching traces", async () => {
+    const perTrace = { field: "trace_id", aggregation: "sum" } as const;
+    const rows = await runCurrent({
+      ...WINDOW,
+      timeScale: 60,
+      series: [
+        { ...traceCount(0), pipeline: { field: "user_id", aggregation: "sum" } },
+        { ...traceCount(1), pipeline: perTrace, filters: { "traces.error": ["true"] } },
+        { ...traceCount(2), pipeline: perTrace, filters: { "traces.error": ["false"] } },
+        { ...traceCount(3), pipeline: perTrace },
+      ],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.date).toBeTruthy();
+    expect(numberAt(rows[0], traceCount(1).alias)).toBe(TRACES_WITH_ERROR);
+    expect(numberAt(rows[0], traceCount(2).alias)).toBe(TRACES_TOTAL - TRACES_WITH_ERROR);
+    expect(numberAt(rows[0], traceCount(3).alias)).toBe(TRACES_TOTAL);
+  });
+
   describe("given a graph with one series filtered by span type", () => {
     describe("when the graph is queried over a window", () => {
       /** @scenario "A filter that reads span data still applies to its own series only" */
