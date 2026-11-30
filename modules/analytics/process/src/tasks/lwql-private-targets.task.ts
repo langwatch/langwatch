@@ -77,6 +77,25 @@ export class LwqlPrivateDatabaseNotReplicatedError extends Error {
   }
 }
 
+/**
+ * A private server whose `system.replicas` reports more replicas than its widest cluster
+ * reaches, so no read through that cluster proves the collection on each replica.
+ */
+export class LwqlPrivateReplicasUnreachableError extends Error {
+  readonly replicaCount: number;
+  readonly reached: number;
+
+  constructor({ replicaCount, reached }: { replicaCount: number; reached: number }) {
+    super(
+      `the server reports ${replicaCount} replicas but its widest cluster reaches ${reached} ` +
+        "hosts, so the collection cannot be read on each",
+    );
+    this.name = "LwqlPrivateReplicasUnreachableError";
+    this.replicaCount = replicaCount;
+    this.reached = reached;
+  }
+}
+
 type RowReader = Pick<LangWatchQLProvisioningRepository, "queryRows">;
 
 /** Every access store holding the reader, from `system.users`; none while the server lacks it. */
@@ -304,6 +323,16 @@ function warnNotProvisioned({
     logger.warn(
       { organizationId, database, engine, hostCount },
       "LangWatchQL private provisioning stopped: the organisation's ClickHouse has more than one host and its database does not use the Replicated engine, so the views would reach one host only. The server is not converged until the database is Replicated",
+    );
+    return;
+  }
+  if (error instanceof LwqlPrivateReplicasUnreachableError) {
+    const { replicaCount, reached } = error;
+    logger.warn(
+      { organizationId, replicaCount, reached },
+      "LangWatchQL private provisioning stopped: system.replicas reports more replicas than " +
+        "any cluster holding this host reaches, so the lwql_postgres collection cannot be " +
+        "proven on each; define a cluster spanning every replica",
     );
     return;
   }

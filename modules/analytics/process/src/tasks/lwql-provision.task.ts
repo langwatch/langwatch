@@ -74,6 +74,7 @@ import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-
 import {
   assertRenderedPrivateServer,
   type LwqlPrivateEndpoint,
+  LwqlPrivateReplicasUnreachableError,
   provisionLwqlPrivateTargets,
 } from "./lwql-private-targets.task.ts";
 
@@ -1008,8 +1009,8 @@ export async function convergeLwqlPrivateClickHouse({
 
 /**
  * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
- * list proves nothing; a read of the scoped project-keys view through the collection proves it,
- * on every replica. Throws the absent error, with the read's error as its cause, on failure.
+ * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
+ * Refuses replicas its widest cluster misses; a failed read throws the absent error caused by it.
  */
 async function proveRenderedCollectionUsable({
   repository,
@@ -1017,14 +1018,21 @@ async function proveRenderedCollectionUsable({
   repository: LangWatchQLProvisioningRepository;
 }): Promise<void> {
   // Each replica mounts its own collection; the cluster name is infra's, not the database's.
-  const own = await clusterGuard.widestOwnCluster((sql) => repository.queryRows(sql));
-  const cluster = own.kind === "replicated" ? own.cluster : undefined;
+  const query = (sql: string) => repository.queryRows(sql);
+  const own = await clusterGuard.widestOwnCluster(query);
+  // system.replicas can see replicas system.clusters does not;
+  // a read through fewer hosts would skip them.
+  const replicaCount = await clusterGuard.maxReplicaHostCount(query);
+  const reached = own.cluster === undefined ? 1 : own.hosts;
+  if (replicaCount > reached) {
+    throw new LwqlPrivateReplicasUnreachableError({ replicaCount, reached });
+  }
   try {
     await repository.probePostgresCollection({
       collection: LWQL_RENDERED_NAMED_COLLECTION,
       relation: LWQL_PROJECT_KEYS_VIEW,
       schema: LWQL_SCOPED_SCHEMA,
-      cluster,
+      cluster: own.cluster,
     });
   } catch (error) {
     throw new LwqlPrivateCollectionAbsentError({

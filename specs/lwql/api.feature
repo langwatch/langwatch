@@ -1108,6 +1108,16 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then the read runs on that host with no cluster name
 
   @unit
+  Scenario: A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read
+    Given a private ClickHouse that hides its named-collection list
+    And system.replicas reports more replicas than the widest cluster holding this host reaches
+    And that cluster has one host or none, or several hosts but fewer than the replicas
+    When the private converge runs
+    Then it stops with the unreachable-replicas error before any read through the collection
+    And no private statement runs
+    And the warning names the replica count and the hosts reached
+
+  @unit
   Scenario: The project-keys copy is written and granted on every scoped converge
     Given the scoped-reader group exists
     When a full converge or a drift repair writes the scoped copies

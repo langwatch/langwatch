@@ -11,11 +11,6 @@ export type ClusterGuardQuery = (sql: string) => Promise<Record<string, unknown>
 
 const LWQL_SQL_SINGLE_NODE_BYPASS = "LWQL_ACCESS_MODEL_SQL_SINGLE_NODE";
 
-/** The widest cluster this host belongs to, or a single-host target. */
-export type OwnClusterResult =
-  | { kind: "replicated"; cluster: string; hosts: number }
-  | { kind: "single-host" };
-
 export class LwqlSqlModeUnsafeOnClusterError extends Error {
   readonly hostCount: number;
   readonly replicatedDirectoryCount: number;
@@ -49,17 +44,16 @@ export class LangWatchQLSqlModeClusterGuardService {
 
   /** The largest cluster this host belongs to, in distinct hosts. */
   async maxOwnClusterHostCount(query: ClusterGuardQuery): Promise<number> {
-    const rows = await query(
-      "SELECT toString(max(hosts)) AS host_count FROM (" +
-        "SELECT cluster, uniqExact(host_name) AS hosts FROM system.clusters " +
-        "WHERE cluster IN (SELECT cluster FROM system.clusters WHERE is_local = 1) " +
-        "GROUP BY cluster)",
-    );
-    return Number(rows[0]?.host_count ?? "0") || 0;
+    return (await this.widestOwnCluster(query)).hosts;
   }
 
-  /** The cluster with the most hosts among those containing this host (ties: lowest name). */
-  async widestOwnCluster(query: ClusterGuardQuery): Promise<OwnClusterResult> {
+  /**
+   * The cluster with the most hosts among those containing this host (ties: lowest name).
+   * `cluster` is set only when that cluster spans more than one host.
+   */
+  async widestOwnCluster(
+    query: ClusterGuardQuery,
+  ): Promise<{ cluster: string | undefined; hosts: number }> {
     const rows = await query(
       "SELECT cluster AS cluster_name, toString(uniqExact(host_name)) AS host_count " +
         "FROM system.clusters " +
@@ -68,8 +62,8 @@ export class LangWatchQLSqlModeClusterGuardService {
     );
     const hosts = Number(rows[0]?.host_count ?? "0") || 0;
     const cluster = rows[0]?.cluster_name;
-    if (hosts <= 1 || typeof cluster !== "string") return { kind: "single-host" };
-    return { kind: "replicated", cluster, hosts };
+    if (hosts <= 1 || typeof cluster !== "string") return { cluster: undefined, hosts };
+    return { cluster, hosts };
   }
 
   /** The widest replication any table has — a cluster the `system.clusters` view can miss. */

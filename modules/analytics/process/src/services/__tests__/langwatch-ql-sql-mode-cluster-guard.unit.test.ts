@@ -173,7 +173,6 @@ describe("the SQL-mode cluster guard", () => {
       ];
 
       await expect(clusterGuard.widestOwnCluster(query)).resolves.toEqual({
-        kind: "replicated",
         cluster: "replicas_main",
         hosts: 3,
       });
@@ -184,8 +183,14 @@ describe("the SQL-mode cluster guard", () => {
       const one: ClusterGuardQuery = async () => [{ cluster_name: "solo", host_count: "1" }];
       const none: ClusterGuardQuery = async () => [];
 
-      await expect(clusterGuard.widestOwnCluster(one)).resolves.toEqual({ kind: "single-host" });
-      await expect(clusterGuard.widestOwnCluster(none)).resolves.toEqual({ kind: "single-host" });
+      await expect(clusterGuard.widestOwnCluster(one)).resolves.toEqual({
+        cluster: undefined,
+        hosts: 1,
+      });
+      await expect(clusterGuard.widestOwnCluster(none)).resolves.toEqual({
+        cluster: undefined,
+        hosts: 0,
+      });
     });
   });
 });
