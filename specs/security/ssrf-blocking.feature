@@ -311,6 +311,7 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       When a connection to "rebind.example" resolves to 127.0.0.1
       Then it is refused
       But a connection to 127.0.0.1, localhost, a .localhost name or an allowlisted host is made
+      And a connection to 0.0.0.0 or ::, as a literal or through any name, allowlisted or not, is refused, as in the AI gateway
 
     @unit
     Scenario: A provider endpoint that resolves to loopback only at connect time is not reached

@@ -427,6 +427,46 @@ class TestADestinationThePolicyAdmits:
         assert provider.hits == []
 
 
+class TestAnEndpointNameThatDoesNotResolve:
+    """A name the local resolver cannot answer is refused only where the fence must judge it."""
+
+    URL = httpx.URL("http://nowhere.provider.test/v1")
+
+    def test_it_is_refused_when_local_calls_are_blocked_and_the_call_is_direct(
+        self, block_local, fake_dns
+    ):
+        fake_dns("nowhere.provider.test", [])
+
+        with (
+            egress.Fence(egress.server_egress_policy()).active(),
+            pytest.raises(egress.EgressDestinationRefusedError) as raised,
+            egress._guarded(self.URL),
+        ):
+            pass
+
+        assert raised.value.code == "unresolvable_host"
+
+    def test_it_is_left_to_the_connection_when_local_calls_are_allowed(self, fake_dns):
+        fake_dns("nowhere.provider.test", [])
+
+        with (
+            egress.Fence(egress.server_egress_policy()).active(),
+            egress._guarded(self.URL),
+        ):
+            pass
+
+    def test_it_is_left_to_the_outbound_proxy_which_resolves_the_name_itself(
+        self, block_local, fake_dns
+    ):
+        fake_dns("nowhere.provider.test", [])
+
+        with (
+            egress.Fence(egress.server_egress_policy()).active(),
+            egress._guarded(self.URL, proxied=True),
+        ):
+            pass
+
+
 class TestTheConnectionItself:
     def test_a_name_that_rebinds_after_the_check_is_dialled_at_the_checked_address(
         self, block_local, connects, provider, fake_dns

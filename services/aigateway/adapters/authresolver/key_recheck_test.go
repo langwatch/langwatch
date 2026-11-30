@@ -51,6 +51,26 @@ func TestKeyRecheck_ControlPlaneDownKeepsServing(t *testing.T) {
 	}
 }
 
+// @scenario "with the change feed and the control plane down, a stale key is checked at most once per interval"
+func TestKeyRecheck_ControlPlaneDownChecksAStaleKeyOncePerInterval(t *testing.T) {
+	res := &hookResolver{err: errControlPlaneDown}
+	svc, _ := newService(t, Options{Resolver: res, ConfigFetcher: res})
+	key := domain.PresentedKey{Token: "vk-lw-paced"}
+	staleKeyCheck(t, svc, key, "vk_paced")
+
+	for i := range 2 {
+		if _, err := svc.Resolve(context.Background(), key); err != nil {
+			t.Fatalf("request %d: a check that cannot reach the control plane keeps the outage grace: %v", i+1, err)
+		}
+	}
+
+	res.mu.Lock()
+	defer res.mu.Unlock()
+	if res.calls != 1 {
+		t.Fatalf("two requests for one stale key within %s make one key check, got %d", FailClosedReconfirmInterval, res.calls)
+	}
+}
+
 // @scenario "a key the change feed vouches for is not re-checked"
 func TestKeyRecheck_HealthyFeedAsksNothing(t *testing.T) {
 	res := &hookResolver{err: errControlPlaneDown}

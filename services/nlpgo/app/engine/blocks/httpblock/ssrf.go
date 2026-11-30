@@ -279,10 +279,10 @@ func anyNeverPermitted(ips []net.IP, opts SSRFOptions, host string) bool {
 			)
 			return true
 		}
-		if linkLocal(addr.Unmap()) {
+		if linkLocal(addr.Unmap()) || addr.Unmap().IsUnspecified() {
 			opts.logger().Warn("ssrf_refused",
 				zap.String("host", host),
-				zap.String("reason", "allowlisted_host_resolves_to_link_local"),
+				zap.String("reason", "allowlisted_host_resolves_to_link_local_or_unspecified"),
 			)
 			return true
 		}
@@ -390,6 +390,16 @@ func ipBlocked(ip net.IP, opts SSRFOptions, host string) bool {
 			zap.String("range", ssrf.Describe(addr)),
 			zap.String("reason", "link_local"),
 			zap.String("hint", "link-local addresses carry platform services and are never a permitted destination, whatever BLOCK_LOCAL_HTTP_CALLS says"),
+		)
+		return true
+	}
+
+	if addr.IsUnspecified() {
+		opts.logger().Warn("ssrf_refused",
+			zap.String("host", host),
+			zap.String("address", addr.String()),
+			zap.String("reason", "unspecified_address"),
+			zap.String("hint", "dialing 0.0.0.0 or :: reaches this host's own listeners, so it is never a permitted destination, as in the AI gateway"),
 		)
 		return true
 	}

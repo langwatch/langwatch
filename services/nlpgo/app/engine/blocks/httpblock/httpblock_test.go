@@ -674,7 +674,6 @@ func TestSSRF_WhenLocalDestinationsArePermitted(t *testing.T) {
 		for _, u := range []string{
 			"http://127.0.0.1/x",
 			"http://localhost/",
-			"http://0.0.0.0/x",
 			"http://[::1]/",
 			"http://10.0.0.1/x",
 			"http://192.168.0.1/x",
@@ -794,6 +793,8 @@ func TestSafeDialer_ReachesLoopbackOnlyThroughALoopbackNameOrTheAllowlist(t *tes
 	defer func() { _ = ln.Close() }()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	loopback := func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("127.0.0.1")}, nil }
+	unspecified4 := func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("0.0.0.0")}, nil }
+	unspecified6 := func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("::")}, nil }
 
 	for _, tc := range []struct {
 		name    string
@@ -807,6 +808,10 @@ func TestSafeDialer_ReachesLoopbackOnlyThroughALoopbackNameOrTheAllowlist(t *tes
 		{"the loopback literal, local calls allowed", httpblock.SSRFOptions{AllowLocal: true}, "127.0.0.1", true},
 		{"an allowlisted name", httpblock.SSRFOptions{AllowedHosts: []string{"rebind.example"}, Resolver: loopback}, "rebind.example", true},
 		{"the metadata literal, local calls allowed", httpblock.SSRFOptions{AllowLocal: true}, "169.254.169.254", false},
+		{"a public name resolving to 0.0.0.0, local calls allowed", httpblock.SSRFOptions{AllowLocal: true, Resolver: unspecified4}, "rebind.example", false},
+		{"a public name resolving to ::, local calls allowed", httpblock.SSRFOptions{AllowLocal: true, Resolver: unspecified6}, "rebind.example", false},
+		{"an allowlisted name resolving to 0.0.0.0", httpblock.SSRFOptions{AllowedHosts: []string{"rebind.example"}, Resolver: unspecified4}, "rebind.example", false},
+		{"the 0.0.0.0 literal, local calls allowed", httpblock.SSRFOptions{AllowLocal: true}, "0.0.0.0", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn, err := httpblock.SafeDialer(tc.opts)(context.Background(), "tcp", net.JoinHostPort(tc.host, port))

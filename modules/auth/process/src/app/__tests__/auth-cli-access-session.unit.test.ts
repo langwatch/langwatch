@@ -212,6 +212,7 @@ describe("the Auth CLI access-session peer", () => {
       });
     }
 
+    /** @scenario "A CLI access token is refused once its person is deactivated or loses their seat" */
     it.each(switchedOff)(
       "refuses the access session of %s as invalid credentials",
       async (_label, standing) => {
@@ -225,6 +226,7 @@ describe("the Auth CLI access-session peer", () => {
       },
     );
 
+    /** @scenario "A CLI access token is refused once its person is deactivated or loses their seat" */
     it.each(switchedOff)(
       "refuses the project-bound access of %s as invalid credentials",
       async (_label, standing) => {
@@ -238,6 +240,7 @@ describe("the Auth CLI access-session peer", () => {
       },
     );
 
+    /** @scenario "A CLI refresh token is not rotated once its person is deactivated or loses their seat" */
     it.each(switchedOff)("refuses to rotate the session of %s", async (_label, standing) => {
       const repositories = MemoryAuthRepositories.create();
       await seedSession(repositories);

@@ -323,13 +323,18 @@ def _guarded(url: httpx.URL, proxied: bool = False) -> Iterator[None]:
         yield
         return
     destination = fence.judge_host(url.raw_host.decode("ascii"))
-    if not destination.addresses:
+    if not destination.addresses and fence.policy.block_local and not proxied:
         raise EgressDestinationRefusedError(
             "unresolvable_host",
             f"Could not resolve the model endpoint host {destination.host}",
         )
     token = _current_request.set(None if proxied else (fence, destination.host))
     try:
+        # Nothing to pin: the proxy resolves the name, or the connection's own
+        # lookup fails or answers, and its peer is still judged (_judge_peer).
+        if not destination.addresses:
+            yield
+            return
         with _pinned(fence, destination):
             yield
     finally:

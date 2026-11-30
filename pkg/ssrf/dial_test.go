@@ -3,6 +3,7 @@ package ssrf
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
@@ -180,4 +181,88 @@ func TestPinnedDialerNeverStaggersAddressesOfOneFamily(t *testing.T) {
 	_, err := dialer.DialContext(context.Background(), "tcp", "one-family.example:80")
 	require.Error(t, err)
 	assert.Equal(t, []string{"192.0.2.1:80", "192.0.2.2:80"}, dialed, "one family is dialed in order, one at a time")
+}
+
+// @scenario "The HTTP block falls back across the addresses it checked"
+func TestPinnedDialerClosesTheFamilyThatConnectsSecond(t *testing.T) {
+	winnerConn, winnerPeer := net.Pipe()
+	lateConn, latePeer := net.Pipe()
+	t.Cleanup(func() { _ = winnerConn.Close(); _ = winnerPeer.Close(); _ = latePeer.Close() })
+	r := race{results: make(chan dialResult, 2)}
+	r.results <- dialResult{conn: winnerConn}
+	r.results <- dialResult{conn: lateConn, primary: true}
+
+	conn, err := r.winner()
+	require.NoError(t, err)
+	assert.Same(t, winnerConn, conn, "the first connection wins")
+
+	require.NoError(t, latePeer.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = latePeer.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF, "the connection that lost the race is closed, not leaked")
+}
+
+// @scenario "The HTTP block falls back across the addresses it checked"
+func TestPinnedDialerDialsSeriallyWhenTheFallbackDelayIsNegative(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	start := time.Now()
+	var v4Started time.Duration
+	dialer := PinnedDialer{
+		Dialer: &net.Dialer{Timeout: 2 * time.Second, FallbackDelay: -1, ControlContext: func(ctx context.Context, _ string, address string, _ syscall.RawConn) error {
+			host, _, _ := net.SplitHostPort(address)
+			if host == "::1" {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			v4Started = time.Since(start)
+			return nil
+		}},
+		Lookup: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")}, nil
+		},
+		Check: func(string, []netip.Addr) error { return nil },
+	}
+	conn, err := dialer.DialContext(context.Background(), "tcp", net.JoinHostPort("dual.example", port))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	// Serially ::1 holds its half of the 2s; a race would start 127.0.0.1 at 300ms.
+	assert.GreaterOrEqual(t, v4Started, 900*time.Millisecond, "the second family waits for the first to give up")
+}
+
+// @scenario "The HTTP block falls back across the addresses it checked"
+func TestPinnedDialerKeepsOnlyTheRequestedFamily(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	var mu sync.Mutex
+	var dialed []string
+	dialer := PinnedDialer{
+		Dialer: &net.Dialer{Timeout: time.Second, ControlContext: func(_ context.Context, _ string, address string, _ syscall.RawConn) error {
+			mu.Lock()
+			dialed = append(dialed, address)
+			mu.Unlock()
+			return nil
+		}},
+		Lookup: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")}, nil
+		},
+		Check: func(string, []netip.Addr) error { return nil },
+	}
+	conn, err := dialer.DialContext(context.Background(), "tcp4", net.JoinHostPort("dual.example", port))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	mu.Lock()
+	assert.Equal(t, []string{net.JoinHostPort("127.0.0.1", port)}, dialed, "a tcp4 dial never tries an IPv6 answer")
+	mu.Unlock()
+
+	dialer.Lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	}
+	_, err = dialer.DialContext(context.Background(), "tcp6", net.JoinHostPort("v4-only.example", port))
+	require.ErrorIs(t, err, ErrNoUsableAddress, "a tcp6 dial over IPv4 answers alone has nothing to dial")
 }

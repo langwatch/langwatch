@@ -597,6 +597,13 @@ Feature: Gateway auth cache — hot path is zero RTT after first hit
       Then the key serves inside the stale-while-error window
 
     @unit
+    Scenario: with the change feed and the control plane down, a stale key is checked at most once per interval
+      Given a cached key last confirmed 2 minutes ago whose organization's change feed has not answered for 2 minutes
+      And the control plane cannot be reached
+      When two requests present the key within 5 seconds
+      Then both are served and the control plane is asked about the key once
+
+    @unit
     Scenario: a key the change feed vouches for is not re-checked
       Given a cached key last confirmed 2 minutes ago whose organization's change feed answered just now
       When a request arrives
