@@ -17,8 +17,10 @@ const capabilities = LangWatchQLCapabilityService.create();
 
 export const SEED_BUDGET_SECONDS = 300;
 
-/** The views the three queries read. Only these are provisioned: none of them maps Postgres. */
-/** The tasks#1125 cost queries read the last two besides; this suite maps no Postgres view. */
+/**
+ * The views the three attribution queries read, and the last two the tasks#1125 cost queries
+ * read besides. Only these are provisioned: none of them maps Postgres.
+ */
 const READ_VIEWS = new Set([
   "traces",
   "trace_metrics",
