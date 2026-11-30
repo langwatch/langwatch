@@ -372,6 +372,7 @@ import { LangWatchExporter } from "langwatch";
 import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
+  langwatch: "disabled", // the LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
   spanProcessors: [
     // Send to Jaeger for debugging

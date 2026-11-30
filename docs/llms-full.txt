@@ -65941,6 +65941,7 @@ import { LangWatchExporter } from "langwatch";
 import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
+  langwatch: "disabled", // the LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
   spanProcessors: [
     // Send to Jaeger for debugging
@@ -66458,10 +66459,7 @@ import { LangWatchExporter } from "langwatch";
 import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
-  langwatch: {
-    apiKey: process.env.LANGWATCH_API_KEY,
-    processorType: "batch",
-  },
+  langwatch: "disabled", // the tuned LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
 
   // Performance tuning
