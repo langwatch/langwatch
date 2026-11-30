@@ -392,6 +392,7 @@ describe("OpsCheckupService", () => {
       });
     });
 
+    /** @scenario "The control plane check asks the gateway on its signed internal route" */
     it("signs the control-plane GET with the gateway's internal secret", async () => {
       gatewayAddresses = { ...gatewayAddresses, baseUrl: "http://gateway:5563" };
 
@@ -411,6 +412,7 @@ describe("OpsCheckupService", () => {
     });
 
     describe("when this app holds no gateway internal secret", () => {
+      /** @scenario "The control plane check is not checked when the app holds no gateway internal secret" */
       it("leaves the control-plane row unchecked and asks the gateway nothing", async () => {
         gatewayAddresses = { ...gatewayAddresses, baseUrl: "http://gateway:5563" };
         gatewayInternalSecret = undefined;

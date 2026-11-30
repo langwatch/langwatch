@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * `GET /api/image-proxy` pinned to main's statuses, bodies and cache header, for signed-in callers.
+ * `GET /api/image-proxy` pinned to main's statuses and bodies, for signed-in callers, with a private cache header.
  */
 import type { Authorize } from "@langwatch/api/access";
 import { SessionReader } from "@langwatch/api/hosting";
@@ -95,7 +95,7 @@ describe("GET /api/image-proxy", () => {
   });
 
   /** @scenario "the image proxy serves a picture with a year-long cache" */
-  it("serves the picture with its media type, main's cache header and the read headers", async () => {
+  it("serves the picture with its media type, a private year-long cache header and the read headers", async () => {
     const response = await proxy()(at("https://pics.test/cat.png"));
 
     expect(response.status).toBe(200);

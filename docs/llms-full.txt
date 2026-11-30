@@ -14100,6 +14100,8 @@ The limit is off by default, so an outage does not stop traffic. When set, it mu
 | `LW_GATEWAY_AUTH_CACHE_SOFT_BUMP_SECONDS`  | `300`   | Extension granted per failed refresh during a control plane outage. `0` takes the default                                                                                 |
 | `LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS` | `21600` | Cap on stale serving, measured from the JWT expiry. `0` takes the default. A negative value disables stale serving, so a key fails at its JWT expiry                      |
 | `LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS` | `0` | When positive, refuses a cached key once its last control-plane check and its organization's last change-feed poll are both older than this. Minimum `30`. `0` turns off only this limit: cached keys still stop at JWT expiry plus `LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS`. A negative value is refused at startup |
+| `LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS` | `60` | While its organization's change feed is silent, a cached key that the control plane has not confirmed for this long is checked once more. `0` takes the default. A negative value turns the check off |
+| `LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS` | `2` | How long the request that starts that check waits for it before serving the cached key. Requests that arrive while it runs wait no longer than that request. `0` takes the default. A negative value is refused at startup |
 | `LW_GATEWAY_AUTH_CACHE_CONFIG_TTL_SECONDS` | `60`    | Age at which a cached key's configuration (credentials, endpoints, routing) is re-fetched in the background. `0` takes the default. A negative value disables the refresh |
 
 The retired names `LW_GATEWAY_AUTH_CACHE_SOFT_BUMP`, `LW_GATEWAY_AUTH_CACHE_HARD_GRACE` and `LW_GATEWAY_AUTH_CACHE_CONFIG_TTL` are refused: the gateway stops at startup and names the `_SECONDS` variable to set instead.
@@ -83719,6 +83721,23 @@ docker compose up -d
 ```
 
 ## Breaking Changes
+
+### Evaluator model calls refuse local addresses (Helm)
+
+LLM evaluators now follow the same outbound policy as workflows and the AI gateway, and the chart turns it on for them: `langevals.security.blockLocalHTTPCalls` defaults to `true`. Workflows (`langwatch_nlp`) and the gateway still default to `false`.
+
+After the upgrade, an evaluator whose model server sits on a private or loopback address, such as an Ollama or vLLM host on your network, an internal LiteLLM proxy or an Azure private endpoint, gets a "private or local address" error instead of an answer. To keep reaching it, list each such host in `langevals.security.allowedProxyHosts`:
+
+```yaml
+langevals:
+  security:
+    allowedProxyHosts:
+      - ollama.internal.example.com
+```
+
+Or set `langevals.security.blockLocalHTTPCalls: false` to keep the old behaviour. `helm upgrade` prints a note while the setting is on.
+
+Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
 ### Internal authentication for the NLP service
 
