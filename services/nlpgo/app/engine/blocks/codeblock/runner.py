@@ -69,7 +69,10 @@ NLPGO_CODE_BLOCK_CHANNEL, or read from stdin where there is none):
       "result_path": "<where to write the result>",
       "work_dir":    "<the run's directory, which this process moves into>",
       "nonce":       "<stamped on the result so nlpgo knows it is ours>",
-      "env":         {"NAME": "value", ...}
+      "env":         {"NAME": "value", ...},
+      "confine_process_group": true | false,
+      "fence_runtime_api":     "<host:port of the Lambda runtime API>" | "",
+      "syscall_filter":        true | false,
     }
 
 The optional `secrets` map is the project's decrypted secrets (rides on
@@ -127,6 +130,11 @@ def _hidden(libc) -> bool:
 
 def _hide_from_other_executions() -> None:
     if not sys.platform.startswith("linux"):
+        return
+    # Exec already hid a process started from an execute-only interpreter, and
+    # ctypes stays unloaded: its types reach memory with no audit event, through
+    # object.__subclasses__(), whatever the hook refuses afterwards.
+    if os.geteuid() != 0 and os.stat("/proc/self/environ").st_uid != os.geteuid():
         return
 
     import ctypes
@@ -210,43 +218,55 @@ def format_user_traceback() -> str:
 
 _PAYLOAD_TIMEOUT_S = 30
 
-# (audit arch, setsid, setpgid) per machine, for the filter below.
-_GROUP_SYSCALLS = {
-    "x86_64": (0xC000003E, 112, 109),
-    "aarch64": (0xC00000B7, 157, 154),
+# (audit arch, setsid, setpgid, execve, execveat) per machine, for the filters below.
+_SYSCALLS = {
+    "x86_64": (0xC000003E, 112, 109, 59, 322),
+    "aarch64": (0xC00000B7, 157, 154, 221, 281),
 }
 
 
-def confine_process_group() -> None:
-    """Refuse setsid and setpgid to this process and everything it starts.
-
-    nlpgo asks for this where it cannot adopt orphans (AWS Lambda refuses
-    PR_SET_CHILD_SUBREAPER): a process that left the run's process group
-    there would outlive the run. With both calls refused the group is the
-    whole run, and nlpgo kills the group when the run ends. A seccomp filter
-    cannot be removed, so user code that runs after this cannot undo it.
-    """
-    import ctypes
+def _machine_syscalls() -> tuple:
     import platform
 
-    numbers = _GROUP_SYSCALLS.get(platform.machine())
+    numbers = _SYSCALLS.get(platform.machine())
     if numbers is None:
-        raise OSError(0, f"no process-group filter for {platform.machine()}")
-    arch, setsid, setpgid = numbers
+        raise OSError(0, f"no syscall filter for {platform.machine()}")
+    return numbers
 
+
+def _refuse_syscalls(refused: tuple, exec_from: tuple = ()) -> None:
+    """Install a seccomp filter refusing `refused` (EPERM) and every other ABI.
+
+    `exec_from` is (execveat, fd): execveat is then refused except on that
+    descriptor with AT_EMPTY_PATH, the one exec the runner itself makes. A
+    filter cannot be removed, and it holds for this process and everything it
+    starts, so user code that runs after this cannot undo it.
+    """
+    import ctypes
+
+    arch = _machine_syscalls()[0]
     ld_abs, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
     allow, refuse = 0x7FFF0000, 0x00050000 | 1  # SECCOMP_RET_ERRNO | EPERM
-    program = [
-        (ld_abs, 0, 0, 4),           # 0 arch
-        (jeq, 1, 0, arch),           # 1 native -> 3
-        (ret, 0, 0, refuse),         # 2 any other ABI is refused outright
-        (ld_abs, 0, 0, 0),           # 3 syscall number
-        (jge, 3, 0, 0x40000000),     # 4 x32 numbers -> 8 refuse
-        (jeq, 2, 0, setsid),         # 5 -> 8 refuse
-        (jeq, 1, 0, setpgid),        # 6 -> 8 refuse
-        (ret, 0, 0, allow),          # 7
-        (ret, 0, 0, refuse),         # 8
+    rows = [
+        (ld_abs, 0, 0, 4),                     # arch
+        (jeq, 0, "refuse", arch),              # any other ABI is refused outright
+        (ld_abs, 0, 0, 0),                     # syscall number
+        (jge, "refuse", 0, 0x40000000),        # x32 numbers -> refuse
     ]
+    rows += [(jeq, "refuse", 0, number) for number in refused]
+    if exec_from:
+        execveat, fd = exec_from
+        rows += [
+            (jeq, 0, "allow", execveat),
+            (ld_abs, 0, 0, 16),                # args[0], low word: the descriptor
+            (jeq, 0, "refuse", fd),
+            (ld_abs, 0, 0, 48),                # args[4], low word: the flags
+            (jeq, "allow", "refuse", 0x1000),  # AT_EMPTY_PATH
+        ]
+    at = {"allow": len(rows), "refuse": len(rows) + 1}
+    program = [(code, at.get(jt, i + 1) - i - 1, at.get(jf, i + 1) - i - 1, k)
+               for i, (code, jt, jf, k) in enumerate(rows)]
+    program += [(ret, 0, 0, allow), (ret, 0, 0, refuse)]
 
     class SockFilter(ctypes.Structure):
         _fields_ = [("code", ctypes.c_ushort), ("jt", ctypes.c_ubyte),
@@ -265,17 +285,270 @@ def confine_process_group() -> None:
         raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) failed")
 
 
-def read_payload() -> str:
-    """Ask nlpgo for this run's payload, now that this process is hidden.
+def confine_process_group() -> None:
+    """Refuse setsid and setpgid to this process and everything it starts.
+
+    nlpgo asks for this where it cannot adopt orphans (AWS Lambda refuses
+    PR_SET_CHILD_SUBREAPER): a process that left the run's process group
+    there would outlive the run. With both calls refused the group is the
+    whole run, and nlpgo kills the group when the run ends.
+    """
+    _, setsid, setpgid, _, _ = _machine_syscalls()
+    _refuse_syscalls((setsid, setpgid))
+
+
+def refuse_exec(exec_fd: int) -> None:
+    """Refuse execve and execveat to this process and everything it starts,
+    except the runner's own exec of the interpreter open at `exec_fd`."""
+    _, _, _, execve, execveat = _machine_syscalls()
+    _refuse_syscalls((execve,), exec_from=(execveat, exec_fd))
+
+
+# Names the descriptor a restaged interpreter reads its payload from.
+_STAGED_PAYLOAD = "NLPGO_CODE_BLOCK_STAGED_PAYLOAD"
+
+
+def restage(raw: str, exec_fd: int) -> None:
+    """Run this payload in a fresh interpreter, the same process, that never
+    loaded ctypes; the filters installed here hold across the exec."""
+    staged = os.memfd_create("payload", 0)
+    data = memoryview(raw.encode("utf-8"))
+    while data:
+        data = data[os.write(staged, data):]
+    os.lseek(staged, 0, os.SEEK_SET)
+    os.set_inheritable(staged, True)
+    os.execve(exec_fd, sys.orig_argv, {**os.environ, _STAGED_PAYLOAD: str(staged)})
+
+
+_RUNTIME_API_REFUSAL = "code blocks cannot reach the Lambda runtime API"
+_GUARDS_REFUSAL = "code blocks on AWS Lambda cannot inspect or trace the interpreter's guards"
+_WITHHELD = " is not available to code blocks on AWS Lambda"
+
+def fence_runtime_api(address: str) -> None:
+    """Keep user code off the Lambda runtime API at `address` ("host:port").
+
+    A second layer, not the boundary: what it refuses, and the ways past it,
+    are in specs/nlp-go/_shared/contract.md §7.
+    """
+    if "_ctypes" in sys.modules:
+        raise OSError(0, "ctypes is loaded, and its types write memory past any audit hook")
+
+    import _imp
+    import _posixsubprocess
+    import _socket
+    import _thread
+    import posix
+    import subprocess
+
+    # No function below closes over a variable or reads a global: each takes
+    # what it judges with as keyword defaults, which the hook refuses to show or
+    # replace, so user code finds no cell or dict of theirs to edit. `busy` holds
+    # a thread's id per judgement or module creation in progress on it.
+    busy, families = [], (_socket.AF_INET, _socket.AF_INET6)
+
+    def packed(host, *, sub=issubclass, kind=type, string=str, exact=str.__str__, cut=str.partition,
+               inet_pton=_socket.inet_pton, families=families, os_error=OSError,
+               refusal=PermissionError) -> bytes:
+        """The literal address `host` names; a name is refused."""
+        if sub(kind(host), string):
+            host = cut(exact(host), "%")[0]
+            for family in families:
+                try:
+                    return inet_pton(family, host)
+                except os_error:
+                    pass
+        raise refusal("code blocks connect to a resolved address, as socket.create_connection does")
+
+    api_host, _, api_port = address.rpartition(":")
+    api_packed, api_port = packed(api_host.strip("[]")), int(api_port)
+
+    def refused_target(sock, target, *, family_of=_socket.socket.family.__get__, families=families,
+                       item=tuple.__getitem__, as_int=int.__int__, packed=packed, size=len,
+                       api_port=api_port, api_packed=api_packed,
+                       mapped_prefix=b"\0" * 10 + b"\xff\xff") -> bool:
+        # sendmsg on a connected socket names no address: its connect was judged.
+        if target is None or family_of(sock) not in families:
+            return False
+        ip, port = packed(item(target, 0)), as_int(item(target, 1))
+        if size(ip) == 16 and ip[:12] == mapped_prefix:
+            ip = ip[12:]
+        if size(ip) == 4:
+            if ip[0] == 169 and ip[1] == 254:
+                return True
+            local = ip[0] == 127 or ip == b"\0\0\0\0"
+        else:
+            if ip[0] == 0xFE and ip[1] & 0xC0 == 0x80:
+                return True
+            local = ip[:15] == b"\0" * 15 and ip[15] in (0, 1)
+        return port == api_port and (local or ip == api_packed)
+
+    def resolved(path, *, open_fd=posix.open, flags=posix.O_PATH | posix.O_CLOEXEC,
+                 read_link=posix.readlink, close_fd=posix.close) -> str:
+        """The file `path` names, as the kernel resolves it: C calls only."""
+        fd = open_fd(path, flags)
+        try:
+            return read_link(f"/proc/self/fd/{fd}")
+        finally:
+            close_fd(fd)
+
+    def ends_in_mem(path, *, sub=issubclass, kind=type, string=str, octets=bytes, last_s=str.rpartition, eq_s=str.__eq__,
+                    last_b=bytes.rpartition, eq_b=bytes.__eq__) -> bool:
+        """Whether `path` ends in `mem`, as /proc/<pid>/mem does by any spelling.
+        Not str or bytes (os and io hand the hook the converted path): refused."""
+        if sub(kind(path), string):
+            return eq_s(last_s(path, "/")[2], "mem")
+        if sub(kind(path), octets):
+            return eq_b(last_b(path, b"/")[2], b"mem")
+        return True
+
+    def names_memory(path, by_descriptor, *, ends_in_mem=ends_in_mem, sub=issubclass, kind=type, string=str,
+                     last_s=str.rpartition, last_b=bytes.rpartition, starts_s=str.startswith, starts_b=bytes.startswith,
+                     cat_s=str.__add__, cat_b=bytes.__add__, eq_s=str.__eq__, resolved=resolved, refusal=PermissionError) -> bool:
+        """Whether opening `path` opens a process's memory: a file named mem whose
+        directory the kernel resolves into /proc. os.open may resolve a relative
+        path against a directory descriptor the hook is not shown: refused."""
+        if not ends_in_mem(path):
+            return False
+        if sub(kind(path), string):
+            head, sep, absolute = last_s(path, "/")[0], last_s(path, "/")[1], starts_s(path, "/")
+            directory = cat_s("/proc/self/cwd/", head) if not absolute else head if head else "/"
+            directory = directory if sep or absolute else "/proc/self/cwd"
+        else:
+            head, sep, absolute = last_b(path, b"/")[0], last_b(path, b"/")[1], starts_b(path, b"/")
+            directory = cat_b(b"/proc/self/cwd/", head) if not absolute else head if head else b"/"
+            directory = directory if sep or absolute else b"/proc/self/cwd"
+        if by_descriptor and not absolute:
+            raise refusal("code blocks cannot os.open a relative path named mem, which may be process memory: use open() or an absolute path")
+        where = resolved(directory)
+        return eq_s(where, "/proc") or starts_s(where, "/proc/")
+
+    def withheld(name, *, exact=str.__str__, last=str.rpartition) -> bool:
+        """A module that would restore an unaudited exec, an unguarded module
+        creation or a sub-interpreter, which starts without the hook."""
+        return last(exact(name), ".")[2] in {"_imp", "_posixsubprocess", "_xxsubinterpreters", "_xxinterpchannels",
+                                             "ctypes", "_ctypes", "_testcapi", "_testinternalcapi"}
+
+    # Native code loads only from the read-only library directories this
+    # interpreter started with: a library user code wrote runs outside the hook.
+    trusted = tuple(
+        os.path.realpath(entry) + os.sep
+        for entry in sys.path
+        if entry and os.path.isdir(entry) and not os.access(entry, os.W_OK)
+    )
+
+    def judge(event, args, *, busy=busy, ident=_thread.get_ident, mine=(), sub=issubclass, kind=type, string=str,
+              integer=int, starts=str.startswith, refused_target=refused_target, resolved=resolved,
+              names_memory=names_memory, ends_in_mem=ends_in_mem,
+              withheld=withheld, trusted=trusted, refusal=PermissionError,
+              missing=ImportError, failure=BaseException, api_refusal=_RUNTIME_API_REFUSAL,
+              guards_refusal=_GUARDS_REFUSAL, unavailable=_WITHHELD):
+        """The refusal for one audit event, or None. Never raises, so no
+        traceback carries this frame."""
+        me = ident()
+        busy.append(me)
+        try:
+            if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+                if refused_target(args[0], args[1]):
+                    return refusal(api_refusal)
+            elif event in ("os.exec", "os.posix_spawn", "os.spawn", "os.system", "subprocess.Popen"):
+                # A forked child keeps this hook; only an exec'd one would not.
+                return refusal("code blocks on AWS Lambda cannot start other programs")
+            elif event in ("ctypes.dlopen", "ctypes.call_function", "ctypes.cdata"):
+                return refusal("code blocks on AWS Lambda cannot call native code through ctypes")
+            elif event == "cpython.PyInterpreterState_New":
+                return refusal("code blocks on AWS Lambda cannot start another interpreter")
+            elif event == "import":
+                name, path = args[0], args[1]
+                if sub(kind(name), string) and withheld(name):
+                    return missing(f"{name}{unavailable}")
+                if sub(kind(path), string) and args[2] is None and not starts(resolved(path), trusted):
+                    return missing(f"native module {name} is not from the sandbox libraries")
+            elif event == "open":
+                # os.open alone passes no mode; it is the one that takes a dir_fd.
+                if not sub(kind(args[0]), integer) and names_memory(args[0], args[1] is None):
+                    return refusal("code blocks cannot open process memory")
+            elif event == "os.symlink":
+                if ends_in_mem(args[0]):
+                    return refusal("code blocks cannot link to process memory")
+            elif event in ("object.__getattr__", "object.__setattr__", "object.__delattr__"):
+                for fn in mine:
+                    if fn is args[0]:
+                        return refusal(guards_refusal)
+                if busy.count(me) > 1:
+                    return refusal(guards_refusal)
+            elif event in ("gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys.settrace",
+                           "sys.setprofile", "sys._current_frames", "sys._current_exceptions",
+                           "sys.addaudithook", "sys.monitoring.register_callback"):
+                return refusal(guards_refusal)
+            elif event == "sys._getframe" and busy.count(me) > 1:
+                return refusal(guards_refusal)
+            return None
+        except failure as e:
+            e.__context__ = e.__cause__ = None
+            return e.with_traceback(None)
+        finally:
+            busy.remove(me)
+
+    guards = []
+    for which in ("create_builtin", "create_dynamic"):
+
+        def make(name, origin, *, create=getattr(_imp, which), withheld=withheld, busy=busy, ident=_thread.get_ident,
+                 spec=SimpleNamespace, text=str, failure=Exception, unavailable=_WITHHELD):
+            """The module `name` from exact strings, so no user code runs here, or
+            the reason it is refused. Never raises, so no traceback carries `create`."""
+            if withheld(name):
+                return f"{name}{unavailable}"
+            me = ident()
+            busy.append(me)
+            try:
+                return create(spec(name=name, origin=origin))
+            except failure as e:
+                return text(e)
+            finally:
+                busy.remove(me)
+
+        def guard(spec, *_, make=make, attr=getattr, sub=issubclass, kind=type, string=str, exact=str.__str__,
+                  missing=ImportError):
+            name, origin = attr(spec, "name", None), attr(spec, "origin", None)
+            if not sub(kind(name), string) or not (origin is None or sub(kind(origin), string)):
+                raise missing("code blocks on AWS Lambda create modules from a plain spec")
+            created = make(exact(name), None if origin is None else exact(origin))
+            if sub(kind(created), string):
+                raise missing(created)
+            return created
+
+        guards += [make, guard]
+        # A built-in or extension module can be created without an import event.
+        setattr(_imp, which, guard)
+
+    def hook(event, args, *, judge=judge):
+        refused = judge(event, args)
+        if refused is not None:
+            raise refused
+
+    mine = (packed, refused_target, resolved, ends_in_mem, names_memory, withheld, judge, hook, *guards)
+    judge.__kwdefaults__["mine"] = mine
+    # fork_exec raises no audit event, so it goes, from subprocess's copy too
+    # (loaded first, so `import subprocess` still works and Popen is refused).
+    del _posixsubprocess.fork_exec, subprocess._fork_exec
+    sys.addaudithook(hook)
+
+def read_payload() -> tuple:
+    """Ask nlpgo for this run's payload, now that this process is hidden, and
+    say whether it was staged by this process before a restage.
 
     Over the socket it named, which it answers by the pid of whoever
     connects: this process gets its own run and nothing else does. Without
     that variable (a developer running the runner by hand, or a platform
     with no such socket) the payload comes on stdin as it used to.
     """
+    staged = os.environ.pop(_STAGED_PAYLOAD, None)
+    if staged is not None:
+        with open(int(staged), "rb") as source:
+            return source.read().decode("utf-8"), True
     channel = os.environ.get("NLPGO_CODE_BLOCK_CHANNEL")
     if not channel:
-        return sys.stdin.read()
+        return sys.stdin.read(), False
 
     import socket
 
@@ -288,12 +561,43 @@ def read_payload() -> str:
             if not chunk:
                 break
             chunks.append(chunk)
-    return b"".join(chunks).decode("utf-8")
+    return b"".join(chunks).decode("utf-8"), False
+
+
+def confine_before_user_code(payload: dict, raw: str) -> int:
+    """Install the filters this run asked for, and with the Lambda fence move
+    on into an interpreter that never loaded ctypes. A non-zero return ends
+    the run: one that cannot be held where nlpgo asked does not run at all."""
+    fence = bool(payload.get("fence_runtime_api"))
+    confine = bool(payload.get("confine_process_group"))
+    syscall_filter = fence and bool(payload.get("syscall_filter"))
+    exec_fd = -1
+    try:
+        if fence and (confine or syscall_filter):
+            exec_fd = os.open(sys.executable, os.O_PATH | os.O_CLOEXEC)
+    except OSError as e:
+        sys.stderr.write(f"runner: cannot keep this run off the Lambda runtime API: {e}\n")
+        return 1
+    if confine:
+        try:
+            confine_process_group()
+        except OSError as e:
+            sys.stderr.write(f"runner: cannot keep this run in its process group: {e}\n")
+            return 1
+    try:
+        if syscall_filter:
+            refuse_exec(exec_fd)
+        if exec_fd >= 0:
+            restage(raw, exec_fd)
+    except OSError as e:
+        sys.stderr.write(f"runner: cannot keep this run off the Lambda runtime API: {e}\n")
+        return 1
+    return 0
 
 
 def main() -> int:
     try:
-        raw = read_payload()
+        raw, staged = read_payload()
     except OSError as e:
         sys.stderr.write(f"runner: could not read the payload: {e}\n")
         return 1
@@ -305,6 +609,10 @@ def main() -> int:
         # when no result file turns up.
         sys.stderr.write(f"runner: invalid JSON in the payload: {e}\n")
         return 1
+    if not staged:
+        refused = confine_before_user_code(payload, raw)
+        if refused:
+            return refused
 
     # The run's own directory, which this process is not started in: a
     # working directory is readable from /proc, and in the moment before
@@ -327,13 +635,12 @@ def main() -> int:
     for name, value in (payload.get("env") or {}).items():
         os.environ[str(name)] = str(value)
 
-    # Before any user code: a run that cannot be kept in its process group
-    # where nlpgo asked for it does not run at all.
-    if payload.get("confine_process_group"):
+    runtime_api = payload.get("fence_runtime_api")
+    if runtime_api:
         try:
-            confine_process_group()
-        except OSError as e:
-            sys.stderr.write(f"runner: cannot keep this run in its process group: {e}\n")
+            fence_runtime_api(runtime_api)
+        except (OSError, ValueError) as e:
+            sys.stderr.write(f"runner: cannot keep this run off the Lambda runtime API: {e}\n")
             return 1
 
     stub_source = payload.get("dspy_stub")
