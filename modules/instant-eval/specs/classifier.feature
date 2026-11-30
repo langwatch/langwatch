@@ -286,6 +286,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     When a long time passes
     Then at most its capacity is available
 
+  @integration @regression
+  Scenario: Pods whose clocks disagree still share one token rate
+    Given two pods whose clocks are twenty milliseconds apart, taking from one bucket in turn
+    When they take tokens for one second
+    Then the bucket grants one second of its refill, as it does for pods whose clocks agree
+    And a pod whose clock is behind never moves the bucket's last refill back in time
+
   @unit
   Scenario: Both buckets share one Redis Cluster hash tag
     Given a classification taking its tokens

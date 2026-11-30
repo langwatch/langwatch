@@ -69,7 +69,7 @@ export class MemoryInstantEvalRateLimitRepository implements InstantEvalRateLimi
     const bucket = this.#buckets.get(key) ?? { tokens: capacity, at: nowMs };
     const elapsedSeconds = Math.max(0, nowMs - bucket.at) / 1000;
     bucket.tokens = Math.min(capacity, bucket.tokens + elapsedSeconds * refill);
-    bucket.at = nowMs;
+    bucket.at = Math.max(bucket.at, nowMs);
     this.#buckets.set(key, bucket);
     return bucket;
   }
