@@ -408,7 +408,14 @@ Feature: Credential Validation
     Given a provider that stores no API key and that the deployment supplies none for
     When it is created switched on, or switched on later
     Then the save is refused and nothing is stored
-    And a deployment-wide setting, a managed provider or a stored key still lets it save
+    And a self-hosted deployment's own setting, a managed provider or a stored key still lets it save
+
+  @unit
+  Scenario: On the hosted deployment only a stored key lets a provider be switched on
+    Given the hosted deployment, whose environment holds LangWatch's own provider keys
+    When a provider with no stored key is created switched on, or switched on later
+    Then the save is refused and nothing is stored
+    And a stored key or a managed provider still lets it save
 
   @integration
   Scenario: A save refused for a missing key asks for it in the form

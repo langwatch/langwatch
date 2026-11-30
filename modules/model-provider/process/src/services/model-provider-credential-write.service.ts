@@ -22,7 +22,8 @@ export class ModelProviderCredentialWriteService {
 
   /**
    * A create or an enable flip that would leave the row on with nothing to authenticate with.
-   * The deployment's own settings and a managed provider count; a row already on is left alone.
+   * A managed provider counts, and off the hosted deployment so do its own settings; a row
+   * already on is left alone.
    */
   assertCanBeSwitchedOn(input: { provider: ModelProvider; existing: ModelProvider | null }): void {
     const { provider, existing } = input;
@@ -37,7 +38,7 @@ export class ModelProviderCredentialWriteService {
 
     const usable = credentialPolicy.hasUsableCredentials({
       provider: provider.provider,
-      readValue: (key) => catalog.pickExecutionValue({ customKeys: provider.customKeys, key }),
+      readValue: (key) => catalog.pickSwitchOnValue({ customKeys: provider.customKeys, key }),
     });
     if (!usable) throw new ModelProviderCredentialsRequiredError({ provider: provider.provider });
   }

@@ -205,6 +205,13 @@ export abstract class ModelProviderCatalog {
     const value = input.customKeys?.[input.key];
     return typeof value === "string" && value.length > 0 ? value : null;
   }
+  /** What a switched-on row would really authenticate with: by default, its execution value. */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.pickExecutionValue(input);
+  }
   pickExecutionDefinition(input: {
     provider: string;
   }): { apiKey: string; endpointKey: string | null } | null {
@@ -352,6 +359,19 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
     }
 
     return this.options.systemProviderEnvironment[input.key] ?? null;
+  }
+
+  /**
+   * On the hosted deployment only what the row stores: the environment there is LangWatch's
+   * own, and the AI gateway serves a row from its stored keys alone.
+   */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.options.isSaas
+      ? this.pickStoredExecutionValue(input)
+      : this.pickExecutionValue(input);
   }
 
   isManagedProvider(input: { organizationId: string; provider: string }): boolean {

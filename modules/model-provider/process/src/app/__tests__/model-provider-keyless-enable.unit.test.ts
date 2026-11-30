@@ -47,9 +47,11 @@ function keyedRow(overrides: Partial<ModelProvider> = {}): ModelProvider {
 function catalogFor({
   environment = {},
   managedOrganizationIds = [],
+  isSaas = false,
 }: {
   environment?: Record<string, string>;
   managedOrganizationIds?: string[];
+  isSaas?: boolean;
 }) {
   return RegistryModelProviderCatalogService.create({
     managed:
@@ -61,7 +63,7 @@ function catalogFor({
         : UnmanagedModelProviderGatewayService.create(),
     probe: UnavailableModelProviderCredentialProbeService.create(),
     systemProviderEnvironment: environment,
-    isSaas: false,
+    isSaas,
   });
 }
 
@@ -69,16 +71,18 @@ async function appWith({
   row,
   environment,
   managedOrganizationIds,
+  isSaas,
 }: {
   row?: ModelProvider;
   environment?: Record<string, string>;
   managedOrganizationIds?: string[];
+  isSaas?: boolean;
 }) {
   const repositories = MemoryModelProviderRepositories.create();
   if (row) await repositories.providers.create(row);
   const app = createModelProviderTestApp({
     repositories,
-    infrastructure: { catalog: catalogFor({ environment, managedOrganizationIds }) },
+    infrastructure: { catalog: catalogFor({ environment, managedOrganizationIds, isSaas }) },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         getDecision: async () => ({ permitted: true, organizationRole: null }),
@@ -174,7 +178,7 @@ describe("ModelProviderModule.upsert, switching on a provider", () => {
     });
   });
 
-  describe("given a deployment that supplies the provider's setting itself", () => {
+  describe("given a self-hosted deployment that supplies the provider's setting itself", () => {
     describe("when the provider is created enabled with no keys", () => {
       /** @scenario "A provider cannot be switched on with no credential it can reach" */
       it("saves it enabled, served by the deployment's value", async () => {
@@ -194,6 +198,61 @@ describe("ModelProviderModule.upsert, switching on a provider", () => {
         const { app } = await appWith({ environment: { OPENAI_API_KEY: "sk-deployment" } });
 
         const saved = await app.upsert(write({}), CALLER);
+
+        expect(saved.enabled).toBe(true);
+      });
+    });
+  });
+
+  describe("given the hosted deployment, whose environment holds LangWatch's own OpenAI key", () => {
+    const hosted = { isSaas: true, environment: { OPENAI_API_KEY: "sk-langwatch-system" } };
+
+    describe("when OpenAI is created enabled with no keys", () => {
+      /** @scenario "On the hosted deployment only a stored key lets a provider be switched on" */
+      it("refuses with model_provider_credentials_required and stores nothing", async () => {
+        const { app, repositories } = await appWith(hosted);
+
+        expect(await codeOf(app.upsert(write({}), CALLER))).toBe(
+          "model_provider_credentials_required",
+        );
+        expect(await repositories.providers.findForOrganization("organization-1")).toEqual([]);
+      });
+    });
+
+    describe("when a disabled keyless OpenAI row is switched on", () => {
+      /** @scenario "On the hosted deployment only a stored key lets a provider be switched on" */
+      it("refuses with model_provider_credentials_required", async () => {
+        const { app } = await appWith({
+          ...hosted,
+          row: keyedRow({ enabled: false, customKeys: null }),
+        });
+
+        expect(await codeOf(app.upsert(write({ id: "provider-1" }), CALLER))).toBe(
+          "model_provider_credentials_required",
+        );
+      });
+    });
+
+    describe("when OpenAI is created enabled with its own key", () => {
+      /** @scenario "On the hosted deployment only a stored key lets a provider be switched on" */
+      it("saves it enabled", async () => {
+        const { app } = await appWith(hosted);
+
+        const saved = await app.upsert(
+          write({ customKeys: { OPENAI_API_KEY: "sk-invented" } }),
+          CALLER,
+        );
+
+        expect(saved.enabled).toBe(true);
+      });
+    });
+
+    describe("when Bedrock is created enabled for an organization LangWatch manages", () => {
+      /** @scenario "On the hosted deployment only a stored key lets a provider be switched on" */
+      it("saves it enabled", async () => {
+        const { app } = await appWith({ ...hosted, managedOrganizationIds: ["organization-1"] });
+
+        const saved = await app.upsert(write({ provider: "bedrock" }), CALLER);
 
         expect(saved.enabled).toBe(true);
       });
