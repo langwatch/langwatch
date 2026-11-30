@@ -11,7 +11,7 @@ import { z } from "zod";
 export const digestConfig = Config.define((c) => ({
   publicBaseUrl,
   opsApiKey: opsConfig.apiKey,
-  ownerEmail: c.env("DIGEST_OWNER_EMAIL", z.string().optional()),
+  ownerEmail: c.env("DIGEST_OWNER_EMAIL", z.string().trim().pipe(z.email()).optional()),
 }));
 
 export type DigestServerConfig = ConfigOf<typeof digestConfig>;

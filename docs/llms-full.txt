@@ -82145,6 +82145,8 @@ ingress:
   blockedPaths:
     - /api/internal
     - /api/cron   # only if you do NOT drive cron from an external scheduler
+    - /api/ops    # ops-key routes: only if you do NOT run ops tooling from outside
+    - /api/digest/owner-tests
 ```
 
 Before you change it:
