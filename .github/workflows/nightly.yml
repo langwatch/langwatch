@@ -654,7 +654,7 @@ jobs:
         if: steps.window.outputs.open == 'true'
         run: pnpm typecheck --skip-nx-cache
 
-      # After the typecheck above, so only the lint:types targets run.
+      # tsgolint reads dependency sources, so this needs no typecheck output.
       - name: Oxlint type-aware, every project, uncached
         if: steps.window.outputs.open == 'true'
         run: FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm exec nx run-many -t lint:types --outputStyle=static
