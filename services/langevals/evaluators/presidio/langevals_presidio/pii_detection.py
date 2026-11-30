@@ -244,7 +244,7 @@ class PresidioPIIDetectionEvaluator(
             )
 
         # Content that is not JSON keeps its escapes; detection reads them (escaped_line_breaks.py).
-        detected, escapes = (content, []) if is_valid_json else read_escapes(content)
+        detected, runs = (content, []) if is_valid_json else read_escapes(content)
         results = self.analyzer.analyze(text=detected, entities=entities, language="en")
         results = [
             result for result in results if result.score >= self.settings.min_threshold
@@ -257,7 +257,7 @@ class PresidioPIIDetectionEvaluator(
             results = self._merge_normalised_results(
                 content=detected, entities=case_sensitive, results=results
             )
-        results = cover_escapes(results, escapes)
+        results = cover_escapes(results, runs)
 
         findings = [
             f"{result.entity_type} (likelihood: {result.score})" for result in results
