@@ -387,8 +387,8 @@ function setupDedicatedProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else {
-      appendToProcessorRegistry({ provider, processor });
+    } else if (!appendToProcessorRegistry({ provider, processor })) {
+      throw new Error("Could not add a span processor to the tracer provider");
     }
   };
 
@@ -470,8 +470,8 @@ function attachToExistingProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else {
-      appendToProcessorRegistry({ provider, processor });
+    } else if (!appendToProcessorRegistry({ provider, processor })) {
+      throw new Error("Could not add a span processor to the tracer provider");
     }
   };
 
