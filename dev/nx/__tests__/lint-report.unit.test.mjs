@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { lintTypesArgs, parseReport, routeFlags, widenedScope } from "../lint.mjs";
+import { LINT_TYPES_ARGS, parseReport, routeFlags, widenedScope } from "../lint.mjs";
 
 void describe("parseReport", () => {
   /** @scenario "A lint run whose every path is ignored has no problems" */
@@ -34,11 +34,10 @@ void describe("widenedScope", () => {
     assert.deepEqual(widenedScope({ roots, reached: ["a", "c"] }), ["a", "c"]);
   });
 });
-void describe("lintTypesArgs", () => {
+void describe("LINT_TYPES_ARGS", () => {
   /** @scenario "Type-aware lint batches the projects Nx did not replay" */
-  void it("lints without the cache after a failed typecheck, so nothing it writes is cached", () => {
-    assert.deepEqual(lintTypesArgs({ typecheck: 0 }), ["run-many", "-t", "lint:types"]);
-    assert.ok(lintTypesArgs({ typecheck: 1 }).includes("--skip-nx-cache"));
+  void it("runs only the lint:types targets, with no typecheck before them", () => {
+    assert.deepEqual(LINT_TYPES_ARGS, ["run-many", "-t", "lint:types"]);
   });
 });
 void describe("routeFlags", () => {
