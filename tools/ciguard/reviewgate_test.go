@@ -517,10 +517,12 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 	assert.Empty(t, conclusion(t, withReader), "a 404 for a stranger counts as no access")
 	onlyStrangers := onePR(ReviewBot, personReview("stranger", "APPROVED", headSHA), personReview("visitor", "APPROVED", headSHA))
 	onlyStrangers.Permissions = permissions
-	fields, out, err := runVerdict(t, onlyStrangers)
-	require.Error(t, err, "every lookup on the pull request 404ing looks like a token or repository fault: %s", out)
-	assert.Nil(t, fields)
-	assert.Contains(t, out, "every permission lookup on #7 returned 404")
+	assert.Empty(t, conclusion(t, onlyStrangers), "drive-by approvals that all 404 leave the head pending, never failing the run")
+	// A dismissed writer approval with only a stranger left replaces the earlier pass with pending.
+	dismissedWriter := onePR(ReviewBot, personReview("writer", "DISMISSED", headSHA), personReview("stranger", "APPROVED", headSHA))
+	dismissedWriter.Permissions = permissions
+	dismissedWriter.Checks = []string{"success"}
+	assert.Equal(t, "pending", conclusion(t, dismissedWriter), "a 404 is no access, so the earlier pass is reset")
 	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	strangerFirst.Permissions = permissions
 	assert.Equal(t, "success", conclusion(t, strangerFirst), "a stranger's 404 is skipped, not a failed run")

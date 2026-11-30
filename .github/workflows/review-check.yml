@@ -42,11 +42,9 @@ jobs:
           err=$(mktemp)
           write_access() {
             local out
-            looked=$((looked + 1))
             if out=$(gh api "repos/$REPO/collaborators/$1/permission" --jq .permission </dev/null 2>"$err"); then
               [ "$out" = admin ] || [ "$out" = write ]
             elif grep -q "HTTP 404" "$err"; then
-              missing=$((missing + 1))
               return 1
             else
               cat "$err" >&2
@@ -65,16 +63,12 @@ jobs:
               # The bot cannot approve its own pull request: the latest writer decides.
               want="a person with write access"
               listed=$(jq -r '.[] | select(.type == "User") | "\(.login) \(.state) \(.commit)"' <<<"$reviews")
-              people=() looked=0 missing=0
+              people=()
               [ -z "$listed" ] || mapfile -t people <<<"$listed"
               for person in "${people[@]}"; do
                 read -r login state commit <<<"$person"
                 if write_access "$login"; then verdict="$state $commit"; break; fi
               done
-              if [ "$looked" -gt 0 ] && [ "$missing" = "$looked" ]; then
-                echo "review: every permission lookup on #$number returned 404; check the token and the repository." >&2
-                exit 1
-              fi
             else
               want="$BOT"
               verdict=$(jq -r --arg bot "$BOT" 'map(select(.login == $bot)) | .[0] // {state: "NONE", commit: "-"} | "\(.state) \(.commit)"' <<<"$reviews")

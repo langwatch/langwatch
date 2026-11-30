@@ -36,9 +36,10 @@ Feature: The required review check reflects a real review
   #
   # On a pull request the bot opened, write access is .permission admin or write:
   # maintain and custom roles built on write show as write there. A 404 (not a
-  # collaborator, or a deleted account) counts as no access, but when every lookup on
-  # a pull request is a 404, a token or repository fault is likelier, so the run fails.
-  # Any other failed GitHub call fails the run and posts nothing too.
+  # collaborator, a drive-by reviewer or a deleted account) always counts as no access,
+  # so a token or repository fault fails safe: no writer is found and the check stays
+  # pending or red, never green. Any other failed GitHub call fails the run and posts
+  # nothing.
   #
   # Nothing runs on a push: a new head has no "review" check, so it waits as
   # expected. A red check on push would stop the bot, which wakes only once every
@@ -107,7 +108,7 @@ Feature: The required review check reflects a real review
   Scenario: Pull requests with the head and no verdict of their own do not hold it back
     Given several open pull requests share the head commit
     When review-check.yml judges that commit
-    Then it posts "review" as failed when any has changes requested on the head, as passed when any has the head approved
+    Then it posts "review" as failed when any has changes requested on the head, and as passed when one has the head approved and every one the Laze bot opened has its own writer's approval
     And a contributor's pull request with no verdict on the head does not revoke the pass, while a pass with no verdict left is reset to pending
 
   @unit
@@ -126,7 +127,6 @@ Feature: The required review check reflects a real review
   @unit
   Scenario: A failing GitHub call fails the run and posts nothing
     When listing the pull requests, their reviews, a reviewer's permission or the earlier checks fails, or the post itself fails
-    And a 404 counts as a failure only when every permission lookup on a pull request the bot opened is one
     Then review-check.yml's run fails and no check is posted from a partial read
 
   @unit
@@ -134,7 +134,8 @@ Feature: The required review check reflects a real review
     Given a pull request the Laze bot opened, which GitHub does not let it approve
     When the latest standing verdict from a person whose repository permission is admin or write approves the head
     Then review-check.yml posts "review" as passed, and as failed when that verdict requests changes
-    And the bot's own approval, an approval from someone with read access or who is no collaborator (a 404), or one of an older commit posts nothing
+    And the bot's own approval, an approval from someone with read access or who is no collaborator (a 404, even when every reviewer is one), or one of an older commit posts nothing
+    And when a writer's approval is dismissed and only a non-collaborator's is left, an earlier pass is reset to pending
 
   @unit
   Scenario: Dependabot and release-please pull requests get the bot's review like any other
