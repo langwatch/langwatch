@@ -122,7 +122,9 @@ describe("the single-file conversion step", () => {
         useS3: false,
         rowCount: 3,
       });
-      expect((await read(datasetId)).map((record) => record.id)).toEqual(["r1", "r2", "r3"]);
+      expect((await read(datasetId)).map(({ id, entry }) => ({ id, entry }))).toEqual(
+        threeRecords.map(({ id, entry }) => ({ id, entry })),
+      );
     });
   });
 
