@@ -5,7 +5,7 @@ import type { UserRepository } from "../repositories/user.repository.ts";
 
 type HoldRepository = Pick<
   UserRepository,
-  "findById" | "readClock" | "isSuspensionHeld" | "setSuspensionHeldAt"
+  "findById" | "readClock" | "isSuspensionHeld" | "holdForSuspension" | "releaseSuspensionHold"
 >;
 
 export class UserSuspensionHoldService {
@@ -15,12 +15,20 @@ export class UserSuspensionHoldService {
     return new UserSuspensionHoldService(repository);
   }
 
-  /** Stamped from the database's clock; a release clears it. Idempotent either way. */
-  async set({ id, held }: { id: string; held: boolean }): Promise<void> {
+  /** Stamped from the database's clock; only its suspension releases it. Idempotent. */
+  async set({
+    id,
+    held,
+    suspensionId,
+  }: {
+    id: string;
+    held: boolean;
+    suspensionId: string;
+  }): Promise<void> {
     if (!(await this.repository.findById(id))) throw new UserNotFoundError(id);
-    if (held && (await this.repository.isSuspensionHeld(id))) return;
-    const heldAt = held ? await this.repository.readClock() : null;
-    await this.repository.setSuspensionHeldAt({ id, heldAt });
+    if (!held) return this.repository.releaseSuspensionHold({ id, suspensionId });
+    const heldAt = await this.repository.readClock();
+    await this.repository.holdForSuspension({ id, suspensionId, heldAt });
   }
 
   /** @throws {UserSuspendedError} while a suspension holds the account */

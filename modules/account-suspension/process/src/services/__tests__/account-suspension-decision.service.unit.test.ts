@@ -244,4 +244,32 @@ describe("AccountSuspensionDecisionService", () => {
     expect((await world.repository.findOpen({ userId: SAM }))[0]?.reason).toBe("again");
     expect(world.users.get(SAM)?.held).toBe(true);
   });
+
+  /** @scenario "A signed suspension runs only over the suspension it was signed for" */
+  it("refuses a signed rerun when its suspension was lifted before the decision ran", async () => {
+    const world = samsWorld();
+    const service = world.service();
+    const actor = { kind: "operator", operatorUserId: OLIVIA } as const;
+    await service.suspend({ userIds: [SAM], reason: "abuse report", actor });
+    const decisions = decisionsOf(world, {
+      whileVerifying: async () => {
+        await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      },
+    });
+    const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision: SUSPEND });
+
+    const decided = await decisions.decide({
+      operatorUserId: OLIVIA,
+      decision: SUSPEND,
+      issuedAtMs: ceremony.issuedAtMs,
+      assertion: signed(ceremony.options.challenge),
+    });
+
+    expect(decided).toMatchObject({
+      action: "suspend",
+      outcomes: [{ userId: SAM, outcome: "refused", code: "account_suspension_decision_changed" }],
+    });
+    expect(await world.repository.findOpen({ userId: SAM })).toEqual([]);
+    expect(world.users.get(SAM)?.held).toBe(false);
+  });
 });

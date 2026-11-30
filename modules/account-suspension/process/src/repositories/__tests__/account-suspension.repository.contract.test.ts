@@ -79,9 +79,21 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
         counts: { apiKeys: 2 },
       });
 
-      const lift = { id: first, liftedByUserId: "user_olivia", liftReason: "appeal", at: AT };
+      const lift = {
+        id: first,
+        liftedByUserId: "user_olivia",
+        liftReason: "appeal",
+        at: AT,
+        attemptId: "attempt_1",
+      };
       await expect(repository.claimLift(lift)).resolves.toBe(true);
       await expect(repository.claimLift(lift)).resolves.toBe(false);
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
+      expect((await repository.findUnlifted({ userId })).map((row) => row.id)).toEqual([first]);
+      await expect(
+        repository.beginLiftAttempt({ id: first, attemptId: "attempt_2" }),
+      ).resolves.toBe(true);
+      await repository.finishLift({ id: first, attemptId: "attempt_1" });
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
       await expect(
         repository.finishRun({
@@ -94,9 +106,13 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
           at: AT,
         }),
       ).resolves.toBe(false);
-      await repository.finishLift({ id: first });
+      await repository.finishLift({ id: first, attemptId: "attempt_2" });
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifted");
       expect(await repository.findOpen({ userId })).toEqual([]);
+      expect(await repository.findUnlifted({ userId })).toEqual([]);
+      await expect(
+        repository.beginLiftAttempt({ id: first, attemptId: "attempt_3" }),
+      ).resolves.toBe(false);
       expect((await repository.findNewest({ userId }))[0]?.id).toBe(first);
 
       await expect(
@@ -127,6 +143,7 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
         liftedByUserId: "user_olivia",
         liftReason: "appeal",
         at: AT,
+        attemptId: "attempt_lifting",
       });
       const next = {
         ...base,
@@ -137,10 +154,10 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       };
 
       await expect(repository.createOpen(next)).resolves.toBe(false);
-      await repository.finishLift({ id: first });
+      await repository.finishLift({ id: first, attemptId: "attempt_lifting" });
       await expect(repository.reopenLift({ id: first })).resolves.toBe(true);
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
-      await repository.finishLift({ id: first });
+      await repository.finishLift({ id: first, attemptId: "attempt_lifting" });
       await expect(repository.createOpen(next)).resolves.toBe(true);
       await expect(repository.reopenLift({ id: first })).resolves.toBe(false);
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifted");

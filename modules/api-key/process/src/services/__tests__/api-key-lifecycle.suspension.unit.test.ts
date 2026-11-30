@@ -7,6 +7,7 @@ import type { AuthzAccessBinding, AuthzApi } from "@langwatch/authz-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowEpochMs } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import type { ApiKeyRepository } from "../../repositories/api-key.repository.ts";
@@ -249,5 +250,36 @@ describe("given a key written to wait for its activation more than a day ago", (
     await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
       code: "api_key_already_revoked",
     });
+  });
+
+  /** @scenario "A key left waiting longer than a day is never activated" */
+  it("is stamped by a suspension when it waited less than two days", async () => {
+    const memory = MemoryApiKeyDatabase.create();
+    const repository = MemoryApiKeyRepository.create({ memory });
+    const pending = await repository.create({
+      name: "waiting",
+      description: null,
+      lookupId: "lookup-waiting",
+      hashedSecret: "hashed",
+      permissionMode: "all",
+      userId: SUSPENDED,
+      createdByUserId: SUSPENDED,
+      organizationId: OWN_ORG,
+      expiresAt: null,
+      ingestSourceType: null,
+      ingestionTemplateId: null,
+      startsDisabled: true,
+      grants: [],
+    });
+    const waitedSince = new Date(nowEpochMs() - 36 * 60 * 60 * 1000);
+    memory.replaceKey({ ...pending, revokedAt: waitedSince });
+
+    await repository.revokeForSuspension({
+      userId: SUSPENDED,
+      organizationIds: [],
+      cause: "suspended",
+    });
+
+    expect((await repository.findById({ id: pending.id }))?.revocationCause).toBe("suspended");
   });
 });

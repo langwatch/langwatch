@@ -68,6 +68,20 @@ export class AccountSuspensionLiftUnfinishedError extends HandledError {
   }
 }
 
+/** What the passkey signed no longer holds: the person's suspension changed meanwhile. */
+export class AccountSuspensionDecisionChangedError extends HandledError {
+  declare readonly code: "account_suspension_decision_changed";
+
+  constructor() {
+    super(
+      "account_suspension_decision_changed",
+      "This account's suspension changed since you signed. Review it and sign again.",
+      { httpStatus: 409, fault: "customer", ...remediation("account_suspension_decision_changed") },
+    );
+    this.name = "AccountSuspensionDecisionChangedError";
+  }
+}
+
 /** The passkey signature is older than its five minutes, or names another moment. */
 export class AccountSuspensionDecisionExpiredError extends HandledError {
   declare readonly code: "account_suspension_decision_expired";

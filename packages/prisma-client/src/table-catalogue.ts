@@ -331,6 +331,7 @@ export const prismaModelFieldCatalogue = {
     "lastLoginAt",
     "deactivatedAt",
     "suspensionHeldAt",
+    "suspensionHeldBy",
     "lastHomePath",
     "tracesExplorerTourDismissedAt",
     "langyCodeAccessPreference",
@@ -3790,7 +3791,8 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "liftedAt",
     "liftedByUserId",
-    "liftReason"
+    "liftReason",
+    "liftAttemptId"
   ]
 } as const;
 

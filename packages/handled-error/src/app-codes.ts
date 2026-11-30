@@ -34,6 +34,7 @@ export const APP_ERROR_CODES = [
   "LAST_WAY_IN",
   "account_email_mismatch",
   "account_not_suspended",
+  "account_suspension_decision_changed",
   "account_suspension_decision_expired",
   "account_suspension_lift_unfinished",
   "account_suspension_operator_refused",

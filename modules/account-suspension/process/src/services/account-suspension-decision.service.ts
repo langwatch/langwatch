@@ -104,6 +104,7 @@ export class AccountSuspensionDecisionService {
         userIds,
         reason,
         actor: { kind: "operator", operatorUserId },
+        signedBases: bases.map(({ userId, basis }) => ({ userId, basis })),
       });
       return { action: "suspend", outcomes };
     }
@@ -139,11 +140,12 @@ export class AccountSuspensionDecisionService {
     return this.challengeOver({ operatorUserId, decision, issuedAtMs, bases });
   }
 
-  /** Each person's newest suspension, which the signature binds and a lift claims. */
+  /** Each person's unlifted suspension, else their newest: what is signed and a lift claims. */
   private async basesOf({ userIds }: { userIds: readonly string[] }): Promise<Basis[]> {
     return Promise.all(
       userIds.map(async (userId) => {
-        const [newest] = await this.deps.suspensions.findNewest({ userId });
+        const [unlifted] = await this.deps.suspensions.findUnlifted({ userId });
+        const [newest] = unlifted ? [unlifted] : await this.deps.suspensions.findNewest({ userId });
         return { userId, suspensionId: newest?.id, basis: suspensionBasisOf(newest) };
       }),
     );

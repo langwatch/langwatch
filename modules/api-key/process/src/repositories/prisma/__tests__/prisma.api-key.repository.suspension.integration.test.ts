@@ -11,6 +11,7 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
+import { nowEpochMs } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PrismaApiKeyRepository } from "../prisma.api-key.repository.ts";
@@ -161,6 +162,30 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
         await expect(repository.activate({ id: stale.id })).rejects.toMatchObject({
           code: "api_key_already_revoked",
         });
+      });
+
+      /** @scenario "A key left waiting longer than a day is never activated" */
+      it("stamps a key that waited less than two days", async () => {
+        const [, , elsewhere] = organizationIds as [string, string, string];
+        const waiting = await prisma.apiKey.create({
+          data: {
+            name: `waiting-${ns}`,
+            lookupId: `lookup-${randomUUID()}`,
+            hashedSecret: `hashed-${randomUUID()}`,
+            organizationId: elsewhere,
+            userId: null,
+            revokedAt: new Date(nowEpochMs() - 36 * 60 * 60 * 1000),
+          },
+        });
+
+        await repository.revokeForSuspension({
+          userId: `nobody-${ns}`,
+          organizationIds: [elsewhere],
+          cause: "suspended",
+        });
+
+        const row = await prisma.apiKey.findUnique({ where: { id: waiting.id } });
+        expect(row?.revocationCause).toBe("suspended");
       });
     });
   });

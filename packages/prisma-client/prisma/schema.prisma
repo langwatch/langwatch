@@ -223,6 +223,7 @@ model User {
   deactivatedAt                 DateTime?
   /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
   suspensionHeldAt              DateTime?
+  suspensionHeldBy              String?
   // User-level pin for the persona-resolver redirect target. NULL = use
   // auto-detection. When set, wins over auto-detected persona destination.
   // Spec: specs/ai-gateway/governance/persona-home-content.feature
@@ -8534,6 +8535,8 @@ model AccountSuspension {
   liftedAt                DateTime?
   liftedByUserId          String?
   liftReason              String?
+  /// The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209).
+  liftAttemptId           String?
 
   @@index([userId])
   @@index([suspendedAt])

@@ -28,6 +28,8 @@ export type AccountSuspensionRow = Readonly<{
   liftedAt: Instant | null;
   liftedByUserId: string | null;
   liftReason: string | null;
+  /** The lift attempt that may finish the row; a newer attempt overtakes it (decision 19). */
+  liftAttemptId: string | null;
 }>;
 
 export type NewAccountSuspension = Pick<
@@ -39,6 +41,8 @@ export type NewAccountSuspension = Pick<
 export interface AccountSuspensionRepository {
   /** The open suspension of this person: at most one, by the partial unique index. */
   findOpen(input: { userId: string }): Promise<AccountSuspensionRow[]>;
+  /** The one row of this person that is not `lifted`, if any (the unique index). */
+  findUnlifted(input: { userId: string }): Promise<AccountSuspensionRow[]>;
   /** The newest suspension of this person, lifted or not. */
   findNewest(input: { userId: string }): Promise<AccountSuspensionRow[]>;
   findById(input: { id: string }): Promise<AccountSuspensionRow[]>;
@@ -65,15 +69,18 @@ export interface AccountSuspensionRepository {
   findStuck(input: { endedBefore: Instant; limit: number }): Promise<AccountSuspensionRow[]>;
   /** Claims one sweep rerun: still `suspending` and quiet since `endedBefore`; stamps `at`. */
   claimRetry(input: { id: string; endedBefore: Instant; at: Instant }): Promise<boolean>;
-  /** Open to `lifting`, once; false when a lift claimed it already. */
+  /** Open to `lifting`, once, as lift attempt `attemptId`; false when a lift claimed it already. */
   claimLift(input: {
     id: string;
     liftedByUserId: string;
     liftReason: string;
     at: Instant;
+    attemptId: string;
   }): Promise<boolean>;
-  /** `lifting` to `lifted`, once every restore step worked. */
-  finishLift(input: { id: string }): Promise<void>;
+  /** A `lifting` row's newer attempt, overtaking the one before; false once it is `lifted`. */
+  beginLiftAttempt(input: { id: string; attemptId: string }): Promise<boolean>;
+  /** `lifting` to `lifted`, only for the row's current attempt, once every restore worked. */
+  finishLift(input: { id: string; attemptId: string }): Promise<void>;
   /**
    * A lifted row back to `lifting`, so a run that wrote after the lift can give it back; false
    * when the person has another row that is not `lifted`, which then owns the account.

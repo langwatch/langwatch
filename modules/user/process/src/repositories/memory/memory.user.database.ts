@@ -23,6 +23,7 @@ export type MemoryUserRow = {
   deactivatedAt: Instant | null;
   /** Set while a suspension holds the account (ADR-209). */
   suspensionHeldAt?: Instant | null;
+  suspensionHeldBy?: string | null;
   lastHomePath: string | null;
   tracesExplorerTourDismissedAt: Instant | null;
   langyCodeAccessPreference?: string | null;

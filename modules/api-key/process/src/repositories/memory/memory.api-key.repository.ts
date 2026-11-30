@@ -7,7 +7,10 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowEpochMs, nowInstant, toDate, type Instant } from "@langwatch/time";
 
-import { API_KEY_PENDING_WINDOW_MS } from "../../rules/api-key-record.rules.ts";
+import {
+  API_KEY_PENDING_WINDOW_MS,
+  API_KEY_SUSPENSION_PENDING_WINDOW_MS,
+} from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
@@ -161,7 +164,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       .filter(
         (key) =>
           key.revokedAt !== null &&
-          key.revokedAt.getTime() > now.getTime() - API_KEY_PENDING_WINDOW_MS &&
+          key.revokedAt.getTime() > now.getTime() - API_KEY_SUSPENSION_PENDING_WINDOW_MS &&
           key.revocationCause == null &&
           (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
       );

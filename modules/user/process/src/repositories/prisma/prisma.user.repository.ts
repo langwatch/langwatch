@@ -724,10 +724,29 @@ export class PrismaUserRepository
     );
   }
 
-  async setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: input.id },
-      data: { suspensionHeldAt: input.heldAt ? toDate(input.heldAt) : null },
+  /** Takes over an existing hold first, so a release racing it never finds the old owner. */
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+  }): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: { not: null } },
+      data: { suspensionHeldBy: input.suspensionId },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { suspensionHeldAt: toDate(input.heldAt), suspensionHeldBy: input.suspensionId },
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ suspensionHeldBy: input.suspensionId }, { suspensionHeldBy: null }],
+      },
+      data: { suspensionHeldAt: null, suspensionHeldBy: null },
     });
   }
 

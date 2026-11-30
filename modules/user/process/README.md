@@ -306,10 +306,10 @@ reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
 
 #### `setSuspensionHold`
 
-Sets or releases a suspension's hold on the account, so no other path reactivates it.
+Sets or releases a suspension's hold on the account, so no other path reactivates it. The hold belongs to the suspension that set it last; a release by another clears nothing.
 
 ```typescript
-setSuspensionHold(input: { id: string; held: boolean }): Promise<void>;
+setSuspensionHold(input: { id: string; held: boolean; suspensionId: string }): Promise<void>;
 ```
 
 #### `reactivateAccount`

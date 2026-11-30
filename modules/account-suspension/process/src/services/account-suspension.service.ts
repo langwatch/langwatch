@@ -5,6 +5,7 @@
  */
 import {
   ACCOUNT_SUSPENSION_FAILED_ALERT,
+  AccountSuspensionDecisionChangedError,
   AccountSuspensionLiftUnfinishedError,
   AccountSuspensionOperatorRefusedError,
   AccountSuspensionSelfRefusedError,
@@ -21,6 +22,7 @@ import type { UserProfile } from "@langwatch/user-contract";
 import type { AccountSuspensionRow } from "../repositories/account-suspension.repository.ts";
 import {
   refusalOf,
+  suspensionBasisOf,
   UNEXPECTED_CODE,
   viewOf,
   ZERO_COUNTS,
@@ -80,15 +82,18 @@ export class AccountSuspensionService {
     userIds,
     reason,
     actor,
+    signedBases,
   }: {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
+    signedBases?: readonly { userId: string; basis: string }[];
   }): Promise<AccountSuspensionBatchResult> {
     const outcomes: AccountSuspensionBatchResult["outcomes"] = [];
     for (const userId of new Set(userIds)) {
       try {
-        const result = await this.suspendOne({ userId, reason, actor });
+        const signedBasis = signedBases?.find((signed) => signed.userId === userId)?.basis;
+        const result = await this.suspendOne({ userId, reason, actor, signedBasis });
         outcomes.push({ userId, outcome: "suspended", result });
       } catch (error) {
         const refusal = refusalOf({ userId, error });
@@ -181,13 +186,15 @@ export class AccountSuspensionService {
     userId,
     reason,
     actor,
+    signedBasis,
   }: {
     userId: string;
     reason: string;
     actor: AccountSuspensionActor;
+    signedBasis?: string;
   }): Promise<AccountSuspensionResult> {
     const user = await this.refusalsBefore({ userId, operatorUserId: actor.operatorUserId });
-    const row = await this.openRow({ user, reason, actor });
+    const row = await this.openRow({ user, reason, actor, signedBasis });
     return this.runs.run({ user, row, actor, retries: 0 });
   }
 
@@ -213,18 +220,31 @@ export class AccountSuspensionService {
     if (newest?.status === "lifting") throw new AccountSuspensionLiftUnfinishedError();
     return user;
   }
+  /**
+   * The open row this run finishes, or a new one. A signed basis must still hold: a rerun runs
+   * only its own open row, and a new suspension is never written where a rerun was signed.
+   * @throws {AccountSuspensionDecisionChangedError} when the signed basis no longer holds
+   */
   private async openRow({
     user,
     reason,
     actor,
+    signedBasis,
   }: {
     user: UserProfile;
     reason: string;
     actor: AccountSuspensionActor;
+    signedBasis?: string;
   }): Promise<AccountSuspensionRow> {
     const [existing] = await this.deps.suspensions.findOpen({ userId: user.id });
-    if (existing) return existing;
-    await this.deps.suspensions.createOpen({
+    if (existing) {
+      if (signedBasis !== undefined && suspensionBasisOf(existing) !== signedBasis) {
+        throw new AccountSuspensionDecisionChangedError();
+      }
+      return existing;
+    }
+    if (signedBasis?.endsWith(":open")) throw new AccountSuspensionDecisionChangedError();
+    const created = await this.deps.suspensions.createOpen({
       id: this.deps.newId(),
       userId: user.id,
       reason,
@@ -235,6 +255,7 @@ export class AccountSuspensionService {
     });
     const [open] = await this.deps.suspensions.findOpen({ userId: user.id });
     if (!open) throw new AccountSuspensionLiftUnfinishedError();
+    if (!created && signedBasis !== undefined) throw new AccountSuspensionDecisionChangedError();
     return open;
   }
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {

@@ -4,11 +4,10 @@ import type { z } from "zod";
 
 import type { ApiKeyCreateRecord } from "../repositories/api-key.repository.ts";
 
-/**
- * How long a key written revoked may wait for its activation. A suspension stamps every key
- * waiting this long, and activation refuses an older one, so nothing slips between (ADR-209).
- */
+/** How long a key written revoked may wait for its activation; an older one is refused. */
 export const API_KEY_PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** A suspension stamps keys waiting twice as long, so no activation in flight slips past it. */
+export const API_KEY_SUSPENSION_PENDING_WINDOW_MS = 2 * API_KEY_PENDING_WINDOW_MS;
 
 /** The stored row a create writes: disabled until its grants land, then activated. */
 export function createRecord({

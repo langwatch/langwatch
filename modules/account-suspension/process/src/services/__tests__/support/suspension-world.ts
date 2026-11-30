@@ -28,7 +28,13 @@ import { AccountSuspensionService } from "../../account-suspension.service.ts";
 
 const T0 = Temporal.Instant.fromEpochMilliseconds(1_800_000_000_000);
 
-type WorldUser = { id: string; email: string; deactivatedAt: Instant | null; held: boolean };
+type WorldUser = {
+  id: string;
+  email: string;
+  deactivatedAt: Instant | null;
+  held: boolean;
+  heldBy?: string;
+};
 type Membership = { organizationId: string; userId: string; disabledAt: Instant | null };
 
 export class SuspensionWorld {
@@ -230,11 +236,18 @@ export class SuspensionWorld {
         return user ? profileOf(user) : null;
       },
       isOperator: async ({ userId }) => this.operators.has(userId),
-      setSuspensionHold: async ({ id, held }) => {
+      setSuspensionHold: async ({ id, held, suspensionId }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
         if (held) await this.#before("hold");
-        user.held = held;
+        if (!held) await this.#before("release");
+        if (held) {
+          user.held = true;
+          user.heldBy = suspensionId;
+        } else if (user.heldBy === undefined || user.heldBy === suspensionId) {
+          user.held = false;
+          user.heldBy = undefined;
+        }
       },
       reactivate: async ({ id }) => {
         const user = this.users.get(id);

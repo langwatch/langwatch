@@ -475,8 +475,24 @@ export class MemoryUserRepository implements UserRepository {
     return userProfileSchema.parse(profileOf(updated));
   }
 
-  async setSuspensionHeldAt(input: { id: string; heldAt: Instant | null }): Promise<void> {
-    this.#database.writeUser({ ...this.#require(input.id), suspensionHeldAt: input.heldAt });
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+  }): Promise<void> {
+    const row = this.#require(input.id);
+    this.#database.writeUser({
+      ...row,
+      suspensionHeldAt: row.suspensionHeldAt ?? input.heldAt,
+      suspensionHeldBy: input.suspensionId,
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    const row = this.#require(input.id);
+    const owner = row.suspensionHeldBy ?? null;
+    if (owner !== null && owner !== input.suspensionId) return;
+    this.#database.writeUser({ ...row, suspensionHeldAt: null, suspensionHeldBy: null });
   }
 
   async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {

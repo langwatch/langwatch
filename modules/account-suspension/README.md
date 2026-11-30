@@ -11,7 +11,7 @@ Account suspension switches an abusive account off in one step, and undoes it. O
 | Classification | core (`modules/catalogue.json`)                                                                                                                |
 | Subjects       | account-suspension                                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                                       |
-| Api token      | `AccountSuspensionApi` = `moduleApi<AccountSuspensionApi>()("account-suspension")`, `contract/src/account-suspension.api.ts:60` (6 operations) |
+| Api token      | `AccountSuspensionApi` = `moduleApi<AccountSuspensionApi>()("account-suspension")`, `contract/src/account-suspension.api.ts:62` (6 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                                     |
 
 ## What account-suspension owns

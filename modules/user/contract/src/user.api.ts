@@ -139,8 +139,11 @@ export interface UserApi {
   recordDeactivated(input: UserLifecycleChangeInput): Promise<void>;
   /** Refuses `user_suspended` while a suspension holds the account (ADR-209). */
   reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
-  /** Sets or releases a suspension's hold on the account, so no other path reactivates it. */
-  setSuspensionHold(input: { id: string; held: boolean }): Promise<void>;
+  /**
+   * Sets or releases a suspension's hold on the account, so no other path reactivates it. The
+   * hold belongs to the suspension that set it last; a release by another clears nothing.
+   */
+  setSuspensionHold(input: { id: string; held: boolean; suspensionId: string }): Promise<void>;
   /** Restores a retired account. Operators only. */
   reactivateAccount(input: { userId: string; caller: UserCaller }): Promise<void>;
   setAvatar(input: SetUserAvatarInput): Promise<UserAvatarResult>;

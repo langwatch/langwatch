@@ -116,6 +116,25 @@ Feature: Suspending an abusive account
     Then her lift is refused with "account_not_suspended" and Sam's new suspension stays open
 
   @unit
+  Scenario: A lift attempt overtaken by a newer one changes nothing more and never finishes the lift
+    Given Olivia's lift of Sam's suspension is paused part way
+    When a newer lift attempt of the same suspension starts
+    Then the paused attempt stops at its next step and cannot mark the suspension "lifted"
+    And when the newer attempt finished and Sam was suspended again, the paused attempt leaves his new hold in place
+
+  @unit
+  Scenario: A lift finds the unfinished lift whatever order its suspensions sort in
+    Given Sam's earlier suspension was lifted and a later one is "lifting", both stamped at the same moment
+    When Olivia unsuspends Sam
+    Then the "lifting" suspension is the one finished
+
+  @unit
+  Scenario: A signed suspension runs only over the suspension it was signed for
+    Given Olivia signed the suspension of Sam while his earlier suspension was open
+    When that suspension is lifted before her decision runs
+    Then her decision is refused with "account_suspension_decision_changed" and no new suspension is written
+
+  @unit
   Scenario: A membership a lift could not give back keeps the lift open
     Given giving back Sam's membership of "Shared org" fails while Olivia lifts his suspension
     Then the lift names "memberships" as not finished and the suspension stays "lifting"

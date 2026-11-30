@@ -108,6 +108,14 @@ Feature: Canonical user lifecycle
     When the hold is released
     Then the account can be reactivated
 
+  @unit @integration
+  Scenario: A hold belongs to the suspension that set it
+    Given suspension "A" held an account and suspension "B" set the hold after it
+    When suspension "A" releases its hold
+    Then the account stays held by "B" and cannot be reactivated
+    When suspension "B" releases its hold
+    Then the account can be reactivated
+
   @unit
   Scenario: A hold set while a reactivation is under way still keeps the account deactivated
     Given a reactivation found no suspension hold on the account

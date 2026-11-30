@@ -8,6 +8,7 @@ import type {
 } from "@langwatch/account-suspension-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { ZERO_COUNTS } from "../../rules/account-suspension.rules.ts";
 import type { AccountSuspensionService } from "../account-suspension.service.ts";
 import { SuspensionWorld } from "./support/suspension-world.ts";
 
@@ -754,6 +755,73 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
       await suspendOne({ service });
 
       expect(world.runners.get("project_sam")).toBe("running");
+    });
+  });
+
+  describe("given Olivia's lift of Sam's suspension is overtaken by a newer attempt", () => {
+    let world: SuspensionWorld;
+    let service: AccountSuspensionService;
+
+    beforeEach(async () => {
+      world = samsWorld();
+      service = world.service();
+      await suspendOne({ service });
+    });
+
+    /** @scenario "A lift attempt overtaken by a newer one changes nothing more and never finishes the lift" */
+    it("leaves a newer suspension's hold in place once the newer attempt finished", async () => {
+      world.before.set("release", async () => {
+        await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+        await suspendOne({ service, reason: "again" });
+      });
+
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect(world.users.get(SAM)?.held).toBe(true);
+      expect(world.users.get(SAM)?.deactivatedAt).not.toBeNull();
+      expect((await world.repository.findOpen({ userId: SAM }))[0]?.reason).toBe("again");
+    });
+
+    /** @scenario "A lift attempt overtaken by a newer one changes nothing more and never finishes the lift" */
+    it("cannot mark the suspension lifted while the newer attempt left it part way", async () => {
+      world.before.set("release", async () => {
+        world.failing.add("audit");
+        await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+        world.failing.delete("audit");
+      });
+
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect((await world.repository.findNewest({ userId: SAM }))[0]?.status).toBe("lifting");
+    });
+  });
+
+  describe("given an earlier lifted suspension sorts ahead of the one still lifting", () => {
+    /** @scenario "A lift finds the unfinished lift whatever order its suspensions sort in" */
+    it("finishes the lifting one", async () => {
+      const world = samsWorld();
+      const { repository } = world;
+      const row = {
+        userId: SAM,
+        reason: "abuse report",
+        actor: AS_OLIVIA,
+        wasDeactivated: false,
+        counts: ZERO_COUNTS,
+        suspendedAt: world.now(),
+      };
+      const lift = { liftedByUserId: OLIVIA, liftReason: "appeal", at: world.now() };
+      await repository.createOpen({ ...row, id: "suspension_z" });
+      await repository.claimLift({ ...lift, id: "suspension_z", attemptId: "attempt_z" });
+      await repository.finishLift({ id: "suspension_z", attemptId: "attempt_z" });
+      await repository.createOpen({ ...row, id: "suspension_a" });
+      await repository.claimLift({ ...lift, id: "suspension_a", attemptId: "attempt_a" });
+
+      const result = await world
+        .service()
+        .unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect(result.suspension.id).toBe("suspension_a");
+      expect(result.suspension.status).toBe("lifted");
     });
   });
 

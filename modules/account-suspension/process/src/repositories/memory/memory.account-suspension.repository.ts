@@ -18,6 +18,12 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     return [...this.#rows.values()].filter((row) => row.userId === userId && !row.liftedAt);
   }
 
+  async findUnlifted({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
+    return [...this.#rows.values()].filter(
+      (row) => row.userId === userId && row.status !== "lifted",
+    );
+  }
+
   async findNewest({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
     return this.#newestFirst()
       .filter((row) => row.userId === userId)
@@ -51,6 +57,7 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       liftedAt: null,
       liftedByUserId: null,
       liftReason: null,
+      liftAttemptId: null,
     });
     return true;
   }
@@ -121,21 +128,39 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     liftedByUserId,
     liftReason,
     at,
+    attemptId,
   }: {
     id: string;
     liftedByUserId: string;
     liftReason: string;
     at: Instant;
+    attemptId: string;
   }): Promise<boolean> {
     const row = this.#rows.get(id);
     if (!row || row.liftedAt) return false;
-    this.#rows.set(id, { ...row, status: "lifting", liftedAt: at, liftedByUserId, liftReason });
+    this.#rows.set(id, {
+      ...row,
+      status: "lifting",
+      liftedAt: at,
+      liftedByUserId,
+      liftReason,
+      liftAttemptId: attemptId,
+    });
     return true;
   }
 
-  async finishLift({ id }: { id: string }): Promise<void> {
+  async beginLiftAttempt({ id, attemptId }: { id: string; attemptId: string }): Promise<boolean> {
     const row = this.#rows.get(id);
-    if (row?.status === "lifting") this.#rows.set(id, { ...row, status: "lifted" });
+    if (row?.status !== "lifting") return false;
+    this.#rows.set(id, { ...row, liftAttemptId: attemptId });
+    return true;
+  }
+
+  async finishLift({ id, attemptId }: { id: string; attemptId: string }): Promise<void> {
+    const row = this.#rows.get(id);
+    if (row?.status === "lifting" && row.liftAttemptId === attemptId) {
+      this.#rows.set(id, { ...row, status: "lifted" });
+    }
   }
 
   async reopenLift({ id }: { id: string }): Promise<boolean> {

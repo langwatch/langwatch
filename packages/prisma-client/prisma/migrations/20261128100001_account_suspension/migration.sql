@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "AccountSuspension" (
     "liftedAt" TIMESTAMP(3),
     "liftedByUserId" TEXT,
     "liftReason" TEXT,
+    "liftAttemptId" TEXT,
     CONSTRAINT "AccountSuspension_pkey" PRIMARY KEY ("id")
 );
 

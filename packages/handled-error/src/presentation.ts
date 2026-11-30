@@ -2649,6 +2649,11 @@ const presentations = {
     title: "This account is not suspended",
     describe: () => "There is no open suspension to lift for this account.",
   },
+  account_suspension_decision_changed: {
+    title: "The suspension changed since you signed",
+    describe: () =>
+      "Someone suspended or lifted this account after you signed. Review it and sign again.",
+  },
   account_suspension_decision_expired: {
     title: "The passkey confirmation ran out",
     describe: () => "A suspension is signed for five minutes. Start again and sign once more.",

@@ -27,7 +27,8 @@ Feature: A suspension revokes a person's API keys
   Scenario: A key left waiting longer than a day is never activated
     Given a key was written to wait for its activation more than a day ago
     When it is activated
-    Then it is refused with "api_key_already_revoked", so a suspension's one-day window misses nothing
+    Then it is refused with "api_key_already_revoked"
+    And a suspension stamps keys that waited up to two days, so no activation still in flight can slip past it
 
   @unit
   Scenario: A suspension retires the legacy project keys of the person's own organizations

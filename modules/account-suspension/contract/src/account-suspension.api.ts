@@ -30,6 +30,8 @@ export interface AccountSuspensionApi {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
+    /** What a passkey signed for each person; a run whose basis changed is refused. */
+    signedBases?: readonly { userId: string; basis: string }[];
   }): Promise<AccountSuspensionBatchResult>;
   /**
    * Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. With

@@ -9,7 +9,10 @@ import { type PrismaModelClient, prismaTables, skipTenantCheck } from "@langwatc
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowEpochMs, nowInstant, toDate } from "@langwatch/time";
 
-import { API_KEY_PENDING_WINDOW_MS } from "../../rules/api-key-record.rules.ts";
+import {
+  API_KEY_PENDING_WINDOW_MS,
+  API_KEY_SUSPENSION_PENDING_WINDOW_MS,
+} from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
@@ -152,7 +155,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     organizationIds: readonly string[];
     cause: ApiKeyRevocationCause;
   }): Promise<SuspensionRevokedKey[]> {
-    const waitingSince = new Date(nowEpochMs() - API_KEY_PENDING_WINDOW_MS);
+    const waitingSince = new Date(nowEpochMs() - API_KEY_SUSPENSION_PENDING_WINDOW_MS);
     const rows = await this.database.$queryRaw<(SuspensionRevokedKey & { live: boolean })[]>`
       ${skipTenantCheck({
         // One person's own keys across their organizations, plus the organizations named.

@@ -1516,6 +1516,9 @@ const registry = {
   account_not_suspended: {
     tips: ["Check the account in Ops: suspensions"],
   },
+  account_suspension_decision_changed: {
+    tips: ["Reload Ops: suspensions, check the account and sign again"],
+  },
   account_suspension_decision_expired: {
     tips: ["Start the suspension again and sign with your passkey"],
   },

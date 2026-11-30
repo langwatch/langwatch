@@ -572,7 +572,7 @@ export class UserModule implements UserApi {
     return this.#users.reactivate(input);
   }
 
-  setSuspensionHold(input: { id: string; held: boolean }): Promise<void> {
+  setSuspensionHold(input: { id: string; held: boolean; suspensionId: string }): Promise<void> {
     return this.#holds.set(input);
   }
 

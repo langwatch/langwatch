@@ -160,7 +160,7 @@ export class AccountSuspensionRunService {
       [
         "hold",
         async () => {
-          await this.deps.users.setSuspensionHold({ id: userId, held: true });
+          await this.deps.users.setSuspensionHold({ id: userId, held: true, suspensionId: row.id });
           return {};
         },
       ],

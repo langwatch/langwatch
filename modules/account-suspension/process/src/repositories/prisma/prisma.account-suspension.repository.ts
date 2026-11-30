@@ -41,6 +41,13 @@ export class PrismaAccountSuspensionRepository
     return rows.map(rowOf);
   }
 
+  async findUnlifted({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
+    const rows = await this.database.accountSuspension.findMany({
+      where: { userId, status: { not: "lifted" } },
+    });
+    return rows.map(rowOf);
+  }
+
   async findNewest({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
     const rows = await this.database.accountSuspension.findMany({
       where: { userId },
@@ -168,6 +175,7 @@ export class PrismaAccountSuspensionRepository
     liftedByUserId: string;
     liftReason: string;
     at: Instant;
+    attemptId: string;
   }): Promise<boolean> {
     const changed = await this.database.$executeRaw`
       ${skipTenantCheck({
@@ -177,9 +185,32 @@ export class PrismaAccountSuspensionRepository
       UPDATE "AccountSuspension"
       SET "status" = 'lifting', "liftedAt" = ${toDate(input.at)},
           "liftedByUserId" = ${input.liftedByUserId}, "liftReason" = ${input.liftReason},
-          "updatedAt" = now()
+          "liftAttemptId" = ${input.attemptId}, "updatedAt" = now()
       WHERE "id" = ${input.id} AND "liftedAt" IS NULL`;
     return changed === 1;
+  }
+
+  async beginLiftAttempt({ id, attemptId }: { id: string; attemptId: string }): Promise<boolean> {
+    const changed = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // One person's suspension, platform-wide (ADR-209).
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "AccountSuspension"
+      SET "liftAttemptId" = ${attemptId}, "updatedAt" = now()
+      WHERE "id" = ${id} AND "status" = 'lifting'`;
+    return changed === 1;
+  }
+
+  async finishLift({ id, attemptId }: { id: string; attemptId: string }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // One person's suspension, platform-wide (ADR-209).
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "AccountSuspension"
+      SET "status" = 'lifted', "updatedAt" = now()
+      WHERE "id" = ${id} AND "status" = 'lifting' AND "liftAttemptId" = ${attemptId}`;
   }
 
   async reopenLift({ id }: { id: string }): Promise<boolean> {
@@ -200,17 +231,6 @@ export class PrismaAccountSuspensionRepository
       if (isUnliftedConflict(error)) return false;
       throw error;
     }
-  }
-
-  async finishLift({ id }: { id: string }): Promise<void> {
-    await this.database.$executeRaw`
-      ${skipTenantCheck({
-        // One person's suspension, platform-wide (ADR-209).
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "AccountSuspension"
-      SET "status" = 'lifted', "updatedAt" = now()
-      WHERE "id" = ${id} AND "status" = 'lifting'`;
   }
 }
 
@@ -243,5 +263,6 @@ function rowOf(record: AccountSuspension): AccountSuspensionRow {
     liftedAt: record.liftedAt && fromDate(record.liftedAt),
     liftedByUserId: record.liftedByUserId,
     liftReason: record.liftReason,
+    liftAttemptId: record.liftAttemptId,
   };
 }

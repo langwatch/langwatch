@@ -156,6 +156,17 @@
     runs the lift's restore again, so what it wrote after the lift goes back. A membership the
     lift could not give back keeps it `lifting`, unless the organization refused it (no free
     seat): that one is named for an organization administrator and the lift finishes.
+19. **Fences that do not depend on timing.** The hold carries the id of the suspension that set it
+    (`User.suspensionHeldBy`): setting takes it over, a release clears only its own, so a lift
+    that is late can never give sign-in back under a newer suspension. Each lift attempt stamps
+    its id on the row; an attempt overtaken by a newer one stops at its next step and cannot mark
+    the row `lifted`. A lift and the passkey basis read the person's unlifted row before the
+    newest, so equal timestamps cannot hide it. An Ops suspension runs only over the basis it was
+    signed for (`account_suspension_decision_changed` otherwise). A suspension stamps keys that
+    waited for activation up to twice the activation window. Stated limits: an attempt stalled
+    across a whole newer lift and suspension may restore one membership or runner (never sign-in,
+    which the hold refuses), and a run that crashes between disabling a membership and reopening
+    the lift leaves that membership for an organization administrator.
 
 ## Constants
 
