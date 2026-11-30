@@ -1079,6 +1079,35 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then it warns without the route text, skips the private servers and the upgrade completes
 
   @unit
+  Scenario: A private ClickHouse that hides its named-collection list is proven by a read through the collection
+    Given a private ClickHouse whose named-collection list is empty because show_named_collections is 0
+    And a read through the lwql_postgres collection succeeds
+    When the private converge runs
+    Then setup continues and the private statements run
+
+  @unit
+  Scenario: A failed read through the collection stops setup with the absent-collection error
+    Given a private ClickHouse that hides its named-collection list
+    And a read through the lwql_postgres collection fails
+    When the private converge runs
+    Then it stops with the absent-collection error carrying the read's error as its cause
+    And no private statement runs
+    And the warning names both causes, the collection is absent or PostgreSQL is unreachable or refusing the login
+
+  @unit
+  Scenario: The read goes through every replica of the widest cluster, under its discovered name
+    Given a private ClickHouse whose host belongs to a cluster of more than one host
+    And the cluster's name in system.clusters differs from the database name
+    When the collection is read
+    Then the read goes through every replica under the discovered cluster name
+
+  @unit
+  Scenario: A single-host private ClickHouse is read on that host
+    Given a private ClickHouse whose widest cluster has one host or none
+    When the collection is read
+    Then the read runs on that host with no cluster name
+
+  @unit
   Scenario: The project-keys copy is written and granted on every scoped converge
     Given the scoped-reader group exists
     When a full converge or a drift repair writes the scoped copies

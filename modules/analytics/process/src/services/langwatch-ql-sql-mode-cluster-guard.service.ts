@@ -11,6 +11,11 @@ export type ClusterGuardQuery = (sql: string) => Promise<Record<string, unknown>
 
 const LWQL_SQL_SINGLE_NODE_BYPASS = "LWQL_ACCESS_MODEL_SQL_SINGLE_NODE";
 
+/** The widest cluster this host belongs to, or a single-host target. */
+export type OwnClusterResult =
+  | { kind: "replicated"; cluster: string; hosts: number }
+  | { kind: "single-host" };
+
 export class LwqlSqlModeUnsafeOnClusterError extends Error {
   readonly hostCount: number;
   readonly replicatedDirectoryCount: number;
@@ -51,6 +56,20 @@ export class LangWatchQLSqlModeClusterGuardService {
         "GROUP BY cluster)",
     );
     return Number(rows[0]?.host_count ?? "0") || 0;
+  }
+
+  /** The cluster with the most hosts among those containing this host (ties: lowest name). */
+  async widestOwnCluster(query: ClusterGuardQuery): Promise<OwnClusterResult> {
+    const rows = await query(
+      "SELECT cluster AS cluster_name, toString(uniqExact(host_name)) AS host_count " +
+        "FROM system.clusters " +
+        "WHERE cluster IN (SELECT cluster FROM system.clusters WHERE is_local = 1) " +
+        "GROUP BY cluster ORDER BY uniqExact(host_name) DESC, cluster ASC LIMIT 1",
+    );
+    const hosts = Number(rows[0]?.host_count ?? "0") || 0;
+    const cluster = rows[0]?.cluster_name;
+    if (hosts <= 1 || typeof cluster !== "string") return { kind: "single-host" };
+    return { kind: "replicated", cluster, hosts };
   }
 
   /** The widest replication any table has — a cluster the `system.clusters` view can miss. */

@@ -164,4 +164,28 @@ describe("the SQL-mode cluster guard", () => {
       expect(error).toMatchObject({ hostCount: 2 });
     });
   });
+
+  describe("when asked for the widest own cluster", () => {
+    /** @scenario "The read goes through every replica of the widest cluster, under its discovered name" */
+    it("names the cluster the query returns when it spans several hosts", async () => {
+      const query: ClusterGuardQuery = async () => [
+        { cluster_name: "replicas_main", host_count: "3" },
+      ];
+
+      await expect(clusterGuard.widestOwnCluster(query)).resolves.toEqual({
+        kind: "replicated",
+        cluster: "replicas_main",
+        hosts: 3,
+      });
+    });
+
+    /** @scenario "A single-host private ClickHouse is read on that host" */
+    it("reports a single host when the widest cluster has one host or none match", async () => {
+      const one: ClusterGuardQuery = async () => [{ cluster_name: "solo", host_count: "1" }];
+      const none: ClusterGuardQuery = async () => [];
+
+      await expect(clusterGuard.widestOwnCluster(one)).resolves.toEqual({ kind: "single-host" });
+      await expect(clusterGuard.widestOwnCluster(none)).resolves.toEqual({ kind: "single-host" });
+    });
+  });
 });

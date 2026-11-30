@@ -287,8 +287,8 @@ function warnNotProvisioned({
 }): void {
   if (error instanceof LwqlPrivateCollectionAbsentError) {
     logger.warn(
-      { organizationId },
-      "LangWatchQL private provisioning stopped: the organisation's ClickHouse holds no lwql_postgres named collection; its queries stay refused until infra mounts it",
+      { organizationId, cause: clickHouseErrorSummary(error.cause) },
+      "LangWatchQL private provisioning stopped: the organisation's ClickHouse could not read through the lwql_postgres named collection (absent, or its Postgres unreachable or refusing the login); its queries stay refused until that read succeeds",
     );
     return;
   }

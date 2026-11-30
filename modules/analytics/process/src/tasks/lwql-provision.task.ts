@@ -1006,6 +1006,34 @@ export async function convergeLwqlPrivateClickHouse({
   });
 }
 
+/**
+ * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
+ * list proves nothing; a read of the scoped project-keys view through the collection proves it,
+ * on every replica. Throws the absent error, with the read's error as its cause, on failure.
+ */
+async function proveRenderedCollectionUsable({
+  repository,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  // Each replica mounts its own collection; the cluster name is infra's, not the database's.
+  const own = await clusterGuard.widestOwnCluster((sql) => repository.queryRows(sql));
+  const cluster = own.kind === "replicated" ? own.cluster : undefined;
+  try {
+    await repository.probePostgresCollection({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      relation: LWQL_PROJECT_KEYS_VIEW,
+      schema: LWQL_SCOPED_SCHEMA,
+      cluster,
+    });
+  } catch (error) {
+    throw new LwqlPrivateCollectionAbsentError({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      cause: error,
+    });
+  }
+}
+
 export async function convergeLwqlPrivateRepository({
   repository,
   plan,
@@ -1019,7 +1047,7 @@ export async function convergeLwqlPrivateRepository({
     candidates: [LWQL_RENDERED_NAMED_COLLECTION],
   });
   if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
-    throw new LwqlPrivateCollectionAbsentError({ collection: LWQL_RENDERED_NAMED_COLLECTION });
+    await proveRenderedCollectionUsable({ repository });
   }
   const configStoreEntities = await repository.inventoryConfigStore({ names });
   const includeAppFunctions = await appFunctionsProvisionable(repository);
