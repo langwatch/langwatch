@@ -259,9 +259,9 @@ func literalIP(host string) net.IP {
 	return net.IP(addr.WithZone("").AsSlice())
 }
 
-// anyNeverPermitted reports whether an allow-listed host reaches cloud metadata
-// or a link-local address, which the allow-list never lifts. An unparseable
-// address counts, failing closed.
+// anyNeverPermitted reports whether an allow-listed host reaches cloud metadata,
+// a link-local address or an unspecified one (0.0.0.0, ::), which the allow-list
+// never lifts. An unparseable address counts, failing closed.
 func anyNeverPermitted(ips []net.IP, opts SSRFOptions, host string) bool {
 	for _, ip := range ips {
 		addr, ok := netip.AddrFromSlice(ip)
