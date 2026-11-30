@@ -417,6 +417,17 @@ func assertHideModeLogged(t *testing.T, logs *observer.ObservedLogs, name string
 	if want.mode == "disabled" {
 		assert.NotEmpty(t, entries[0].ContextMap()["exposure"], "a disabled mode names what is exposed")
 	}
+	fields := entries[0].ContextMap()
+	wantPrctl := syscall.EPERM.Error()
+	if acceptsHide[name] {
+		wantPrctl = "accepted"
+	}
+	assert.Equal(t, wantPrctl, fields["prctl"], "the record names what the platform answered to PR_SET_DUMPABLE")
+	// This child's filter refuses neither, so a refusal here is the host's own.
+	assert.NotEmpty(t, fields["subreaper"], "the record names the answer to PR_SET_CHILD_SUBREAPER")
+	if confinement, _ := fields["confinement"].(string); confinement != "accepted" {
+		assert.Contains(t, confinement, "prctl(PR_SET_", "a refused confinement names the prctl")
+	}
 }
 
 func runRunnerCase(t *testing.T, c runnerCase) {

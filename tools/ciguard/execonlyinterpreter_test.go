@@ -67,6 +67,30 @@ func TestExecOnlyInterpreter(t *testing.T) {
 			dockerfile: sharedStages + "RUN chmod 755 /usr/bin/python3.11\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
 		},
 		{
+			name:       "a RUN chmod with a flag before the mode",
+			dockerfile: sharedStages + "RUN chmod -R 0711 /usr/bin/python3.11\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
+			want:       `stage "service" ships the interpreter execute-only`,
+		},
+		{
+			name:       "a symbolic RUN chmod with a flag before the mode",
+			dockerfile: sharedStages + "RUN chmod -v o-r /usr/bin/python3.11\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
+			want:       `stage "service" ships the interpreter execute-only`,
+		},
+		{
+			name:       "a RUN whose last chmod of the interpreter leaves it execute-only",
+			dockerfile: sharedStages + "RUN chmod 755 /usr/bin/python3.11 && chmod 0711 /usr/bin/python3.11\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
+			want:       `stage "service" ships the interpreter execute-only`,
+		},
+		{
+			name:       "a RUN whose last chmod of the interpreter makes it readable again",
+			dockerfile: sharedStages + "RUN chmod 0711 /usr/bin/python3.11; chmod 755 /usr/bin/python3.11\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
+		},
+		{
+			name:       "a later chmod of another file does not count",
+			dockerfile: sharedStages + "RUN chmod 0711 /usr/bin/python3.11 && chmod 755 /usr/local/bin/service\nFROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\n",
+			want:       `stage "service" ships the interpreter execute-only`,
+		},
+		{
 			name:       "the lambda stage leaves it readable",
 			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0755 /usr/bin/python3.11 /usr/bin/python3.11\n",
 			want:       "the lambda stage does not ship the interpreter execute-only",

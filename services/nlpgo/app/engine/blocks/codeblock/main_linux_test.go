@@ -6,6 +6,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
+	"github.com/langwatch/langwatch/pkg/cloudcredentials"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
 )
 
@@ -15,4 +18,10 @@ import (
 func TestMain(m *testing.M) {
 	codeblock.LookOnlyForAmbientCredential(roleSecretEnv)
 	os.Exit(m.Run())
+}
+
+// @scenario "the web adapter launcher strips every credential the exposure check looks for"
+func TestTheOtherProcessCheckLooksForTheListTheLauncherStrips(t *testing.T) {
+	assert.Equal(t, cloudcredentials.Names(), codeblock.BuiltAmbientCredentialVariables(),
+		"the exposure check must look for exactly the variables the launcher strips")
 }

@@ -106,14 +106,20 @@ func enableProcessHardening() {
 	})
 }
 
-// runTeardownFor decides how runs are torn down. The process group is enough
-// while the engine adopts orphans and can read their marks. Otherwise the
-// runner confines the run to its group, and where the platform refuses that
-// too, teardown sweeps for strays, but only on AWS Lambda, whose sandbox holds
-// nothing else of this user's; elsewhere a sweep could kill a stranger.
+// runTeardownFor decides how runs are torn down: the process group alone while
+// it holds (groupHolds), else the runner confines the run to its group, else a
+// sweep for strays, but only on AWS Lambda, whose sandbox holds nothing else of
+// this user's; elsewhere a sweep could kill a stranger.
 func runTeardownFor(python string, onLambda bool) runTeardown {
 	_, readable := interpreterReadable(python)
-	return chooseTeardown(subreaperActive && readable, confinementAvailable, onLambda)
+	return chooseTeardown(groupHolds(subreaperActive, readable, os.Getpid()), confinementAvailable, onLambda)
+}
+
+// groupHolds says the process group is enough: the engine adopts the run's
+// orphans and can read their marks. An engine that is PID 1 adopts every orphan
+// in the container, so one that exec'd with neither mark is tied to no run.
+func groupHolds(subreaper, readable bool, selfPid int) bool {
+	return subreaper && readable && selfPid != 1
 }
 
 // chooseTeardown is runTeardownFor's rule; confinable is asked only when the
@@ -150,13 +156,18 @@ func confinementAvailable() bool {
 // platformRefusals names what the platform answered to each prctl the engine
 // relies on, for the start-up record.
 func platformRefusals() []zap.Field {
-	confinement := "accepted"
-	if !confinementAvailable() {
-		confinement = confinementRefusal
+	confinementAvailable()
+	return refusalFields(hideRefusal, subreaperRefusal, confinementRefusal)
+}
+
+// refusalFields is platformRefusals' record; confinement is "" when accepted.
+func refusalFields(hide, subreaper syscall.Errno, confinement string) []zap.Field {
+	if confinement == "" {
+		confinement = "accepted"
 	}
 	return []zap.Field{
-		zap.String("prctl", errnoText(hideRefusal)),
-		zap.String("subreaper", errnoText(subreaperRefusal)),
+		zap.String("prctl", errnoText(hide)),
+		zap.String("subreaper", errnoText(subreaper)),
 		zap.String("confinement", confinement),
 	}
 }
@@ -231,12 +242,14 @@ func killAndReap(claimed []procEntry, selfPid int) {
 // in between is never sent the signal. Where pidfds are refused, or the
 // signal through one is, a plain kill after the same check.
 func killClaimed(proc procEntry) {
-	fd, err := unix.PidfdOpen(proc.pid, 0)
+	fd, err := pidfdOpen(proc.pid, 0)
 	if errors.Is(err, unix.ESRCH) {
 		return
 	}
 	if err != nil {
-		_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+		if stillNames(proc) {
+			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+		}
 		return
 	}
 	defer unix.Close(fd)
@@ -248,8 +261,11 @@ func killClaimed(proc procEntry) {
 	}
 }
 
-// pidfdSendSignal is unix.PidfdSendSignal; a test refuses it to reach the fallback.
-var pidfdSendSignal = unix.PidfdSendSignal
+// pidfdOpen and pidfdSendSignal are unix's; a test refuses each to reach its fallback.
+var (
+	pidfdOpen       = unix.PidfdOpen
+	pidfdSendSignal = unix.PidfdSendSignal
+)
 
 // stillNames reports whether proc.pid is still the process the sweep read.
 func stillNames(proc procEntry) bool {

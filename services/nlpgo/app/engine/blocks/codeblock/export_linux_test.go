@@ -2,7 +2,20 @@
 
 package codeblock
 
-import "github.com/langwatch/langwatch/pkg/cloudcredentials"
+import (
+	"slices"
+
+	"github.com/langwatch/langwatch/pkg/cloudcredentials"
+)
+
+// builtAmbientCredentialVariables is the other-process check's list as the
+// package built it, taken before TestMain narrows it to the tests' stand-in.
+var builtAmbientCredentialVariables = slices.Clone(ambientCredentialVariables)
+
+// BuiltAmbientCredentialVariables exposes that list to the tests.
+func BuiltAmbientCredentialVariables() []string {
+	return slices.Clone(builtAmbientCredentialVariables)
+}
 
 // CarriesAmbientCredential exposes the environment-block check, over the
 // variables production looks for, to the tests.

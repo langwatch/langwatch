@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"golang.org/x/sys/unix"
 )
 
@@ -148,12 +149,69 @@ func TestKillClaimedFallsBackWhenThePidfdSignalIsRefused(t *testing.T) {
 	assert.Equal(t, syscall.SIGKILL, status.Signal(), "a refused pidfd signal falls back to kill")
 }
 
+// @scenario "teardown signals a swept process only while its pid still names it"
+func TestKillClaimedChecksTheStartTimeWhenPidfdsAreRefused(t *testing.T) {
+	saved := pidfdOpen
+	pidfdOpen = func(int, int) (int, error) { return -1, unix.ENOSYS }
+	t.Cleanup(func() { pidfdOpen = saved })
+	cmd := exec.Command("sleep", "30")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	entry, ok := readProcEntry(cmd.Process.Pid)
+	require.True(t, ok)
+
+	stale := entry
+	stale.startTicks++
+	killClaimed(stale)
+	time.Sleep(50 * time.Millisecond)
+	after, ok := readProcEntry(entry.pid)
+	require.True(t, ok)
+	require.False(t, after.zombie, "without a pidfd, a pid whose start time changed must not be killed either")
+
+	killClaimed(entry)
+	state, err := cmd.Process.Wait()
+	require.NoError(t, err)
+	status, ok := state.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	assert.Equal(t, syscall.SIGKILL, status.Signal(), "without a pidfd, the process the sweep read is still killed")
+}
+
+// @scenario "an engine that is its container's PID 1 confines each run where the platform allows it"
+func TestTheGroupHoldsOnlyForAnEngineThatAdoptsNothingButItsOwn(t *testing.T) {
+	cases := []struct {
+		name      string
+		subreaper bool
+		readable  bool
+		selfPid   int
+		want      bool
+	}{
+		{"below PID 1, adopting, with a readable interpreter", true, true, 40, true},
+		{"as PID 1, which adopts every orphan in the container", true, true, 1, false},
+		{"without the subreaper flag", false, true, 40, false},
+		{"with an execute-only interpreter", true, false, 40, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, groupHolds(c.subreaper, c.readable, c.selfPid))
+		})
+	}
+	allowed := func() bool { return true }
+	assert.Equal(t, teardownConfined, chooseTeardown(groupHolds(true, true, 1), allowed, false), "an engine that is PID 1 confines a run where it may")
+}
+
 // @scenario "the start-up record names what the platform refused"
 func TestPlatformRefusalsNameEachPrctl(t *testing.T) {
-	enableProcessHardening()
-	keys := map[string]bool{}
-	for _, field := range platformRefusals() {
-		keys[field.Key] = field.String != ""
+	read := func(fields []zap.Field) map[string]string {
+		out := map[string]string{}
+		for _, field := range fields {
+			out[field.Key] = field.String
+		}
+		return out
 	}
-	assert.Equal(t, map[string]bool{"prctl": true, "subreaper": true, "confinement": true}, keys)
+	assert.Equal(t,
+		map[string]string{"prctl": "accepted", "subreaper": "accepted", "confinement": "accepted"},
+		read(refusalFields(0, 0, "")), "a platform that refuses nothing")
+	assert.Equal(t,
+		map[string]string{"prctl": unix.EPERM.Error(), "subreaper": unix.EINVAL.Error(), "confinement": "prctl(PR_SET_NO_NEW_PRIVS): " + unix.EPERM.Error()},
+		read(refusalFields(unix.EPERM, unix.EINVAL, "prctl(PR_SET_NO_NEW_PRIVS): "+unix.EPERM.Error())), "a platform that refuses each")
 }

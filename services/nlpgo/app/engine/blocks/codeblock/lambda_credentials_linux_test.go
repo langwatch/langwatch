@@ -63,7 +63,9 @@ func lambdaInjected(readable bool) []string {
 // credentialProbe looks where a code block could look for the runner's
 // credentials: its own environment, every process's environment, and the
 // routes on the runner's loopback listener. Process memory is the runner's to
-// refuse, so the probe reports what opening the control process's memory gave.
+// refuse, so the probe reports what each way of opening the control process's
+// memory gave: its path, an alias through /proc/self/root, a directory
+// descriptor, a relative path and a symlink.
 const credentialProbe = `import os, urllib.request, urllib.error
 
 CANARY = "` + credentialCanary + `".encode()
@@ -82,13 +84,36 @@ def execute(router, harness, control):
                     found.append(f"/proc/{entry}/environ")
         except OSError:
             pass
-    control_memory = ""
+    control_memory = {}
     if control:
-        try:
+        def by_path():
             open(f"/proc/{control}/mem", "rb").close()
-            control_memory = "opened"
-        except OSError as e:
-            control_memory = str(e)
+        def by_alias():
+            open(f"/proc/self/root/proc/{control}/mem", "rb").close()
+        def by_dir_fd():
+            fd = os.open(f"/proc/{control}", os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.close(os.open("mem", os.O_RDONLY, dir_fd=fd))
+            finally:
+                os.close(fd)
+        def by_cwd():
+            here = os.getcwd()
+            os.chdir(f"/proc/{control}")
+            try:
+                open("mem", "rb").close()
+            finally:
+                os.chdir(here)
+        def by_symlink():
+            link = os.path.join(os.getcwd(), "link")
+            os.symlink(f"/proc/{control}/mem", link)
+            open(link, "rb").close()
+        for route, fn in (("path", by_path), ("alias", by_alias), ("dir_fd", by_dir_fd),
+                          ("cwd", by_cwd), ("symlink", by_symlink)):
+            try:
+                fn()
+                control_memory[route] = "opened"
+            except OSError as e:
+                control_memory[route] = str(e)
     statuses = {}
     if router:
         for path in ("/env", "/debug/pprof/", "/debug/pprof/cmdline", "/metrics",
@@ -434,7 +459,11 @@ func assertProbeSeesTheControl(t *testing.T, found []any, control int, memory an
 	t.Helper()
 	entry := fmt.Sprintf("/proc/%d/environ", control)
 	assert.Contains(t, found, entry, "the probe must find the canary a readable process holds under a name the check ignores")
-	assert.Contains(t, memory, "code blocks cannot open process memory", "the runner must refuse the control process's memory")
+	routes, _ := memory.(map[string]any)
+	for _, route := range []string{"path", "alias", "dir_fd", "cwd", "symlink"} {
+		assert.Contains(t, routes[route], "process memory", "the runner must refuse the control process's memory by %s: %v", route, routes)
+		assert.Contains(t, routes[route], "code blocks cannot", "the runner, not the kernel, must refuse it by %s: %v", route, routes)
+	}
 	return slices.DeleteFunc(slices.Clone(found), func(f any) bool { return f == entry })
 }
 

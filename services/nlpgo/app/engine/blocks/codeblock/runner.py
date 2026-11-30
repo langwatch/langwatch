@@ -281,53 +281,55 @@ def confine_process_group() -> None:
 
 
 _RUNTIME_API_REFUSAL = "code blocks cannot reach the Lambda runtime API"
-
+_GUARDS_REFUSAL = "code blocks on AWS Lambda cannot inspect or trace the interpreter's guards"
+_WITHHELD = " is not available to code blocks on AWS Lambda"
 
 def fence_runtime_api(address: str, syscall_filter: bool) -> None:
     """Keep user code off the Lambda runtime API at `address` ("host:port").
 
-    That API hands out the function's invocations. An invocation carries only
-    the project's own run, so this is a second layer, not the boundary: an
-    audit hook shares the interpreter with the code it judges, so code that
-    reaches the hook's own objects or an unaudited native call gets past it.
-    Before any user code, and never removed, it refuses a connection or send
-    to the API's port on any loopback or unspecified address, to any
-    link-local address, or by unresolved name; starting another program (a
-    forked child keeps the hook); ctypes; native modules from anywhere user code can write; and
-    /proc/<pid>/mem; and another interpreter. Every primitive it judges with
-    is bound here, so patching a module afterwards changes nothing it reads. Where the platform allows a seccomp
-    filter (`syscall_filter`) it also refuses execve and execveat. Rationale:
-    specs/nlp-go/_shared/contract.md §7.
+    A second layer, not the boundary: what it refuses, and the ways past it,
+    are in specs/nlp-go/_shared/contract.md §7.
     """
+    import _imp
+    import _posixsubprocess
     import _socket
-    import re
+    import posix
+    import subprocess
 
     if syscall_filter:
         _, _, _, execve, execveat = _machine_syscalls()
         _refuse_syscalls((execve, execveat))
 
-    inet_pton, af_inet, af_inet6 = _socket.inet_pton, _socket.AF_INET, _socket.AF_INET6
-    family_of = _socket.socket.family.__get__
-    item, cut, as_int, starts = tuple.__getitem__, str.partition, int.__int__, str.startswith
-    is_a, size, attr = isinstance, len, getattr
-    realpath, normpath, fsdecode = os.path.realpath, os.path.normpath, os.fsdecode
-    mapped_prefix, refusal = b"\0" * 10 + b"\xff\xff", PermissionError
+    # No function below closes over a variable or reads a global: each takes
+    # what it judges with as keyword defaults, which the hook refuses to show or
+    # replace, so user code finds no cell or dict of theirs to edit. `busy` marks
+    # a judgement or a module creation in progress, when no frame is handed out.
+    busy, families = [], (_socket.AF_INET, _socket.AF_INET6)
 
-    def packed(host) -> bytes:
+    def packed(host, *, sub=issubclass, kind=type, string=str, exact=str.__str__, cut=str.partition,
+               inet_pton=_socket.inet_pton, families=families, os_error=OSError,
+               refusal=PermissionError) -> bytes:
         """The literal address `host` names; a name is refused."""
-        if is_a(host, str):
-            host = cut(host, "%")[0]
-            for family in (af_inet, af_inet6):
+        if sub(kind(host), string):
+            host = cut(exact(host), "%")[0]
+            for family in families:
                 try:
                     return inet_pton(family, host)
-                except OSError:
+                except os_error:
                     pass
         raise refusal("code blocks connect to a resolved address, as socket.create_connection does")
 
     api_host, _, api_port = address.rpartition(":")
     api_packed, api_port = packed(api_host.strip("[]")), int(api_port)
 
-    def refused_ip(ip: bytes, port: int) -> bool:
+    def refused_target(sock, target, *, family_of=_socket.socket.family.__get__, families=families,
+                       item=tuple.__getitem__, as_int=int.__int__, packed=packed, size=len,
+                       api_port=api_port, api_packed=api_packed,
+                       mapped_prefix=b"\0" * 10 + b"\xff\xff") -> bool:
+        # sendmsg on a connected socket names no address: its connect was judged.
+        if target is None or family_of(sock) not in families:
+            return False
+        ip, port = packed(item(target, 0)), as_int(item(target, 1))
         if size(ip) == 16 and ip[:12] == mapped_prefix:
             ip = ip[12:]
         if size(ip) == 4:
@@ -340,81 +342,130 @@ def fence_runtime_api(address: str, syscall_filter: bool) -> None:
             local = ip[:15] == b"\0" * 15 and ip[15] in (0, 1)
         return port == api_port and (local or ip == api_packed)
 
-    def refused_target(sock, target) -> bool:
-        # sendmsg on a connected socket names no address: its connect was judged.
-        if target is None or family_of(sock) not in (af_inet, af_inet6):
-            return False
-        return refused_ip(packed(item(target, 0)), as_int(item(target, 1)))
-
-    import posix
-
-    o_path, open_fd, read_link, close_fd = posix.O_PATH | posix.O_CLOEXEC, posix.open, posix.readlink, posix.close
-
-    def resolved(path: str) -> str:
+    def resolved(path, *, open_fd=posix.open, flags=posix.O_PATH | posix.O_CLOEXEC,
+                 read_link=posix.readlink, close_fd=posix.close) -> str:
         """The file `path` names, as the kernel resolves it: C calls only."""
-        fd = open_fd(path, o_path)
+        fd = open_fd(path, flags)
         try:
             return read_link(f"/proc/self/fd/{fd}")
         finally:
             close_fd(fd)
 
+    def names_memory(path, *, sub=issubclass, kind=type, string=str, octets=bytes, last_s=str.rpartition, eq_s=str.__eq__,
+                     last_b=bytes.rpartition, eq_b=bytes.__eq__) -> bool:
+        """Whether `path` ends in `mem`: /proc/<pid>/mem by any spelling, a
+        directory descriptor or a working directory. Not str or bytes: refused."""
+        if sub(kind(path), string):
+            return eq_s(last_s(path, "/")[2], "mem")
+        if sub(kind(path), octets):
+            return eq_b(last_b(path, b"/")[2], b"mem")
+        return True
+
+    def withheld(name, *, exact=str.__str__, last=str.rpartition) -> bool:
+        """A module that would restore an unaudited exec, an unguarded module
+        creation or a sub-interpreter, which starts without the hook."""
+        return last(exact(name), ".")[2] in {"_imp", "_posixsubprocess", "_xxsubinterpreters", "_xxinterpchannels"}
+
     # Native code loads only from the read-only library directories this
     # interpreter started with: a library user code wrote runs outside the hook.
     trusted = tuple(
-        realpath(entry) + os.sep
+        os.path.realpath(entry) + os.sep
         for entry in sys.path
         if entry and os.path.isdir(entry) and not os.access(entry, os.W_OK)
     )
-    proc_mem = re.compile(r"^/proc/(self|thread-self|\d+)(/task/\d+)?/mem$").match
-    # A forked child keeps this hook; only an exec'd one would not.
-    starters = frozenset(("os.exec", "os.posix_spawn", "os.spawn", "os.system", "subprocess.Popen"))
-    foreign = frozenset(("ctypes.dlopen", "ctypes.call_function", "ctypes.cdata"))
+
+    def judge(event, args, *, busy=busy, mine=(), sub=issubclass, kind=type, string=str, integer=int, starts=str.startswith,
+              refused_target=refused_target, resolved=resolved, names_memory=names_memory,
+              withheld=withheld, trusted=trusted, size=len, refusal=PermissionError,
+              missing=ImportError, failure=BaseException, api_refusal=_RUNTIME_API_REFUSAL,
+              guards_refusal=_GUARDS_REFUSAL, unavailable=_WITHHELD):
+        """The refusal for one audit event, or None. Never raises, so no
+        traceback carries this frame."""
+        busy.append(None)
+        try:
+            if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+                if refused_target(args[0], args[1]):
+                    return refusal(api_refusal)
+            elif event in ("os.exec", "os.posix_spawn", "os.spawn", "os.system", "subprocess.Popen"):
+                # A forked child keeps this hook; only an exec'd one would not.
+                return refusal("code blocks on AWS Lambda cannot start other programs")
+            elif event in ("ctypes.dlopen", "ctypes.call_function", "ctypes.cdata"):
+                return refusal("code blocks on AWS Lambda cannot call native code through ctypes")
+            elif event == "cpython.PyInterpreterState_New":
+                return refusal("code blocks on AWS Lambda cannot start another interpreter")
+            elif event == "import":
+                name, path = args[0], args[1]
+                if sub(kind(name), string) and withheld(name):
+                    return missing(f"{name}{unavailable}")
+                if sub(kind(path), string) and args[2] is None and not starts(resolved(path), trusted):
+                    return missing(f"native module {name} is not from the sandbox libraries")
+            elif event == "open":
+                if not sub(kind(args[0]), integer) and names_memory(args[0]):
+                    return refusal("code blocks cannot open process memory")
+            elif event == "os.symlink":
+                if names_memory(args[0]):
+                    return refusal("code blocks cannot link to process memory")
+            elif event in ("object.__getattr__", "object.__setattr__", "object.__delattr__"):
+                for fn in mine:
+                    if fn is args[0]:
+                        return refusal(guards_refusal)
+                if size(busy) > 1:
+                    return refusal(guards_refusal)
+            elif event in ("gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys.settrace",
+                           "sys.setprofile", "sys._current_frames", "sys._current_exceptions",
+                           "sys.addaudithook", "sys.monitoring.register_callback"):
+                return refusal(guards_refusal)
+            elif event == "sys._getframe" and size(busy) > 1:
+                return refusal(guards_refusal)
+            return None
+        except failure as e:
+            e.__context__ = e.__cause__ = None
+            return e.with_traceback(None)
+        finally:
+            busy.pop()
+
+    guards = []
+    for which in ("create_builtin", "create_dynamic"):
+
+        def make(name, origin, *, create=getattr(_imp, which), withheld=withheld, busy=busy,
+                 spec=SimpleNamespace, text=str, failure=Exception, unavailable=_WITHHELD):
+            """The module `name` from exact strings, so no user code runs here, or
+            the reason it is refused. Never raises, so no traceback carries `create`."""
+            if withheld(name):
+                return f"{name}{unavailable}"
+            busy.append(None)
+            try:
+                return create(spec(name=name, origin=origin))
+            except failure as e:
+                return text(e)
+            finally:
+                busy.pop()
+
+        def guard(spec, *_, make=make, attr=getattr, sub=issubclass, kind=type, string=str, exact=str.__str__,
+                  missing=ImportError):
+            name, origin = attr(spec, "name", None), attr(spec, "origin", None)
+            if not sub(kind(name), string) or not (origin is None or sub(kind(origin), string)):
+                raise missing("code blocks on AWS Lambda create modules from a plain spec")
+            created = make(exact(name), None if origin is None else exact(origin))
+            if sub(kind(created), string):
+                raise missing(created)
+            return created
+
+        guards += [make, guard]
+        # A built-in or extension module can be created without an import event.
+        setattr(_imp, which, guard)
+
+    def hook(event, args, *, judge=judge):
+        refused = judge(event, args)
+        if refused is not None:
+            raise refused
+
+    mine = (packed, refused_target, resolved, names_memory, withheld, judge, hook, *guards)
+    judge.__kwdefaults__["mine"] = mine
     # fork_exec raises no audit event, so it goes, from subprocess's copy too
     # (loaded first, so `import subprocess` still works and Popen is refused).
-    # A sub-interpreter starts without this hook, so none may be created.
-    unaudited = frozenset(("_posixsubprocess", "_xxsubinterpreters", "_xxinterpchannels"))
-    import _imp
-    import _posixsubprocess
-    import subprocess
-
     del _posixsubprocess.fork_exec, subprocess._fork_exec
-    last_part = str.rpartition
-
-    def withheld(name) -> bool:
-        return is_a(name, str) and last_part(name, ".")[2] in unaudited
-
-    def guarded(create):
-        def create_module(spec, *rest):
-            if withheld(attr(spec, "name", None)):
-                raise ImportError(f"{spec.name} is not available to code blocks on AWS Lambda")
-            return create(spec, *rest)
-
-        return create_module
-
-    # A built-in or extension module can be created without an import event.
-    _imp.create_builtin, _imp.create_dynamic = guarded(_imp.create_builtin), guarded(_imp.create_dynamic)
-
-    def hook(event, args):
-        if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
-            if refused_target(args[0], args[1]):
-                raise refusal(_RUNTIME_API_REFUSAL)
-        elif event in starters:
-            raise refusal("code blocks on AWS Lambda cannot start other programs")
-        elif event in foreign:
-            raise refusal("code blocks on AWS Lambda cannot call native code through ctypes")
-        elif event == "cpython.PyInterpreterState_New":
-            raise refusal("code blocks on AWS Lambda cannot start another interpreter")
-        elif event == "import":
-            if withheld(args[0]):
-                raise ImportError(f"{args[0]} is not available to code blocks on AWS Lambda")
-            if is_a(args[1], str) and args[2] is None and not starts(resolved(args[1]), trusted):
-                raise ImportError(f"native module {args[0]} is not from the sandbox libraries")
-        elif event == "open" and is_a(args[0], (str, bytes)):
-            if proc_mem(normpath(fsdecode(args[0]))):
-                raise refusal("code blocks cannot open process memory")
-
     sys.addaudithook(hook)
-
 
 def read_payload() -> str:
     """Ask nlpgo for this run's payload, now that this process is hidden.

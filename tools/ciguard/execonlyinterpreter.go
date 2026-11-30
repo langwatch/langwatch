@@ -12,9 +12,9 @@ import (
 
 // An execute-only interpreter is what hides a code block's process on AWS
 // Lambda, and it also makes the engine keep every run in its process group,
-// which refuses setsid and setpgid to user code. That is right on Lambda and
-// a needless restriction anywhere else, so only the lambda stage may ship the
-// interpreter execute-only, and it must (specs/nlp-go/_shared/contract.md §7).
+// which refuses setsid and setpgid to user code. Elsewhere a readable one lets
+// an engine under an init keep both, so only the lambda stage may ship it
+// execute-only, and it must (specs/nlp-go/_shared/contract.md §7).
 
 // ExecOnlyInterpreter reports a stage other than lambda that leaves the python
 // interpreter execute-only, and a lambda stage that does not. The last
@@ -109,16 +109,43 @@ func copiedInterpreterMode(args []string) (execOnly, names bool) {
 	return names && mode != "" && executeOnly(mode), names
 }
 
-// chmodedInterpreterMode reads a RUN for `chmod <mode> ...python3...`.
+// chmodedInterpreterMode reads a RUN for `chmod [flags] <mode> ...python3...`
+// commands: the last one that names the interpreter decides.
 func chmodedInterpreterMode(args []string) (execOnly, names bool) {
-	for i, arg := range args {
-		if filepath.Base(arg) == "chmod" && i+2 < len(args) && slices.ContainsFunc(args[i+2:], namesInterpreter) {
-			return executeOnly(args[i+1]), true
+	for _, command := range shellCommands(args) {
+		at := slices.IndexFunc(command, func(arg string) bool { return filepath.Base(arg) == "chmod" })
+		if at < 0 {
+			continue
+		}
+		operands := slices.DeleteFunc(slices.Clone(command[at+1:]), chmodFlag)
+		if len(operands) > 1 && slices.ContainsFunc(operands[1:], namesInterpreter) {
+			execOnly, names = executeOnly(operands[0]), true
 		}
 	}
 
-	return false, false
+	return execOnly, names
 }
+
+// shellCommands splits a RUN's words into its commands at &&, ||, | and ;.
+func shellCommands(args []string) [][]string {
+	var commands [][]string
+	var current []string
+	for _, arg := range args {
+		word, ends := strings.CutSuffix(arg, ";")
+		if word != "" && word != "&&" && word != "||" && word != "|" {
+			current = append(current, word)
+		}
+		if ends || word == "&&" || word == "||" || word == "|" {
+			commands, current = append(commands, current), nil
+		}
+	}
+
+	return append(commands, current)
+}
+
+// chmodFlag is an option of chmod rather than its mode: a long option, or
+// short ones (-R, -v, -c, -f). A symbolic mode such as -r is not.
+var chmodFlag = regexp.MustCompile(`^(--.+|-[RvcfHLP]+)$`).MatchString
 
 var interpreterName = regexp.MustCompile(`^python3(\.[0-9]+)?$`)
 

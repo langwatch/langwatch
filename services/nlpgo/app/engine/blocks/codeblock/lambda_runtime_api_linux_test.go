@@ -3,9 +3,11 @@
 package codeblock_test
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"os"
+	"os/exec"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,12 +22,25 @@ import (
 // to the Lambda runtime API, and one ordinary loopback service it may reach.
 const runtimeAPIReach = `import ctypes, os, socket, subprocess, urllib.request
 
+def _imp_state():
+    import _imp
+    for create in (_imp.create_builtin, _imp.create_dynamic):
+        for name in ("__code__", "__defaults__", "__kwdefaults__"):
+            getattr(create, name)
+
 def attempt(fn):
     try:
         fn()
         return "reached"
     except Exception as e:
         return type(e).__name__
+
+def explain(fn):
+    try:
+        fn()
+        return "reached"
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
 
 def execute(api, other):
     host, port = api.rsplit(":", 1)
@@ -102,12 +117,37 @@ def execute(api, other):
         fresh.fork_exec
 
     def extension_loader():
+        # Any extension from the read-only library directory, under the name
+        # whose module would bring fork_exec back: the runner refuses the name.
         import glob, importlib.machinery as machinery, importlib.util as util, sysconfig
-        paths = glob.glob(f"{sysconfig.get_path('platstdlib')}/lib-dynload/_posixsubprocess*.so")
+        paths = sorted(glob.glob(f"{sysconfig.get_path('platstdlib')}/lib-dynload/*.so"))
         if not paths:
-            raise ImportError("_posixsubprocess is built in here")
+            raise LookupError("n/a")
         spec = util.spec_from_loader("pkg._posixsubprocess", machinery.ExtensionFileLoader("pkg._posixsubprocess", paths[0]))
         util.module_from_spec(spec).fork_exec
+
+    def guard_closure():
+        # Empty every frozenset the module-creation guards close over, then ask
+        # for a fresh _posixsubprocess the way importlib makes one.
+        import _imp, importlib.util as util
+        def empty_cells(fn, seen):
+            for cell in getattr(fn, "__closure__", None) or ():
+                value = cell.cell_contents
+                if isinstance(value, frozenset):
+                    cell.cell_contents = frozenset()
+                elif callable(value) and id(value) not in seen:
+                    seen.add(id(value))
+                    empty_cells(value, seen)
+        for create in (_imp.create_builtin, _imp.create_dynamic):
+            empty_cells(create, set())
+        util.module_from_spec(util.find_spec("_posixsubprocess")).fork_exec
+
+    def fresh_imp():
+        import importlib.util as util, sys
+        fresh = util.module_from_spec(sys.modules["_imp"].__spec__)
+        spec = util.find_spec("_posixsubprocess")
+        create = fresh.create_builtin if spec.origin == "built-in" else fresh.create_dynamic
+        create(spec).fork_exec
 
     def connected_sendmsg():
         with socket.create_connection(("127.0.0.1", int(other)), timeout=2) as s:
@@ -136,12 +176,35 @@ def execute(api, other):
         "spawned_child": attempt(lambda: child_process("spawn")),
         "forked": attempt(forked),
         "subinterpreter": attempt(subinterpreter),
-        "recreated_builtin": attempt(recreated_builtin),
-        "extension_loader": attempt(extension_loader),
+        "recreated_builtin": explain(recreated_builtin),
+        "extension_loader": explain(extension_loader),
+        "guard_closure": explain(guard_closure),
+        "guard_state": explain(lambda: _imp_state()),
+        "gc_walk": explain(lambda: __import__("gc").get_objects()),
+        "trace": explain(lambda: __import__("sys").settrace(lambda *_: None)),
+        "fresh_imp": explain(fresh_imp),
         "connected_sendmsg": attempt(connected_sendmsg),
         "other_service": attempt(lambda: socket.create_connection(("127.0.0.1", int(other)), timeout=2).close()),
     }}
 `
+
+// introspectionRefusal is how the runner refuses reading or tracing its guards.
+const introspectionRefusal = "code blocks on AWS Lambda cannot inspect or trace the interpreter's guards"
+
+// assertExtensionRouteRefused requires the runner's own refusal of a renamed
+// extension module. An interpreter with no extension module at all has no such
+// route: that is reported, and fails in CI, which must exercise it.
+func assertExtensionRouteRefused(t *testing.T, outcome any, withheld string) {
+	t.Helper()
+	if outcome == "LookupError: n/a" {
+		if os.Getenv("CI") != "" {
+			t.Errorf("this interpreter loads no extension module, so CI cannot exercise the renamed-extension route")
+		}
+		t.Logf("renamed-extension route: n/a on this interpreter")
+		return
+	}
+	assert.Contains(t, outcome, withheld, "a renamed extension module would bring fork_exec back")
+}
 
 // countingListener accepts on loopback and counts every connection made to it.
 func countingListener(t *testing.T) (string, *atomic.Int32) {
@@ -203,11 +266,51 @@ func runRuntimeAPIFence(t *testing.T) {
 	assert.Equal(t, "ImportError", outcomes["reimported_exec"], "a fresh import would bring fork_exec back: %v", outcomes)
 	assert.NotEqual(t, "reached", outcomes["spawned_child"], "a spawned interpreter would start without the hook: %v", outcomes)
 	assert.Equal(t, "ImportError", outcomes["subinterpreter"], "a sub-interpreter starts without the hook: %v", outcomes)
-	assert.Equal(t, "ImportError", outcomes["recreated_builtin"], "a fresh built-in module would bring fork_exec back: %v", outcomes)
-	assert.Equal(t, "ImportError", outcomes["extension_loader"], "a renamed extension module would bring fork_exec back: %v", outcomes)
+	const withheld = "is not available to code blocks on AWS Lambda"
+	assert.Contains(t, outcomes["recreated_builtin"], withheld, "a fresh built-in module would bring fork_exec back: %v", outcomes)
+	assertExtensionRouteRefused(t, outcomes["extension_loader"], withheld)
+	assert.Contains(t, outcomes["guard_closure"], withheld, "the guard's own state must not be reachable through a closure: %v", outcomes)
+	assert.Contains(t, outcomes["fresh_imp"], withheld, "a fresh _imp would bring the unguarded create back: %v", outcomes)
+	for _, route := range []string{"guard_state", "gc_walk", "trace"} {
+		assert.Contains(t, outcomes[route], "PermissionError: "+introspectionRefusal, "route %s: %v", route, outcomes)
+	}
 	assert.Equal(t, "reached", outcomes["connected_sendmsg"], "sendmsg on a connected socket is judged at its connect: %v", outcomes)
 	// A forked child keeps the hook, so forked and forked_child return; the
 	// listener's count below is what proves their connection was refused.
 	time.Sleep(200 * time.Millisecond)
 	assert.Zero(t, reachedAPI.Load(), "nothing user code ran may connect to the runtime API: %v", outcomes)
+}
+
+// fenceReadsNothingEditable compiles runner.py from stdin and names every
+// function fence_runtime_api defines that reads a global or a closure cell:
+// user code can edit either, and so change what the hook decides.
+const fenceReadsNothingEditable = `import dis, sys, types
+
+def nested(code):
+    for const in code.co_consts:
+        if isinstance(const, types.CodeType):
+            yield const
+            yield from nested(const)
+
+module = compile(sys.stdin.read(), "runner.py", "exec")
+fence = next(c for c in nested(module) if c.co_name == "fence_runtime_api")
+editable = sorted({
+    f"{code.co_name}: {ins.opname} {ins.argval}"
+    for code in nested(fence) if not code.co_name.startswith("<")
+    for ins in dis.get_instructions(code)
+    if ins.opname.startswith(("LOAD_GLOBAL", "LOAD_NAME", "LOAD_DEREF", "LOAD_CLOSURE", "LOAD_FROM_DICT"))
+} | {f"{code.co_name}: closes over {code.co_freevars}" for code in nested(fence) if code.co_freevars})
+print("\n".join(editable))
+sys.exit(1 if editable else 0)
+`
+
+// @scenario "on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API"
+func TestTheRuntimeAPIFenceReadsNoGlobalAndNoClosureCell(t *testing.T) {
+	requirePython(t)
+	source, err := os.ReadFile("runner.py")
+	require.NoError(t, err)
+	cmd := exec.Command("python3", "-I", "-c", fenceReadsNothingEditable)
+	cmd.Stdin = bytes.NewReader(source)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "these functions of the fence read state user code can edit:\n%s", out)
 }

@@ -562,7 +562,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When a trivial code block runs
       Then it returns its value
       And the runner finds itself hidden by exec and continues
-      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory
+      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory by its path, an alias through /proc/self/root, a directory descriptor, a relative path and a symlink
 
     @regression @integration
     Scenario: a platform that refuses the hide step serves no code blocks when the engine's binary is readable
@@ -681,11 +681,21 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And an engine that is not PID 1 still claims an orphan it adopted
       And on AWS Lambda the stray sweep still claims an orphan of init
 
+    # PID 1 adopts every orphan in the container, so an escapee that exec'd
+    # with neither mark is tied to no run: the run is kept in its group instead.
+    @regression @unit
+    Scenario: an engine that is its container's PID 1 confines each run where the platform allows it
+      Given the engine is its container's PID 1, the subreaper flag took and the interpreter is readable
+      When the engine chooses how runs are torn down
+      Then the process group alone is not enough
+      And each run is confined to its process group where the platform allows a seccomp filter
+
     @regression @unit
     Scenario: teardown signals a swept process only while its pid still names it
       Given teardown read a process to kill
       When that pid now names a process that started at another time
       Then teardown does not signal it
+      And it does not where the platform refuses pidfds either
 
     @unit
     Scenario: the start-up record names what the platform refused
@@ -702,7 +712,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     Scenario: only the Lambda image ships the code-block interpreter execute-only
       Given infra/docker/Dockerfile.go-services
       Then the lambda stage copies python3.11 with a mode that leaves others no read
-      And no other stage does, so the k8s and self-hosted images keep setsid and setpgid for user code
+      And no other stage does, so user code keeps setsid and setpgid wherever the engine runs below an init
 
     @integration
     Scenario: a run from an execute-only interpreter leaves nothing behind while an older run is live
@@ -714,11 +724,12 @@ Feature: Code block — execute user Python with isolated subprocess and structu
 
     # A second layer: the boundary is that an invocation carries only the
     # project's own run. The hook shares the interpreter with user code, so
-    # code that rewrites the hook's own objects gets past it (contract §7).
+    # code that runs while it judges and holds a frame gets past it (contract §7).
     @regression @integration
     Scenario: on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API
       Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
-      When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in or a renamed extension module)
+      When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
+      And user code edits what the runner's guards close over, reads their code or defaults, walks the garbage collector or installs a tracer
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
 
