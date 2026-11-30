@@ -161,6 +161,8 @@ export interface ScopeConnection {
 
 /** One isolated container, seeded and provisioned, with the queries the suites share. */
 export interface ScopeHarness {
+  /** The server itself, for a suite that points a ClickHouse named collection at it. */
+  postgres: LangWatchQLPostgresHarness;
   /** Runs SQL as the superuser, or as another login over its own connection. */
   runAs: (args: { user: string; sql: string }) => Promise<string>;
   admin: (sql: string) => Promise<string>;
@@ -383,6 +385,7 @@ export async function startScopeHarness({
   }
 
   return {
+    postgres: pg,
     runAs,
     admin,
     applyAll,

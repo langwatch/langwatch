@@ -13,7 +13,8 @@ import (
 	"github.com/langwatch/langwatch/tools/ciguard"
 )
 
-// prReviewBotPermissionsBlock is the review job's `permissions:` block, kept as its own constant so it stays in sync with the tests that strip or replace it.
+// prReviewBotPermissionsBlock is the review job's `permissions:` block, kept as its own
+// constant so it stays in sync with the tests that strip or replace it.
 const prReviewBotPermissionsBlock = `    permissions:
       actions: read
       checks: read
@@ -31,6 +32,17 @@ const prReviewBotWaitStep = `      - run: go run ./cmd/waitforchecks
         env:
           REQUIRED_FROM_BRANCH: ${{ github.base_ref }}
         timeout-minutes: 50
+`
+
+// prReviewBotWakeStep is the review job's Laze wake step, between the wait and the bot.
+const prReviewBotWakeStep = `      - name: Wake the Laze review bot
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "@langwatch-pr-review-bot review at ${HEAD_SHA:0:7}"
 `
 
 // goodPRReviewBotWorkflow mirrors the review job of .github/workflows/pr.yml as
@@ -69,7 +81,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.work
-` + prReviewBotWaitStep + `      - uses: langwatch/langwatch-pr-review-bot@7ff0638fa8cb21fb3f94f8a12b893c6d5446e521 # main 2026-09-22
+` + prReviewBotWaitStep + prReviewBotWakeStep + `      - uses: langwatch/langwatch-pr-review-bot@7ff0638fa8cb21fb3f94f8a12b893c6d5446e521 # main 2026-09-22
         with:
           slack_notify: "false"
           review_timeout_minutes: 20
@@ -732,4 +744,115 @@ func TestPRReviewBotRejectsAReviewJobWithoutTimeout(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, strings.Join(problems, "\n"), "review job has no whole-number timeout-minutes")
+}
+
+// reviewBotProblems runs the guard on a mutated good workflow; it fails the test when the
+// mutation did not apply.
+func reviewBotProblems(t *testing.T, broken string) string {
+	t.Helper()
+	require.NotEqual(t, goodPRReviewBotWorkflow, broken, "the mutation must apply")
+
+	problems, err := ciguard.PRReviewBot(writePRReviewBotWorkflow(t, broken))
+	require.NoError(t, err)
+
+	return strings.Join(problems, "\n")
+}
+
+// @scenario "The Laze wake runs after the wait and before the bot"
+func TestPRReviewBotWakesAfterTheWaitAndBeforeTheBot(t *testing.T) {
+	cases := map[string]struct{ broken, want string }{
+		"before the wait": {
+			broken: strings.Replace(goodPRReviewBotWorkflow,
+				prReviewBotWaitStep+prReviewBotWakeStep, prReviewBotWakeStep+prReviewBotWaitStep, 1),
+			want: "wakes the Laze review bot before the wait",
+		},
+		"after the bot": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, prReviewBotWakeStep, "", 1) + prReviewBotWakeStep,
+			want:   "wakes the Laze review bot after the bot step",
+		},
+		"missing": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, prReviewBotWakeStep, "", 1),
+			want:   "has no step running gh pr comment",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			assert.Contains(t, reviewBotProblems(t, tc.broken), tc.want)
+		})
+	}
+}
+
+// @scenario "The Laze wake can never fail the review job"
+func TestPRReviewBotWakeCannotFailTheJob(t *testing.T) {
+	cases := map[string]string{
+		"unset": "",
+		"false": "        continue-on-error: false\n",
+	}
+	for name, replacement := range cases {
+		t.Run(name, func(t *testing.T) {
+			broken := strings.Replace(goodPRReviewBotWorkflow, "        continue-on-error: true\n", replacement, 1)
+
+			assert.Contains(t, reviewBotProblems(t, broken), "does not set continue-on-error: true")
+		})
+	}
+}
+
+// continue-on-error does not end a hung post; only the step's own timeout does.
+// @scenario "The Laze wake can never fail the review job"
+func TestPRReviewBotWakeHasAShortTimeout(t *testing.T) {
+	cases := map[string]string{
+		"unset":      "",
+		"too long":   "        timeout-minutes: 10\n",
+		"expression": "        timeout-minutes: ${{ vars.WAKE_TIMEOUT }}\n",
+	}
+	for name, replacement := range cases {
+		t.Run(name, func(t *testing.T) {
+			broken := strings.Replace(goodPRReviewBotWorkflow, "        timeout-minutes: 2\n", replacement, 1)
+
+			assert.Contains(t, reviewBotProblems(t, broken), "wake step has no whole-number timeout-minutes of at most 5")
+		})
+	}
+}
+
+// The bot's Laze watch wakes only on a comment that mentions it.
+// @scenario "The Laze wake comment mentions the review bot"
+func TestPRReviewBotWakeMentionsTheBot(t *testing.T) {
+	broken := strings.Replace(goodPRReviewBotWorkflow, `"@langwatch-pr-review-bot review at `, `"review at `, 1)
+
+	assert.Contains(t, reviewBotProblems(t, broken), `does not contain "@langwatch-pr-review-bot review at"`)
+}
+
+// @scenario "The Laze wake needs no Laze key"
+func TestPRReviewBotRejectsTheRetiredWakeKey(t *testing.T) {
+	keyLine := "          LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n"
+	cases := map[string]struct{ broken, want string }{
+		"wake step env": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, "          GH_TOKEN: ${{ github.token }}\n", keyLine, 1),
+			want:   `job "review" step "Wake the Laze review bot" references LAZE_WAKE_KEY`,
+		},
+		"workflow env": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, "jobs:\n",
+				"env:\n  LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n\njobs:\n", 1),
+			want: "workflow env references LAZE_WAKE_KEY",
+		},
+		"job env": {
+			broken: strings.Replace(goodPRReviewBotWorkflow, "    steps:\n",
+				"    env:\n      LAZE_WAKE_KEY: ${{ secrets.LAZE_WAKE_KEY }}\n    steps:\n", 1),
+			want: `job "review" env references LAZE_WAKE_KEY`,
+		},
+		"bot step input": {
+			broken: strings.Replace(goodPRReviewBotWorkflow,
+				"          slack_notify: \"false\"\n",
+				"          slack_notify: \"false\"\n          laze_key: ${{ secrets['LAZE_WAKE_KEY'] }}\n", 1),
+			want: `step "langwatch/langwatch-pr-review-bot@`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			problems := reviewBotProblems(t, tc.broken)
+
+			assert.Contains(t, problems, tc.want)
+			assert.Contains(t, problems, "the wake comment needs no Laze key")
+		})
+	}
 }
