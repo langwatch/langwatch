@@ -8,28 +8,28 @@ Feature: A waiting /changes long-poll reads the change feed only when it moved
   The scan is a wake hint: the answer always comes from the organization's own
   feed, so a missed hint delays an event by one poll and never loses it.
 
-  @unit
+  @integration
   Scenario: A quiet long-poll reads its organization's feed once
     Given an organization whose feed has nothing past the gateway's revision
     When the gateway long-polls /changes and nothing changes before the timeout
     Then the answer is 204 echoing the gateway's revision
     And the organization's feed was read once
 
-  @unit
+  @integration
   Scenario: A change committed during the wait answers the waiting long-poll
     Given a long-poll waiting on a quiet organization
     When a change is committed for that organization
     Then the long-poll answers 200 with that change before its timeout
     And the organization's feed was read twice
 
-  @unit
+  @integration
   Scenario: A change in another organization does not read this organization's feed
     Given a long-poll waiting on a quiet organization
     When a change is committed for another organization
     Then the waiting long-poll answers 204 at its timeout
     And its organization's feed was read once
 
-  @unit
+  @integration
   Scenario: One scan serves every long-poll waiting in the process
     Given twenty long-polls waiting on twenty quiet organizations
     When they wait for three seconds
@@ -43,6 +43,13 @@ Feature: A waiting /changes long-poll reads the change feed only when it moved
     Then it reads the feed again at once instead of waiting for the timeout
 
   @unit
+  Scenario: A waiter on an idle watch anchors the scan at once
+    Given no long-poll has waited in this process for a whole scan interval
+    When a long-poll starts waiting
+    Then the scan reads the feed's newest revision at once, not after an interval
+    And a change committed between the poll's feed read and that baseline stays inside the late-commit window
+
+  @integration
   Scenario: A hint the feed does not confirm does not wake the poll again
     Given the scan reports a revision the organization's feed no longer holds
     When the long-poll reads the feed after that hint and finds nothing

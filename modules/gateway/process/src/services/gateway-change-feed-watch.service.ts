@@ -41,6 +41,7 @@ export class GatewayChangeFeedWatchService {
   readonly #waiters = new Map<string, Set<Waiter>>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #scanning = false;
+  #failed = false;
 
   private constructor(
     private readonly changes: ScanReads,
@@ -85,19 +86,23 @@ export class GatewayChangeFeedWatchService {
 
   #schedule(): void {
     if (this.#timer !== undefined || this.#scanning) return;
-    if (this.#waiters.size === 0) {
-      // Idle: the next scan rebases on the feed's head rather than paging through the gap.
-      this.#high = null;
-      this.#seen.clear();
-      return;
-    }
-    this.#timer = setTimeout(() => void this.#scan(), this.intervalMs);
+    // Unanchored, scan at once: a commit between a waiter's feed read and the baseline read
+    // must land inside the late-commit window, so that gap is held to one query.
+    const delayMs = this.#high === null && !this.#failed ? 0 : this.intervalMs;
+    this.#timer = setTimeout(() => void this.#scan(), delayMs);
     this.#timer.unref?.();
   }
 
   async #scan(): Promise<void> {
     this.#timer = undefined;
+    if (this.#waiters.size === 0) {
+      // Idle for a whole tick: the next waiter rebases on the feed's head, not the gap.
+      this.#high = null;
+      this.#seen.clear();
+      return;
+    }
     this.#scanning = true;
+    this.#failed = false;
     try {
       this.#high ??= await this.changes.latestRevision();
       const floor = this.#high > LATE_COMMIT_WINDOW ? this.#high - LATE_COMMIT_WINDOW : 0n;
@@ -106,6 +111,7 @@ export class GatewayChangeFeedWatchService {
     } catch (error) {
       // Waiters still answer at their deadline, and the next poll reads the feed itself.
       logger.warn({ error }, "gateway change feed scan failed");
+      this.#failed = true;
     } finally {
       this.#scanning = false;
       this.#schedule();
