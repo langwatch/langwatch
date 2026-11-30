@@ -74,4 +74,9 @@ export interface AccountSuspensionRepository {
   }): Promise<boolean>;
   /** `lifting` to `lifted`, once every restore step worked. */
   finishLift(input: { id: string }): Promise<void>;
+  /**
+   * A lifted row back to `lifting`, so a run that wrote after the lift can give it back; false
+   * when the person has another row that is not `lifted`, which then owns the account.
+   */
+  reopenLift(input: { id: string }): Promise<boolean>;
 }

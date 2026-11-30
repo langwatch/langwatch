@@ -223,3 +223,31 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
     });
   });
 });
+
+describe("given a key written to wait for its activation more than a day ago", () => {
+  /** @scenario "A key left waiting longer than a day is never activated" */
+  it("refuses its activation", async () => {
+    const memory = MemoryApiKeyDatabase.create();
+    const repository = MemoryApiKeyRepository.create({ memory });
+    const pending = await repository.create({
+      name: "stale",
+      description: null,
+      lookupId: "lookup-stale",
+      hashedSecret: "hashed",
+      permissionMode: "all",
+      userId: null,
+      createdByUserId: null,
+      organizationId: OWN_ORG,
+      expiresAt: null,
+      ingestSourceType: null,
+      ingestionTemplateId: null,
+      startsDisabled: true,
+      grants: [],
+    });
+    memory.replaceKey({ ...pending, revokedAt: new Date(Date.UTC(2020, 0, 1)) });
+
+    await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+      code: "api_key_already_revoked",
+    });
+  });
+});

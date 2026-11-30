@@ -157,12 +157,15 @@ export class AccountSuspensionLiftService {
     operatorUserId: string;
     suspensionId?: string;
   }): Promise<AccountSuspensionRow> {
-    const named = (row: AccountSuspensionRow) =>
-      suspensionId === undefined || row.id === suspensionId;
-    const [newest] = await this.deps.suspensions.findNewest({ userId });
-    if (newest?.status === "lifting" && named(newest)) return newest;
+    const [candidate] =
+      suspensionId === undefined
+        ? await this.deps.suspensions.findNewest({ userId })
+        : await this.deps.suspensions.findById({ id: suspensionId });
+    if (candidate?.status === "lifting" && candidate.userId === userId) return candidate;
     const [open] = await this.deps.suspensions.findOpen({ userId });
-    if (!open || !named(open)) throw new AccountNotSuspendedError();
+    if (!open || (suspensionId !== undefined && open.id !== suspensionId)) {
+      throw new AccountNotSuspendedError();
+    }
     const claimed = await this.deps.suspensions.claimLift({
       id: open.id,
       liftedByUserId: operatorUserId,

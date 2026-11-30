@@ -182,6 +182,26 @@ export class PrismaAccountSuspensionRepository
     return changed === 1;
   }
 
+  async reopenLift({ id }: { id: string }): Promise<boolean> {
+    try {
+      const changed = await this.database.$executeRaw`
+        ${skipTenantCheck({
+          // One person's suspension, platform-wide (ADR-209).
+          SKIP_TENANT_CHECK: true,
+        })}
+        UPDATE "AccountSuspension" AS s
+        SET "status" = 'lifting', "updatedAt" = now()
+        WHERE s."id" = ${id} AND s."liftedAt" IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM "AccountSuspension" AS o
+            WHERE o."userId" = s."userId" AND o."id" <> s."id" AND o."status" <> 'lifted')`;
+      return changed === 1;
+    } catch (error) {
+      if (isUnliftedConflict(error)) return false;
+      throw error;
+    }
+  }
+
   async finishLift({ id }: { id: string }): Promise<void> {
     await this.database.$executeRaw`
       ${skipTenantCheck({
@@ -192,6 +212,16 @@ export class PrismaAccountSuspensionRepository
       SET "status" = 'lifted', "updatedAt" = now()
       WHERE "id" = ${id} AND "status" = 'lifting'`;
   }
+}
+
+/** The insert or reopen another unlifted row for the same person won (the partial unique index). */
+function isUnliftedConflict(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "meta" in error &&
+    JSON.stringify(error.meta).includes("AccountSuspension_unlifted_userId_key")
+  );
 }
 
 function rowOf(record: AccountSuspension): AccountSuspensionRow {

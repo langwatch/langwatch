@@ -138,7 +138,13 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
 
       await expect(repository.createOpen(next)).resolves.toBe(false);
       await repository.finishLift({ id: first });
+      await expect(repository.reopenLift({ id: first })).resolves.toBe(true);
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
+      await repository.finishLift({ id: first });
       await expect(repository.createOpen(next)).resolves.toBe(true);
+      await expect(repository.reopenLift({ id: first })).resolves.toBe(false);
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifted");
+      await expect(repository.reopenLift({ id: next.id })).resolves.toBe(false);
     });
 
     /** @scenario "The sweep leaves a run that may still be going alone" */

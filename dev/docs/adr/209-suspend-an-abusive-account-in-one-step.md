@@ -68,8 +68,9 @@
      previews, types the reason, and signs with their passkey. The server issues the moment, and
      the WebAuthn challenge is the SHA-256 of the action, the person, the reason, the signed-in
      operator, the person's newest suspension id whether lifted or not (or none) and that moment.
-     A signature is refused after 5 minutes, and once it ran the newest suspension changed, so it
-     applies once.
+     A signature is refused after 5 minutes. A first suspension or a lift changes the basis, so
+     its signature applies once; a rerun of an open suspension leaves it unchanged, so the same
+     signature may rerun it within those minutes, which changes nothing more (same end state).
    - **An agent:** a new staff access scope `account:suspend` (ADR-202) names the person
      (`subjectUserId`); the reason is the request's own. The approval page shows the account and
      the preview, the operator types the account's email, and the passkey signs the person. It is
@@ -130,13 +131,15 @@
     still going; when every restore step worked the row is `lifted`, otherwise it stays `lifting`
     and the next unsuspend finishes it. Only runners the suspension itself stopped are recorded
     and restarted, so a runner someone had stopped before stays stopped. A reservation set by hand
-    above 0 comes back unreserved: no product path sets one.
-15. **A lift always wins a race with a run.** A run that finds its row lifted gives back a hold or
-    a deactivation it wrote after the lift restored them, unless a newer suspension is open, and
-    enables again a membership it disabled as the lift landed. A reactivation writes only when no
-    hold is set in the same statement, so a hold set meanwhile is never cleared by it. A key written
-    revoked and still waiting for its activation in the suspended scope gets the cause
-    `suspended`, so its activation is refused.
+    above 0 comes back unreserved: no product path sets one. A stop someone makes between the
+    run's scan and its stop, one call apart, is restarted by a lift: a stated limit.
+15. **A lift always wins a race with a run.** A run that finds its row lifted gives back what it
+    wrote after the lift restored it (hold, deactivation, membership, runners), unless a newer
+    suspension exists (decision 18). A reactivation writes only when no
+    hold is set in the same statement, so a hold set meanwhile is never cleared by it. Live keys
+    and keys written revoked and still waiting for activation (up to a day) are revoked in one
+    statement with the cause `suspended`, so an activation is refused; a key waiting longer is
+    refused activation anyway.
 16. **An unknown standing does not stop the account steps.** When an owner cannot say which
     organizations the person is in, the hold, the account and the person's own keys still go;
     every organization step is named failed, and the next run finishes it. The person's own
@@ -149,9 +152,10 @@
     not `lifted`, so a new suspension is refused (`account_suspension_lift_unfinished`) while an
     earlier lift is still restoring, and that lift never clears a newer suspension's hold. A lift
     claims only the suspension the operator signed; a newer one is refused as not suspended. A
-    run that stopped runners as a lift landed starts them again. A membership the lift could not
-    give back keeps it `lifting`, unless the organization refused it (no free seat): that one is
-    named for an organization administrator and the lift finishes.
+    run that finds its row lifted reopens the lift (refused when a newer suspension exists) and
+    runs the lift's restore again, so what it wrote after the lift goes back. A membership the
+    lift could not give back keeps it `lifting`, unless the organization refused it (no free
+    seat): that one is named for an organization administrator and the lift finishes.
 
 ## Constants
 

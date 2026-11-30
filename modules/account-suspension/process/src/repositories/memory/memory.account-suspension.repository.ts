@@ -138,6 +138,18 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     if (row?.status === "lifting") this.#rows.set(id, { ...row, status: "lifted" });
   }
 
+  async reopenLift({ id }: { id: string }): Promise<boolean> {
+    const row = this.#rows.get(id);
+    if (!row?.liftedAt) return false;
+    const other = [...this.#rows.values()].some(
+      (existing) =>
+        existing.userId === row.userId && existing.id !== id && existing.status !== "lifted",
+    );
+    if (other) return false;
+    this.#rows.set(id, { ...row, status: "lifting" });
+    return true;
+  }
+
   #newestFirst(): AccountSuspensionRow[] {
     return [...this.#rows.values()].toSorted((a, b) => {
       const byTime = b.suspendedAt.epochMilliseconds - a.suspendedAt.epochMilliseconds;

@@ -287,6 +287,7 @@ export class SuspensionWorld {
           throw new MemberSeatLimitReachedError();
         }
         if (disabled) await this.#before("memberships");
+        if (disabled) await this.#before(`memberships:${organizationId}`);
         if (disabled && this.#isLastActive(organizationId, userId)) {
           throw new CannotDisableLastAdminError();
         }

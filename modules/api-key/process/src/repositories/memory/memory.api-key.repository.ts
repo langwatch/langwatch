@@ -5,8 +5,9 @@ import {
   type ApiKeyRevocationCause,
 } from "@langwatch/api-key-contract";
 import { generate } from "@langwatch/ksuid";
-import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
+import { fromDate, nowEpochMs, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import { API_KEY_PENDING_WINDOW_MS } from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
@@ -20,9 +21,6 @@ import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
 const API_KEY_KSUID_RESOURCE = "apikey";
 
 /** The same observable behaviour as the Prisma repository, over arrays. */
-/** How far back a key written revoked may still be waiting for its activation. */
-const PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
-
 export class MemoryApiKeyRepository implements ApiKeyRepository {
   #database: MemoryApiKeyDatabase;
 
@@ -58,7 +56,10 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
 
   async activate(input: { id: string }): Promise<ApiKeyRow> {
     return this.#write(input.id, (key) => {
-      if (key.revocationCause != null) throw new ApiKeyAlreadyRevokedError(input.id);
+      const expired =
+        key.revokedAt !== null &&
+        key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
+      if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
       return { ...key, revokedAt: null };
     });
   }
@@ -160,7 +161,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       .filter(
         (key) =>
           key.revokedAt !== null &&
-          key.revokedAt.getTime() > now.getTime() - PENDING_WINDOW_MS &&
+          key.revokedAt.getTime() > now.getTime() - API_KEY_PENDING_WINDOW_MS &&
           key.revocationCause == null &&
           (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
       );

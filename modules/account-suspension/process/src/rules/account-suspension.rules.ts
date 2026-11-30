@@ -36,7 +36,7 @@ export function suspensionBasisOf(row: AccountSuspensionRow | undefined): string
 
 /**
  * What an operator's passkey signs in Ops (ADR-209, decisions 6 and 12): the sorted people, each
- * with their basis, so a run or a lift changes it and the order named does not.
+ * with their basis, so a first run or a lift changes it (a rerun does not) and the order does not.
  */
 export function decisionChallengeOf(fields: {
   action: "suspend" | "unsuspend";

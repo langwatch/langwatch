@@ -7,8 +7,9 @@ import {
 } from "@langwatch/api-key-contract";
 import { type PrismaModelClient, prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
+import { type Instant, fromDate, nowEpochMs, nowInstant, toDate } from "@langwatch/time";
 
+import { API_KEY_PENDING_WINDOW_MS } from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
@@ -44,8 +45,13 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     });
   }
   async activate(input: { id: string }): Promise<ApiKeyRow> {
+    const waitingSince = new Date(nowEpochMs() - API_KEY_PENDING_WINDOW_MS);
     const { count } = await this.database.apiKey.updateMany({
-      where: { id: input.id, revocationCause: null },
+      where: {
+        id: input.id,
+        revocationCause: null,
+        OR: [{ revokedAt: null }, { revokedAt: { gt: waitingSince } }],
+      },
       data: { revokedAt: null },
     });
     if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
@@ -137,41 +143,41 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       where: { id: input.id },
     });
   }
-  /** One statement, fenced like `revoke`: a row another revoke took first is not returned. */
+  /**
+   * One statement over live keys and keys waiting for activation, each locked first, so an
+   * activation lands either before (and the key is revoked) or after (and is refused).
+   */
   async revokeForSuspension(input: {
     userId: string;
     organizationIds: readonly string[];
     cause: ApiKeyRevocationCause;
   }): Promise<SuspensionRevokedKey[]> {
-    const revoked = await this.database.$queryRaw<SuspensionRevokedKey[]>`
+    const waitingSince = new Date(nowEpochMs() - API_KEY_PENDING_WINDOW_MS);
+    const rows = await this.database.$queryRaw<(SuspensionRevokedKey & { live: boolean })[]>`
       ${skipTenantCheck({
         // One person's own keys across their organizations, plus the organizations named.
         SKIP_TENANT_CHECK: true,
       })}
-      UPDATE "ApiKey"
-         SET "revokedAt" = now(),
+      WITH hit AS (
+        SELECT "id", "revokedAt" IS NULL AS "live"
+          FROM "ApiKey"
+         WHERE "revocationCause" IS NULL
+           AND ("revokedAt" IS NULL OR "revokedAt" > ${waitingSince})
+           AND ("userId" = ${input.userId}
+                OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
+         FOR UPDATE
+      )
+      UPDATE "ApiKey" AS k
+         SET "revokedAt" = COALESCE(k."revokedAt", now()),
              "revocationCause" = ${input.cause},
              "updatedAt" = now()
-       WHERE "revokedAt" IS NULL
-         AND ("userId" = ${input.userId}
-              OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
-      RETURNING "id", "organizationId", "lookupId"
+        FROM hit
+       WHERE k."id" = hit."id"
+      RETURNING k."id", k."organizationId", k."lookupId", hit."live"
     `;
-    await this.database.$executeRaw`
-      ${skipTenantCheck({
-        // A key written revoked and not yet activated gets a cause, so activate refuses it.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "ApiKey"
-         SET "revocationCause" = ${input.cause},
-             "updatedAt" = now()
-       WHERE "revokedAt" IS NOT NULL
-         AND "revocationCause" IS NULL
-         AND "revokedAt" > now() - interval '1 day'
-         AND ("userId" = ${input.userId}
-              OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
-    `;
-    return revoked;
+    return rows
+      .filter((row) => row.live)
+      .map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
   /** SQL for the same reason as `revoke`: the fence must be re-checked under the row lock. */
   async rotateSecret(input: {

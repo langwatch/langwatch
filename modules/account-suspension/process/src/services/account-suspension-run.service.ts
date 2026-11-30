@@ -34,6 +34,7 @@ import {
   viewOf,
   ZERO_COUNTS,
 } from "../rules/account-suspension.rules.ts";
+import { AccountSuspensionLiftService } from "./account-suspension-lift.service.ts";
 import {
   AccountSuspensionStandingService,
   type Standing,
@@ -84,9 +85,11 @@ type Run = { counts: AccountSuspensionCounts; failedSteps: AccountSuspensionStep
 
 export class AccountSuspensionRunService {
   private readonly standing: AccountSuspensionStandingService;
+  private readonly lifts: AccountSuspensionLiftService;
 
   private constructor(private readonly deps: AccountSuspensionDeps) {
     this.standing = AccountSuspensionStandingService.create(deps);
+    this.lifts = AccountSuspensionLiftService.create(deps);
   }
 
   static create(deps: AccountSuspensionDeps): AccountSuspensionRunService {
@@ -268,13 +271,7 @@ export class AccountSuspensionRunService {
     for (const organizationId of organizationIds) {
       if (!(await this.stillOpen({ id: row.id }))) break;
       if (!(await this.disableMembership({ organizationId, userId }))) continue;
-      if (!(await this.stillOpen({ id: row.id }))) {
-        await this.deps.organizations.setMemberDisabled(
-          { organizationId, userId, disabled: false },
-          null,
-        );
-        break;
-      }
+      if (!(await this.stillOpen({ id: row.id }))) break;
       run.counts = { ...run.counts, memberships: run.counts.memberships + 1 };
     }
     return {};
@@ -374,8 +371,8 @@ export class AccountSuspensionRunService {
   }
 
   /**
-   * A lift claimed the row during this run: a hold, a deactivation or runners this run changed
-   * after the lift restored them are given back, unless a newer suspension is open (decision 15).
+   * A lift claimed the row during this run: the lift is reopened and run again, so whatever this
+   * run wrote after it is given back. A newer suspension refuses the reopen (decisions 15, 18).
    */
   private async yieldToLift({
     user,
@@ -386,23 +383,14 @@ export class AccountSuspensionRunService {
     row: AccountSuspensionRow;
     run: Run;
   }): Promise<AccountSuspensionResult> {
-    const [[open], [current]] = await Promise.all([
-      this.deps.suspensions.findOpen({ userId: user.id }),
-      this.deps.suspensions.findById({ id: row.id }),
-    ]);
-    if (!open) {
-      await this.deps.users.setSuspensionHold({ id: user.id, held: false });
-      if (!row.wasDeactivated) {
-        await this.deps.users.reactivate({
-          id: user.id,
-          actor: { type: "user", id: current?.liftedByUserId ?? row.actor.operatorUserId },
-        });
-      }
-      if (run.counts.runners > 0) {
-        await this.deps.workflows.resumeProjectRunners({
-          projectIds: [...(current?.stoppedProjectIds ?? row.stoppedProjectIds)],
-        });
-      }
+    if (await this.deps.suspensions.reopenLift({ id: row.id })) {
+      const [current] = await this.deps.suspensions.findById({ id: row.id });
+      await this.lifts.unsuspend({
+        user,
+        reason: current?.liftReason ?? row.reason,
+        operatorUserId: current?.liftedByUserId ?? row.actor.operatorUserId,
+        suspensionId: row.id,
+      });
     }
     return this.resultOf({ id: row.id, user, run });
   }

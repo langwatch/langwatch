@@ -143,6 +143,25 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
           code: "api_key_already_revoked",
         });
       });
+
+      /** @scenario "A key left waiting longer than a day is never activated" */
+      it("refuses to activate a key that waited more than a day", async () => {
+        const [, , elsewhere] = organizationIds as [string, string, string];
+        const stale = await prisma.apiKey.create({
+          data: {
+            name: `stale-${ns}`,
+            lookupId: `lookup-${randomUUID()}`,
+            hashedSecret: `hashed-${randomUUID()}`,
+            organizationId: elsewhere,
+            userId: null,
+            revokedAt: new Date(Date.UTC(2020, 0, 1)),
+          },
+        });
+
+        await expect(repository.activate({ id: stale.id })).rejects.toMatchObject({
+          code: "api_key_already_revoked",
+        });
+      });
     });
   });
 });

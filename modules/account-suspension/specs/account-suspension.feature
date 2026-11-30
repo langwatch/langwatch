@@ -86,12 +86,14 @@ Feature: Suspending an abusive account
     Given Olivia's suspension of Sam is setting his hold
     When Olivia lifts it at that moment
     Then the run stops, and Sam ends up active with no hold
+    But when Sam was suspended again before the old run gave anything back, the newer suspension keeps its hold
 
   @unit
   Scenario: A membership the run disables as a lift lands is enabled again
     Given Olivia's suspension of Sam is disabling his membership of a shared organization
     When Olivia lifts it at that moment
     Then his membership of that organization ends up enabled
+    And when enabling it fails, the suspension stays "lifting" and the next lift enables it
 
   @unit
   Scenario: A runner the run stops as a lift lands is started again

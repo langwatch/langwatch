@@ -688,7 +688,7 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     it("enables the membership again", async () => {
       const world = withSharedOrganization(samsWorld());
       const service = world.service();
-      world.before.set("memberships", async () => {
+      world.before.set("memberships:org_shared", async () => {
         await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
       });
 
@@ -696,6 +696,49 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
 
       expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
       expect(world.users.get(SAM)?.held).toBe(false);
+    });
+  });
+
+  describe("given enabling the membership again fails after a lift lands mid-run", () => {
+    /** @scenario "A membership the run disables as a lift lands is enabled again" */
+    it("keeps the lift open, and the next lift enables the membership", async () => {
+      const world = withSharedOrganization(samsWorld());
+      const service = world.service();
+      world.before.set("memberships:org_shared", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+        world.failing.add("memberships");
+      });
+
+      await suspendOne({ service });
+
+      expect(world.membershipOf("org_shared", SAM).disabledAt).not.toBeNull();
+      expect((await world.repository.findNewest({ userId: SAM }))[0]?.status).toBe("lifting");
+      world.failing.delete("memberships");
+      const lifted = await service.unsuspend({
+        userId: SAM,
+        reason: "mistake",
+        operatorUserId: OLIVIA,
+      });
+      expect(lifted.suspension.status).toBe("lifted");
+      expect(world.membershipOf("org_shared", SAM).disabledAt).toBeNull();
+    });
+  });
+
+  describe("given Sam was lifted and suspended again while an older run was still going", () => {
+    /** @scenario "A lift claimed while a run is under way leaves the account lifted" */
+    it("leaves the newer suspension's hold and retired account alone", async () => {
+      const world = withSharedOrganization(samsWorld());
+      const service = world.service();
+      world.before.set("memberships:org_shared", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+        await suspendOne({ service, reason: "again" });
+      });
+
+      await suspendOne({ service });
+
+      expect(world.users.get(SAM)?.held).toBe(true);
+      expect(world.users.get(SAM)?.deactivatedAt).not.toBeNull();
+      expect((await world.repository.findOpen({ userId: SAM }))[0]?.reason).toBe("again");
     });
   });
 
