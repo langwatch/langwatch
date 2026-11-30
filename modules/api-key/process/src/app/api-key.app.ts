@@ -50,8 +50,10 @@ import {
   type RevokeStaffAccessKeyInput,
   type StaffAccessKeyMinted,
   type RevokeForSuspensionInput,
+  type RevokeLegacyProjectKeysInput,
   type SuspensionKeysRevoked,
   revokeForSuspensionInputSchema,
+  revokeLegacyProjectKeysInputSchema,
   type RevokeDocsSessionKeysInput,
   type BraidSignatureVerdict,
   type CreateSigningKeyInput,
@@ -386,6 +388,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeForSuspension(revokeForSuspensionInputSchema.parse(input));
+  }
+  revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
+    return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {

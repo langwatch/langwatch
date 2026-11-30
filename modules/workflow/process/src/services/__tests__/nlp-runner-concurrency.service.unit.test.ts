@@ -137,6 +137,19 @@ describe("NlpRunnerConcurrencyService", () => {
     });
   });
 
+  describe("given a running runner, one stopped at 0 before and a project without a runner", () => {
+    /** @scenario "A suspension learns which runners are running before it stops them" */
+    it("names only the running one", async () => {
+      const fleet = new FakeFleet({ "langwatch_nlp-p1": undefined, "langwatch_nlp-p2": 0 });
+      const runners = NlpRunnerConcurrencyService.create({ fleet });
+
+      const answer = await runners.running({ projectIds: ["p1", "p2", "p-without-function"] });
+
+      expect(answer).toEqual({ projectIds: ["p1"], configured: true });
+      expect(fleet.writes).toBe(0);
+    });
+  });
+
   describe("given a deployment with no runner fleet", () => {
     /** @scenario "A deployment without a runner fleet answers not configured" */
     it("answers not configured, without error, for both stop and resume", async () => {
@@ -148,6 +161,10 @@ describe("NlpRunnerConcurrencyService", () => {
       });
       await expect(runners.resume({ projectIds: ["p1"] })).resolves.toEqual({
         resumed: 0,
+        configured: false,
+      });
+      await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+        projectIds: [],
         configured: false,
       });
     });

@@ -209,6 +209,27 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: {
+          organizationId: { in: [...input.organizationIds] },
+          revokedAt: null,
+          OR: [{ createdById: input.userId }, { principalUserId: input.userId }],
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  }
+
   /**
    * Live keys held by a person (any person when unnamed), newest first: main's
    * personal-key reads.

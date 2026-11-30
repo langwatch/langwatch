@@ -20,3 +20,17 @@ export type RevokeForSuspensionInput = z.infer<typeof revokeForSuspensionInputSc
 
 /** How many live keys this call revoked; a rerun answers 0. */
 export type SuspensionKeysRevoked = Readonly<{ revoked: number }>;
+
+/** `ApiKeyApi.revokeLegacyProjectKeys` (ADR-209): the projects whose key dies, and the operator. */
+const revokeLegacyProjectKeysInputSchemaDefinition = z
+  .object({
+    projectIds: z.array(z.string().min(1)).readonly(),
+    actorUserId: z.string().min(1),
+  })
+  .strict();
+export interface RevokeLegacyProjectKeysInputSchema extends Named<
+  typeof revokeLegacyProjectKeysInputSchemaDefinition
+> {}
+export const revokeLegacyProjectKeysInputSchema: RevokeLegacyProjectKeysInputSchema =
+  revokeLegacyProjectKeysInputSchemaDefinition;
+export type RevokeLegacyProjectKeysInput = z.infer<typeof revokeLegacyProjectKeysInputSchema>;

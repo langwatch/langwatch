@@ -198,6 +198,13 @@ export type GatewayOrganizationVirtualKeysRevokeCommand = Readonly<{
   actorUserId: string;
 }>;
 
+/** One person's keys in these organizations, by the operator suspending them (ADR-209). */
+export type GatewayUserVirtualKeysRevokeCommand = Readonly<{
+  organizationIds: readonly string[];
+  userId: string;
+  actorUserId: string;
+}>;
+
 /** The same, with the reason a disable records. */
 export type GatewayVirtualKeyDisableCommand = GatewayVirtualKeyCommand &
   Readonly<{ reason: string | null }>;
@@ -850,6 +857,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
   revokeOrganizationVirtualKeys(
     input: GatewayOrganizationVirtualKeysRevokeCommand,
   ): Promise<{ revoked: number }>;
+  /**
+   * Revokes the live virtual keys in these organizations created by or attributed to this
+   * person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+   */
+  revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
 
   disableVirtualKey(input: GatewayVirtualKeyDisableCommand): Promise<GatewayVirtualKeyRecord>;
   enableVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;

@@ -22,6 +22,7 @@ import {
   type ResolvedApiKeyCredential,
   type RevokeApiKeyInput,
   type RevokeForSuspensionInput,
+  type RevokeLegacyProjectKeysInput,
   type RotateApiKeyInput,
   type SuspensionKeysRevoked,
   type UpdateApiKeyInput,
@@ -40,6 +41,7 @@ import { ApiKeyCliService } from "./api-key-cli.service.ts";
 import { ApiKeyEnrichmentService } from "./api-key-enrichment.service.ts";
 import { ApiKeyGrantPolicyService } from "./api-key-grant-policy.service.ts";
 import { ApiKeyLastUsedService } from "./api-key-last-used.service.ts";
+import { ApiKeyLegacySuspensionService } from "./api-key-legacy-suspension.service.ts";
 import { ApiKeyLifecycleService, type DisabledApiKey } from "./api-key-lifecycle.service.ts";
 import { ApiKeyRotationService } from "./api-key-rotation.service.ts";
 import { ApiKeyTokenResolutionService } from "./api-key-token-resolution.service.ts";
@@ -67,6 +69,7 @@ export class ApiKeyService {
   private readonly policy: ApiKeyGrantPolicyService;
   private readonly catalog: ApiKeyCatalogService;
   private readonly lifecycle: ApiKeyLifecycleService;
+  private readonly legacySuspension: ApiKeyLegacySuspensionService;
   private readonly rotation: ApiKeyRotationService;
   private readonly tokens: ApiKeyTokenResolutionService;
   private readonly visibility: ApiKeyVisibilityService;
@@ -92,6 +95,7 @@ export class ApiKeyService {
     this.catalog = ApiKeyCatalogService.create(dependencies);
     this.tokens = ApiKeyTokenResolutionService.create(dependencies);
     this.lifecycle = ApiKeyLifecycleService.create(dependencies, this.policy, this.tokens);
+    this.legacySuspension = ApiKeyLegacySuspensionService.create(options);
     this.rotation = ApiKeyRotationService.create({
       repository,
       authz: options.authz,
@@ -137,6 +141,13 @@ export class ApiKeyService {
   /** Suspension (ADR-209): the person's keys and their sole-member organizations' keys. */
   async revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked> {
     return this.lifecycle.revokeForSuspension(input);
+  }
+
+  /** Suspension (ADR-209): the legacy keys of the person's sole-member organizations' projects. */
+  async revokeLegacyProjectKeys(
+    input: RevokeLegacyProjectKeysInput,
+  ): Promise<SuspensionKeysRevoked> {
+    return this.legacySuspension.revokeLegacyProjectKeys(input);
   }
 
   /** Retires the live keys minted under one key; the docs playground revocation's cascade. */

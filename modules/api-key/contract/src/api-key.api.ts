@@ -19,7 +19,11 @@ import type {
   RevokeStaffAccessKeyInput,
   StaffAccessKeyMinted,
 } from "./api-key.staff-access.ts";
-import type { RevokeForSuspensionInput, SuspensionKeysRevoked } from "./api-key.suspension.ts";
+import type {
+  RevokeForSuspensionInput,
+  RevokeLegacyProjectKeysInput,
+  SuspensionKeysRevoked,
+} from "./api-key.suspension.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -175,6 +179,11 @@ export interface ApiKeyApi {
    * key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
    */
   revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
+  /**
+   * Retires the legacy key of each of these projects and forgets its held answer, so it is
+   * refused at once (ADR-209). Answers how many it retired; a rerun answers 0.
+   */
+  revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked>;
   /** Resolves organization-only credentials while keeping refusal classes apart. */
   resolveOrganizationToken(
     input: OrganizationApiKeyResolutionInput,

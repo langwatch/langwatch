@@ -13,6 +13,27 @@ export class NlpRunnerConcurrencyService {
 
   private constructor(private readonly fleet: NlpLambdaFleet | undefined) {}
 
+  /** The projects whose runner has a function not reserved at 0. */
+  async running({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<{ projectIds: string[]; configured: boolean }> {
+    const fleet = this.fleet;
+    if (!fleet) return { projectIds: [], configured: false };
+
+    const running: string[] = [];
+    for (const projectId of projectIds) {
+      const functionName = nlpLambdaFunctionName({ projectId });
+      const current = await fleet.getReservedConcurrency({ functionName });
+      if (current.kind === "absent" || (current.kind === "reserved" && current.reserved === 0)) {
+        continue;
+      }
+      running.push(projectId);
+    }
+    return { projectIds: running, configured: true };
+  }
+
   /** Answers how many runners this call stopped; one already at 0 is not counted. */
   async stop({
     projectIds,

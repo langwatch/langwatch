@@ -210,6 +210,25 @@ export interface ProjectPaginationSchema extends Named<typeof projectPaginationS
 export const projectPaginationSchema: ProjectPaginationSchema = projectPaginationSchemaDefinition;
 export type ProjectPaginationInput = z.infer<typeof projectPaginationSchema>;
 
+/** `ProjectApi.revokeLegacyApiKeysForSuspension` (ADR-209): the projects, and the operator. */
+const revokeLegacyApiKeysForSuspensionInputSchemaDefinition = z
+  .object({
+    projectIds: z.array(z.string().min(1)).readonly(),
+    revokedByUserId: z.string().min(1),
+  })
+  .strict();
+export interface RevokeLegacyApiKeysForSuspensionInputSchema extends Named<
+  typeof revokeLegacyApiKeysForSuspensionInputSchemaDefinition
+> {}
+export const revokeLegacyApiKeysForSuspensionInputSchema: RevokeLegacyApiKeysForSuspensionInputSchema =
+  revokeLegacyApiKeysForSuspensionInputSchemaDefinition;
+export type RevokeLegacyApiKeysForSuspensionInput = z.infer<
+  typeof revokeLegacyApiKeysForSuspensionInputSchema
+>;
+
+/** The legacy keys a suspension retired; the token stays between project and api-key. */
+export type LegacyApiKeysRetired = { retired: { projectId: string; token: string }[] };
+
 export interface PaginatedProjects {
   data: Project[];
   pagination: { page: number; limit: number; total: number };

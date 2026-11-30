@@ -1332,6 +1332,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     });
   }
 
+  listRunningRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ projectIds: string[]; configured: boolean }> {
+    return this.#runners().running(workflowProjectRunnersInputSchema.parse(input));
+  }
+
   stopProjectRunners(
     input: WorkflowProjectRunnersInput,
   ): Promise<{ stopped: number; configured: boolean }> {

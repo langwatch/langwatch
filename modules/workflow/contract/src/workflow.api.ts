@@ -408,6 +408,10 @@ export interface WorkflowApi {
 
   // -- suspension (ADR-209) ---------------------------------------------------
 
+  /** Of these projects, those whose runner is running: it has a function not reserved at 0. */
+  listRunningRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ projectIds: string[]; configured: boolean }>;
   /**
    * Stops each project's runner at reserved concurrency 0; a project with no function is skipped.
    * `configured: false` when the deployment has no runner fleet. A rerun answers 0.

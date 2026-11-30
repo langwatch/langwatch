@@ -15,3 +15,17 @@ Feature: A suspension revokes a person's API keys
     Given the suspension already revoked Sam's keys
     When it revokes them again
     Then it answers 0 and a key revoked earlier for another cause keeps that cause
+
+  @unit
+  Scenario: A suspension retires the legacy project keys of the person's own organizations
+    Given project "P1" has a live legacy key and project "P2" a legacy key revoked earlier
+    And a request with P1's legacy key was answered, so its answer is held in the cache
+    When the suspension retires the legacy project keys of "P1" and "P2"
+    Then only P1's key is rotated and it answers 1
+    And the next request with P1's old key is refused at once, the held answer forgotten
+
+  @unit
+  Scenario: Retiring legacy project keys twice changes nothing more
+    Given the suspension already retired the legacy keys of "P1" and "P2"
+    When it retires them again
+    Then it answers 0

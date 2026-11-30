@@ -25,3 +25,9 @@ Feature: A suspension stops and resumes the workflow runners of its projects
   Scenario: The runner fleet reads and writes reserved concurrency
     Given a function with no reservation, one stopped at 0, and one that does not exist
     Then it reads each, sets 0, clears a stop, and answers a missing function as absent
+
+  @unit
+  Scenario: A suspension learns which runners are running before it stops them
+    Given a running runner, one already stopped at 0 by someone else and a project without a runner
+    When the running runners are listed
+    Then only the running one is named, so an unsuspend never restarts the one stopped before
