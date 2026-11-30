@@ -133,16 +133,16 @@
 
 ## Constants
 
-| Name                 | Value                                    | Purpose                                 |
-| -------------------- | ---------------------------------------- | --------------------------------------- |
-| Staff scope          | `account:suspend`                        | An agent's ask to suspend 1 to 25 people |
-| People per decision  | 1 to 25, different                       | One reason, one passkey, one batch       |
-| Sweep                | every 5 minutes, after 2 minutes, 5 tries | Finishes a part-way run, then alerts    |
-| Alert message        | `account suspension failed after retries` | What the log alert filter matches       |
-| Door permission      | `opsSuspend:create`                      | The agent route's declared door ask     |
-| Key revocation cause | `suspended`                              | Why a key died; the CLI does not remint |
-| Audit actions        | `accountSuspension.suspended`, `.lifted` | Rows in the platform audit log          |
-| Reason length        | 1 to 500 characters                      | Same as a staff access reason           |
+| Name                 | Value                                     | Purpose                                  |
+| -------------------- | ----------------------------------------- | ---------------------------------------- |
+| Staff scope          | `account:suspend`                         | An agent's ask to suspend 1 to 25 people |
+| People per decision  | 1 to 25, different                        | One reason, one passkey, one batch       |
+| Sweep                | every 5 minutes, after 2 minutes, 5 tries | Finishes a part-way run, then alerts     |
+| Alert message        | `account suspension failed after retries` | What the log alert filter matches        |
+| Door permission      | `opsSuspend:create`                       | The agent route's declared door ask      |
+| Key revocation cause | `suspended`                               | Why a key died; the CLI does not remint  |
+| Audit actions        | `accountSuspension.suspended`, `.lifted`  | Rows in the platform audit log           |
+| Reason length        | 1 to 500 characters                       | Same as a staff access reason            |
 
 ## Invariants
 
