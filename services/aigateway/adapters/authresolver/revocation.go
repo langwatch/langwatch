@@ -379,15 +379,16 @@ var errKeyRecheckDue = errors.New("key re-check due")
 
 // recheckKey checks a key the change feed has not vouched for lately. A
 // refusal stands, also one ready as the wait ends or recorded since the cached
-// answer was read (k.readAt). A check that cannot reach the control plane, or runs
-// past keyRecheckWait, hands back the cached answer for Resolve to admit again.
+// answer was read (k.readAt). A check that cannot reach the control plane, or
+// runs past the wait its first request began (waitUntil), hands back the cached
+// answer for Resolve to admit again: a hanging check delays only that request.
 func (s *Service) recheckKey(ctx context.Context, k presentedKey, cached served) (served, error) {
 	keepCached := func() (served, error) { return s.cachedAfterRecheck(ctx, k, cached) }
 	call := s.joinReconfirm(k.key, k.h)
 	if call == nil {
 		return keepCached()
 	}
-	timer := time.NewTimer(keyRecheckWait)
+	timer := time.NewTimer(time.Until(call.waitUntil))
 	defer timer.Stop()
 	select {
 	case <-call.done:
@@ -501,11 +502,13 @@ func (s *Service) claimReconfirm(h [64]byte) bool {
 }
 
 // reconfirmCall is one fail-closed key re-check. Requests for the same
-// credential wait on it rather than being refused while it runs.
+// credential wait on it rather than being refused while it runs; a key
+// re-check waits on it no later than waitUntil, the starting request's budget.
 type reconfirmCall struct {
-	done   chan struct{}
-	answer served
-	err    error
+	done      chan struct{}
+	waitUntil time.Time
+	answer    served
+	err       error
 }
 
 // joinReconfirm returns the running re-check of h, or starts one when
@@ -520,7 +523,7 @@ func (s *Service) joinReconfirm(key domain.PresentedKey, h [64]byte) *reconfirmC
 	if !s.claimReconfirm(h) {
 		return nil
 	}
-	c := &reconfirmCall{done: make(chan struct{})}
+	c := &reconfirmCall{done: make(chan struct{}), waitUntil: time.Now().Add(s.keyRecheckWait)}
 	s.reconfirms[h] = c
 	go s.runReconfirm(key, h, c)
 	return c
@@ -628,9 +631,10 @@ const FailClosedReconfirmInterval = 5 * time.Second
 // long, as long as the control plane answers.
 const DefaultKeyRecheckAfter = 60 * time.Second
 
-// keyRecheckWait is how long a request waits on a key re-check before it
-// serves the cached key, so a slow control plane adds bounded latency.
-const keyRecheckWait = 2 * time.Second
+// DefaultKeyRecheckWait is the KeyRecheckWait used when none is set: how long
+// the request that starts a key re-check waits on it before it serves the
+// cached key, so a slow control plane adds bounded latency.
+const DefaultKeyRecheckWait = 2 * time.Second
 
 // feedSilentFor reports whether the org's change feed has gone without an
 // answer for longer than limit.

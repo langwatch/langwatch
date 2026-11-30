@@ -582,84 +582,127 @@ Feature: Gateway auth cache — hot path is zero RTT after first hit
     organization's feed is silent, a cached key nothing confirmed in the last
     60 seconds is checked with the control plane once more before it serves.
     A check that cannot reach the control plane keeps the outage grace above.
+    LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS (default 60) sets the limit
+    and LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS (default 2) how long the
+    request that starts a check waits on it.
 
-    @unit
+    @unit @regression
     Scenario: with the change feed down, a disabled or revoked key is refused within a minute
       Given a cached key last confirmed 2 minutes ago whose organization's change feed has not answered for 2 minutes
       When the key is disabled or revoked on the control plane
       Then the next request checks the key once and is refused as disabled or revoked
       And the request after it is refused too
 
-    @unit
+    @unit @regression
     Scenario: with the change feed and the control plane down, a cached key keeps serving
       Given a cached key last confirmed 2 minutes ago whose organization's change feed has not answered for 2 minutes
       When the key check cannot reach the control plane
       Then the key serves inside the stale-while-error window
 
-    @unit
+    @unit @regression
     Scenario: with the change feed and the control plane down, a stale key is checked at most once per interval
       Given a cached key last confirmed 2 minutes ago whose organization's change feed has not answered for 2 minutes
       And the control plane cannot be reached
       When two requests present the key within 5 seconds
       Then both are served and the control plane is asked about the key once
 
-    @unit
+    @unit @regression
+    Scenario: with the change feed and the control plane down, a stale key is checked again once the interval has passed
+      Given a cached key last confirmed 2 minutes ago whose organization's change feed has not answered for 2 minutes
+      And the control plane cannot be reached
+      When a request presents the key just under 5 seconds after its last key check
+      Then it is served and the control plane is not asked again
+      When a request presents the key just over 5 seconds after its last key check
+      Then it is served and the control plane is asked about the key a second time
+
+    @unit @regression
+    Scenario: a key is re-checked once its last confirmation is older than the limit, and not before
+      Given the default key re-check limit of 60 seconds and the control plane down
+      When a request presents a key confirmed 59 seconds ago under a feed silent for 2 minutes
+      Then the control plane is not asked
+      When a request presents a key confirmed 61 seconds ago under a feed silent for 2 minutes
+      Then the control plane is asked about the key once
+      And the same holds for a key confirmed 2 minutes ago under a feed silent for 59 or 61 seconds
+
+    @unit @regression
+    Scenario: while the control plane hangs, only the request that starts a key check waits for it
+      Given a cached key last confirmed 2 minutes ago under a silent change feed
+      And a control plane that accepts the key check and never answers
+      When the request that starts the key check arrives
+      Then it waits the key re-check wait and then serves from the cache
+      And a request that joins the check inside that wait waits only for the rest of it
+      And requests after the wait has passed serve from the cache at once
+
+    @unit @regression
+    Scenario: a key check confirmed after fail closed refused the cached key serves its answer
+      Given fail closed and a key re-check limit shorter than the key check takes
+      And a cached key that fail closed refuses
+      When the fail-closed key check confirms the key
+      Then the key serves with the confirmed answer
+
+    @unit @regression
+    Scenario: a negative or out-of-range key re-check wait is refused at startup
+      Given LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS is negative, or a nanosecond count
+      When the gateway loads its configuration
+      Then it refuses to start, naming the variable
+
+    @unit @regression
     Scenario: a key the change feed vouches for is not re-checked
       Given a cached key last confirmed 2 minutes ago whose organization's change feed answered just now
       When a request arrives
       Then the key serves and the control plane is not asked
 
-    @unit
+    @unit @regression
     Scenario: a key confirmed within the limit serves from the cache with no key check
       Given a cached key confirmed just now and a silent change feed
       When a request arrives while the control plane is down
       Then the key serves and the control plane is not asked
 
-    @unit
+    @unit @regression
     Scenario: a negative key re-check limit turns the re-check off
       Given the key re-check limit is negative
       And a cached key last confirmed 2 minutes ago under a silent change feed
       Then the key serves and the control plane is not asked
 
-    @unit
+    @unit @regression
     Scenario: a disable or revoke that lands while the key check waits is refused
       Given a cached key last confirmed 2 minutes ago under a silent change feed
       When the key is revoked while its key check is still waiting on the control plane
       And the request stops waiting before the check answers
       Then the request is refused as revoked, not served from the cache
 
-    @unit
+    @unit @regression
     Scenario: a key whose expiration date passes while the key check waits is refused as expired
       Given a cached key last confirmed 2 minutes ago under a silent change feed
       When the key's expiration date passes while its key check is still waiting
       Then the request is refused as expired, not served from the cache
 
-    @unit
+    @unit @regression
     Scenario: a key check slower than the limit still serves its answer
       Given a key re-check limit shorter than the key check takes
       And a cached key last confirmed 2 minutes ago under a silent change feed
       When the control plane confirms the key
       Then the key serves
 
-    @unit
+    @unit @regression
     Scenario: a fetch begun before the control plane refused a key cannot cache it again
       Given a fetch for a cached key is in flight
       When a key check finds the key refused and evicts it
       Then the fetch's answer is not published to the cache
 
-    @unit
+    @unit @regression
     Scenario: a previous secret whose grace ends while the key check waits is refused
       Given a cached key presented with its previous secret, last confirmed 2 minutes ago under a silent change feed
       When the previous secret's grace ends while its key check is still waiting
       Then the request is refused as an invalid key, not served from the cache
 
-    @unit
+    @unit @regression
     Scenario: a refusal that lands as the key check's wait ends is refused
       Given a cached key last confirmed 2 minutes ago under a silent change feed
       When the key check refuses the key just as the request stops waiting
       Then the request is refused, not served from the cache
 
-    @unit
+    @unit @regression
     Scenario: a refusal recorded after a request read its cached key is refused
       Given a cached key last confirmed 2 minutes ago under a silent change feed
       And a request has read the key from the cache
@@ -667,7 +710,7 @@ Feature: Gateway auth cache — hot path is zero RTT after first hit
       Then the first request is refused, not served from the cache
       And when later changes have pushed that refusal out of the gateway's bounded record, the request fails as the control plane being unreachable rather than serving the cached key
 
-    @unit
+    @unit @regression
     Scenario: a cached key whose hard cap passes while the key check waits is not served
       Given a key re-check grace that puts the hard cap before the key's token expiry
       And a cached key last confirmed 2 minutes ago under a silent change feed

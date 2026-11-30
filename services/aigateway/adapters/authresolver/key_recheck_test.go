@@ -225,7 +225,7 @@ func TestKeyRecheck_RefusalRecordedBeforeTheCheckAnswersIsRefused(t *testing.T) 
 	key := domain.PresentedKey{Token: "vk-lw-fenced"}
 	h := hashKey(key)
 	staleKeyCheck(t, svc, key, "vk_fenced")
-	svc.reconfirms[h] = &reconfirmCall{done: make(chan struct{})}
+	svc.reconfirms[h] = &reconfirmCall{done: make(chan struct{}), waitUntil: time.Now().Add(svc.keyRecheckWait)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -400,7 +400,146 @@ func TestKeyRecheck_AnswerPastItsHardCapIsRefusedWithoutWaitingAgain(t *testing.
 		if !errors.Is(err, domain.ErrAuthUpstream) {
 			t.Fatalf("an answer past its hard cap after the wait must not serve, got %v", err)
 		}
-	case <-time.After(keyRecheckWait + time.Second):
+	case <-time.After(svc.keyRecheckWait + time.Second):
 		t.Fatal("the request waited on the key check again after its wait was spent")
+	}
+}
+
+// @scenario "a key is re-checked once its last confirmation is older than the limit, and not before"
+func TestKeyRecheck_LimitBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		confirmed, polled time.Duration
+		wantCalls         int
+	}{
+		{name: "confirmed 59s ago", confirmed: 59 * time.Second, polled: 2 * time.Minute, wantCalls: 0},
+		{name: "confirmed 61s ago", confirmed: 61 * time.Second, polled: 2 * time.Minute, wantCalls: 1},
+		{name: "feed silent 59s", confirmed: 2 * time.Minute, polled: 59 * time.Second, wantCalls: 0},
+		{name: "feed silent 61s", confirmed: 2 * time.Minute, polled: 61 * time.Second, wantCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := &hookResolver{err: errControlPlaneDown}
+			svc, _ := newService(t, Options{Resolver: res, ConfigFetcher: res})
+			key := domain.PresentedKey{Token: "vk-lw-boundary"}
+			svc.publishL1(hashKey(key), svc.newEntry(orgBundle("vk_boundary", time.Now().Add(time.Hour)), "", time.Now().Add(-tc.confirmed)))
+			cur, _ := svc.activeOrgs.Load("org_1")
+			cursor, _ := cur.(*orgCursor)
+			cursor.polledAt.Store(monoStamp(-tc.polled))
+
+			if _, err := svc.Resolve(context.Background(), key); err != nil {
+				t.Fatalf("the cached key serves either way while the control plane is down: %v", err)
+			}
+			res.mu.Lock()
+			defer res.mu.Unlock()
+			if res.calls != tc.wantCalls {
+				t.Fatalf("want %d key checks against the %s limit, got %d", tc.wantCalls, DefaultKeyRecheckAfter, res.calls)
+			}
+		})
+	}
+}
+
+// @scenario "with the change feed and the control plane down, a stale key is checked again once the interval has passed"
+func TestKeyRecheck_ControlPlaneDownChecksAgainAfterTheInterval(t *testing.T) {
+	res := &hookResolver{err: errControlPlaneDown}
+	svc, _ := newService(t, Options{Resolver: res, ConfigFetcher: res})
+	key := domain.PresentedKey{Token: "vk-lw-paced-again"}
+	h := hashKey(key)
+	staleKeyCheck(t, svc, key, "vk_paced_again")
+	// stepBack moves the last key check back by ago, as if that much time passed.
+	stepBack := func(ago time.Duration) {
+		e, _ := svc.l1.Peek(h)
+		e.reconfirmAt.Store(monoStamp(-ago))
+	}
+
+	for i, step := range []struct {
+		ago       time.Duration
+		wantCalls int
+	}{
+		{ago: 0, wantCalls: 1},
+		{ago: FailClosedReconfirmInterval - 100*time.Millisecond, wantCalls: 1},
+		{ago: FailClosedReconfirmInterval + 100*time.Millisecond, wantCalls: 2},
+		{ago: time.Second, wantCalls: 2},
+	} {
+		if step.ago > 0 {
+			stepBack(step.ago)
+		}
+		if _, err := svc.Resolve(context.Background(), key); err != nil {
+			t.Fatalf("request %d: a check that cannot reach the control plane keeps the outage grace: %v", i+1, err)
+		}
+		res.mu.Lock()
+		calls := res.calls
+		res.mu.Unlock()
+		if calls != step.wantCalls {
+			t.Fatalf("request %d, last check %s ago: want %d key checks in all, got %d", i+1, step.ago, step.wantCalls, calls)
+		}
+	}
+}
+
+// @scenario "while the control plane hangs, only the request that starts a key check waits for it"
+func TestKeyRecheck_HangingControlPlaneDelaysOnlyTheStartingRequest(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	res := &blockingResolver{hook: func() { <-release }}
+	wait := 400 * time.Millisecond
+	svc, _ := newService(t, Options{Resolver: res, ConfigFetcher: res, KeyRecheckWait: wait})
+	key := domain.PresentedKey{Token: "vk-lw-hang"}
+	staleKeyCheck(t, svc, key, "vk_hang")
+	resolve := func() (time.Time, error) {
+		_, err := svc.Resolve(context.Background(), key)
+		return time.Now(), err
+	}
+
+	start := time.Now()
+	joined := make(chan time.Time, 1)
+	go func() {
+		time.Sleep(wait / 2)
+		end, err := resolve()
+		if err != nil {
+			t.Errorf("a request that joins the check keeps the outage grace: %v", err)
+		}
+		joined <- end
+	}()
+	end, err := resolve()
+	if err != nil {
+		t.Fatalf("the request that starts the check keeps the outage grace: %v", err)
+	}
+	if took := end.Sub(start); took < wait*9/10 {
+		t.Fatalf("the request that starts the check waits about %s for it, took %s", wait, took)
+	}
+	// A request that joins inside the window waits only for what is left of it.
+	if j := (<-joined).Sub(start); j < wait*9/10 || j > wait*3/2 {
+		t.Fatalf("a request joining halfway waits until %s after the check began, ended at %s", wait, j)
+	}
+	for i := range 3 {
+		before := time.Now()
+		end, err := resolve()
+		if err != nil {
+			t.Fatalf("later request %d keeps the outage grace: %v", i+1, err)
+		}
+		if took := end.Sub(before); took > wait/2 {
+			t.Fatalf("later request %d waited %s on a check already past its wait", i+1, took)
+		}
+	}
+}
+
+// @scenario "a key check confirmed after fail closed refused the cached key serves its answer"
+func TestKeyRecheck_FailClosedReconfirmPastTheRecheckLimitServes(t *testing.T) {
+	res := &hookResolver{
+		bundle: orgBundle("vk_fc_slow", time.Now().Add(time.Hour)),
+		during: func() { time.Sleep(150 * time.Millisecond) },
+	}
+	svc, _ := newService(t, Options{
+		Resolver: res, ConfigFetcher: res,
+		FailClosedAfter: 300 * time.Millisecond, KeyRecheckAfter: 100 * time.Millisecond,
+	})
+	key := domain.PresentedKey{Token: "vk-lw-fc-slow"}
+	staleKeyCheck(t, svc, key, "vk_fc_slow")
+
+	b, err := svc.Resolve(context.Background(), key)
+	if err != nil {
+		t.Fatalf("a key the fail-closed check just confirmed serves, however long the check took: %v", err)
+	}
+	if b == nil || b.VirtualKeyID != "vk_fc_slow" {
+		t.Fatalf("want the confirmed bundle, got %+v", b)
 	}
 }

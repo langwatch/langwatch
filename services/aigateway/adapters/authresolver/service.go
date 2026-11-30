@@ -182,7 +182,9 @@ type Service struct {
 	failClosedAfter time.Duration
 	// keyRecheckAfter is Options.KeyRecheckAfter, 0 when off.
 	keyRecheckAfter time.Duration
-	rechecks        denialRechecks
+	// keyRecheckWait is Options.KeyRecheckWait.
+	keyRecheckWait time.Duration
+	rechecks       denialRechecks
 	// denyMu orders denials against lifting them; deniedByVK lists the
 	// credentials each denied key carried, so a re-enable walks only those.
 	denyMu     sync.Mutex
@@ -626,6 +628,10 @@ type Options struct {
 	// refused, and a check that cannot reach the control plane serves on.
 	// 0 takes DefaultKeyRecheckAfter; negative turns it off.
 	KeyRecheckAfter time.Duration
+	// KeyRecheckWait bounds how long the request that starts a key re-check
+	// waits on it; requests that join it wait no longer than that request.
+	// 0 or negative takes DefaultKeyRecheckWait.
+	KeyRecheckWait time.Duration
 	// DenialRecheckInterval is how often a denied key may be re-checked
 	// against the control plane in the background. Default 30s.
 	DenialRecheckInterval time.Duration
@@ -661,6 +667,9 @@ func New(opts Options) (*Service, error) {
 		opts.KeyRecheckAfter = DefaultKeyRecheckAfter
 	case opts.KeyRecheckAfter < 0:
 		opts.KeyRecheckAfter = 0 // off
+	}
+	if opts.KeyRecheckWait <= 0 {
+		opts.KeyRecheckWait = DefaultKeyRecheckWait
 	}
 
 	if opts.DenialRecheckInterval <= 0 {
@@ -712,6 +721,7 @@ func New(opts Options) (*Service, error) {
 		deniedKeys:        deniedKeys,
 		failClosedAfter:   opts.FailClosedAfter,
 		keyRecheckAfter:   opts.KeyRecheckAfter,
+		keyRecheckWait:    opts.KeyRecheckWait,
 		rechecks:          denialRechecks{interval: opts.DenialRecheckInterval, state: recheckStates},
 		invalidations:     invalidations,
 		lastKnown:         lastKnown,
@@ -766,7 +776,9 @@ func (s *Service) Resolve(ctx context.Context, key domain.PresentedKey) (*domain
 			case <-call.done:
 				if call.err == nil {
 					answer = call.answer
-					bundle, err = s.admit(ctx, h, answer)
+					if bundle, err = s.admit(ctx, h, answer); errors.Is(err, errKeyRecheckDue) {
+						err = nil // the answer is the re-check
+					}
 				} else if classifyRefreshError(call.err) != classTransportFailure {
 					return nil, call.err
 				}
