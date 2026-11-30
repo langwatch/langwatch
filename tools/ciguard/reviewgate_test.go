@@ -51,15 +51,6 @@ jobs:
           gh api -X POST check-runs -f head_sha="$HEAD_SHA"
 `
 
-const pushWorkflow = `on:
-  pull_request:
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo build
-`
-
 func reviewGateProblems(t *testing.T, files map[string]string) []string {
 	t.Helper()
 	root := t.TempDir()
@@ -75,7 +66,7 @@ func reviewGateProblems(t *testing.T, files map[string]string) []string {
 
 // reviewFiles is the good pair with any file replaced or, when empty, left out.
 func reviewFiles(replace map[string]string) map[string]string {
-	files := map[string]string{ReviewEventFile: goodReviewEvent, ReviewCheckFile: goodReviewCheck, PRWorkflowFile: pushWorkflow}
+	files := map[string]string{ReviewEventFile: goodReviewEvent, ReviewCheckFile: goodReviewCheck}
 	for rel, body := range replace {
 		if body == "" {
 			delete(files, rel)
@@ -109,13 +100,10 @@ func TestReviewGateHoldsOnThisRepository(t *testing.T) {
 	assert.Empty(t, reviewGateProblems(t, reviewFiles(nil)))
 }
 
-// @scenario "A review check that a push or a pull request's own workflow could post is reported"
+// @scenario "A review workflow that could post the review check from the wrong run is reported"
 func TestReviewGateReportsAReviewJob(t *testing.T) {
-	placeholder := pushWorkflow + "  review:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo placeholder\n"
-	onlyProblem(t, map[string]string{PRWorkflowFile: placeholder}, PRWorkflowFile+": job review posts a \"review\" check")
-
-	named := pushWorkflow + "  gate:\n    name: review\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo placeholder\n"
-	onlyProblem(t, map[string]string{PRWorkflowFile: named}, "job gate posts a \"review\" check")
+	named := replaced(t, goodReviewCheck, "    runs-on: ubuntu-latest\n", "    name: review\n    runs-on: ubuntu-latest\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: named}, ReviewCheckFile+": job verdict posts a \"review\" check")
 
 	eventJob := replaced(t, goodReviewEvent, "  review-event:\n", "  review:\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: eventJob}, ReviewEventFile+": job review posts a \"review\" check")
@@ -137,16 +125,6 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	}
 	twoSteps := replaced(t, goodReviewEvent, `      - run: echo "A review changed."`, "      - run: echo \"A review changed.\"\n      - run: echo \"again\"")
 	onlyProblem(t, map[string]string{ReviewEventFile: twoSteps}, "must be one step that only echoes a plain string")
-
-	idOnly := pushWorkflow + "  review:\n    name: lint\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n"
-	onlyProblem(t, map[string]string{PRWorkflowFile: idOnly}, "job review posts a \"review\" check")
-
-	literal := pushWorkflow + "  gate:\n    name: ${{ 'review' }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n"
-	onlyProblem(t, map[string]string{PRWorkflowFile: literal}, "job gate posts a \"review\" check")
-	matrix := pushWorkflow + "  gate:\n    name: ${{ matrix.check }}\n    strategy:\n      matrix:\n        check: [lint, review]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n"
-	onlyProblem(t, map[string]string{PRWorkflowFile: matrix}, "job gate posts a \"review\" check")
-	otherMatrix := replaced(t, matrix, "[lint, review]", "[lint, test]")
-	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: otherMatrix})))
 
 	for _, extra := range []string{"    if: always()\n", "    env:\n      X: y\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
 		withExtra := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n"+extra)
@@ -216,48 +194,6 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 
 	inline := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          echo \"${{ github.event.workflow_run.head_branch }}\"\n")
 	onlyProblem(t, map[string]string{ReviewCheckFile: inline}, "puts an expression in a run script")
-}
-
-// @scenario "Only review-check.yml can post a review check run or status"
-func TestReviewGateReportsAnotherReviewPoster(t *testing.T) {
-	for _, line := range []string{
-		"gh api -X POST repos/acme/app/check-runs -f name=review",
-		"echo '{}' | gh api --method POST /repos/acme/app/check_runs --input -",
-		"node -e 'github.rest.checks.create({name: \"review\"})'",
-		"gh api graphql -f query='mutation { createCheckRun(input: {}) { clientMutationId } }'",
-	} {
-		writer := replaced(t, pushWorkflow, "      - run: echo build", "      - run: |\n          "+line)
-		onlyProblem(t, map[string]string{PRWorkflowFile: writer}, PRWorkflowFile+": can post a check run")
-	}
-	for _, line := range []string{
-		"gh api repos/acme/app/statuses/$SHA -f state=success -f context=review",
-		"gh api repos/acme/app/statuses/$SHA -f state=success -f \"context=review\"",
-		"curl -d '{\"state\": \"success\", \"context\": \"review\"}' https://api.github.com/repos/acme/app/statuses/$SHA",
-	} {
-		status := replaced(t, pushWorkflow, "      - run: echo build", "      - run: |\n          "+line)
-		onlyProblem(t, map[string]string{PRWorkflowFile: status}, PRWorkflowFile+": posts a commit status named \"review\"")
-	}
-	action := "runs:\n  using: composite\n  steps:\n    - uses: ./.github/actions/post-required-status\n      with:\n        context: 'review'\n"
-	onlyProblem(t, map[string]string{".github/actions/post/action.yml": action}, ".github/actions/post/action.yml: posts a commit status named \"review\"")
-	results := replaced(t, pushWorkflow, "      - run: echo build", "      - env:\n          RESULTS: >-\n            build=ok\n            review=${{ needs.build.result }}\n        run: echo \"$RESULTS\"")
-	onlyProblem(t, map[string]string{PRWorkflowFile: results}, "posts a commit status named \"review\"")
-	other := replaced(t, pushWorkflow, "      - run: echo build", "      - run: gh api repos/acme/app/statuses/x -f context=reviewed -f context=\"typecheck\"")
-	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: other})), "a status with another context is fine")
-
-	for _, grant := range []string{"permissions:\n  checks: write\n", "permissions:\n  checks: 'write'\n", "permissions:\n  checks: \"write\"\n", "permissions: write-all\n", "permissions:\n  checks: write-all\n"} {
-		granted := replaced(t, pushWorkflow, "jobs:\n", grant+"jobs:\n")
-		onlyProblem(t, map[string]string{PRWorkflowFile: granted}, PRWorkflowFile+": grants checks: write")
-	}
-	jobGrant := replaced(t, pushWorkflow, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions: 'write-all'\n")
-	onlyProblem(t, map[string]string{PRWorkflowFile: jobGrant}, "grants checks: write")
-	readOnly := replaced(t, pushWorkflow, "jobs:\n", "permissions:\n  checks: read\njobs:\n")
-	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: readOnly})))
-
-	files := reviewFiles(map[string]string{".github/scripts/post.sh": "gh api -X POST repos/acme/app/check-runs\n", ".github/actions/js/index.js": "octokit.rest.checks.create({})\n"})
-	assert.Equal(t, []string{
-		".github/actions/js/index.js: can post a check run; only " + ReviewCheckFile + ` may, or it could post "review"`,
-		".github/scripts/post.sh: can post a check run; only " + ReviewCheckFile + ` may, or it could post "review"`,
-	}, reviewGateProblems(t, files))
 }
 
 type fakeReview struct {

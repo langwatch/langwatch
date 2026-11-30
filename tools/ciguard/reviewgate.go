@@ -69,9 +69,10 @@ type reviewTrigger struct {
 	Workflows []string `yaml:"workflows"`
 }
 
-// ReviewGate checks that the required "review" check comes only from
-// review-check.yml, which runs from main on each submitted review and posts it
-// from the head's verdict. No workflow has a job checked as "review".
+// ReviewGate checks the two review workflows: review-gate.yml only echoes on
+// each submitted or dismissed review, and review-check.yml runs from main and
+// posts the "review" check from the head's verdict. Neither has a "review" job.
+// It does not scan other workflows, which could still forge the check.
 func ReviewGate(root string) ([]string, error) {
 	event, eventOn, problems, err := loadReviewWorkflow(root, ReviewEventFile)
 	if err != nil || event == nil {
@@ -84,20 +85,22 @@ func ReviewGate(root string) ([]string, error) {
 	problems = append(problems, checkProblems...)
 	problems = append(problems, reviewEventProblems(event, eventOn)...)
 	problems = append(problems, reviewCheckProblems(check, checkOn)...)
-	others, err := reviewJobs(root)
-	if err != nil {
-		return nil, err
-	}
-	problems = append(problems, others...)
-	for _, find := range []func(string) ([]string, error){checkWriters, reviewPosters} {
-		found, err := find(root)
-		if err != nil {
-			return nil, err
+	problems = append(problems, reviewNamedJobs(event)...)
+
+	return append(problems, reviewNamedJobs(check)...), nil
+}
+
+// reviewNamedJobs names each job of a review workflow whose key or name is
+// "review", which would post a check of that name from the wrong run.
+func reviewNamedJobs(workflow *ciscan.Workflow) []string {
+	var problems []string
+	for _, name := range workflow.JobNames() {
+		if name == ReviewCheck || strings.TrimSpace(workflow.Jobs[name].Name) == ReviewCheck {
+			problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s's verdict step may post it", workflow.Path, name, ReviewCheck, ReviewCheckFile))
 		}
-		problems = append(problems, found...)
 	}
 
-	return problems, nil
+	return problems
 }
 
 // loadReviewWorkflow reads a workflow, its raw triggers and its safety

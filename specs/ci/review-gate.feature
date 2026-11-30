@@ -40,14 +40,12 @@ Feature: The required review check reflects a real review
   # check on the head passed.
   #
   # main has no merge queue rule, so no workflow posts "review" for merge_group.
-  # A "review" job skipped on pull_request would count as passing, so none exists.
   #
-  # Known limit: a pull request could add its own job named "review", a step that
-  # posts a check run, or a commit status named "review", to a pull_request workflow;
-  # that would also come from GitHub Actions. ciguard reports these, and any grant of
-  # checks: write outside review-check.yml, but ciguard runs from the pull request too,
-  # so the backstop is the required human approval. A job with no permissions block
-  # inherits the repository default, which ciguard cannot read.
+  # Known limit: another workflow could forge the review check (a job named "review",
+  # a check run or a commit status named "review"); that would also come from GitHub
+  # Actions. A static scan can't close that, so the guard checks only the two review
+  # workflows. Options for Drew (open): CODEOWNERS on .github/workflows, or a ruleset
+  # pinned to a non-Actions app; see https://github.com/langwatch/langwatch/issues/10102.
   #
   # Open decision: if the bot never reviews a head (an infrastructure error), the
   # check stays pending until someone asks the bot to review that commit.
@@ -58,20 +56,14 @@ Feature: The required review check reflects a real review
     And review-check.yml runs from main on each completed review-gate.yml run
     When a review is submitted or dismissed on a pull request
     Then review-check.yml posts the "review" check on the pull request's head commit, or posts nothing
-    And no workflow has a job whose key or name is "review", so a new head waits for its review instead of passing or failing
+    And neither review workflow has a job whose key or name is "review", so a new head waits for its review instead of passing or failing
 
   @unit
-  Scenario: A review check that a push or a pull request's own workflow could post is reported
-    When pr.yml, review-gate.yml or any other workflow has a job whose key or name is "review", or whose name is an expression that could become "review"
+  Scenario: A review workflow that could post the review check from the wrong run is reported
+    When review-gate.yml or review-check.yml has a job whose key or name is "review"
     And review-gate.yml starts on anything but a submitted or dismissed review, holds a token, or does more than echo
     And review-check.yml starts on anything but workflow_run
     Then the review-gate guard fails
-
-  @unit
-  Scenario: Only review-check.yml can post a review check run or status
-    When any other workflow, action or file under .github calls the check-runs API through REST or GraphQL
-    And any posts a commit status named "review", or any other workflow is granted checks: write in any form, write-all included
-    Then the review-gate guard fails, because it could post a passing "review" check
 
   @unit
   Scenario: A missing or unchained review workflow is reported
