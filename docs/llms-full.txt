@@ -82898,7 +82898,7 @@ New datasets created after the upgrade go straight to the new storage backend. E
 
 ## Running the Migration
 
-You do not start the migration. Once every old-version pod is gone, the workers run the `dataset:move-content-to-object-storage` upgrade step in the background. Run the upgrade off-peak if you can. Its progress and report show on **Ops > Upgrades**.
+You do not start the migration. Once every old-version pod is gone, the workers run two upgrade steps in the background. `dataset:move-content-to-object-storage` moves the datasets that were in the records table when you first upgraded to 3.21 or later. `dataset:move-remaining-content-to-object-storage` then moves the ones 3.21 to 3.23 still created there, and runs even when the first step is already recorded done. Run the upgrade off-peak if you can. Each step's progress and report show on **Ops > Upgrades**.
 
 Upgrading from 3.20.x or older, the step waits 30 minutes after the upgrade before it starts, because those versions cannot report when their pods have stopped. See [Steps that wait for older versions to stop](/self-hosting/upgrade#steps-that-wait-for-older-versions-to-stop) to end the wait sooner.
 
@@ -83639,7 +83639,9 @@ The installation is in one of seven states: **Up to date**, **Finishing in backg
 
 ### Steps that wait for older versions to stop
 
-Some background steps, such as the dataset moves, run only once no process of an older version can still write. A version from before the serving roster (3.20.x and older) never records itself, so after an upgrade from one of those the upgrade cannot see when its last pod stopped. Those steps then wait a fixed 30 minutes after the upgrade run finished. **Ops > Upgrades** shows such a step as **Waiting**, with the reason and the minutes left.
+Some background steps, such as the dataset moves, run only once no process of an older version can still write. A version from before the serving roster (3.20.x and older) never records itself, so after an upgrade from one of those the upgrade cannot see when its last pod stopped.
+
+Those steps then wait a fixed 30 minutes, counted from the first upgrade run that finished after the installation was set up on this release line or rolled back, or from that set-up or rollback itself while no such run has finished. **Ops > Upgrades** shows such a step as **Waiting**, with the reason and the minutes left.
 
 To end the wait sooner, once every app and worker runs the new image:
 
