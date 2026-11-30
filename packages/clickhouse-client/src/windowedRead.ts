@@ -96,7 +96,7 @@ export function windowFragment(window: { fromMs: number; toMs: number }): Window
   // printed without an exponent: widen outward to whole milliseconds, a bad edge to the widest.
   const fromMs = Number.isFinite(window.fromMs)
     ? Math.max(-Number.MAX_SAFE_INTEGER, Math.floor(window.fromMs))
-    : 0;
+    : -Number.MAX_SAFE_INTEGER;
   const toMs = Number.isFinite(window.toMs)
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(window.toMs))
     : Number.MAX_SAFE_INTEGER;

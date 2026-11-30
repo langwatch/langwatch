@@ -357,7 +357,10 @@ describe("windowFragment", () => {
     it("binds the widest valid range", () => {
       const fragment = windowFragment({ fromMs: Number.NaN, toMs: Number.POSITIVE_INFINITY });
 
-      expect(fragment.params).toEqual({ fromMs: 0, toMs: Number.MAX_SAFE_INTEGER });
+      expect(fragment.params).toEqual({
+        fromMs: -Number.MAX_SAFE_INTEGER,
+        toMs: Number.MAX_SAFE_INTEGER,
+      });
     });
   });
 
