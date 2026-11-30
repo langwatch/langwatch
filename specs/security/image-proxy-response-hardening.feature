@@ -3,7 +3,8 @@ Feature: Relayed image bytes are inert on the product's own origin
   I want an image the product fetched on my behalf to be unable to run script
   So that a link to our own domain cannot take over my session
 
-  `GET /api/image-proxy?url=...` serves only signed-in callers, but the URL is
+  `GET /api/image-proxy?url=...` serves only signed-in callers (and its
+  `/signed` twin only a share page's sealed addresses), but the URL is
   the caller's, and the bytes that come back are whatever the host at the other
   end chose to send. `image/svg+xml` passes any "is this an image" test and is
   also a document — a browser rendering one at the top level runs its `<script>`

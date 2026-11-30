@@ -13,6 +13,9 @@ import {
   type LinkUnownedStoredObjectsInput,
   type LinkUnownedStoredObjectsResult,
   type ImageProxyRequest,
+  type ImageProxyUrls,
+  type ImageProxyUrlsInput,
+  type SignedImageProxyRequest,
   type ReadStoredObjectResult,
   type StoreStoredObjectFromBytesInput,
   type StoreStoredObjectFromBytesResult,
@@ -184,7 +187,11 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
       owners: parts.owners,
       permissions: setup.permissions,
       rateLimits: repositories.rateLimits,
-      images: ImageProxyService.create({ images: setup.images }),
+      images: ImageProxyService.create({
+        images: setup.images,
+        signer: parts.signer,
+        rateLimits: repositories.rateLimits,
+      }),
     });
   }
 
@@ -240,6 +247,18 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
   /** `GET /api/image-proxy`: an outside picture fetched behind the egress fence. */
   proxyImage(input: ImageProxyRequest): Promise<Response> {
     return this.#images.proxy(input);
+  }
+
+  /** `GET /api/image-proxy/signed`: the outside picture a share page's seal names. */
+  proxySignedImage(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<Response> {
+    return this.#images.proxySigned(input);
+  }
+
+  /** A share page's signed proxy address for each outside address it shows. */
+  async getImageProxyUrls(input: ImageProxyUrlsInput): Promise<ImageProxyUrls> {
+    return this.#images.signedUrlsFor(input);
   }
 
   /** One fixed-window count of the caller's reads, on the module's rate-limit repository. */

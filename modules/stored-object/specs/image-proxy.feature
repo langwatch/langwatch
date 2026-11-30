@@ -2,6 +2,8 @@ Feature: The image proxy shows a picture from an outside address
   Trace and dataset views show pictures that live on other sites through GET /api/image-proxy?url=,
   fetched behind the deployment's egress fence and answered with main's statuses and bodies.
   Only a signed-in browser reaches it; the app's own pictures send the session cookie.
+  A share page's anonymous viewer instead loads each picture at GET /api/image-proxy/signed?sig=,
+  a short-lived address sealed for that one outside address and that share; the seal is the credential.
 
   @integration
   Scenario: the image proxy refuses a caller who is not signed in
@@ -9,6 +11,36 @@ Feature: The image proxy shows a picture from an outside address
     When it asks the image proxy for an outside address
     Then it answers 401 "unauthorized"
     And the outside address is never fetched
+
+  @integration
+  Scenario: the image proxy serves a share's picture at its signed address to a browser with no session
+    Given an outside address that answers with a PNG picture
+    And the signed address the share page was handed for it
+    When a browser with no session asks the image proxy for that signed address
+    Then it answers 200 with the picture and "private, max-age=31536000"
+
+  @integration
+  Scenario: the image proxy refuses a signed address that was altered or has lapsed
+    Given a browser with no session
+    When it asks the image proxy at a signed address whose seal was altered, or whose hour has passed
+    Then it answers 401 "unauthorized"
+    And the outside address is never fetched
+
+  @unit
+  Scenario: the image proxy limits how often signed addresses are relayed
+    Given signed addresses a share page was handed
+    When one network address asks for them more than 300 times in a minute
+    Or the share's addresses are asked for more than 3000 times in a minute in all
+    Then the next ask answers 429 with a Retry-After header
+    And the outside address is not fetched for it
+
+  @unit
+  Scenario: the image proxy signs only outside web addresses it can seal
+    Given a peer asking stored-object to sign a share page's addresses
+    When it names more than 100 addresses
+    Then stored-object refuses the whole request
+    When it names an address that is not http or https, or one too long to seal once encoded
+    Then that address is left unsigned and the rest are signed
 
   @unit
   Scenario: the image proxy records the host it fetched from, never the full address

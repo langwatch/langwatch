@@ -9,6 +9,7 @@ import type {
 } from "./metadata.ts";
 import type { StoredObjectReference } from "./references.ts";
 import type { StoredObjectStorageDestination } from "./storage-uri.ts";
+import type { ImageProxyUrls, ImageProxyUrlsInput } from "./stored-object-file-route.ts";
 import type {
   StoredObjectsDeleteInput,
   StoredObjectsDeleteOutput,
@@ -194,6 +195,11 @@ export interface StoredObjectApi {
     objectId: string;
     signature: string;
   }): Promise<StoredObjectSignedContent>;
+  /**
+   * For a share page: a short-lived `/api/image-proxy/signed` address per outside address,
+   * sealed for that address and share, so a viewer with no session loads it through the fence.
+   */
+  getImageProxyUrls(input: ImageProxyUrlsInput): Promise<ImageProxyUrls>;
   /** Throws `StoredObjectNotFoundError` when the project holds no such row. */
   readById(input: { projectId: string; id: string }): Promise<StoredObjectFileRead>;
   /** Throws `StoredObjectNotFoundError` when no instance holds the id. */

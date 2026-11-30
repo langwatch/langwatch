@@ -1,3 +1,4 @@
+import { callerAddressOfRequest } from "@langwatch/api/rest";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import type { StoredObjectApi, StoredObjectServerConfig } from "@langwatch/stored-object-contract";
 
@@ -26,6 +27,8 @@ export const storedObjectProcessModule: PublishedProcessModule<
     storedObjectImageProxyRest,
     storedObjectTrpcTransport,
   )
+  // `GET /api/image-proxy/signed` counts its relays per network address.
+  .provideMiddlewareContext({ callerAddress: callerAddressOfRequest })
   .withEventing(storedObjectRetentionEventing)
   .withEventing(storedObjectEventing)
   .withMigrations(({ repositories }) => [
