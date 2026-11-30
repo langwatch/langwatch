@@ -2,6 +2,7 @@ import { annotationSuggestedOutput } from "@langwatch/annotation-contract";
 import type { Authorization } from "@langwatch/authorization";
 import {
   type AuthorizedClickHouse,
+  clickHouseMemoryLimitRefusal,
   DEFAULT_PARTITION_WINDOW_MS,
   expandFragment,
   fenceFor,
@@ -70,6 +71,10 @@ import {
   type TraceLegacyPage,
   type TraceLegacyRow,
 } from "../trace-legacy-read.repository.ts";
+
+/** What a trace search that ran out of ClickHouse memory tells its caller to change. */
+const SEARCH_MEMORY_HINT =
+  "Narrow the time range (startDate, endDate) or lower the page size (pageSize), then try again";
 
 const attributeMapSchema = z.record(z.string(), z.unknown());
 const traceIdRowsSchema = z.array(z.looseObject({ TraceId: chString }));
@@ -1643,7 +1648,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             listFailureLogFields({ projectId: input.projectId, error }),
             "Failed to fetch all traces from ClickHouse",
           );
-          throw error;
+          throw clickHouseMemoryLimitRefusal({ error, hint: SEARCH_MEMORY_HINT }) ?? error;
         }
       },
     );

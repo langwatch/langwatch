@@ -1,9 +1,9 @@
 import {
   ClickHouseUnavailableError,
-  QueryMemoryExceededError,
   QueryScanLimitExceededError,
   QueryTimeoutError,
 } from "@langwatch/analytics-contract";
+import { clickHouseMemoryLimitRefusal } from "@langwatch/clickhouse-client";
 import { nowInstant } from "@langwatch/time";
 
 /** Anything thrown, as an `Error`, so a thrown string never reaches a log as `undefined`. */
@@ -31,11 +31,6 @@ interface ServerError {
   /** The symbolic name, which is both the `type` property and a message token. */
   readonly name: string;
 }
-
-const MEMORY_LIMIT_EXCEEDED: ServerError = {
-  code: "241",
-  name: "MEMORY_LIMIT_EXCEEDED",
-};
 
 /**
  * The server-side query-timeout code. Matched by name rather than a bare
@@ -296,9 +291,9 @@ export function translateClickHouseQueryError(error: unknown, durationMs: number
   // (ADR-045). Matching rules live on `raisedServerError`.
   const raised = (...variants: ServerError[]): boolean => raisedServerError({ error, variants });
 
-  if (raised(MEMORY_LIMIT_EXCEEDED)) {
-    return new QueryMemoryExceededError({ reasons: [toError(error)] });
-  }
+  // Shared with the trace reads, so both answer the same typed 422.
+  const memoryRefusal = clickHouseMemoryLimitRefusal({ error });
+  if (memoryRefusal) return memoryRefusal;
 
   if (raised(TIMEOUT_EXCEEDED)) {
     return new QueryTimeoutError(durationMs, { reasons: [toError(error)] });

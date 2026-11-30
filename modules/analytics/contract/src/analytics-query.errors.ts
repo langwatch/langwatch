@@ -29,18 +29,8 @@ export class QueryTimeoutError extends HandledError {
   }
 }
 
-export class QueryMemoryExceededError extends HandledError {
-  declare readonly code: "query_memory_exceeded";
-
-  constructor(options: { reasons?: readonly Error[] } = {}) {
-    super("query_memory_exceeded", "Query exceeded its memory limit and was aborted", {
-      httpStatus: 422,
-      ...remediation("query_memory_exceeded"),
-      reasons: options.reasons,
-    });
-    this.name = "QueryMemoryExceededError";
-  }
-}
+/** Shared with every read that can run out of memory, a trace search included. */
+export { QueryMemoryExceededError } from "@langwatch/handled-error";
 
 /**
  * Query exceeded scan ceiling (max_rows_to_read / max_bytes_to_read)—

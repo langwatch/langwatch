@@ -12,7 +12,7 @@ import {
 } from "@langwatch/api/rest";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import type { GetAllTracesForProjectInput, TraceApi } from "@langwatch/trace-contract";
+import type { GetAllTracesForProjectInput, Protections, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { TraceCanonicalisationService } from "#features/derivation/services/trace-canonicalisation.service";
@@ -58,10 +58,14 @@ function mount() {
     traceCanonicalisation: TraceCanonicalisationService.create(),
   });
   const listTraces: TraceApi["listTraces"] = async ({ query: search, protections, options }) => {
-    await read.listAllTracesForProject(search as GetAllTracesForProjectInput, protections, {
-      ...options,
-      ownRead: ownProof({ projectId: PROJECT_ID }),
-    });
+    await read.listAllTracesForProject(
+      search as GetAllTracesForProjectInput,
+      protections as Protections,
+      {
+        ...options,
+        ownRead: ownProof({ projectId: PROJECT_ID }),
+      },
+    );
     throw new Error("the read above refuses before a page is built");
   };
   const stub = createApiFixture<TraceApi>({

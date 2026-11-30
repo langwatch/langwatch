@@ -12,6 +12,7 @@ export {
   setTraceUrlProvider,
   traceLinksFor,
 } from "./handled-error.ts";
+export { QueryMemoryExceededError } from "./query-memory-exceeded.ts";
 export {
   REMEDIATION_CODES,
   REMEDIATION_DOC_PATHS,

@@ -30,6 +30,10 @@ export {
 } from "./present-columns.ts";
 export { ClickHouseQueryClient, ClickHouseUnavailableErrorFactory } from "./client.ts";
 export {
+  clickHouseMemoryLimitRefusal,
+  isClickHouseMemoryLimitError,
+} from "./memory-limit-refusal.ts";
+export {
   ClickHouseConfigService,
   DuplicatePrivateClickHouseRouteError,
   InvalidClickHouseConfigurationError,

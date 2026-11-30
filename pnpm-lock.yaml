@@ -17985,6 +17985,9 @@ importers:
       '@langwatch/clickhouse-markers':
         specifier: workspace:*
         version: link:../clickhouse-markers
+      '@langwatch/handled-error':
+        specifier: workspace:*
+        version: link:../handled-error
       '@langwatch/limiter':
         specifier: workspace:*
         version: link:../limiter
