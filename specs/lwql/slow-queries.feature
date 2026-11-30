@@ -25,4 +25,4 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
   Scenario: A widget whose query runs out of time says it took longer than 60 seconds
     Given a widget whose query fails with "query_timeout"
     Then the card says "Nothing is broken. This widget took longer than the 60 s LangWatch allows."
-    And it adds "Pick a shorter time range or add a filter." for an editor, "Pick a shorter time range." for anyone else
+    And it adds "Pick a shorter time range or add a filter." on a widget its reader can edit, and "Pick a shorter time range." on a built-in widget or for a reader who cannot edit
