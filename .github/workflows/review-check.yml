@@ -32,15 +32,27 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
-          # Every open pull request with this head: the check is per commit, so all must pass.
           pulls=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" </dev/null)
           heads=$(jq -rs --arg sha "$HEAD_SHA" '(add // []) | map(select(.head.sha == $sha)) | .[] | "\(.number) \(.user.login)"' <<<"$pulls")
           if [ -z "$heads" ]; then
             echo "review: no open pull request has head $HEAD_SHA; nothing to post."
             exit 0
           fi
+          # write_access: admin or write in .permission (maintain and custom write roles show as write); a 404 is none.
+          write_access() {
+            local out err
+            err=$(mktemp)
+            if out=$(gh api "repos/$REPO/collaborators/$1/permission" --jq .permission </dev/null 2>"$err"); then
+              [ "$out" = admin ] || [ "$out" = write ]
+            elif grep -q "HTTP 404" "$err"; then
+              return 1
+            else
+              cat "$err" >&2
+              exit 1
+            fi
+          }
           mapfile -t prs <<<"$heads"
-          approved=true changes=false notes=""
+          approved=false changes=false notes=""
           for pr in "${prs[@]}"; do
             read -r number author <<<"$pr"
             # Standing verdicts only, newest first: comments, pending and dismissed reviews drop out.
@@ -55,8 +67,7 @@ jobs:
               [ -z "$listed" ] || mapfile -t people <<<"$listed"
               for person in "${people[@]}"; do
                 read -r login state commit <<<"$person"
-                role=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .role_name </dev/null)
-                case "$role" in admin | maintain | write) verdict="$state $commit"; break ;; esac
+                if write_access "$login"; then verdict="$state $commit"; break; fi
               done
             else
               want="$BOT"
@@ -65,26 +76,28 @@ jobs:
             read -r state commit <<<"$verdict"
             [ "$commit" = "$HEAD_SHA" ] || state=NONE
             case "$state" in
-              APPROVED) ;;
-              CHANGES_REQUESTED) approved=false changes=true ;;
-              *) approved=false ;;
+              APPROVED) approved=true ;;
+              CHANGES_REQUESTED) changes=true ;;
             esac
             echo "review: #$number: $state from $want on $HEAD_SHA."
             notes="$notes#$number: $state from $want. "
           done
           post() {
-            gh api -X POST "repos/$REPO/check-runs" -f name=review -f head_sha="$HEAD_SHA" -f status=completed \
-              -f conclusion="$1" -f "output[title]=review $1" -f "output[summary]=$notes" </dev/null >/dev/null
-            echo "review: posted $1 on $HEAD_SHA."
+            local fields=(-f name=review -f head_sha="$HEAD_SHA" -f status="$1" -f "output[title]=review $2" -f "output[summary]=$notes")
+            [ "$1" = queued ] || fields+=(-f conclusion="$2")
+            gh api -X POST "repos/$REPO/check-runs" "${fields[@]}" </dev/null >/dev/null
+            echo "review: posted $2 on $HEAD_SHA."
           }
-          if [ "$approved" = true ]; then post success; exit 0; fi
-          if [ "$changes" = true ]; then post failure; exit 0; fi
-          # No standing approval: a green check posted earlier must not outlive it.
+          # A pull request with no verdict on the head does not hold the others back; any request for changes does.
+          if [ "$changes" = true ]; then post completed failure; exit 0; fi
+          if [ "$approved" = true ]; then post completed success; exit 0; fi
+          # No verdict stands any more: replace an earlier pass or fail with a pending check, never a stale one.
           latest=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review&filter=all&per_page=100" \
-            --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.id) \(.conclusion)"' </dev/null | sort -n | tail -n 1)
-          if [ "${latest#* }" = success ]; then
-            notes="${notes}The approval no longer stands."
-            post failure
-            exit 0
-          fi
-          echo "review: no approval of $HEAD_SHA yet; the check stays pending."
+            --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.id) \(.status) \(.conclusion)"' </dev/null | sort -n | tail -n 1)
+          case "$latest" in
+            *" completed success" | *" completed failure")
+              notes="${notes}No verdict on the head stands any more."
+              post queued pending
+              ;;
+            *) echo "review: no verdict on $HEAD_SHA yet; the check stays pending." ;;
+          esac
