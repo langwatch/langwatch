@@ -119,6 +119,7 @@ describe("per-series filters and percentage mode", () => {
     });
   });
 
+  /** @scenario "Later pipeline series keep their bucket when the first series has no data" */
   it("keeps the date and all later series when the first pipeline has no matching traces", async () => {
     const perTrace = { field: "trace_id", aggregation: "sum" } as const;
     const rows = await runCurrent({

@@ -103,6 +103,14 @@ Feature: Analytics timeseries service
       When every metric's allowed aggregations are compared
       Then both name the same metrics with the same aggregations
 
+  Rule: Dated pipeline charts keep buckets from every series
+
+    @integration @regression
+    Scenario: Later pipeline series keep their bucket when the first series has no data
+      Given four hourly series and five traces without a user ID in one hour
+      When the first series counts traces per user and the others count traces with errors, without errors and in total
+      Then the hour appears once with two traces with errors, three without and five in total
+
   Rule: Route analytics reads conservatively
 
     @unit
