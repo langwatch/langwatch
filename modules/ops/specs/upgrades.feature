@@ -316,6 +316,13 @@ Feature: Ops shows an installation's release upgrades, read-only
     Then the waiting step says about 21 minutes more, without a new read from the server
 
   @integration
+  Scenario: A step whose grace for writers before the roster has ended says the wait is over
+    Given a background step that needs old writers gone, whose grace ended 2 minutes ago
+    When an operator opens "Finishing in background" on the Steps tab
+    Then the step says the wait for processes of the older release is over and it starts on the next pass
+    And it no longer says that it waits out a grace
+
+  @integration
   Scenario: A step held by the grace still says why it waits when it kept progress from an earlier run
     Given a background step waiting out the grace whose checkpoint report holds 40 of 100 done
     When an operator opens "Finishing in background" on the Steps tab

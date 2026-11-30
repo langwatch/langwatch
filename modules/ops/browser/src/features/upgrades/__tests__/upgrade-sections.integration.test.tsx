@@ -495,6 +495,7 @@ describe("UpgradeStepsTab", () => {
         expect(row).toHaveTextContent("about 21 more minutes");
       });
 
+      /** @scenario "A step whose grace for writers before the roster has ended says the wait is over" */
       it("says the wait is over, and no longer that it waits, once the grace has ended", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(new Date("2026-11-24T10:25:00.000Z"));
@@ -510,7 +511,8 @@ describe("UpgradeStepsTab", () => {
         const row = screen.getByTestId(
           "upgrade-background-step-dataset:move-content-to-object-storage",
         );
-        expect(row).toHaveTextContent("is over");
+        expect(row).toHaveTextContent("processes of the older release is over");
+        expect(row).toHaveTextContent("starts on the next pass");
         expect(row).not.toHaveTextContent("waits out a grace");
       });
 
