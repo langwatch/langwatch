@@ -26,7 +26,6 @@ function stepDetail(step: UpgradeStepView): string | null {
 /** The status badge, with progress or what the step waits on as muted lines under it. */
 export function UpgradeStepState({ step }: { step: UpgradeStepView }) {
   const detail = stepDetail(step);
-  const graceEndsAt = step.progress ? null : step.oldWritersGraceEndsAt;
   return (
     <Stack gap={1} align="start">
       <UpgradeStatusBadge label={{ label: step.statusLabel, tone: statusTone(step.status) }} />
@@ -35,7 +34,9 @@ export function UpgradeStepState({ step }: { step: UpgradeStepView }) {
           {detail}
         </Text>
       )}
-      {graceEndsAt && <OldWritersGraceNote endsAt={graceEndsAt} muted />}
+      {step.oldWritersGraceEndsAt && (
+        <OldWritersGraceNote endsAt={step.oldWritersGraceEndsAt} muted />
+      )}
     </Stack>
   );
 }

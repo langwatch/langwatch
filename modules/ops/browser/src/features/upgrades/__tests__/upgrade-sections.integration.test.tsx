@@ -494,6 +494,26 @@ describe("UpgradeStepsTab", () => {
 
         expect(row).toHaveTextContent("about 21 more minutes");
       });
+
+      it("still says why it waits when it kept progress from an earlier run", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-24T10:00:00.000Z"));
+        const held = stepWith({
+          id: "dataset:move-content-to-object-storage",
+          mode: "background",
+          status: "pending",
+          statusLabel: "Waiting",
+          progress: { done: 40, total: 100 },
+          oldWritersGraceEndsAt: "2026-11-24T10:23:00.000Z",
+        });
+        renderStepsTab({ backgroundSteps: [held] });
+
+        const row = screen.getByTestId(
+          "upgrade-background-step-dataset:move-content-to-object-storage",
+        );
+        expect(row).toHaveTextContent("40%");
+        expect(row).toHaveTextContent("about 23 more minutes");
+      });
     });
 
     it("names the old serving processes a step waits on", () => {
