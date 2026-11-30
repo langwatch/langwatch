@@ -38,13 +38,18 @@ var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "r
 
 var (
 	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
-	// secretsAccess is any read of the secrets context: secrets.X, secrets['X'] or toJSON(secrets).
-	secretsAccess = regexp.MustCompile(`\bsecrets\s*[.\[]|\$\{\{[^}]*\bsecrets\b`)
-	// checkRunWrite is a workflow or script that can post a check run.
-	checkRunWrite = regexp.MustCompile(`(?i)check[-_]runs|checks\.(create|update)|(create|update)CheckRun|checks:\s*write`)
+	// secretsAccess reads the secrets context (secrets.X, secrets['X'], toJSON(secrets)), not inputs.secrets.
+	secretsAccess = regexp.MustCompile(`(?m)(?:^|[^\w.-])secrets\s*[.\[]|\$\{\{(?:[^}]*[^}\w.-])?secrets\b`)
 	// echoOnly is a single echo of a plain string: a step with no side effect.
 	echoOnly = regexp.MustCompile(`^echo "[^"$\\` + "`" + `]*"$`)
 )
+
+// reviewEventKeys are all a trigger's workflow, job and step may set.
+var reviewEventKeys = map[string][]string{
+	"workflow": {"concurrency", "jobs", "name", "on", "permissions"},
+	"job":      {"permissions", "runs-on", "steps", "timeout-minutes"},
+	"step":     {"name", "run"},
+}
 
 // reviewEventTypes are the review activities that change the verdict.
 var reviewEventTypes = []string{"dismissed", "submitted"}
@@ -56,6 +61,7 @@ var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `-f hea
 type reviewTriggers struct {
 	Name string               `yaml:"name"`
 	On   map[string]yaml.Node `yaml:"on"`
+	Raw  []byte               `yaml:"-"`
 }
 
 type reviewTrigger struct {
@@ -82,12 +88,16 @@ func ReviewGate(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	writers, err := checkRunWriters(root)
-	if err != nil {
-		return nil, err
+	problems = append(problems, others...)
+	for _, find := range []func(string) ([]string, error){checkWriters, reviewPosters} {
+		found, err := find(root)
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, found...)
 	}
 
-	return append(append(problems, others...), writers...), nil
+	return problems, nil
 }
 
 // loadReviewWorkflow reads a workflow, its raw triggers and its safety
@@ -112,6 +122,8 @@ func loadReviewWorkflow(root, rel string) (*ciscan.Workflow, reviewTriggers, []s
 	if secretsAccess.Match(raw) {
 		problems = append(problems, rel+": reads a secret; the review workflows use github.token only")
 	}
+
+	triggers.Raw = raw
 
 	return workflow, triggers, problems, nil
 }
@@ -151,8 +163,45 @@ func reviewEventProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 		if !permissions.Declared() || permissions.Shorthand != "" || len(permissions.Scopes) != 0 {
 			problems = append(problems, fmt.Sprintf("%s: job %s must have permissions: {}", ReviewEventFile, name))
 		}
-		if steps := workflow.Jobs[name].Steps; len(steps) != 1 || len(steps[0].Env) != 0 || !echoOnly.MatchString(strings.TrimSpace(steps[0].Run)) {
+		if steps := workflow.Jobs[name].Steps; len(steps) != 1 || !echoOnly.MatchString(strings.TrimSpace(steps[0].Run)) {
 			problems = append(problems, fmt.Sprintf("%s: job %s must be one step that only echoes a plain string", ReviewEventFile, name))
+		}
+	}
+
+	return append(problems, extraKeyProblems(triggers.Raw)...)
+}
+
+// extraKeyProblems reports any key the trigger sets beyond reviewEventKeys,
+// such as env, if, shell, container or defaults, that could add a side effect.
+func extraKeyProblems(raw []byte) []string {
+	var file struct {
+		Keys map[string]yaml.Node `yaml:",inline"`
+		Jobs map[string]struct {
+			Keys  map[string]yaml.Node   `yaml:",inline"`
+			Steps []map[string]yaml.Node `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return []string{fmt.Sprintf("%s: cannot be read: %v", ReviewEventFile, err)}
+	}
+	problems := unexpectedKeys("workflow", "the workflow", file.Keys)
+	for _, name := range slices.Sorted(maps.Keys(file.Jobs)) {
+		job := file.Jobs[name]
+		problems = append(problems, unexpectedKeys("job", "job "+name, job.Keys)...)
+		for _, step := range job.Steps {
+			problems = append(problems, unexpectedKeys("step", "a step of job "+name, step)...)
+		}
+	}
+
+	return problems
+}
+
+// unexpectedKeys names the keys of one level outside its allowlist.
+func unexpectedKeys(level, where string, keys map[string]yaml.Node) []string {
+	var problems []string
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if !slices.Contains(reviewEventKeys[level], key) {
+			problems = append(problems, fmt.Sprintf("%s: %s sets %s; the trigger may only echo", ReviewEventFile, where, key))
 		}
 	}
 
@@ -223,71 +272,4 @@ func reviewStepProblems(rel, job string, step *ciscan.Step) []string {
 	}
 
 	return problems
-}
-
-// reviewJobs names every workflow job whose key or name is "review": the check
-// comes from review-check.yml's API call only.
-func reviewJobs(root string) ([]string, error) {
-	workflows, err := ciscan.LoadAll(root)
-	if err != nil {
-		return nil, err
-	}
-	var problems []string
-	for _, workflow := range workflows {
-		for _, name := range workflow.JobNames() {
-			if name == ReviewCheck || strings.TrimSpace(workflow.Jobs[name].Name) == ReviewCheck {
-				problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s may post it", workflow.Path, name, ReviewCheck, ReviewCheckFile))
-			}
-		}
-	}
-
-	return problems, nil
-}
-
-// checkRunWriters names every workflow, action or CI script other than
-// review-check.yml that can post a check run, which could post "review".
-func checkRunWriters(root string) ([]string, error) {
-	files, err := workflowAndActionFiles(root)
-	if err != nil {
-		return nil, err
-	}
-	scripts, err := ciScripts(root)
-	if err != nil {
-		return nil, err
-	}
-	var problems []string
-	for _, rel := range append(files, scripts...) {
-		if filepath.ToSlash(rel) == ReviewCheckFile {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
-			return nil, err
-		}
-		if checkRunWrite.Match(raw) {
-			problems = append(problems, fmt.Sprintf("%s: can post a check run; only %s may, or it could post %q", filepath.ToSlash(rel), ReviewCheckFile, ReviewCheck))
-		}
-	}
-
-	return problems, nil
-}
-
-// ciScripts lists every file under .github/scripts, relative to root.
-func ciScripts(root string) ([]string, error) {
-	base := filepath.Join(root, ".github", "scripts")
-	if _, err := os.Stat(base); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	var files []string
-	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		files = append(files, rel)
-
-		return err
-	})
-
-	return files, err
 }

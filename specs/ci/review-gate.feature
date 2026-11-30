@@ -9,7 +9,7 @@ Feature: The required review check reflects a real review
   #
   # Two workflows turn that verdict into the check:
   # - review-gate.yml ("review gate") starts on each submitted or dismissed review
-  #   and is one step that only echoes. Its job is not named "review", so a comment
+  #   and is one step that only echoes, with no env, if, shell, container or defaults. Its job is not named "review", so a comment
   #   review from CodeRabbit or a person never turns the required check red, and it
   #   holds no token. Its name stays "review gate", the name GitHub registered the
   #   file under, so review-check.yml's workflow_run filter matches it.
@@ -18,10 +18,22 @@ Feature: The required review check reflects a real review
   #   verdict. It posts the "review" check run on the head itself with GITHUB_TOKEN,
   #   which makes it a GitHub Actions check. The newest check run of that name wins.
   #
-  # The verdict is per commit: every open pull request whose head is that commit must
-  # pass. Dismissed reviews no longer stand, so a dismissed approval revokes a passed
-  # check, while dismissing an older request for changes after an approval does not.
-  # Any failed GitHub call fails the run and posts nothing.
+  # The verdict is per commit, over every open pull request whose head is that commit.
+  # A request for changes on the head in any of them fails it. Otherwise one approval
+  # of the head passes it: a pull request with no verdict on the head (a duplicate, or
+  # one opened from the same branch later) has nothing to judge and holds no one back,
+  # and each pull request still needs its own human approval to merge.
+  #
+  # Dismissed reviews no longer stand. When no verdict on the head stands any more and
+  # the newest "review" check passed or failed, a new pending (queued) check replaces
+  # it, so a dismissed approval cannot keep the head green and a dismissed request for
+  # changes cannot keep it red. Dismissing an older request for changes right after
+  # an approval leaves the approval standing, so the head stays green.
+  #
+  # On a pull request the bot opened, write access is .permission admin or write:
+  # maintain and custom roles built on write show as write there. A 404 (not a
+  # collaborator, or a deleted account) counts as no access; any other failed GitHub
+  # call fails the run and posts nothing.
   #
   # Nothing runs on a push: a new head has no "review" check, so it waits as
   # expected. A red check on push would stop the bot, which wakes only once every
@@ -30,10 +42,12 @@ Feature: The required review check reflects a real review
   # main has no merge queue rule, so no workflow posts "review" for merge_group.
   # A "review" job skipped on pull_request would count as passing, so none exists.
   #
-  # Known limit: a pull request could add its own job named "review", or a step that
-  # posts a check run, to a pull_request workflow; that check would also come from
-  # GitHub Actions. ciguard reports both, but ciguard runs from the pull request too,
-  # so the backstop is the required human approval.
+  # Known limit: a pull request could add its own job named "review", a step that
+  # posts a check run, or a commit status named "review", to a pull_request workflow;
+  # that would also come from GitHub Actions. ciguard reports these, and any grant of
+  # checks: write outside review-check.yml, but ciguard runs from the pull request too,
+  # so the backstop is the required human approval. A job with no permissions block
+  # inherits the repository default, which ciguard cannot read.
   #
   # Open decision: if the bot never reviews a head (an infrastructure error), the
   # check stays pending until someone asks the bot to review that commit.
@@ -48,14 +62,15 @@ Feature: The required review check reflects a real review
 
   @unit
   Scenario: A review check that a push or a pull request's own workflow could post is reported
-    When pr.yml, review-gate.yml or any other workflow has a job whose key or name is "review"
+    When pr.yml, review-gate.yml or any other workflow has a job whose key or name is "review", or whose name is an expression that could become "review"
     And review-gate.yml starts on anything but a submitted or dismissed review, holds a token, or does more than echo
     And review-check.yml starts on anything but workflow_run
     Then the review-gate guard fails
 
   @unit
-  Scenario: Only review-check.yml can post a check run
-    When any other workflow, action or script under .github posts a check run, through the REST or GraphQL API, or is granted checks: write
+  Scenario: Only review-check.yml can post a review check run or status
+    When any other workflow, action or file under .github calls the check-runs API through REST or GraphQL
+    And any posts a commit status named "review", or any other workflow is granted checks: write in any form, write-all included
     Then the review-gate guard fails, because it could post a passing "review" check
 
   @unit
@@ -85,17 +100,18 @@ Feature: The required review check reflects a real review
     Then review-check.yml posts nothing and the check stays as it is on the head
 
   @unit
-  Scenario: A dismissed approval turns a passed review check red
-    Given review-check.yml posted "review" as passed on the head
-    When the approval is dismissed and no other approval of the head stands
-    Then review-check.yml posts "review" as failed on the head
+  Scenario: A dismissed verdict puts the review check back to pending
+    Given review-check.yml posted "review" as passed or failed on the head
+    When that verdict is dismissed and no other verdict on the head stands
+    Then review-check.yml posts a pending "review" check on the head, so it is neither green nor red until a new review
     And when the bot dismisses its older requests for changes right after approving, the head stays passed
 
   @unit
-  Scenario: Every open pull request with the head must pass
+  Scenario: Pull requests with the head and no verdict of their own do not hold it back
     Given several open pull requests share the head commit
     When review-check.yml judges that commit
-    Then it posts "review" as passed only when every one of them passes, as failed when any has changes requested on the head, and nothing otherwise
+    Then it posts "review" as failed when any has changes requested on the head, as passed when any has the head approved
+    And a pull request with no verdict on the head does not revoke the pass, while a pass with no verdict left is reset to pending
 
   @unit
   Scenario: A review of a commit that is no longer the head posts nothing
@@ -105,15 +121,15 @@ Feature: The required review check reflects a real review
 
   @unit
   Scenario: A failing GitHub call fails the run and posts nothing
-    When listing the pull requests, their reviews, a reviewer's permission or the earlier checks fails, or the post itself fails
+    When listing the pull requests, their reviews, a reviewer's permission (other than a 404) or the earlier checks fails, or the post itself fails
     Then review-check.yml's run fails and no check is posted from a partial read
 
   @unit
   Scenario: On a pull request the Laze bot opened, the review check passes only on a writer's approval of the head commit
     Given a pull request the Laze bot opened, which GitHub does not let it approve
-    When the latest standing verdict from a person whose repository role is admin, maintain or write approves the head
+    When the latest standing verdict from a person whose repository permission is admin or write approves the head
     Then review-check.yml posts "review" as passed, and as failed when that verdict requests changes
-    And the bot's own approval, an approval from someone with read or triage access, or one of an older commit posts nothing
+    And the bot's own approval, an approval from someone with read access or who is no collaborator (a 404), or one of an older commit posts nothing
 
   @unit
   Scenario: Dependabot and release-please pull requests get the bot's review like any other

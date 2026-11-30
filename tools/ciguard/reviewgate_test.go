@@ -141,6 +141,24 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	idOnly := pushWorkflow + "  review:\n    name: lint\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n"
 	onlyProblem(t, map[string]string{PRWorkflowFile: idOnly}, "job review posts a \"review\" check")
 
+	literal := pushWorkflow + "  gate:\n    name: ${{ 'review' }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n"
+	onlyProblem(t, map[string]string{PRWorkflowFile: literal}, "job gate posts a \"review\" check")
+	matrix := pushWorkflow + "  gate:\n    name: ${{ matrix.check }}\n    strategy:\n      matrix:\n        check: [lint, review]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n"
+	onlyProblem(t, map[string]string{PRWorkflowFile: matrix}, "job gate posts a \"review\" check")
+	otherMatrix := replaced(t, matrix, "[lint, review]", "[lint, test]")
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: otherMatrix})))
+
+	for _, extra := range []string{"    if: always()\n", "    env:\n      X: y\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
+		withExtra := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n"+extra)
+		onlyProblem(t, map[string]string{ReviewEventFile: withExtra}, "job review-event sets")
+	}
+	for _, extra := range []string{"        shell: python\n", "        if: always()\n", "        env:\n          X: y\n"} {
+		withExtra := replaced(t, goodReviewEvent, "      - run: echo \"A review changed.\"\n", "      - run: echo \"A review changed.\"\n"+extra)
+		onlyProblem(t, map[string]string{ReviewEventFile: withExtra}, "a step of job review-event sets")
+	}
+	workflowEnv := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nenv:\n  X: y\n")
+	onlyProblem(t, map[string]string{ReviewEventFile: workflowEnv}, "the workflow sets env")
+
 	token := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions:\n  pull-requests: read\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: token}, "job review-event must have permissions: {}")
 }
@@ -184,7 +202,11 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 	ghCheckout := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          gh pr checkout \"$HEAD_SHA\"\n")
 	onlyProblem(t, map[string]string{ReviewCheckFile: ghCheckout}, "job verdict checks out code")
 
-	for _, secret := range []string{"${{ secrets.BOT_TOKEN }}", "${{ secrets['BOT_TOKEN'] }}", "${{ toJSON(secrets) }}", "${{ fromJSON(toJSON( secrets )).X }}"} {
+	for _, notSecret := range []string{"${{ inputs.secrets }}", "${{ vars.secrets_url }}", "${{ github.event.inputs.secrets }}"} {
+		named := replaced(t, goodReviewCheck, "${{ github.token }}", notSecret)
+		assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: named})), notSecret)
+	}
+	for _, secret := range []string{"${{ secrets.BOT_TOKEN }}", "${{ secrets['BOT_TOKEN'] }}", "${{ toJSON(secrets) }}", "${{ fromJSON(toJSON( secrets )).X }}", "${{secrets.X}}", "${{ !secrets.X }}"} {
 		withSecret := replaced(t, goodReviewCheck, "${{ github.token }}", secret)
 		onlyProblem(t, map[string]string{ReviewCheckFile: withSecret}, ReviewCheckFile+": reads a secret")
 	}
@@ -196,8 +218,8 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 	onlyProblem(t, map[string]string{ReviewCheckFile: inline}, "puts an expression in a run script")
 }
 
-// @scenario "Only review-check.yml can post a check run"
-func TestReviewGateReportsAnotherCheckRunWriter(t *testing.T) {
+// @scenario "Only review-check.yml can post a review check run or status"
+func TestReviewGateReportsAnotherReviewPoster(t *testing.T) {
 	for _, line := range []string{
 		"gh api -X POST repos/acme/app/check-runs -f name=review",
 		"echo '{}' | gh api --method POST /repos/acme/app/check_runs --input -",
@@ -207,12 +229,35 @@ func TestReviewGateReportsAnotherCheckRunWriter(t *testing.T) {
 		writer := replaced(t, pushWorkflow, "      - run: echo build", "      - run: |\n          "+line)
 		onlyProblem(t, map[string]string{PRWorkflowFile: writer}, PRWorkflowFile+": can post a check run")
 	}
-	grant := replaced(t, pushWorkflow, "jobs:\n", "permissions:\n  checks: write\njobs:\n")
-	onlyProblem(t, map[string]string{PRWorkflowFile: grant}, "can post a check run")
+	for _, line := range []string{
+		"gh api repos/acme/app/statuses/$SHA -f state=success -f context=review",
+		"gh api repos/acme/app/statuses/$SHA -f state=success -f \"context=review\"",
+		"curl -d '{\"state\": \"success\", \"context\": \"review\"}' https://api.github.com/repos/acme/app/statuses/$SHA",
+	} {
+		status := replaced(t, pushWorkflow, "      - run: echo build", "      - run: |\n          "+line)
+		onlyProblem(t, map[string]string{PRWorkflowFile: status}, PRWorkflowFile+": posts a commit status named \"review\"")
+	}
+	action := "runs:\n  using: composite\n  steps:\n    - uses: ./.github/actions/post-required-status\n      with:\n        context: 'review'\n"
+	onlyProblem(t, map[string]string{".github/actions/post/action.yml": action}, ".github/actions/post/action.yml: posts a commit status named \"review\"")
+	results := replaced(t, pushWorkflow, "      - run: echo build", "      - env:\n          RESULTS: >-\n            build=ok\n            review=${{ needs.build.result }}\n        run: echo \"$RESULTS\"")
+	onlyProblem(t, map[string]string{PRWorkflowFile: results}, "posts a commit status named \"review\"")
+	other := replaced(t, pushWorkflow, "      - run: echo build", "      - run: gh api repos/acme/app/statuses/x -f context=reviewed -f context=\"typecheck\"")
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: other})), "a status with another context is fine")
 
-	files := reviewFiles(map[string]string{".github/scripts/post.sh": "gh api -X POST repos/acme/app/check-runs\n"})
-	problems := reviewGateProblems(t, files)
-	assert.Equal(t, []string{".github/scripts/post.sh: can post a check run; only " + ReviewCheckFile + ` may, or it could post "review"`}, problems)
+	for _, grant := range []string{"permissions:\n  checks: write\n", "permissions:\n  checks: 'write'\n", "permissions:\n  checks: \"write\"\n", "permissions: write-all\n", "permissions:\n  checks: write-all\n"} {
+		granted := replaced(t, pushWorkflow, "jobs:\n", grant+"jobs:\n")
+		onlyProblem(t, map[string]string{PRWorkflowFile: granted}, PRWorkflowFile+": grants checks: write")
+	}
+	jobGrant := replaced(t, pushWorkflow, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions: 'write-all'\n")
+	onlyProblem(t, map[string]string{PRWorkflowFile: jobGrant}, "grants checks: write")
+	readOnly := replaced(t, pushWorkflow, "jobs:\n", "permissions:\n  checks: read\njobs:\n")
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{PRWorkflowFile: readOnly})))
+
+	files := reviewFiles(map[string]string{".github/scripts/post.sh": "gh api -X POST repos/acme/app/check-runs\n", ".github/actions/js/index.js": "octokit.rest.checks.create({})\n"})
+	assert.Equal(t, []string{
+		".github/actions/js/index.js: can post a check run; only " + ReviewCheckFile + ` may, or it could post "review"`,
+		".github/scripts/post.sh: can post a check run; only " + ReviewCheckFile + ` may, or it could post "review"`,
+	}, reviewGateProblems(t, files))
 }
 
 type fakeReview struct {
@@ -234,7 +279,7 @@ type fakePR struct {
 type verdictCase struct {
 	PRs         []fakePR
 	Permissions map[string]string // repository role by login
-	Checks      []string          // conclusions of earlier review check runs on the head, oldest first
+	Checks      []string          // earlier review check runs on the head, oldest first: success, failure or pending
 	FailOn      string            // an endpoint part on which gh fails
 }
 
@@ -305,11 +350,15 @@ func writeFixtures(t *testing.T, dir string, c verdictCase) {
 	first, second := twoPages(pulls)
 	writeJSON(t, dir, "repos/acme/app/pulls?state=open&per_page=100", first, second)
 	for login, role := range c.Permissions {
-		writeJSON(t, dir, "repos/acme/app/collaborators/"+login+"/permission", map[string]any{"permission": "legacy", "role_name": role})
+		writeJSON(t, dir, "repos/acme/app/collaborators/"+login+"/permission", map[string]any{"permission": role, "role_name": "custom-" + role})
 	}
-	runs := []any{map[string]any{"id": 1, "conclusion": "success", "app": map[string]any{"slug": "someone-else"}}}
-	for i, conclusion := range c.Checks {
-		runs = append(runs, map[string]any{"id": 100 - len(c.Checks) + i, "conclusion": conclusion, "app": map[string]any{"slug": "github-actions"}})
+	runs := []any{map[string]any{"id": 1, "status": "completed", "conclusion": "success", "app": map[string]any{"slug": "someone-else"}}}
+	for i, check := range c.Checks {
+		run := map[string]any{"id": 100 - len(c.Checks) + i, "status": "completed", "conclusion": check, "app": map[string]any{"slug": "github-actions"}}
+		if check == "pending" {
+			run["status"], run["conclusion"] = "queued", nil
+		}
+		runs = append(runs, run)
 	}
 	// Oldest first: GitHub promises no order, so the script must sort by id.
 	writeJSON(t, dir, "repos/acme/app/commits/"+headSHA+"/check-runs?check_name=review&filter=all&per_page=100", map[string]any{"check_runs": runs})
@@ -360,7 +409,8 @@ func postedFields(t *testing.T, path string) map[string]string {
 	return fields
 }
 
-// conclusion is the check the script posted for c, "" for none; the run itself must succeed.
+// conclusion is the check the script posted for c: success, failure,
+// pending (queued) or "" for none. The run itself must succeed.
 func conclusion(t *testing.T, c verdictCase) string {
 	t.Helper()
 	fields, out, err := runVerdict(t, c)
@@ -370,6 +420,10 @@ func conclusion(t *testing.T, c verdictCase) string {
 	}
 	assert.Equal(t, "review", fields["name"], out)
 	assert.Equal(t, headSHA, fields["head_sha"], out)
+	if fields["status"] == "queued" {
+		assert.NotContains(t, fields, "conclusion", out)
+		return "pending"
+	}
 	assert.Equal(t, "completed", fields["status"], out)
 	return fields["conclusion"]
 }
@@ -405,32 +459,33 @@ func TestReviewCheckStaysPendingWithoutAVerdictOnTheHead(t *testing.T) {
 		"no review":                         nil,
 		"only comments":                     {personReview("coderabbit", "COMMENTED", headSHA), botReview("COMMENTED", headSHA)},
 		"changes requested on an older one": {botReview("CHANGES_REQUESTED", olderSHA), personReview("maintainer", "COMMENTED", headSHA)},
-		"a dismissed request for changes":   {botReview("DISMISSED", headSHA)},
 	}
 	for name, reviews := range cases {
-		c := onePR("contributor", reviews...)
-		c.Checks = []string{"failure"}
-		fields, out, err := runVerdict(t, c)
-		require.NoError(t, err, out)
-		assert.Nil(t, fields, name)
-		assert.Contains(t, out, "the check stays pending", name)
+		for _, checks := range [][]string{nil, {"pending"}} {
+			c := onePR("contributor", reviews...)
+			c.Checks = checks
+			fields, out, err := runVerdict(t, c)
+			require.NoError(t, err, out)
+			assert.Nil(t, fields, name)
+			assert.Contains(t, out, "the check stays pending", name)
+		}
 	}
 }
 
-// @scenario "A dismissed approval turns a passed review check red"
-func TestReviewCheckRevokesADismissedApproval(t *testing.T) {
+// @scenario "A dismissed verdict puts the review check back to pending"
+func TestReviewCheckResetsADismissedVerdict(t *testing.T) {
 	dismissed := onePR("contributor", botReview("DISMISSED", headSHA))
-	dismissed.Checks = []string{"success"}
-	assert.Equal(t, "failure", conclusion(t, dismissed), "a green check must not outlive its approval")
-
-	dismissed.Checks = []string{"success", "failure"}
-	assert.Empty(t, conclusion(t, dismissed), "a check already red stays as it is")
-
+	for _, earlier := range [][]string{{"success"}, {"failure"}, {"success", "failure"}, {"failure", "success"}} {
+		dismissed.Checks = earlier
+		assert.Equal(t, "pending", conclusion(t, dismissed), "a pass or a fail must not outlive its verdict: %v", earlier)
+	}
+	dismissed.Checks = []string{"success", "pending"}
+	assert.Empty(t, conclusion(t, dismissed), "a check already pending stays as it is")
 	dismissed.Checks = nil
-	assert.Empty(t, conclusion(t, dismissed), "with no green check there is nothing to revoke")
+	assert.Empty(t, conclusion(t, dismissed), "with no earlier check there is nothing to reset")
 
 	laterDismissed := onePR("contributor", botReview("APPROVED", headSHA), botReview("DISMISSED", headSHA))
-	laterDismissed.Checks = []string{"success"}
+	laterDismissed.Checks = []string{"failure"}
 	assert.Equal(t, "success", conclusion(t, laterDismissed), "a dismissed later request for changes leaves the approval standing")
 
 	// The bot approves, then dismisses its own earlier request for changes.
@@ -439,17 +494,19 @@ func TestReviewCheckRevokesADismissedApproval(t *testing.T) {
 	assert.Equal(t, "success", conclusion(t, cleanup), "dismissing older requests for changes after an approval keeps the head green")
 }
 
-// @scenario "Every open pull request with the head must pass"
+// @scenario "Pull requests with the head and no verdict of their own do not hold it back"
 func TestReviewCheckJudgesEveryPullRequestWithTheHead(t *testing.T) {
 	approved := fakePR{Number: 7, Author: "contributor", Reviews: []fakeReview{botReview("APPROVED", headSHA)}}
 	unreviewed := fakePR{Number: 8, Author: "stacker"}
 	asked := fakePR{Number: 9, Author: "stacker", Reviews: []fakeReview{botReview("CHANGES_REQUESTED", headSHA)}}
-	moved := fakePR{Number: 10, Author: "stacker", Head: olderSHA}
+	moved := fakePR{Number: 10, Author: "stacker", Head: olderSHA, Reviews: []fakeReview{botReview("CHANGES_REQUESTED", olderSHA)}}
 
-	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{approved, {Number: 8, Author: "stacker", Reviews: approved.Reviews}, moved}}),
-		"both pull requests with the head approved; one that moved on does not count")
-	assert.Empty(t, conclusion(t, verdictCase{PRs: []fakePR{approved, unreviewed}}), "one pull request with the head still waits")
-	assert.Equal(t, "failure", conclusion(t, verdictCase{PRs: []fakePR{approved, asked}}), "a request for changes on either fails the head")
+	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{approved, unreviewed, moved}}),
+		"a second pull request with no verdict, and one that moved on, do not revoke the pass")
+	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{approved, {Number: 8, Author: "stacker", Reviews: approved.Reviews}}}))
+	assert.Equal(t, "failure", conclusion(t, verdictCase{PRs: []fakePR{approved, asked}}), "a request for changes on any of them fails the head")
+	gone := verdictCase{PRs: []fakePR{unreviewed}, Checks: []string{"success"}}
+	assert.Equal(t, "pending", conclusion(t, gone), "with no verdict left on any of them the pass is reset")
 }
 
 // @scenario "A review of a commit that is no longer the head posts nothing"
@@ -483,8 +540,9 @@ func TestReviewCheckFailsOnAGitHubError(t *testing.T) {
 
 // @scenario "On a pull request the Laze bot opened, the review check passes only on a writer's approval of the head commit"
 func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
-	permissions := map[string]string{"admin": "admin", "maintainer": "maintain", "writer": "write", "reader": "read", "triager": "triage", "stranger": "read"}
-	for _, login := range []string{"admin", "maintainer", "writer"} {
+	// .permission: maintain and custom roles built on write show as write, triage as read.
+	permissions := map[string]string{"admin": "admin", "maintainer": "write", "custom": "write", "writer": "write", "reader": "read", "triager": "read"}
+	for _, login := range []string{"admin", "maintainer", "custom", "writer"} {
 		c := onePR(ReviewBot, botReview("COMMENTED", headSHA), personReview(login, "APPROVED", headSHA),
 			personReview("reader", "CHANGES_REQUESTED", headSHA), personReview("writer", "COMMENTED", headSHA))
 		c.Permissions = permissions
@@ -493,11 +551,14 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 	for _, login := range []string{"reader", "triager", "stranger"} {
 		c := onePR(ReviewBot, personReview(login, "APPROVED", headSHA))
 		c.Permissions = permissions
-		assert.Empty(t, conclusion(t, c), login+" has no write access")
+		assert.Empty(t, conclusion(t, c), login+" has no write access; a 404 for a stranger counts as none")
 	}
+	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
+	strangerFirst.Permissions = permissions
+	assert.Equal(t, "success", conclusion(t, strangerFirst), "a stranger's 404 is skipped, not a failed run")
 	own := onePR(ReviewBot, botReview("APPROVED", headSHA))
 	own.Permissions = map[string]string{ReviewBot: "write"}
-	assert.Empty(t, conclusion(t, own), "the bot cannot pass its own pull request, whatever its role")
+	assert.Empty(t, conclusion(t, own), "the bot cannot pass its own pull request, whatever its permission")
 
 	later := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("admin", "CHANGES_REQUESTED", headSHA))
 	later.Permissions = permissions
