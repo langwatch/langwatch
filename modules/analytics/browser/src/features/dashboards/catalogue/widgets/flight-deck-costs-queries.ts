@@ -7,7 +7,10 @@
 import {
   bucketOf,
   END,
+  firstRowOfEachTrace,
   firstTraceMetricsRow,
+  IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+  IN_PERIOD_FIRST_ROWS,
   inPeriod,
   inPeriodAndPrevious,
   MIDPOINT,
@@ -22,6 +25,17 @@ export const OUTCOME_JUDGE = "Conversation Outcome Judge";
 type Window = (column: string) => string;
 
 const CONVERSATION = "coalesce(nullIf(ConversationId, ''), TraceId)";
+/** {@link CONVERSATION} as a 128-bit key, so a per-trace grouping holds fixed-size states. */
+const CONVERSATION_KEY = `sipHash128(${CONVERSATION})`;
+/** Each trace's first-row cost, summed over the traces that began since `from`. */
+const traceCostOnce = ({ from, lookupFrom }: { from: string; lookupFrom: string }) => {
+  const traces = firstRowOfEachTrace({
+    columns: { trace_cost: "TotalCost" },
+    lookup: `OccurredAt >= ${lookupFrom}`,
+    keep: `at >= ${from}`,
+  });
+  return `SELECT sum(trace_cost) FROM (${traces})`;
+};
 
 /**
  * What an outcome row carries beyond its trace, time, outcome and source: the reason, read
@@ -186,20 +200,22 @@ FROM (${outcomes({ ...BOTH_PERIODS, fromTraceEvaluations: true })})`;
 
 /** All AI cost, traces and evaluator runs alike, and conversations, in both periods. */
 export const SPEND_COMPARISON_SQL = `SELECT
-  uniqExactIf(${CONVERSATION}, OccurredAt >= ${START}) AS conversations,
-  uniqExactIf(${CONVERSATION}, OccurredAt < ${START}) AS conversations_prev,
+  uniqExactIf(trace_conversation, at >= ${START}) AS conversations,
+  uniqExactIf(trace_conversation, at < ${START}) AS conversations_prev,
   ${costTotal(
-    `sumIf(TotalCost, OccurredAt >= ${START})`,
+    `sumIf(trace_cost, at >= ${START})`,
     `SELECT sumIf(TotalCost, OccurredAt >= ${START}) FROM evaluation_metrics
       WHERE ${inPeriodAndPrevious("OccurredAt")}`,
   )} AS cost,
   ${costTotal(
-    `sumIf(TotalCost, OccurredAt < ${START})`,
+    `sumIf(trace_cost, at < ${START})`,
     `SELECT sumIf(TotalCost, OccurredAt < ${START}) FROM evaluation_metrics
       WHERE ${inPeriodAndPrevious("OccurredAt")}`,
   )} AS cost_prev
-FROM trace_metrics
-WHERE ${inPeriodAndPrevious("OccurredAt")}`;
+FROM (${firstRowOfEachTrace({
+  columns: { trace_conversation: CONVERSATION_KEY, trace_cost: "TotalCost" },
+  ...IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+})})`;
 
 /**
  * Evaluator verdicts that passed, outcome judge and guardrails left out, in both periods, each
@@ -271,6 +287,10 @@ HAVING audited >= 10
 ORDER BY audited DESC
 LIMIT 10`;
 
+/** A trace's cost from its first `trace_metrics` row, NULL included; span rows carry none. */
+const FIRST_ROW_COST = "tupleElement(argMinIf(tuple(row_cost), row_ms, trace_rows = 1), 1)";
+/** Whether that first row is in the period, not in the window before it. */
+const FIRST_ROW_IN_PERIOD = "argMinIf(row_in_period, row_ms, trace_rows = 1) = 1";
 // A trace failed when its root span ended in an error; an error below it may be recovered.
 const ROOT_FAILED = "max(ifNull(ParentSpanId, '') = '' AND StatusCode = 2)";
 
@@ -424,11 +444,14 @@ ORDER BY bucket`;
  */
 export const MONTH_FORECAST_SQL = `SELECT
   ${costTotal(
-    "SELECT sum(TotalCost) FROM trace_metrics WHERE OccurredAt >= toStartOfMonth(now())",
+    traceCostOnce({
+      from: "toStartOfMonth(now())",
+      lookupFrom: "subtractMonths(toStartOfMonth(now()), 1)",
+    }),
     "SELECT sum(TotalCost) FROM evaluation_metrics WHERE OccurredAt >= toStartOfMonth(now())",
   )} AS month_to_date,
   ${costTotal(
-    "SELECT sum(TotalCost) FROM trace_metrics WHERE OccurredAt >= subtractDays(now(), 7)",
+    traceCostOnce({ from: "subtractDays(now(), 7)", lookupFrom: "subtractDays(now(), 14)" }),
     "SELECT sum(TotalCost) FROM evaluation_metrics WHERE OccurredAt >= subtractDays(now(), 7)",
   )} AS last_7_days,
   (SELECT uniqExact(toDate(OccurredAt)) FROM trace_metrics
@@ -443,13 +466,19 @@ export const MONTH_FORECAST_SQL = `SELECT
 export const SPEND_BY_SOURCE_SQL = `SELECT bucket, source, sum(cost) AS cost, sum(traces) AS traces,
   sum(unpriced) AS unpriced
 FROM (
-  SELECT ${bucketOf("OccurredAt")} AS bucket, TotalCost AS cost, 1 AS traces,
-    if(UnpricedSpanCount > 0, 1, 0) AS unpriced,
-    multiIf(Source IN ('application', 'gateway'), 'production', Source = 'evaluation', 'evaluations',
-      Source = 'simulation', 'simulations', Source IN ('playground', 'workflow'), 'experiments',
-      'other') AS source
-  FROM trace_metrics
-  WHERE ${inPeriod("OccurredAt")}
+  SELECT ${bucketOf("at")} AS bucket, trace_cost AS cost, 1 AS traces,
+    if(trace_unpriced > 0, 1, 0) AS unpriced,
+    multiIf(trace_source IN ('application', 'gateway'), 'production', trace_source = 'evaluation',
+      'evaluations', trace_source = 'simulation', 'simulations',
+      trace_source IN ('playground', 'workflow'), 'experiments', 'other') AS source
+  FROM (${firstRowOfEachTrace({
+    columns: {
+      trace_cost: "TotalCost",
+      trace_unpriced: "UnpricedSpanCount",
+      trace_source: "Source",
+    },
+    ...IN_PERIOD_FIRST_ROWS,
+  })})
   UNION ALL
   SELECT ${bucketOf("OccurredAt")} AS bucket, TotalCost AS cost, 1 AS traces, 0 AS unpriced,
     'evaluations' AS source
@@ -462,20 +491,21 @@ ORDER BY bucket`;
 // Per production trace: its cost, spans, LLM retries and calls repeated past the first. Only a
 // tool's calls are counted per name, for the repeats; the rest of a trace's spans are one group.
 // Trace and span rows meet in one grouping, which spills to disk, where a join ran out of memory;
-// `rows` counts the trace's `trace_metrics` rows, each of which the join matched once. Keys are
-// 128-bit hashes, whose fixed-size hash tables held 60 days under 1 GB where strings did not.
-const traceWaste = `SELECT max(root_failed) = 1 AS failed, sum(row_cost) AS cost, sum(trace_rows) AS rows,
+// a trace counts once, at its first `trace_metrics` row (ADR-082), looked up a period back. Keys
+// are 128-bit hashes, whose fixed-size hash tables held 60 days under 1 GB where strings did not.
+const traceWaste = `SELECT max(root_failed) = 1 AS failed, ${FIRST_ROW_COST} AS cost, max(trace_rows) AS rows,
     sum(calls) AS spans, sum(errored_llm) AS retries, sum(repeated) AS repeats,
     sum(ok_llm_cost) AS llm_cost, sum(ok_llm) AS llm_ok
   FROM (
     SELECT sipHash128(TraceId) AS trace, toFloat64(TotalCost) AS row_cost, toUInt64(1) AS trace_rows,
-      toUInt64(0) AS calls, toUInt8(0) AS root_failed, toUInt64(0) AS errored_llm,
+      toUInt64(dateDiff('millisecond', toDateTime64(0, 3), OccurredAt)) AS row_ms,
+      toUInt8(OccurredAt >= ${START}) AS row_in_period, toUInt64(0) AS calls, toUInt8(0) AS root_failed, toUInt64(0) AS errored_llm,
       toUInt64(0) AS repeated, toFloat64(0) AS ok_llm_cost, toUInt64(0) AS ok_llm
     FROM trace_metrics
-    WHERE ${inPeriod("OccurredAt")}
+    WHERE ${inPeriodAndPrevious("OccurredAt")}
     UNION ALL
     SELECT any(sipHash128(TraceId)) AS trace, toFloat64(0) AS row_cost, toUInt64(0) AS trace_rows,
-      toUInt64(count()) AS calls,
+      toUInt64(0) AS row_ms, toUInt8(0) AS row_in_period, toUInt64(count()) AS calls,
       toUInt8(${ROOT_FAILED}) AS root_failed,
       toUInt64(countIf(StatusCode = 2 AND SpanType = 'llm')) AS errored_llm,
       toUInt64(if(any(SpanType = 'tool') AND count() >= 3, count() - 1, 0)) AS repeated,
@@ -486,7 +516,7 @@ const traceWaste = `SELECT max(root_failed) = 1 AS failed, sum(row_cost) AS cost
     GROUP BY sipHash128(TraceId, SpanType = 'tool', if(SpanType = 'tool', SpanName, ''))
   )
   GROUP BY trace
-  HAVING rows > 0`;
+  HAVING rows > 0 AND ${FIRST_ROW_IN_PERIOD}`;
 
 /**
  * Wasted spend, each trace counted once: a failed trace's whole cost; for a trace that looped
@@ -504,40 +534,47 @@ export const WASTE_SQL = `SELECT
     AS retry_cost
 FROM (${traceWaste})`;
 
+const CALL_TRACES = firstRowOfEachTrace({
+  columns: { trace_cost: "TotalCost", trace_conversation: CONVERSATION_KEY },
+  ...IN_PERIOD_FIRST_ROWS,
+});
+
 /** Production cost and calls per bucket; a call is a conversation, else a trace. */
-export const COST_PER_CALL_TREND_SQL = `SELECT ${bucketOf("OccurredAt")} AS bucket,
-  sum(TotalCost) AS cost,
-  uniqExact(${CONVERSATION}) AS calls
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}
+export const COST_PER_CALL_TREND_SQL = `SELECT ${bucketOf("at")} AS bucket,
+  sum(trace_cost) AS cost,
+  uniqExact(trace_conversation) AS calls
+FROM (${CALL_TRACES})
 GROUP BY bucket
 ORDER BY bucket`;
 
 /** Production cost and calls over the whole period. */
-export const COST_PER_CALL_SQL = `SELECT sum(TotalCost) AS cost, uniqExact(${CONVERSATION}) AS calls
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}`;
+export const COST_PER_CALL_SQL = `SELECT sum(trace_cost) AS cost, uniqExact(trace_conversation) AS calls
+FROM (${CALL_TRACES})`;
 
 // One production trace is one document; a trace that used several models is its own line.
 const DOCUMENT_MODEL = "if(length(Models) = 1, Models[1], 'several models')";
+const DOCUMENTS = {
+  lookup: `${IN_PERIOD_FIRST_ROWS.lookup}
+    AND length(Models) > 0`,
+  keep: IN_PERIOD_FIRST_ROWS.keep,
+};
 
 /** Production cost and documents per bucket and model. */
-export const DOCUMENT_COST_TREND_SQL = `SELECT ${bucketOf("OccurredAt")} AS bucket,
-  ${DOCUMENT_MODEL} AS model,
-  sum(TotalCost) AS cost,
+export const DOCUMENT_COST_TREND_SQL = `SELECT ${bucketOf("at")} AS bucket,
+  document_model AS model,
+  sum(trace_cost) AS cost,
   count() AS documents
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}
-  AND length(Models) > 0
+FROM (${firstRowOfEachTrace({
+  columns: { document_model: DOCUMENT_MODEL, trace_cost: "TotalCost" },
+  ...DOCUMENTS,
+})})
 GROUP BY bucket, model
 ORDER BY bucket`;
 
 /** Cost and documents in the first and the second half of the period. */
 export const DOCUMENT_COST_HALVES_SQL = `SELECT
-  sumIf(TotalCost, OccurredAt < ${MIDPOINT}) AS first_cost,
-  countIf(OccurredAt < ${MIDPOINT}) AS first_documents,
-  sumIf(TotalCost, OccurredAt >= ${MIDPOINT}) AS second_cost,
-  countIf(OccurredAt >= ${MIDPOINT}) AS second_documents
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}
-  AND length(Models) > 0`;
+  sumIf(trace_cost, at < ${MIDPOINT}) AS first_cost,
+  countIf(at < ${MIDPOINT}) AS first_documents,
+  sumIf(trace_cost, at >= ${MIDPOINT}) AS second_cost,
+  countIf(at >= ${MIDPOINT}) AS second_documents
+FROM (${firstRowOfEachTrace({ columns: { trace_cost: "TotalCost" }, ...DOCUMENTS })})`;
