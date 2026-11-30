@@ -66,6 +66,8 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
+# Emergency exception for GHSA-23P9-V872-36P9 (lxml 6.2.0, published 2026-11-27). Remove once 6.2.0 is older than 7 days.
+exclude-newer-package = { lxml = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 override-dependencies = [
