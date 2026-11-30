@@ -156,9 +156,10 @@ The chart kit is `@langwatch/charts` in widget code (`model/dashboard-widget/cha
   some spans unpriced gets a "+" ("$830+"), and the hover says why. A cost sum that can reach 0
   reads through `costFigure` (`costParts` underneath). A sum behind an early return on a falsy
   total never shows 0, so it keeps `plus`, as does any other sum: both ask
-  `isLowerBound({ completeness, field })`. A 0 sum with some spans unpriced shows "$0.00, some requests not priced", never
-  "$0.00+". Nothing priced on a card means the cost setup view; on a per-source row it means
-  "Not priced". Averages and rates never get a "+".
+  `isLowerBound({ completeness, field })`. A 0 sum with some spans unpriced shows
+  "$0.00, some requests not priced", never "$0.00+". Nothing priced on a card or a per-source
+  row shows "Not priced". The cost setup view for a card with nothing priced is deferred to
+  langwatch/tasks#1263. Averages and rates never get a "+".
 - **Unpriced cost.** Cost with no price is unknown, not $0. Pass `completeness.unpriced` to a
   `Leaderboard` (or `LwqlChart`): each model gets a "no price" row and "–" for its cost.
 - **Averages.** An average divides by the rows that carry the field, so unpriced traces never
