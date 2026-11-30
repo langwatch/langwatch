@@ -1233,6 +1233,66 @@ describe("given a records-table dataset the move flips while a version is saved"
   });
 });
 
+/** A dataset in object storage whose rows fill 2 chunks, after version 1 that fills 1. */
+async function twoChunksOverVersionOne(): Promise<string> {
+  const datasetId = await createDataset();
+  await save(datasetId);
+  await app.batchCreateRecords({
+    projectId: PROJECT,
+    slugOrId: datasetId,
+    entries: [{ id: "c", input: "third" }],
+  });
+  expect(
+    (await repositories.content.getOne({ id: datasetId, projectId: PROJECT })).chunkCount,
+  ).toBe(2);
+  return datasetId;
+}
+
+const readIds = async (datasetId: string) =>
+  (
+    await app.getDatasetWithRecords({ projectId: PROJECT, slugOrId: datasetId, limitMb: null })
+  ).records.map((record) => record.id);
+
+describe("given a restore whose transaction fails to commit after its writes", () => {
+  /** @scenario "A restore whose commit fails leaves every chunk the dataset names" */
+  it("deletes no chunk, so the dataset still reads from both chunks it names", async () => {
+    const datasetId = await twoChunksOverVersionOne();
+    const lock = repositories.content.withDatasetLock.bind(repositories.content);
+    // The callback runs, its content update is rolled back, then the commit fails.
+    vi.spyOn(repositories.content, "withDatasetLock").mockImplementation(async (id, mutate) => {
+      await lock(id, (tx) =>
+        mutate(Object.assign(Object.create(tx), { updateContent: async () => undefined })),
+      );
+      throw new Error("the commit failed");
+    });
+
+    await expect(
+      app.restoreVersion({ projectId: PROJECT, datasetId, version: 1, editedBy: ALICE }),
+    ).rejects.toThrow("the commit failed");
+    vi.restoreAllMocks();
+
+    expect(await readIds(datasetId)).toContain("c");
+  });
+});
+
+describe("given a restore whose clean-up of the chunks past the new count fails", () => {
+  /** @scenario "A restore whose clean-up of the old chunks fails still restores" */
+  it("restores the version and leaves the extra chunk for a later clean-up", async () => {
+    const datasetId = await twoChunksOverVersionOne();
+    vi.spyOn(repositories.chunks, "deleteChunksFrom").mockRejectedValue(
+      new Error("object storage went away"),
+    );
+
+    await app.restoreVersion({ projectId: PROJECT, datasetId, version: 1, editedBy: ALICE });
+    vi.restoreAllMocks();
+
+    expect(await readIds(datasetId)).not.toContain("c");
+    expect(
+      (await repositories.content.getOne({ id: datasetId, projectId: PROJECT })).chunkCount,
+    ).toBe(1);
+  });
+});
+
 describe("given a restore whose commit fails", () => {
   /** @scenario "A restore whose commit fails leaves every chunk the dataset names" */
   it("leaves the chunk past the restored count for the dataset to read", async () => {

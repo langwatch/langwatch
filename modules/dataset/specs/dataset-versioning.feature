@@ -181,6 +181,14 @@ Feature: Dataset version history
     Then the dataset still reads from both chunks it names
 
   @unit
+  Scenario: A restore whose clean-up of the old chunks fails still restores
+    Given a dataset in object storage whose rows fill 2 chunks
+    And a saved version 1 that fills 1 chunk
+    When version 1 is restored and deleting the chunk past the new count fails
+    Then the dataset reads version 1's rows from its 1 chunk
+    And the chunk past the count is left for a later clean-up
+
+  @unit
   Scenario: Restoring a version first saves the edits made since the latest version
     Given a dataset with version 1 and an edit to row "a" that no version holds yet
     When a user restores version 1

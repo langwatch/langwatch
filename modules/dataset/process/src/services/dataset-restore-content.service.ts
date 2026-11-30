@@ -92,9 +92,20 @@ export class DatasetRestoreContentService {
           columnTypes: columns,
         },
       });
-      // Still under the lock, so no append lands past the new count first; a failed update
-      // above leaves these chunks, which the dataset still names.
-      await this.deps.chunks.deleteChunksFrom({ projectId, datasetId, fromIndex: meta.chunkCount });
     });
+    await this.#deleteChunksPastCount({ projectId, datasetId });
+  }
+
+  /** After the commit, under the lock again, so no append lands past the count first. */
+  async #deleteChunksPastCount(key: { projectId: string; datasetId: string }): Promise<void> {
+    try {
+      await this.deps.content.withDatasetLock(key.datasetId, async (tx) => {
+        const current = await tx.getOne({ id: key.datasetId, projectId: key.projectId });
+        if (current.contentLayout !== "s3_jsonl" || current.chunkCount === null) return;
+        await this.deps.chunks.deleteChunksFrom({ ...key, fromIndex: current.chunkCount });
+      });
+    } catch (error) {
+      logger.warn({ error, ...key }, "Restored a version; its chunks past the new count remain");
+    }
   }
 }
