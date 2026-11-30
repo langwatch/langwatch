@@ -2,7 +2,7 @@ module github.com/langwatch/langwatch/sdks/go/examples
 
 replace github.com/langwatch/langwatch/sdks/go => ../
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/langwatch/langwatch/sdks/go v1.0.0
