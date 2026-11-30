@@ -7,8 +7,9 @@
 import {
   bucketOf,
   firstRowOfEachTrace,
+  IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+  IN_PERIOD_FIRST_ROWS,
   inPeriod,
-  inPeriodAndPrevious,
   START,
 } from "./lwql-period.ts";
 import { costByModelSql } from "./model-cost-queries.ts";
@@ -25,7 +26,7 @@ export const PERIOD_COMPARISON_SQL = `SELECT
   sumIf(trace_cost, at < ${START}) AS cost_prev
 FROM (${firstRowOfEachTrace({
   columns: { trace_error: "HasError", trace_ms: "TotalDurationMs", trace_cost: "TotalCost" },
-  where: inPeriodAndPrevious("OccurredAt"),
+  ...IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
 })})`;
 
 export const THROUGHPUT_SQL = `SELECT ${bucketOf("OccurredAt")} AS bucket,
@@ -50,7 +51,7 @@ FROM (${firstRowOfEachTrace({
     prompt_tokens: "PromptTokens",
     completion_tokens: "CompletionTokens",
   },
-  where: inPeriod("OccurredAt"),
+  ...IN_PERIOD_FIRST_ROWS,
 })})`;
 
 export const COST_BY_MODEL_SQL = costByModelSql({ limit: 5 });

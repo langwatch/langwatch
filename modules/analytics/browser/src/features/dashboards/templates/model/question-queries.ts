@@ -8,6 +8,7 @@ import {
   bucketOf,
   firstRowOfEachTrace,
   firstTraceMetricsRow,
+  IN_PERIOD_FIRST_ROWS,
   inPeriod,
   inPeriodAndPrevious,
   MIDPOINT,
@@ -88,7 +89,7 @@ ORDER BY bucket`;
 /** Each trace's cost in the period, once (tasks#1125). */
 const PERIOD_TRACE_COSTS = firstRowOfEachTrace({
   columns: { trace_cost: "TotalCost" },
-  where: inPeriod("OccurredAt"),
+  ...IN_PERIOD_FIRST_ROWS,
 });
 
 /** Each trace's `TotalCost`, so the completeness report counts the traces with no price. */

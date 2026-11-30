@@ -92,17 +92,33 @@ Feature: Stock trace widgets read the light trace table
     @unit
     Scenario: The stock cost queries take each trace's cost from its first trace_metrics row
       Given the 14 stock cost queries tasks#1125 lists
-      Then each takes a trace's cost from its first trace_metrics row inside the query's window
+      Then each takes a trace's cost from its first trace_metrics row, NULL included
       And each groups the rows by a 128-bit key of the trace
+      And each keeps only the traces whose first row is inside the query's windows
       And none keeps a trace's first row with an IN over every trace of the window
 
     @integration
     Scenario: A trace with two trace_metrics rows counts its cost once in every stock cost widget
       Given application traces, one of them with a second trace_metrics row later in the window
+      And the second row has another cost and falls in another bucket
       When each of the 14 stock cost queries runs under the application list
       Then it returns the rows it returns when the trace has only its first row
-      And those rows differ from the rows without the trace
+      And those rows differ from the rows without the trace and from those with only its second row
 
+    @integration
+    Scenario: A trace that began in the period before counts there in every stock cost widget
+      Given a trace whose first trace_metrics row is in the previous period and its second in the period
+      When the 12 stock cost queries over the page period run
+      Then ck-kpis/spend, ck-status/main and cost-verdict/spend count it in the previous period, by its first row
+      And the others leave it out of the period, as if it had no row in the period
+
+    @integration
+    Scenario: A trace whose first row has no price stays unpriced in every stock cost widget
+      Given a trace whose first trace_metrics row has no cost and whose second row has one
+      When each of the 14 stock cost queries runs
+      Then it returns the rows it returns when the trace has only its unpriced first row
+
+  Rule: att-change/change reads the managed prompt version from trace_metrics
 
     @unit
     Scenario: att-change/change reads the managed version from trace_metrics' floored twin, never traces

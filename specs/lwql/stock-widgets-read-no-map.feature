@@ -145,3 +145,4 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the outcome and capability-gap queries run
     Then they count the trace by its first row inside the window, so it counts in the period
     And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
+    And those date it by its first row, in the period before, so it is out of the period

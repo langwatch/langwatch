@@ -677,22 +677,10 @@ describe("given traces, spans and evaluations of each source that the stock quer
     return database;
   }
 
-  /**
-   * The labels whose rows differ from main's form on the FINAL views; every query must run.
-   * `except` leaves out the queries that count a trace's cost once where main summed its rows.
-   */
-  async function differing({
-    list,
-    except = [],
-  }: {
-    list: readonly string[];
-    except?: readonly string[];
-  }): Promise<string[]> {
+  /** The labels whose rows differ from main's form on the FINAL views; every query must run. */
+  async function differing(list: readonly string[]): Promise<string[]> {
     const labels: string[] = [];
-    const compared = MAIN.filter(
-      ({ label }) => !ON_TRACE_EVALUATIONS.has(label) && !except.includes(label),
-    );
-    for (const query of compared) {
+    for (const query of MAIN.filter(({ label }) => !ON_TRACE_EVALUATIONS.has(label))) {
       const { label } = query;
       const now = await run({ sql: STOCK.get(label) ?? "", list });
       const before = await run({ sql: mainOver({ query, list }), list });
@@ -854,7 +842,7 @@ describe("given traces, spans and evaluations of each source that the stock quer
   it.each(LISTS)("returns main's rows for every query under $list", async ({ list }) => {
     expect(MAIN.map(({ label }) => label).toSorted()).toEqual([...STOCK.keys()].toSorted());
     expect(REWRITTEN).toHaveLength(39);
-    expect(await differing({ list })).toEqual([]);
+    expect(await differing(list)).toEqual([]);
   });
 
   /** @scenario "The queries moved off the rollups return main's rows over the list's own traces" */
@@ -896,10 +884,9 @@ describe("given traces, spans and evaluations of each source that the stock quer
     await moveAnchor({ trace: "a2", day: 3.75 });
     await moveAnchor({ trace: "a1", day: 1.2 });
 
-    // Main's form of the tasks#1125 cost queries adds the trace's cost twice; their own suite
-    // (lwql-stock-cost-counted-once) proves they count it once.
-    expect(await differing({ list: ["application"], except: COST_COUNTED_ONCE })).toEqual([]);
-    expect(await differing({ list: ["langy"], except: COST_COUNTED_ONCE })).toEqual([]);
+    // Main's form of the tasks#1125 cost queries adds each moved trace's cost twice.
+    expect((await differing(["application"])).toSorted()).toEqual(COST_COUNTED_ONCE.toSorted());
+    expect(await differing(["langy"])).toEqual([]);
   }, 180_000);
 
   /** @scenario "A sent outcome whose trace moved into the period counts in the period" */
@@ -907,9 +894,13 @@ describe("given traces, spans and evaluations of each source that the stock quer
     await moveAnchor({ trace: "before1", day: 0.5 });
 
     // `differing` skips the queries on the trace evaluations; the other suite moves a trace in.
-    expect(
-      (await differing({ list: ["application"], except: COST_COUNTED_ONCE })).toSorted(),
-    ).toEqual(IN_WINDOW_DATED.filter((label) => !ON_TRACE_EVALUATIONS.has(label)));
+    // The tasks#1125 cost queries count before1 in the period before, as a1 and a2 once.
+    expect((await differing(["application"])).toSorted()).toEqual(
+      [
+        ...IN_WINDOW_DATED.filter((label) => !ON_TRACE_EVALUATIONS.has(label)),
+        ...COST_COUNTED_ONCE,
+      ].toSorted(),
+    );
   });
 
   /** Writes one application trace (unless told another source) using `promptVersion` on `day`. */

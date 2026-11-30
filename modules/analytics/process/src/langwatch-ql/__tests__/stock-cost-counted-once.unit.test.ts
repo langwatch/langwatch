@@ -21,7 +21,9 @@ const STOCK = new Map(
   ).map((query) => [query.label, query.sql]),
 );
 
-const FIRST_ROW_COST = /argMin(?:If)?\((?:TotalCost|row_cost), (?:OccurredAt|row_ms)\b/;
+/** The first row's cost, NULL included: a bare `argMin` skips a NULL and takes a later row's. */
+const FIRST_ROW_COST =
+  /tupleElement\(argMin(?:If)?\(tuple\((?:TotalCost|row_cost)\), (?:OccurredAt|row_ms)\b/;
 const EVERY_TRACE_LOOKUP = "(TraceId, OccurredAt) IN (SELECT TraceId, min(OccurredAt)";
 
 describe("given the stock cost queries that summed every trace_metrics row", () => {
@@ -32,6 +34,7 @@ describe("given the stock cost queries that summed every trace_metrics row", () 
     expect(sql, label).toBeDefined();
     expect(sql).toMatch(FIRST_ROW_COST);
     expect(sql).toContain("sipHash128(TraceId)");
+    expect(sql).toContain("HAVING");
     expect(sql).not.toContain(EVERY_TRACE_LOOKUP);
   });
 });

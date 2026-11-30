@@ -214,8 +214,10 @@ SELECT ${inAfter("at")} AS after,
   sum(trace_cost) / count() AS cost_per_trace
 FROM (${firstRowOfEachTrace({
   columns: { trace_error: "HasError", trace_ms: "TotalDurationMs", trace_cost: "TotalCost" },
-  where: `changed_at > toDateTime(0)
-    AND (${inAfter("OccurredAt")} OR ${inBefore("OccurredAt")})`,
+  lookup: `changed_at > toDateTime(0)
+    AND OccurredAt >= subtractSeconds(before_start, dateDiff('second', changed_at, after_end))
+    AND OccurredAt < after_end`,
+  keep: `${inAfter("at")} OR ${inBefore("at")}`,
 })})
 GROUP BY after`;
 

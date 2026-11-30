@@ -33,26 +33,45 @@ export const firstTraceMetricsRow = ({ view }: { view?: string } = {}) => {
 };
 
 /**
- * Each trace once, as `at` (its first `trace_metrics` row's time in `where`) and each of
- * `columns` read from that row: an anchor that moved (ADR-082) leaves a second row. Grouped by a
+ * Each trace once, as `at` (its first `trace_metrics` row's time) and each of `columns` read from
+ * that row, NULL included: an anchor that moved (ADR-082) leaves a second row. Grouped by a
  * 128-bit key, never an `IN` over every trace of the window (analytics ADR-004, decision 9).
  */
 export const firstRowOfEachTrace = ({
   columns,
-  where,
+  lookup,
+  keep,
 }: {
   /** Alias to expression; an alias must not be a name the outer query gives its own results. */
   columns: Readonly<Record<string, string>>;
-  where: string;
+  /** The rows the first one is found among: the query's windows and one window before them. */
+  lookup: string;
+  /** The query's windows on `at`, so a trace that began before them stays out, as on `traces`. */
+  keep: string;
 }) => {
   const picked = Object.entries(columns).map(
-    ([alias, expression]) => `argMin(${expression}, OccurredAt) AS ${alias}`,
+    ([alias, expression]) =>
+      `tupleElement(argMin(tuple(${expression}), OccurredAt), 1) AS ${alias}`,
   );
   return `SELECT min(OccurredAt) AS at,
     ${picked.join(",\n    ")}
   FROM trace_metrics
-  WHERE ${where}
-  GROUP BY sipHash128(TraceId)`;
+  WHERE ${lookup}
+  GROUP BY sipHash128(TraceId)
+  HAVING ${keep}`;
+};
+
+/** {@link firstRowOfEachTrace}'s windows for a query over the page period. */
+export const IN_PERIOD_FIRST_ROWS = {
+  lookup: inPeriodAndPrevious("OccurredAt"),
+  keep: inPeriod("at"),
+};
+
+/** {@link firstRowOfEachTrace}'s windows for a query over the page period and the one before. */
+export const IN_PERIOD_AND_PREVIOUS_FIRST_ROWS = {
+  lookup: `OccurredAt >= subtractSeconds(${PREVIOUS_START}, dateDiff('second', ${START}, ${END}))
+    AND OccurredAt < ${END}`,
+  keep: inPeriodAndPrevious("at"),
 };
 
 export const bucketOf = (column: string) => {

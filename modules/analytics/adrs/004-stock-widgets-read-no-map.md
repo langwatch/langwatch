@@ -81,14 +81,26 @@ PR 9439 (goose 00126) gave `trace_analytics` nine metadata columns and moved 15 
 
 9. The 14 stock cost queries that read `trace_metrics` before tasks#1117 summed every row of a
    trace, so a trace whose anchor moved added its cost twice (tasks#1125). Each now reads its
-   window's trace rows through `firstRowOfEachTrace` (`templates/model/lwql-period.ts`): one row
-   per trace, grouped by `sipHash128(TraceId)`, its time `min(OccurredAt)` and each column it
-   needs `argMin` by `OccurredAt`, then its own aggregate over those rows. A conversation is
-   keyed by `sipHash128` too, so the grouping holds fixed-size states but for two short names:
-   the document's model and the trace's source. `cost-waste` already groups per trace, so it takes the first trace row's cost
-   with `argMinIf` there and counts the trace once. A grouping can spill to disk where an `IN`
-   set cannot, but on a project of millions of traces a month each query now holds one state
-   per trace of its window where it held a few buckets: measure on prod before relying on it.
+   trace rows through `firstRowOfEachTrace` (`templates/model/lwql-period.ts`): one row per
+   trace, grouped by `sipHash128(TraceId)`, its time `min(OccurredAt)` and each column it needs
+   from that same row, then its own aggregate over those rows.
+   - Window: as `firstTraceMetricsRow`, the first row is found among the query's windows and one
+     window before them, and `HAVING` keeps the traces whose first row is inside the windows. A
+     trace whose first row is in the previous period and whose second row is in the period counts
+     in the previous period, never in the period. The page period looks back one period, a
+     comparison of two periods one more period, the month one month, the last 7 days 7 days, and
+     `ship-rollout`'s before and after windows the after window's length before `before_start`.
+   - NULL: every column comes from the first row, NULL included. `argMin` skips a NULL value, so
+     a trace whose first row had no price would take the second row's; each column is read as
+     `tupleElement(argMin(tuple(x), OccurredAt), 1)`, whose tuple is never NULL. An unpriced
+     first row leaves the trace unpriced.
+   - Keys: a conversation is keyed by `sipHash128` too, so the grouping holds fixed-size states
+     but for two short names: the document's model and the trace's source.
+   - `cost-waste` already groups per trace, so it takes the first trace row's cost and whether
+     that row is in the period with `argMinIf` there, and counts the trace once.
+   - Memory: a grouping can spill to disk where an `IN` set cannot, but each query now holds one
+     state per trace of two windows where it held a few buckets. The 60-day memory-budget suite
+     runs them under its cap; measure on prod before relying on it.
 
 ## Consequences
 

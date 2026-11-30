@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * A trace with two trace_metrics rows (its anchor moved, ADR-082) adds its cost once to each
- * stock cost query of tasks#1125. @see specs/lwql/stock-widgets-on-trace-metrics.feature
+ * Each tasks#1125 cost query counts a two-row trace (ADR-082) by its first row: price and period.
+ * @see specs/lwql/stock-widgets-on-trace-metrics.feature
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,14 +33,13 @@ const STOCK = new Map(
 const TENANT = "project_cost_counted_once";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const NOW = Date.now();
-const PERIOD_END = Math.ceil(NOW / HOUR) * HOUR;
-const PERIOD_START = PERIOD_END - 2 * DAY;
 // cost-verdict/month reads the month so far, the last 7 days and how many days had traces, by
-// the server's clock: one UTC day keeps every row inside each and on one day.
-const RECENT_START = Math.max(NOW - HOUR, Math.floor(NOW / DAY) * DAY);
-/** A time `share` of the way from RECENT_START to now: inside every window the queries read. */
-const recent = (share: number) => RECENT_START + Math.floor(share * (NOW - RECENT_START));
+// the server's clock: the current UTC hour keeps every recent row inside each and on one day.
+const HOUR_START = Math.floor(Date.now() / HOUR) * HOUR;
+const PERIOD_END = HOUR_START + HOUR;
+const PERIOD_START = PERIOD_END - 2 * DAY;
+/** A time `share` of the way through the current hour: a minute bucket of its own per share. */
+const recent = (share: number) => HOUR_START + Math.floor(share * HOUR);
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 19).replace("T", " ");
 const PARAMETERS = {
@@ -50,7 +49,13 @@ const PARAMETERS = {
   dashboard_context_sources: ["application"],
 };
 
-type Row = { trace: string; time: number; version: string; cost: number; conversation?: string };
+type Row = {
+  trace: string;
+  time: number;
+  version: string;
+  cost: number | null;
+  conversation?: string;
+};
 
 /** v1 before the period, then v2 from the first recent trace: ship-rollout's change is v2. */
 const BEFORE_RELEASE: Row = { trace: "v1", time: PERIOD_START - 3 * DAY, version: "v1", cost: 1 };
@@ -62,9 +67,23 @@ const OTHER: Row = {
   cost: 0.125,
   conversation: "conversation_1",
 };
+const OTHERS = [BEFORE_RELEASE, RELEASE, OTHER];
 const TWICE: Row = { trace: "twice", time: recent(0.2), version: "v2", cost: 0.5 };
-/** TWICE's second row: a write from before the anchor froze, whose OccurredAt later moved. */
-const TWICE_MOVED: Row = { ...TWICE, time: recent(0.6) };
+/** TWICE's second row: a pre-freeze write whose OccurredAt moved, to another bucket and price. */
+const TWICE_MOVED: Row = { ...TWICE, time: recent(0.6), cost: 2 };
+/** A trace whose first row is in the period before the page period and whose second is in it. */
+const EARLY: Row = { trace: "early", time: PERIOD_START - HOUR, version: "v1", cost: 0.0625 };
+const EARLY_MOVED: Row = { ...EARLY, time: recent(0.8), cost: 4 };
+/** A trace whose first row has no price and whose second row has one. */
+const UNPRICED: Row = { trace: "unpriced", time: recent(0.3), version: "v2", cost: null };
+const UNPRICED_MOVED: Row = { ...UNPRICED, time: recent(0.7), cost: 8 };
+
+/** The cost queries over the page period, and those that also read the period before it. */
+const OVER_PAGE_PERIOD = COST_COUNTED_ONCE.filter(
+  (label) => label !== "cost-verdict/month" && label !== "ship-rollout/traffic",
+);
+const OVER_BOTH_PERIODS = ["ck-kpis/spend", "ck-status/main", "cost-verdict/spend"];
+const OVER_PERIOD_ONLY = OVER_PAGE_PERIOD.filter((label) => !OVER_BOTH_PERIODS.includes(label));
 
 function traceMetricsRow(row: Row): Record<string, unknown> {
   return {
@@ -140,13 +159,49 @@ describe.skipIf(!url)("given application traces, one of them with two trace_metr
   });
 
   /** @scenario "A trace with two trace_metrics rows counts its cost once in every stock cost widget" */
-  it.each(COST_COUNTED_ONCE)("%s counts the trace's cost once", async (label) => {
-    const others = [BEFORE_RELEASE, RELEASE, OTHER];
-    const without = await rowsOver({ label, rows: others });
-    const once = await rowsOver({ label, rows: [...others, TWICE] });
-    const twoRows = await rowsOver({ label, rows: [...others, TWICE, TWICE_MOVED] });
+  it.each(COST_COUNTED_ONCE)(
+    "%s keeps the trace's first row, at its cost and time",
+    async (label) => {
+      const without = await rowsOver({ label, rows: OTHERS });
+      const firstOnly = await rowsOver({ label, rows: [...OTHERS, TWICE] });
+      const secondOnly = await rowsOver({ label, rows: [...OTHERS, TWICE_MOVED] });
+      const twoRows = await rowsOver({ label, rows: [...OTHERS, TWICE, TWICE_MOVED] });
 
-    expect(once, "the trace adds to the query's rows").not.toBe(without);
-    expect(twoRows).toBe(once);
+      expect(firstOnly, "the trace adds to the query's rows").not.toBe(without);
+      expect(secondOnly, "the second row alone reads otherwise").not.toBe(firstOnly);
+      expect(twoRows).toBe(firstOnly);
+    },
+  );
+
+  describe("when a trace's first row is in the previous period and its second in the period", () => {
+    /** @scenario "A trace that began in the period before counts there in every stock cost widget" */
+    it.each(OVER_BOTH_PERIODS)("%s counts it in the previous period", async (label) => {
+      const without = await rowsOver({ label, rows: OTHERS });
+      const firstOnly = await rowsOver({ label, rows: [...OTHERS, EARLY] });
+      const twoRows = await rowsOver({ label, rows: [...OTHERS, EARLY, EARLY_MOVED] });
+
+      expect(firstOnly, "the previous period counts the trace").not.toBe(without);
+      expect(twoRows).toBe(firstOnly);
+    });
+
+    /** @scenario "A trace that began in the period before counts there in every stock cost widget" */
+    it.each(OVER_PERIOD_ONLY)("%s leaves it out of the period", async (label) => {
+      const without = await rowsOver({ label, rows: OTHERS });
+      const secondOnly = await rowsOver({ label, rows: [...OTHERS, EARLY_MOVED] });
+      const twoRows = await rowsOver({ label, rows: [...OTHERS, EARLY, EARLY_MOVED] });
+
+      expect(secondOnly, "the second row alone counts in the period").not.toBe(without);
+      expect(twoRows).toBe(without);
+    });
+  });
+
+  /** @scenario "A trace whose first row has no price stays unpriced in every stock cost widget" */
+  it.each(COST_COUNTED_ONCE)("%s keeps a first row's missing price", async (label) => {
+    const firstOnly = await rowsOver({ label, rows: [...OTHERS, UNPRICED] });
+    const secondOnly = await rowsOver({ label, rows: [...OTHERS, UNPRICED_MOVED] });
+    const twoRows = await rowsOver({ label, rows: [...OTHERS, UNPRICED, UNPRICED_MOVED] });
+
+    expect(secondOnly, "the second row's price reads otherwise").not.toBe(firstOnly);
+    expect(twoRows).toBe(firstOnly);
   });
 });
