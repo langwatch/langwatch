@@ -2643,6 +2643,13 @@ function buildSubqueryTimeseriesQuery({
   };
 }
 
+function joinedMetricProjection(expression: string, metric: SeriesMetric): string {
+  const value = stripSelectExpressionAlias(expression, metric.alias);
+  // ClickHouse fills unmatched joins with the column's default. Nullable metrics retain missing values.
+  const joinedValue = metric.shouldZeroWhenAbsent ? value : `toNullable(${value})`;
+  return `${joinedValue} AS ${quoteIdentifier(metric.alias)}`;
+}
+
 function buildSimpleMetricsCte({
   input,
   simpleMetrics,
@@ -2671,7 +2678,6 @@ function buildSimpleMetricsCte({
     `${dateTrunc} AS date`,
     ...(groupKeyExpr ? [groupKeyExpr] : []),
     ...simpleMetrics.map((m) => {
-      const quotedAlias = quoteIdentifier(m.alias);
       const shaped = shapeSeriesExpression({
         selectExpression: m.selectExpression,
         alias: m.alias,
@@ -2679,7 +2685,7 @@ function buildSimpleMetricsCte({
         asPercent: m.asPercent,
         shouldZeroWhenAbsent: m.shouldZeroWhenAbsent,
       });
-      return shaped.replace(` AS ${m.alias}`, ` AS ${quotedAlias}`);
+      return joinedMetricProjection(shaped, m);
     }),
   ];
   const simpleGroupByCols = ["period", "date"];
@@ -2890,10 +2896,7 @@ function buildPipelineMetricCTE(metric: SeriesMetric, ctx: PipelineCTEContext): 
   const cteName = `cte_${metric.alias}`;
   const hasGroup = !!ctx.groupByColumn;
   const groupPrefix = hasGroup ? "group_key, " : "";
-  const quotedAlias = quoteIdentifier(metric.alias);
-
-  // Outer aggregation expression (strip original alias, re-alias with quoting)
-  const outerAggExpr = subquery.outerAggregation.replace(` AS ${metric.alias}`, "");
+  const projection = joinedMetricProjection(subquery.outerAggregation, metric);
 
   // Outer GROUP BY / HAVING
   const outerGroupByCols = ["period", "date"];
@@ -2928,7 +2931,7 @@ function buildPipelineMetricCTE(metric: SeriesMetric, ctx: PipelineCTEContext): 
 
     return `
       ${cteName} AS (
-        SELECT period, date, ${groupPrefix}${outerAggExpr} AS ${quotedAlias}
+        SELECT period, date, ${groupPrefix}${projection}
         FROM (
           SELECT period, date, ${groupPrefix}${subquery.innerSelect}
           FROM (
@@ -2954,7 +2957,7 @@ function buildPipelineMetricCTE(metric: SeriesMetric, ctx: PipelineCTEContext): 
 
   return `
       ${cteName} AS (
-        SELECT period, date, ${groupPrefix}${outerAggExpr} AS ${quotedAlias}
+        SELECT period, date, ${groupPrefix}${projection}
         FROM (
           SELECT
             ${baseSelectCols.join(",\n            ")},
