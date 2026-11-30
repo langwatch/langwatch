@@ -128,6 +128,9 @@ Feature: Single-file datasets are converted to chunks
 
   Rule: The conversion is resumable and reports what it would do
 
+    # The totals resume from the last checkpoint that saved. A dataset converted after it (the save
+    # failed, or the process stopped) stays converted but is counted in no total: the report is a
+    # summary, and the next sweep's selection, not the report, decides what is left to convert.
     @unit
     Scenario: The conversion resumes after the last project it finished
       Given the single-file conversion step saved a checkpoint after a project
