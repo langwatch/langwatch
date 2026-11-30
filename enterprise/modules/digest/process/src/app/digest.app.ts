@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { RestIdentity } from "@langwatch/api/hosting";
+import { BearerIdentity } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   DigestApi,
@@ -14,7 +16,7 @@ import { OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { sessionSecret } from "@langwatch/secrets";
+import { Secret, sessionSecret } from "@langwatch/secrets";
 import { nowEpochMs } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
@@ -27,6 +29,7 @@ import { buildDigestPipeline, type DigestPipeline } from "../eventing/digest.pip
 import type { DigestRepositories } from "../repositories/digest.repositories.ts";
 import { DigestCommandsService } from "../services/digest-commands.service.ts";
 import { DigestOperatorsService } from "../services/digest-operators.service.ts";
+import { DigestOwnerTestsService } from "../services/digest-owner-tests.service.ts";
 import { DigestSendService } from "../services/digest-send.service.ts";
 import { DigestSettingsService } from "../services/digest-settings.service.ts";
 import { DigestSourceService } from "../services/digest-source.service.ts";
@@ -70,8 +73,12 @@ export class DigestModule implements DigestApiContract {
     entitlement: EntitlementApi,
   };
   static readonly config = digestConfig;
-  /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
-  static readonly secrets = { unsubscribe: sessionSecret } as const;
+  static readonly secrets = {
+    /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
+    unsubscribe: sessionSecret,
+    /** The agent endpoint's bearer (ADR-005); unset, the door refuses every caller. */
+    agent: Secret.load("DIGEST_AGENT_SECRET", { optional: true }),
+  } as const;
 
   readonly #operators: DigestOperatorsService;
   readonly #commands: DigestCommandsService;
@@ -79,6 +86,8 @@ export class DigestModule implements DigestApiContract {
   readonly #sends: DigestSendService;
   readonly #tests: DigestTestSendService;
   readonly #unsubscribes: DigestUnsubscribeService;
+  readonly #ownerTests: DigestOwnerTestsService;
+  readonly #agentDoor: RestIdentity;
   readonly #pipeline: DigestPipeline;
   readonly #sendPipeline: DigestSendPipeline;
 
@@ -89,6 +98,8 @@ export class DigestModule implements DigestApiContract {
     sends: DigestSendService;
     tests: DigestTestSendService;
     unsubscribes: DigestUnsubscribeService;
+    ownerTests: DigestOwnerTestsService;
+    agentDoor: RestIdentity;
     pipeline: DigestPipeline;
     sendPipeline: DigestSendPipeline;
   }) {
@@ -98,22 +109,28 @@ export class DigestModule implements DigestApiContract {
     this.#sends = parts.sends;
     this.#tests = parts.tests;
     this.#unsubscribes = parts.unsubscribes;
+    this.#ownerTests = parts.ownerTests;
+    this.#agentDoor = parts.agentDoor;
     this.#pipeline = parts.pipeline;
     this.#sendPipeline = parts.sendPipeline;
   }
 
   static create(setup: DigestSetup): Promise<DigestModule> {
     return setup.secrets.into(DigestModule.secrets.unsubscribe, (secret) =>
-      DigestModule.#compose({ setup, secret }),
+      setup.secrets.into(DigestModule.secrets.agent, (agentSecret) =>
+        DigestModule.#compose({ setup, secret, agentSecret }),
+      ),
     );
   }
 
   static #compose({
     setup: { dependencies, repositories, channels, config },
     secret,
+    agentSecret,
   }: {
     setup: DigestSetup;
     secret: string | undefined;
+    agentSecret: string | undefined;
   }): DigestModule {
     const commands = DigestCommandsService.create();
     const unsubscribes = DigestUnsubscribeService.create({
@@ -150,17 +167,25 @@ export class DigestModule implements DigestApiContract {
       requestOrganizationPlan: (request) => commands.requestOrganizationPlan(request),
       now: nowEpochMs,
     });
+    const tests = DigestTestSendService.create({
+      sends,
+      users: dependencies.users,
+      organizations: dependencies.organizations,
+    });
     return new DigestModule({
       operators: DigestOperatorsService.create({ ops: dependencies.ops }),
       commands,
       settings: DigestSettingsService.create({ audience: repositories.audience, now: nowEpochMs }),
       sends,
-      tests: DigestTestSendService.create({
-        sends,
-        users: dependencies.users,
-        organizations: dependencies.organizations,
-      }),
+      tests,
       unsubscribes,
+      ownerTests: DigestOwnerTestsService.create({
+        ownerEmail: config.ownerEmail,
+        limits: repositories.callCounter,
+        users: dependencies.users,
+        tests,
+      }),
+      agentDoor: BearerIdentity.create({ name: "digest-agent", token: agentSecret }),
       pipeline: buildDigestPipeline({
         projectWeeks: repositories.projectWeeks,
         userWeeks: repositories.userWeeks,
@@ -173,6 +198,11 @@ export class DigestModule implements DigestApiContract {
       }),
       sendPipeline: buildDigestSendPipeline({ runner: sends, weeks }),
     });
+  }
+
+  /** The `DIGEST_AGENT_SECRET` bearer door the owner-tests route answers behind (ADR-005). */
+  get agentDoor(): RestIdentity {
+    return this.#agentDoor;
   }
 
   /** The fold pipeline `digest` registers, built once by {@link create}. */
@@ -221,6 +251,9 @@ export class DigestModule implements DigestApiContract {
       deliverTo,
       operatorId: await this.#operators.admitManager(operator),
     });
+
+  // No admitManager: the recipient is fixed by config, so the agent bearer is the whole gate.
+  sendOwnerTests: DigestApiContract["sendOwnerTests"] = () => this.#ownerTests.send();
 
   getPreference: DigestApiContract["getPreference"] = (input) => this.#settings.preference(input);
 

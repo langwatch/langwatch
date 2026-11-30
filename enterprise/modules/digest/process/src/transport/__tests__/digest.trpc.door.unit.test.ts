@@ -150,7 +150,7 @@ async function digestWithCloudOpsOff() {
       users: createApiFixture<UserApi>({}, "UserApi"),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
     },
-    config: { publicBaseUrl: "https://app.langwatch.test" },
+    config: { publicBaseUrl: "https://app.langwatch.test", ownerEmail: undefined },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     repositories,

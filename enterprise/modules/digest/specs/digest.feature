@@ -862,6 +862,44 @@ Feature: Weekly digest emails
     When they enter a person's email and choose "Send to them"
     Then the button reads "Send test to them" and the tests go to that person, not to the staff member
 
+  # The owner's agent endpoint (ADR-005)
+
+  @unit
+  Scenario: The agent endpoint answers only the deployment's agent secret
+    Given DIGEST_AGENT_SECRET is set
+    When the owner-tests endpoint is called with no bearer, or a wrong one
+    Then it answers 401 and nothing is sent
+    And with no DIGEST_AGENT_SECRET set it answers 404 to every caller
+    And with the right bearer it answers 200 with the owner's tests
+
+  @unit
+  Scenario: The agent endpoint sends the configured owner their own tests
+    Given DIGEST_OWNER_EMAIL names an account
+    When the agent calls the owner-tests endpoint
+    Then that account is sent its own tests, as "Send me my digests" sends them
+    And no operator is admitted and no other recipient can be named
+
+  @unit
+  Scenario: The agent endpoint refuses when no owner is configured
+    Given no DIGEST_OWNER_EMAIL is set
+    When the agent calls the owner-tests endpoint
+    Then the call is refused with digest_owner_unavailable
+    And no one is looked up and no email is sent
+
+  @unit
+  Scenario: The agent endpoint refuses when no account holds the owner's address
+    Given DIGEST_OWNER_EMAIL names an address no account has
+    When the agent calls the owner-tests endpoint
+    Then the call is refused with digest_owner_unavailable
+    And no email is sent
+
+  @unit
+  Scenario: The agent endpoint is rate limited, and a refused call sends nothing
+    Given the agent called the owner-tests endpoint five times this hour
+    When it calls a sixth time
+    Then the call is refused with digest_owner_tests_rate_limited
+    And no email is sent for it
+
   @integration @unimplemented
   Scenario: Metrics count sends, unique clickers and unsubscribes by template and week
     Given ten sends of digest-week this week, three members who clicked twice each and one unsubscribe
