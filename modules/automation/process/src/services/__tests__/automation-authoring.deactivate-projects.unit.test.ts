@@ -154,5 +154,18 @@ describe("AutomationAuthoringService.deactivateProjects", () => {
         expect(updates).toHaveLength(2);
       });
     });
+
+    describe("when retiring the report's calendar entry failed the first time", () => {
+      /** @scenario "A report turned off without retiring its calendar entry is finished by the next run" */
+      it("retires the entry on the next run without counting the report again", async () => {
+        const { service, triggers, schedulesRemoved } = seeded();
+        triggers.set("report", { ...triggers.get("report")!, active: false });
+
+        const again = await service.deactivateProjects({ projectIds: ["project-b"] });
+
+        expect(again).toEqual({ deactivated: 0 });
+        expect(schedulesRemoved).toEqual(["report"]);
+      });
+    });
   });
 });

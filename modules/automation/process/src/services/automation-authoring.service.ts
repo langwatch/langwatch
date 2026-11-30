@@ -317,9 +317,17 @@ export class AutomationAuthoringService {
     let deactivated = 0;
     for (const projectId of projectIds) {
       const triggers = await this.collaborators.automation.getAllForProject({ projectId });
-      for (const trigger of triggers.filter((row) => row.active)) {
-        await this.setActive({ projectId, triggerId: trigger.id, active: false });
-        deactivated += 1;
+      for (const trigger of triggers) {
+        if (trigger.active) {
+          await this.setActive({ projectId, triggerId: trigger.id, active: false });
+          deactivated += 1;
+        } else if (trigger.triggerKind === "REPORT") {
+          // Finishes a pause whose calendar entry was not retired; a no-op otherwise.
+          await this.collaborators.automation.removeReportSchedule({
+            projectId,
+            triggerId: trigger.id,
+          });
+        }
       }
     }
     return { deactivated };

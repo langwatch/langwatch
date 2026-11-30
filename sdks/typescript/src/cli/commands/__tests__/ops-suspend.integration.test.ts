@@ -80,13 +80,15 @@ const suspended = {
   outcomes: [{ userId: "user_sam", outcome: "suspended", result: suspendedSam }],
 };
 
+let suspendAnswer: unknown = suspended;
+
 const route = ({ req, body }: { req: http.IncomingMessage; body: string }) => {
   const url = req.url ?? "";
   const auth = req.headers.authorization ?? "";
   if (req.method === "POST" && url === "/api/staff-access/ops/suspensions") {
     suspendCall = { auth, body: JSON.parse(body) as Record<string, unknown> };
     return suspendStatus === 200
-      ? { status: 200, payload: suspended }
+      ? { status: 200, payload: suspendAnswer }
       : { status: suspendStatus, payload: { code: "internal" } };
   }
   if (auth !== `Bearer ${REQUESTER_KEY}`)
@@ -141,6 +143,7 @@ beforeEach(() => {
   ended = [];
   decision = "approved";
   suspendStatus = 200;
+  suspendAnswer = suspended;
 });
 
 afterEach(() => {
@@ -178,6 +181,41 @@ describe("langwatch ops suspend", () => {
       ],
     });
     expect(result.stdout).not.toContain(OPS_TOKEN);
+  });
+
+  /** @scenario "The CLI says a suspension is not complete by its exit status" */
+  it("prints the answer and exits non-zero when a step failed", async () => {
+    suspendAnswer = {
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: {
+            ...suspendedSam,
+            suspension: {
+              ...suspendedSam.suspension,
+              status: "suspending",
+              failedSteps: ["virtual_keys"],
+            },
+          },
+        },
+      ],
+    };
+
+    const result = await run([
+      "ops",
+      "suspend",
+      "user_sam",
+      "--reason",
+      "suspend an abusive account",
+      "--format",
+      "json",
+    ]);
+
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      outcomes: [{ result: { suspension: { failedSteps: ["virtual_keys"] } } }],
+    });
   });
 
   /** @scenario "An approved agent suspends every person the passkey signed in one call" */

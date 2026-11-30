@@ -33,8 +33,11 @@ export function useSuspensions() {
       const assertion = await signWithPasskey(ceremony.options);
       return await decide.mutateAsync({ ...decision, issuedAtMs: ceremony.issuedAtMs, assertion });
     } finally {
-      setSigning(false);
-      await overview.refetch();
+      try {
+        await overview.refetch();
+      } finally {
+        setSigning(false);
+      }
     }
   };
 

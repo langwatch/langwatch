@@ -105,7 +105,7 @@ export class AccountSuspensionRunService {
     const run: Run = { counts: { ...ZERO_COUNTS }, failedSteps: [] };
     const standing = await this.standingOf({ row, userId: user.id });
 
-    for (const [step, perform] of this.stepsOf({ user, row, standing, actor })) {
+    for (const [step, perform] of this.stepsOf({ user, row, standing, actor, run })) {
       if (!(await this.stillOpen({ id: row.id }))) return this.yieldToLift({ user, row, run });
       await this.attempt({ step, row, run, perform });
       const unscoped = standing.unknown && ORGANIZATION_STEPS.has(step);
@@ -136,11 +136,13 @@ export class AccountSuspensionRunService {
     row,
     standing,
     actor,
+    run,
   }: {
     user: UserProfile;
     row: AccountSuspensionRow;
     standing: Standing;
     actor: AccountSuspensionActor;
+    run: Run;
   }): (readonly [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>])[] {
     const userId = user.id;
     const ownIds = standing.own.map((org) => org.organizationId);
@@ -179,7 +181,7 @@ export class AccountSuspensionRunService {
           ).revoked,
         }),
       ],
-      ["virtual_keys", () => this.revokeVirtualKeys({ organizationIds: ownIds, actorUserId })],
+      ["virtual_keys", () => this.revokeVirtualKeys({ organizationIds: ownIds, actorUserId, run })],
       [
         "attributed_virtual_keys",
         async () => ({
@@ -200,26 +202,28 @@ export class AccountSuspensionRunService {
             .deactivated,
         }),
       ],
-      ["memberships", () => this.disableMemberships({ row, userId, standing })],
+      ["memberships", () => this.disableMemberships({ row, userId, standing, run })],
     ];
   }
 
+  /** Counts each organization as it goes, so a later failure keeps what was already revoked. */
   private async revokeVirtualKeys({
     organizationIds,
     actorUserId,
+    run,
   }: {
     organizationIds: readonly string[];
     actorUserId: string;
+    run: Run;
   }): Promise<Partial<AccountSuspensionCounts>> {
-    let virtualKeys = 0;
     for (const organizationId of organizationIds) {
       const { revoked } = await this.deps.gateway.revokeOrganizationVirtualKeys({
         organizationId,
         actorUserId,
       });
-      virtualKeys += revoked;
+      run.counts = { ...run.counts, virtualKeys: run.counts.virtualKeys + revoked };
     }
-    return { virtualKeys };
+    return {};
   }
 
   /**
@@ -246,17 +250,18 @@ export class AccountSuspensionRunService {
     row,
     userId,
     standing,
+    run,
   }: {
     row: AccountSuspensionRow;
     userId: string;
     standing: Standing;
+    run: Run;
   }): Promise<Partial<AccountSuspensionCounts>> {
     const organizationIds = standing.enabledMemberships;
     await this.deps.suspensions.recordPrior({
       id: row.id,
       disabledOrganizationIds: organizationIds,
     });
-    let memberships = 0;
     for (const organizationId of organizationIds) {
       if (!(await this.stillOpen({ id: row.id }))) break;
       await this.deps.organizations.setMemberDisabled(
@@ -270,9 +275,9 @@ export class AccountSuspensionRunService {
         );
         break;
       }
-      memberships += 1;
+      run.counts = { ...run.counts, memberships: run.counts.memberships + 1 };
     }
-    return { memberships };
+    return {};
   }
 
   private async recordSuspended({
@@ -315,7 +320,8 @@ export class AccountSuspensionRunService {
     perform: () => Promise<Partial<AccountSuspensionCounts>>;
   }): Promise<void> {
     try {
-      run.counts = { ...run.counts, ...(await perform()) };
+      const changed = await perform();
+      run.counts = { ...run.counts, ...changed };
     } catch (error) {
       run.failedSteps.push(step);
       this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");

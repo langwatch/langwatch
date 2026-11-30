@@ -130,6 +130,16 @@ describe("given an operator with a passkey", () => {
     ]);
   });
 
+  /** @scenario "A failed refresh keeps the suspensions on screen" */
+  it("shows the refresh failure above the table it already has", () => {
+    backend.overview = { hasPasskey: true, suspensions: [suspension()] };
+    backend.overviewError = new Error("network down");
+    renderSuspensions(<SuspensionsContent />);
+
+    expect(screen.getByText("Couldn't load suspensions")).toBeVisible();
+    expect(screen.getAllByTestId("suspension-row")).toHaveLength(1);
+  });
+
   /** @scenario "The Ops page names the steps a lift could not finish" */
   it("says the lift finished part way and names the account step", async () => {
     backend.overview = { hasPasskey: true, suspensions: [suspension()] };

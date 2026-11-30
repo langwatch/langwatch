@@ -69,6 +69,7 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     When the agent suspends Sam
     Then Sam is suspended, and the suspension names the agent, Olivia as approver and the request
     And the session is ended
+    And the trail row records the call's outcome
 
   @integration
   Scenario: An approval suspends nobody else
@@ -124,3 +125,16 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     Given a pending "account:suspend" request from Olivia's agent naming Sam
     When Olivia opens Agent access
     Then the request is listed as waiting for her approval with a link to its approval page
+
+  @integration
+  Scenario: A request waiting for you stays listed however many sessions came after it
+    Given a pending request from Olivia's agent
+    And more requests came after it than the agents page lists
+    When Olivia opens Agent access
+    Then her request is still listed as waiting for her approval
+
+  @integration
+  Scenario: The CLI says a suspension is not complete by its exit status
+    Given an approved agent suspends Sam and one step fails
+    When the CLI prints the answer
+    Then it exits with a non-zero status

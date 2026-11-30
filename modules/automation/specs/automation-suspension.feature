@@ -14,3 +14,9 @@ Feature: A suspension turns off the triggers of its projects
     Given the projects' triggers were already turned off
     When they are turned off again
     Then it answers 0 and writes nothing
+
+  @unit
+  Scenario: A report turned off without retiring its calendar entry is finished by the next run
+    Given a suspension turned off a report but retiring its calendar entry failed
+    When the triggers are turned off again
+    Then the report's calendar entry is retired and the report is not counted again

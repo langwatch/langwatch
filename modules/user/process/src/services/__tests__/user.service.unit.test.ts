@@ -2,13 +2,17 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate, toDate, type Instant } from "@langwatch/time";
-import { USER_AVATAR_MAX_BYTES, type UserFullProfile } from "@langwatch/user-contract";
+import {
+  USER_AVATAR_MAX_BYTES,
+  UserSuspendedError,
+  type UserFullProfile,
+  type UserProfile,
+} from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
 import type {
   UserDeactivationOutcome,
-  UserReactivationOutcome,
   UserRepository,
 } from "../../repositories/user.repository.ts";
 import type { UserAvatarStorage } from "../user-avatar-object.service.ts";
@@ -111,9 +115,7 @@ class StubRepository implements UserRepository {
   setDeactivatedAt = vi.fn(async () => user);
   setSuspensionHeldAt = vi.fn(async () => undefined);
   isSuspensionHeld = vi.fn(async () => false);
-  reactivateUnlessHeld = vi.fn(
-    async (): Promise<UserReactivationOutcome> => ({ outcome: "reactivated", user }),
-  );
+  reactivateUnlessHeld = vi.fn(async (): Promise<UserProfile> => user);
   deactivateWhileOthersActive = vi.fn(async (): Promise<UserDeactivationOutcome> => ({
     outcome: "deactivated",
     user,
@@ -273,7 +275,7 @@ describe("UserService", () => {
   /** @scenario "A hold set while a reactivation is under way still keeps the account deactivated" */
   it("refuses a reactivation whose write finds a hold, and records nothing", async () => {
     const { service, repository } = createService();
-    repository.reactivateUnlessHeld.mockResolvedValueOnce({ outcome: "held" });
+    repository.reactivateUnlessHeld.mockRejectedValueOnce(new UserSuspendedError("user-1"));
 
     await expect(
       service.reactivate({ id: "user-1", actor: { type: "system", id: null } }),

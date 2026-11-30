@@ -9,6 +9,7 @@ import {
   userProfileSchema,
   userTourPreferenceSchema,
   UserNotFoundError,
+  UserSuspendedError,
   USER_ACCOUNT_KSUID_RESOURCE,
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
@@ -36,7 +37,6 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
-  UserReactivationOutcome,
   UserRepository,
   StoredProfileChange,
 } from "../user.repository.ts";
@@ -479,13 +479,10 @@ export class MemoryUserRepository implements UserRepository {
     this.#database.writeUser({ ...this.#require(input.id), suspensionHeldAt: input.heldAt });
   }
 
-  async reactivateUnlessHeld(input: { id: string }): Promise<UserReactivationOutcome> {
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
     const row = this.#require(input.id);
-    if ((row.suspensionHeldAt ?? null) !== null) return { outcome: "held" };
-    return {
-      outcome: "reactivated",
-      user: await this.setDeactivatedAt({ id: input.id, deactivatedAt: null }),
-    };
+    if ((row.suspensionHeldAt ?? null) !== null) throw new UserSuspendedError(input.id);
+    return this.setDeactivatedAt({ id: input.id, deactivatedAt: null });
   }
 
   async isSuspensionHeld(id: string): Promise<boolean> {

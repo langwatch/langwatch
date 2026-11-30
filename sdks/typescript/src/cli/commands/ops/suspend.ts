@@ -131,8 +131,16 @@ export const opsSuspendCommand = async ({
     await endQuietly({ requestId: created.requestId, requesterKey, endpoint });
     throw error;
   });
+  if (!isComplete(result)) process.exitCode = 1;
   return { data: result, table: () => printBatch(result) };
 };
+
+/** Every person suspended with no step left failed; anything less exits non-zero. */
+const isComplete = ({ outcomes }: Batch): boolean =>
+  outcomes.every(
+    (outcome) =>
+      outcome.outcome === "suspended" && outcome.result.suspension.failedSteps.length === 0,
+  );
 
 const printBatch = ({ outcomes }: Batch): void => {
   for (const outcome of outcomes) {

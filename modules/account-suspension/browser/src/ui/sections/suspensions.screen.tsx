@@ -37,19 +37,18 @@ export function SuspensionsContent() {
   const [suspendOpen, setSuspendOpen] = useState(false);
   const [lifting, setLifting] = useState<AccountSuspensionView | null>(null);
 
-  if (overview.error) {
-    return (
-      <HandledErrorAlert
-        error={overview.error}
-        fallbackTitle="Couldn't load suspensions"
-        onRetry={() => void overview.refetch()}
-      />
-    );
-  }
-  if (!overview.data) return <SkeletonRows rows={8} />;
+  const loadFailed = overview.error ? (
+    <HandledErrorAlert
+      error={overview.error}
+      fallbackTitle="Couldn't load suspensions"
+      onRetry={() => void overview.refetch()}
+    />
+  ) : null;
+  if (!overview.data) return loadFailed ?? <SkeletonRows rows={8} />;
 
   return (
     <VStack align="stretch" gap={6}>
+      {loadFailed}
       <HStack justify="space-between" align="end" gap={4} wrap="wrap">
         <VStack align="start" gap={0.5}>
           <Heading as="h2" size="md">

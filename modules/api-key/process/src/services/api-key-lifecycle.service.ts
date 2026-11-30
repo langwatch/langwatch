@@ -403,7 +403,7 @@ export class ApiKeyLifecycleService {
       try {
         await this.released.release({ key, callerUserId: null });
       } catch (err) {
-        logger.warn({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
+        logger.error({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
       }
     }
     return { revoked: revoked.length };

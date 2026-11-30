@@ -9,6 +9,7 @@ import type {
 } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessRevokedError } from "@langwatch/api";
 import { STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -33,7 +34,7 @@ const SUSPEND_PATH = "/api/staff-access/ops/suspensions";
 
 type SuspendDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
-  events: Pick<StaffAccessEventRepository, "create">;
+  events: Pick<StaffAccessEventRepository, "create" | "finish">;
   requesters: Pick<StaffAccessRequesterService, "findByIds">;
   sessions: Pick<StaffAccessSessionService, "endSession">;
   accountSuspensions: Pick<AccountSuspensionApi, "suspend">;
@@ -72,9 +73,11 @@ export class StaffAccessSuspendService {
       throw new StaffSuspendSubjectMismatchError();
     }
 
+    const [requester] = await this.deps.requesters.findByIds({ ids: [row.requesterId] });
+    const eventId = generate("staffevent").toString();
     try {
       await this.deps.events.create({
-        id: generate("staffevent").toString(),
+        id: eventId,
         requestId: row.id,
         at: this.deps.now(),
         method: "POST",
@@ -96,21 +99,40 @@ export class StaffAccessSuspendService {
       logger.error({ error, approval: row.id }, "a staff access suspend trail row was not written");
       throw new StaffAccessAuditUnavailableError();
     }
-    if (!(await this.deps.sessions.endSession({ row, byUserId: null, cause: "suspension_ran" }))) {
-      throw new StaffAccessRevokedError();
+    const startedAt = this.deps.now();
+    const finish = (status: number, errorCode: string | null) =>
+      this.deps.events
+        .finish({
+          id: eventId,
+          status,
+          errorCode,
+          durationMs: this.deps.now().epochMilliseconds - startedAt.epochMilliseconds,
+        })
+        .catch(() => undefined);
+    try {
+      if (
+        !(await this.deps.sessions.endSession({ row, byUserId: null, cause: "suspension_ran" }))
+      ) {
+        throw new StaffAccessRevokedError();
+      }
+      const result = await this.deps.accountSuspensions.suspend({
+        userIds: row.subjectUserIds,
+        reason: row.reason,
+        actor: {
+          kind: "agent",
+          operatorUserId: row.ownerUserId,
+          requesterId: row.requesterId,
+          requesterName: requester?.name ?? "",
+          requestId: row.id,
+        },
+      });
+      await finish(200, null);
+      return result;
+    } catch (error) {
+      const handled = HandledError.isHandled(error) ? error : null;
+      await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      throw error;
     }
-    const [requester] = await this.deps.requesters.findByIds({ ids: [row.requesterId] });
-    return this.deps.accountSuspensions.suspend({
-      userIds: row.subjectUserIds,
-      reason: row.reason,
-      actor: {
-        kind: "agent",
-        operatorUserId: row.ownerUserId,
-        requesterId: row.requesterId,
-        requesterName: requester?.name ?? "",
-        requestId: row.id,
-      },
-    });
   }
 }
 

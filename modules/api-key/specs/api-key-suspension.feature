@@ -16,7 +16,7 @@ Feature: A suspension revokes a person's API keys
     When it revokes them again
     Then it answers 0 and a key revoked earlier for another cause keeps that cause
 
-  @unit
+  @unit @integration
   Scenario: A key being created as the suspension runs is never activated
     Given a key of "org_sam" was written and is waiting to be activated
     When the suspension revokes keys for Sam naming "org_sam"

@@ -307,17 +307,13 @@ export class StaffAccessModule implements StaffAccessApiContract {
 
   async overview({ actor }: StaffAccessOperator): Promise<StaffAccessOverview> {
     const { userId } = await this.#availability.operatorOf({ actor });
-    const [hasPasskey, requesters, sessions] = await Promise.all([
+    const [hasPasskey, requesters, sessions, awaitingYou] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
       this.#requesters.findForOwner({ userId }),
       this.#sessions.findRecentSessions(),
+      this.#sessions.findAwaitingApproval({ userId }),
     ]);
-    return {
-      hasPasskey,
-      requesters,
-      sessions,
-      awaitingYou: this.#sessions.awaitingApprovalOf({ sessions, userId }),
-    };
+    return { hasPasskey, requesters, sessions, awaitingYou };
   }
 
   async enrolOptions({ actor }: StaffAccessOperator): Promise<PasskeyAssertionOptions> {

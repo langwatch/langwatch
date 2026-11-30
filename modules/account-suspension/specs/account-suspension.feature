@@ -75,6 +75,13 @@ Feature: Suspending an abusive account
     Then the suspension is "active"
 
   @unit
+  Scenario: A step that fails part way keeps the count of what it changed
+    Given Sam is the only member of two organizations
+    And disabling his second membership fails
+    When Olivia suspends Sam
+    Then the answer counts the one membership that was disabled and names the step as failed
+
+  @unit
   Scenario: A lift claimed while a run is under way leaves the account lifted
     Given Olivia's suspension of Sam is setting his hold
     When Olivia lifts it at that moment
@@ -248,3 +255,9 @@ Feature: Suspending an abusive account
     Given Olivia lifts Sam's suspension and giving his account back fails
     Then the dialog says the lift finished part way and names the step
     And it does not say his account stays deactivated
+
+  @integration
+  Scenario: A failed refresh keeps the suspensions on screen
+    Given the Ops page lists Sam's suspension
+    When refreshing the list fails
+    Then the page says so above the list and still shows Sam's suspension

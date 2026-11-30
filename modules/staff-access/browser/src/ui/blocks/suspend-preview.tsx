@@ -15,7 +15,7 @@ export function SuspendPreview({ preview }: { preview: AccountSuspensionPreview 
       <VStack align="stretch" gap={4}>
         {preview.openSuspension && (
           <Banner status="info" placement="inline" title="Already suspended">
-            Approving runs the suspension again and finishes any step that failed.
+            Approving lets the agent run the suspension again, which finishes any step that failed.
           </Banner>
         )}
         <VStack align="stretch" gap={1}>

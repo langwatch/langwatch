@@ -283,6 +283,7 @@ function scenarios(backend: Backend): void {
       expect(row?.revokedAt).not.toBeNull();
       const trail = await w.repositories.events.findByRequest({ requestId });
       expect(trail.map((event) => event.permissions)).toEqual([["opsSuspend:create"]]);
+      expect(trail.map((event) => [event.status, event.errorCode])).toEqual([[200, null]]);
     });
 
     /** @scenario "An approval suspends nobody else" */
@@ -437,6 +438,28 @@ function scenarios(backend: Backend): void {
       w.advance({ minutes: 3 * 60 });
       const later = await w.app.overview(w.operator(OLIVIA));
       expect(idsOf(later.awaitingYou)).not.toContain(created.requestId);
+    });
+
+    /** @scenario "A request waiting for you stays listed however many sessions came after it" */
+    it("still lists Olivia's pending request after more than a page of newer requests", async () => {
+      const w = world();
+      const created = await pendingSuspend({ w, agent: await w.enrol() });
+      const [row] = await w.repositories.requests.findById({ id: created.requestId });
+      if (!row) throw new Error("the request was not written");
+      w.advance({ minutes: 1 });
+      for (let index = 0; index < 101; index += 1) {
+        await w.repositories.requests.create({
+          ...row,
+          id: `request_newer_${index}`,
+          ownerUserId: PEDRO,
+          createdAt: w.state.at,
+        });
+      }
+
+      const mine = await w.app.overview(w.operator(OLIVIA));
+
+      expect(mine.sessions.map((view) => view.requestId)).not.toContain(created.requestId);
+      expect(mine.awaitingYou.map((view) => view.requestId)).toContain(created.requestId);
     });
   });
 }

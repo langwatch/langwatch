@@ -663,6 +663,22 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given disabling Sam's second membership fails", () => {
+    /** @scenario "A step that fails part way keeps the count of what it changed" */
+    it("counts the membership already disabled and names the step", async () => {
+      const world = samsWorld().addOrganization("org_sam_too", { members: [SAM] });
+      world.before.set("memberships", async () => {
+        world.failing.add("memberships");
+      });
+
+      const result = await suspendOne({ service: world.service() });
+
+      expect(result.changed.memberships).toBe(1);
+      expect(result.suspension.counts.memberships).toBe(1);
+      expect(result.suspension.failedSteps).toEqual(["memberships"]);
+    });
+  });
+
   describe("given Olivia lifts the suspension just as the run sets Sam's hold", () => {
     /** @scenario "A lift claimed while a run is under way leaves the account lifted" */
     it("stops the run, and Sam ends up active with no hold", async () => {

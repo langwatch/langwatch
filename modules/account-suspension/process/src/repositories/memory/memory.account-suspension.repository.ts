@@ -33,8 +33,12 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     return this.#newestFirst().slice(0, limit);
   }
 
+  /** Checks and inserts without yielding, so two racing calls never both open a row. */
   async createOpen(row: NewAccountSuspension): Promise<boolean> {
-    if ((await this.findOpen({ userId: row.userId })).length > 0) return false;
+    const open = [...this.#rows.values()].some(
+      (existing) => existing.userId === row.userId && !existing.liftedAt,
+    );
+    if (open) return false;
     this.#rows.set(row.id, {
       ...row,
       status: "suspending",
@@ -135,9 +139,12 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
   }
 
   #newestFirst(): AccountSuspensionRow[] {
-    return [...this.#rows.values()].toSorted(
-      (a, b) => b.suspendedAt.epochMilliseconds - a.suspendedAt.epochMilliseconds,
-    );
+    return [...this.#rows.values()].toSorted((a, b) => {
+      const byTime = b.suspendedAt.epochMilliseconds - a.suspendedAt.epochMilliseconds;
+      if (byTime !== 0) return byTime;
+      if (a.id === b.id) return 0;
+      return a.id < b.id ? 1 : -1;
+    });
   }
 }
 

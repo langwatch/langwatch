@@ -90,6 +90,7 @@ export function preview(
 
 class FakeAccountSuspensionBackend {
   overview: AccountSuspensionList | undefined;
+  overviewError: unknown = null;
   /** The preview of each id; an id not listed is refused as nobody. */
   previews = new Map<string, AccountSuspensionPreviewList["accounts"][number]>();
   previewError: unknown = null;
@@ -101,6 +102,7 @@ class FakeAccountSuspensionBackend {
 
   reset() {
     this.overview = { hasPasskey: true, suspensions: [] };
+    this.overviewError = null;
     this.previews = new Map([
       ["user_sam", { userId: "user_sam", outcome: "previewed", preview: preview() }],
     ]);
@@ -190,7 +192,7 @@ const fakeAccountSuspensionApi = {
         useSyncExternalStore(backend.subscribe, backend.snapshot);
         return {
           data: backend.overview,
-          error: null,
+          error: backend.overviewError,
           isLoading: false,
           refetch: async () => {
             backend.changed();

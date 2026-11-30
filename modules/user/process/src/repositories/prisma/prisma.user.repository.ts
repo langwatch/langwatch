@@ -8,6 +8,7 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
+  UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
   userProfileSchema,
@@ -44,7 +45,6 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
-  UserReactivationOutcome,
   UserRepository,
   StoredProfileChange,
 } from "../user.repository.ts";
@@ -731,7 +731,7 @@ export class PrismaUserRepository
     });
   }
 
-  async reactivateUnlessHeld(input: { id: string }): Promise<UserReactivationOutcome> {
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
     const { count } = await this.prisma.user.updateMany({
       where: { id: input.id, suspensionHeldAt: null },
       data: { deactivatedAt: null },
@@ -741,8 +741,8 @@ export class PrismaUserRepository
       select: userProfileSelect,
     });
     if (!row) throw new UserNotFoundError(input.id);
-    if (count === 0) return { outcome: "held" };
-    return { outcome: "reactivated", user: userProfileSchema.parse(row) };
+    if (count === 0) throw new UserSuspendedError(input.id);
+    return userProfileSchema.parse(row);
   }
 
   async isSuspensionHeld(id: string): Promise<boolean> {
