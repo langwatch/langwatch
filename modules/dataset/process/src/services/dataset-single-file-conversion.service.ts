@@ -61,7 +61,13 @@ type ConversionRunInput = {
 };
 
 type ConversionOutcome =
-  | { outcome: "converted"; wrongRecordedCount: boolean; oldFileLeft: boolean }
+  | {
+      outcome: "converted";
+      wrongRecordedCount: boolean;
+      oldFileLeft: boolean;
+      rowCount: number;
+      chunkCount: number;
+    }
   | { outcome: "would-convert"; records: number }
   | { outcome: "already-converted" | "missing-file" | "unreadable" };
 
@@ -215,6 +221,10 @@ export class DatasetSingleFileConversionService {
       return;
     }
     if (result.outcome === "converted") {
+      logger.info(
+        { ...key, rowCount: result.rowCount, chunkCount: result.chunkCount },
+        "Converted single-file dataset to chunked JSONL",
+      );
       report.converted += 1;
       if (result.oldFileLeft) report.oldFilesLeft += 1;
       if (result.wrongRecordedCount) report.wrongRecordedCount.push(key.datasetId);
@@ -241,11 +251,17 @@ export class DatasetSingleFileConversionService {
       if (read.outcome !== "parsed") return read;
       if (options.dryRun) return { outcome: "would-convert", records: read.records.length };
 
-      const rowCount = await this.writeChunks({ key, locked, records: read.records });
+      const { rowCount, chunkCount } = await this.writeChunks({
+        key,
+        locked,
+        records: read.records,
+      });
       return {
         outcome: "converted",
         wrongRecordedCount: recordedCount !== rowCount,
         oldFileLeft: read.fileFound,
+        rowCount,
+        chunkCount,
       };
     });
   }
@@ -282,7 +298,7 @@ export class DatasetSingleFileConversionService {
     key: DatasetKey;
     locked: DatasetContentRepository;
     records: ParsedSingleFile["records"];
-  }): Promise<number> {
+  }): Promise<{ rowCount: number; chunkCount: number }> {
     const writer = StreamingChunkWriterService.create({ storage: this.options.chunks, ...key });
     for (const record of records) {
       await writer.push(record.entry, record.id === undefined ? undefined : { id: record.id });
@@ -301,11 +317,7 @@ export class DatasetSingleFileConversionService {
         chunkOffsets: meta.chunkOffsets,
       },
     });
-    logger.info(
-      { ...key, rowCount: meta.rowCount, chunkCount: meta.chunkCount },
-      "Converted single-file dataset to chunked JSONL",
-    );
-    return meta.rowCount;
+    return { rowCount: meta.rowCount, chunkCount: meta.chunkCount };
   }
 }
 
