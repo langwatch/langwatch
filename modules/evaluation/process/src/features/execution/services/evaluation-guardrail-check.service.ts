@@ -103,7 +103,7 @@ export class EvaluationGuardrailCheckService {
         currency: cost.currency,
         extraInfo: {
           guardrail_id: input.guardrail.id,
-          decision: result.status === "processed" && result.passed === false ? "block" : "allow",
+          decision: guardrailDecisionOf(result),
         },
       });
     } catch (error) {
@@ -113,6 +113,15 @@ export class EvaluationGuardrailCheckService {
       );
     }
   }
+}
+
+/**
+ * What the check said, as the cost row records it. An error is neither: whether the gateway let
+ * the request through depends on its fail-open or fail-closed setting, which is not visible here.
+ */
+function guardrailDecisionOf(result: SingleEvaluationResult): "block" | "allow" | "error" {
+  if (result.status === "error") return "error";
+  return result.status === "processed" && result.passed === false ? "block" : "allow";
 }
 
 /** Settles with the work, or rejects as soon as the signal aborts even if the work ignores it. */

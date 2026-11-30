@@ -113,7 +113,12 @@ describe("EvaluationGuardrailCheckService", () => {
 
       await vi.waitFor(() => expect(recordCost).toHaveBeenCalledTimes(1));
       expect(recordCost).toHaveBeenCalledWith(
-        expect.objectContaining({ referenceId: "mon-pii", amount: 0.0257725, currency: "USD" }),
+        expect.objectContaining({
+          referenceId: "mon-pii",
+          amount: 0.0257725,
+          currency: "USD",
+          extraInfo: { guardrail_id: "gr-pii", decision: "error" },
+        }),
       );
     });
   });
