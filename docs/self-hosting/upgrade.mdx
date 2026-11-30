@@ -291,7 +291,9 @@ The installation is in one of seven states: **Up to date**, **Finishing in backg
 
 Some background steps, such as the dataset moves, run only once no process of an older version can still write. A version from before the serving roster (3.20.x and older) never records itself, so after an upgrade from one of those the upgrade cannot see when its last pod stopped.
 
-Those steps then wait a fixed 30 minutes, counted from the first upgrade run that finished after the installation was set up on this release line or rolled back, or from that set-up or rollback itself while no such run has finished. **Ops > Upgrades** shows such a step as **Waiting**, with the reason and the minutes left.
+Those steps then wait a fixed 30 minutes, counted from the first upgrade run that succeeded after the installation was set up on this release line or rolled back, or from that set-up or rollback itself while no such run has finished. **Ops > Upgrades** shows such a step as **Waiting**, with the reason and the minutes left.
+
+When the 30 minutes end, the step starts whether or not an old pod is still running, and it can miss what that pod writes. Make sure every old app and worker pod has stopped within that time, or end the wait yourself once they have.
 
 To end the wait sooner, once every app and worker runs the new image:
 
