@@ -495,6 +495,25 @@ describe("UpgradeStepsTab", () => {
         expect(row).toHaveTextContent("about 21 more minutes");
       });
 
+      it("says the wait is over, and no longer that it waits, once the grace has ended", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-24T10:25:00.000Z"));
+        const held = stepWith({
+          id: "dataset:move-content-to-object-storage",
+          mode: "background",
+          status: "pending",
+          statusLabel: "Waiting",
+          oldWritersGraceEndsAt: "2026-11-24T10:23:00.000Z",
+        });
+        renderStepsTab({ backgroundSteps: [held] });
+
+        const row = screen.getByTestId(
+          "upgrade-background-step-dataset:move-content-to-object-storage",
+        );
+        expect(row).toHaveTextContent("is over");
+        expect(row).not.toHaveTextContent("waits out a grace");
+      });
+
       /** @scenario "A step held by the grace still says why it waits when it kept progress from an earlier run" */
       it("still says why it waits when it kept progress from an earlier run", () => {
         vi.useFakeTimers({ toFake: ["Date"] });

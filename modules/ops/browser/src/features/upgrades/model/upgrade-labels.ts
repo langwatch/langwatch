@@ -329,9 +329,14 @@ export const OLD_WRITERS_GONE_COMMAND = "pnpm task upgrade old-writers-gone";
 
 /** How long a step held by the grace for writers before the roster still waits (ADR-173). */
 export function oldWritersGraceLine({ endsAt, nowMs }: { endsAt: string; nowMs: number }): string {
-  const minutes = Math.ceil((Temporal.Instant.from(endsAt).epochMilliseconds - nowMs) / 60_000);
+  const minutes = graceMinutesLeft({ endsAt, nowMs });
   if (minutes <= 0) {
     return "The wait for processes of the older release is over; the step starts on the next pass";
   }
   return `Waiting about ${minutes} more ${minutes === 1 ? "minute" : "minutes"} for processes of the older release to stop`;
+}
+
+/** Whole minutes left in the grace, rounded up; 0 or less once it has ended. */
+export function graceMinutesLeft({ endsAt, nowMs }: { endsAt: string; nowMs: number }): number {
+  return Math.ceil((Temporal.Instant.from(endsAt).epochMilliseconds - nowMs) / 60_000);
 }
