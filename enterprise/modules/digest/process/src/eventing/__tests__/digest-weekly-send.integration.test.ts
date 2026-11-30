@@ -649,6 +649,11 @@ describe("the digest's A/B test (ADR-004)", () => {
   });
 
   describe("when staff test a simple-stats member's email", () => {
+    // sendTest reads the clock's sendable week; traced() seeds only SENT_WEEK.
+    beforeEach(() => {
+      digest.world.clockOffsetMs = WAKE_AT - Date.now();
+    });
+
     /** @scenario "A staff test send is always the feed" */
     it("sends the operator the feed", async () => {
       traced();
