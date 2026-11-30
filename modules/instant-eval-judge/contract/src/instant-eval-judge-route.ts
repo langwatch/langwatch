@@ -316,12 +316,12 @@ function routeTableIssues(table: RouteTableShape): string[] {
   const slotKeys = [...table.buckets.map((b) => b.name), INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT];
   for (const job of INSTANT_EVAL_JUDGE_JOBS) {
     for (const key of slotKeys) {
-      const slot = table.routes[job][key];
-      if (!slot) {
-        issues.push(`${job} / ${key}: the route table has no slot`);
-        continue;
-      }
-      issues.push(...slotIssues({ table, slot, where: `${job} / ${key}` }));
+      if (!table.routes[job][key]) issues.push(`${job} / ${key}: the route table has no slot`);
+    }
+    for (const [key, slot] of Object.entries(table.routes[job])) {
+      const where = `${job} / ${key}`;
+      if (!slotKeys.includes(key)) issues.push(`${where}: not a bucket or the arithmetic slot`);
+      issues.push(...slotIssues({ table, slot, where }));
     }
   }
   for (const [name, backend] of Object.entries(table.backends)) {
@@ -504,6 +504,15 @@ function entryIssues({
   }
   if (entry.escalateTo && entry.threshold === undefined && !entry.gate) {
     issues.push(`${where}: escalateTo needs a threshold or a gate`);
+  }
+  if (entry.threshold !== undefined && !entry.escalateTo && !entry.gate) {
+    issues.push(`${where}: a threshold needs an escalateTo`);
+  }
+  if (entry.pairWith === entry.primary) {
+    issues.push(`${where}: pairs ${entry.primary} with itself`);
+  }
+  if (entry.escalateTo === entry.primary) {
+    issues.push(`${where}: escalates ${entry.primary} to itself`);
   }
   if (entry.gate) issues.push(...gateIssues({ table, entry, gate: entry.gate, where }));
   if (entry.escalateTo && entry.pairWith) {
