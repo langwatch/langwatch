@@ -168,9 +168,9 @@ async function assertSessionAdmitted({
     }
   }
 
-  // A bearer-only route still honours the access token already in hand until it
-  // expires — one hour, the same window a removed member has; this is what
-  // stops that window from rolling forward for a quarter.
+  // A person who is deactivated or loses their seat gets no new pair. Their
+  // access bearer is already refused on its next read (cli-device-access), so
+  // this drops the refresh token and its session key too.
   const activeMembership = await flow.directory().hasActiveMembership({
     userId: record.user_id,
     organizationId: record.organization_id,
