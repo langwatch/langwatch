@@ -59,7 +59,8 @@ function catalogFor({
     managed:
       managedOrganizationIds.length > 0
         ? ManagedModelProviderGatewayService.create({
-            managed: createModelProviderTestManagedProviders(managedOrganizationIds, {
+            managed: createModelProviderTestManagedProviders({
+              organizationIds: managedOrganizationIds,
               providers: managedProviders,
             }),
             projects: createModelProviderTestProjects(),

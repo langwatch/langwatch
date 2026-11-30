@@ -175,13 +175,16 @@ export function createModelProviderTestSecrets(values: Record<string, string> = 
 }
 
 /** A deployment with no managed provider by default; pass organizations and providers to manage. */
-export function createModelProviderTestManagedProviders(
-  managedOrganizationIds: readonly string[] = [],
-  { providers = ["bedrock"] }: { providers?: readonly string[] } = {},
-): ManagedProviderApi {
+export function createModelProviderTestManagedProviders({
+  organizationIds = [],
+  providers = ["bedrock"],
+}: {
+  organizationIds?: readonly string[];
+  providers?: readonly string[];
+} = {}): ManagedProviderApi {
   return createApiFixture<ManagedProviderApi>({
     isManagedProvider: ({ organizationId, provider }) =>
-      providers.includes(provider) && managedOrganizationIds.includes(organizationId),
+      providers.includes(provider) && organizationIds.includes(organizationId),
     buildLitellmParameters: async ({ params }) => params,
   });
 }
