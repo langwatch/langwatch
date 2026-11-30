@@ -18,13 +18,13 @@ describe("Markdown on a share page that holds a signed address for a picture", (
     /** @scenario "A titled markdown picture in a shared trace still loads from its signed address" */
     it("draws it from the signed address for its source alone, keeping the title", () => {
       renderWithDesignSystem(
-        <SignedImageProxyUrlsProvider value={{ [CAT]: "/api/image-proxy/signed?sig=sealed-cat" }}>
+        <SignedImageProxyUrlsProvider value={{ [CAT]: "/api/share/picture?sig=sealed-cat" }}>
           <Markdown>{`![a cat](${CAT} "A sleeping cat")`}</Markdown>
         </SignedImageProxyUrlsProvider>,
       );
 
       const picture = screen.getByRole("img", { name: "a cat" });
-      expect(picture).toHaveAttribute("src", "/api/image-proxy/signed?sig=sealed-cat");
+      expect(picture).toHaveAttribute("src", "/api/share/picture?sig=sealed-cat");
       expect(picture).toHaveAttribute("title", "A sleeping cat");
     });
   });

@@ -5,15 +5,16 @@ import {
 } from "@langwatch/api/rest";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
-  imageProxyUrlsInputSchema,
+  imageProxySealsInputSchema,
   isReadbackSafe,
   storedObjectUploadSignatureSchema,
   type ImageProxyRequest,
+  type ImageProxySealOwner,
+  type ImageProxySealsInput,
   type ImageProxyUrls,
-  type ImageProxyUrlsInput,
   type SignedImageProxyRequest,
 } from "@langwatch/stored-object-contract";
-import { type Instant, nowInstant } from "@langwatch/time";
+import { fromDate, type Instant, nowInstant, Temporal } from "@langwatch/time";
 
 import {
   type ExternalImageChannel,
@@ -28,7 +29,7 @@ import type { StoredObjectUploadSignerService } from "./stored-object-upload-sig
  */
 const IMAGE_CACHE_CONTROL = "private, max-age=31536000";
 
-/** How long a share page's signed picture address holds: a reading, not a bookmark. */
+/** How long a share page's picture seal holds at most: a reading, not a bookmark. */
 const SIGNED_ADDRESS_LIFETIME_MINUTES = 60;
 
 /**
@@ -109,23 +110,36 @@ export class ImageProxyService {
   }
 
   /**
-   * A signed address per web address, each lapsing an hour from now. One whose seal would
-   * outgrow the signature's ceiling is left unsigned rather than handed out to answer 400.
+   * A seal per web address, lapsing an hour from now or when the link does, whichever is first.
+   * One that would outgrow the signature's ceiling is left unsealed rather than answer 400.
    */
-  signedUrlsFor(input: ImageProxyUrlsInput): ImageProxyUrls {
-    const { shareId, urls } = imageProxyUrlsInputSchema.parse(input);
-    const expiresAt = this.#now().add({ minutes: SIGNED_ADDRESS_LIFETIME_MINUTES });
-    const signed: Record<string, string> = {};
+  sealsFor(input: ImageProxySealsInput): ImageProxyUrls {
+    const { shareId, projectId, notAfter, urls } = imageProxySealsInputSchema.parse(input);
+    const now = this.#now();
+    const hourOut = now.add({ minutes: SIGNED_ADDRESS_LIFETIME_MINUTES });
+    const linkEnd = notAfter ? fromDate(notAfter) : hourOut;
+    const expiresAt = Temporal.Instant.compare(linkEnd, hourOut) < 0 ? linkEnd : hourOut;
+    if (Temporal.Instant.compare(expiresAt, now) <= 0) return {};
+    const sealed: Record<string, string> = {};
     for (const url of urls.filter(isWebAddress)) {
-      const path = this.#signer.imageProxyPathFor({ url, shareId, expiresAt });
-      const sig = new URL(path, "http://seal.invalid").searchParams.get("sig");
-      if (storedObjectUploadSignatureSchema.validate(sig)) signed[url] = path;
+      const sig = this.#signer.imageProxySealFor({ url, shareId, projectId, expiresAt });
+      if (storedObjectUploadSignatureSchema.validate(sig)) sealed[url] = sig;
     }
 
-    return signed;
+    return sealed;
   }
 
-  /** `GET /api/image-proxy/signed`: the address the seal names, once it opens, holds and counts. */
+  /** The link and project a seal names, so share can ask whether that link is still live. */
+  openSeal({ sig }: SignedImageProxyRequest): ImageProxySealOwner {
+    const { shareId, projectId } = this.#signer.openImageProxy({
+      signature: sig,
+      now: this.#now(),
+    });
+
+    return { shareId, projectId };
+  }
+
+  /** The picture a seal names, once it opens, holds and counts. Share asks liveness first. */
   async proxySigned({
     sig,
     callerAddress,

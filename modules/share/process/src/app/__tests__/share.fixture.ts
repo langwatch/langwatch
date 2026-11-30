@@ -1,6 +1,8 @@
+import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi, PinnedTrace } from "@langwatch/data-retention-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
@@ -46,4 +48,35 @@ export function createShareTestProjects(): ProjectApi {
   return Object.assign(createApiFixture<ProjectApi>(), {
     findTraceSharingConfig: vi.fn(async () => ({ orgEnabled: true, projectEnabled: true })),
   });
+}
+
+/** A picture the fake relays: four bytes of PNG header. */
+export const SHARE_TEST_PICTURE = new Uint8Array([137, 80, 78, 71]);
+
+/**
+ * Stored-object's picture seals, as share sees them: a seal reads `seal.<link>.<project>` and
+ * relays a PNG; one naming no link does not open. Records every relay and every seal asked.
+ */
+export function createShareTestStoredObjects() {
+  const relayed: string[] = [];
+  const sealed: { shareId: string; projectId: string; notAfter: Date | null }[] = [];
+  const api = createApiFixture<StoredObjectApi>({
+    sealImageProxyAddresses: async ({ shareId, projectId, notAfter, urls }) => {
+      sealed.push({ shareId, projectId, notAfter });
+      return Object.fromEntries(urls.map((url) => [url, `seal.${shareId}.${projectId}`]));
+    },
+    openImageProxySeal: async ({ sig }) => {
+      const [kind, shareId, projectId] = sig.split(".");
+      if (kind !== "seal" || !shareId || !projectId) {
+        throw new UnauthorizedError("unauthenticated");
+      }
+      return { shareId, projectId };
+    },
+    proxySignedImage: async ({ sig }) => {
+      relayed.push(sig);
+      return new Response(SHARE_TEST_PICTURE, { headers: { "Content-Type": "image/png" } });
+    },
+  });
+
+  return Object.assign(api, { relayed, sealed });
 }

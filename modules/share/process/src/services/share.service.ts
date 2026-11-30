@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
+import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { createLogger } from "@langwatch/observability";
@@ -12,6 +13,7 @@ import {
   shareProjectScopeSchema,
   shareResourceInputSchema,
   sharedPayloadCacheInputSchema,
+  sharePictureAddressesInputSchema,
   ShareLinkExhaustedError,
   ShareLinkExpiredError,
   ShareLinkForbiddenError,
@@ -26,11 +28,14 @@ import {
   type ShareProjectScope,
   type ShareResourceInput,
   type SharedPayloadCacheInput,
+  type SharePictureAddressesInput,
+  type SharePictureRequest,
   type ShareViewer,
   type ShareVisibility,
   type ShareWithProject,
   type TracePinInput,
 } from "@langwatch/share-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { fromDate, type Instant, nowInstant, toEpochMs } from "@langwatch/time";
 
 import type { ShareCacheRepository } from "../repositories/share-cache.repository.ts";
@@ -60,12 +65,22 @@ function generateShareToken(): string {
  */
 type ShareProjectPeer = Pick<ProjectApi, "findTraceSharingConfig">;
 
+/** Stored-object seals, opens and relays a share page's outside pictures; share serves them. */
+type SharePicturePeer = Pick<
+  StoredObjectApi,
+  "sealImageProxyAddresses" | "openImageProxySeal" | "proxySignedImage"
+>;
+
+/** Where a share page's viewer loads one outside picture: share's own route. */
+const SHARE_PICTURE_PATH = "/api/share/picture";
+
 type ShareServiceOptions = {
   repository: ShareRepository;
   dataRetention: DataRetentionApi;
   permissions: AuthzApi;
   projects: ShareProjectPeer;
   cache: ShareCacheRepository;
+  pictures: SharePicturePeer;
 };
 
 function compareKeys(left: string, right: string): number {
@@ -104,12 +119,8 @@ export class ShareService {
     }
 
     // Either kill switch makes the link indistinguishable from a bad token.
-    if (share.resourceType === "TRACE") {
-      const sharingEnabled =
-        share.project.team.organization.traceSharingEnabled && share.project.traceSharingEnabled;
-      if (!sharingEnabled) {
-        throw new ShareLinkNotFoundError();
-      }
+    if (!ShareService.#isSharingOn(share)) {
+      throw new ShareLinkNotFoundError();
     }
 
     // Audience is checked before expiry so outsiders do not learn link state.
@@ -378,6 +389,47 @@ export class ShareService {
     await this.#options.dataRetention.unpin(parsed);
   }
 
+  /** A picture address per outside address the page shows, none outliving the link. */
+  async getPictureAddresses(input: SharePictureAddressesInput): Promise<Record<string, string>> {
+    const { shareId, projectId, urls } = sharePictureAddressesInputSchema.parse(input);
+    const share = await this.#liveLink({ id: shareId, projectId });
+    if (!share) return {};
+    const seals = await this.#options.pictures.sealImageProxyAddresses({
+      shareId,
+      projectId,
+      notAfter: share.expiresAt,
+      urls,
+    });
+
+    return Object.fromEntries(
+      Object.entries(seals).map(([url, sig]) => [
+        url,
+        `${SHARE_PICTURE_PATH}?${new URLSearchParams({ sig }).toString()}`,
+      ]),
+    );
+  }
+
+  /** `GET /api/share/picture`: the picture a seal names, only while its link is live. */
+  async proxyPicture({
+    sig,
+    callerAddress,
+  }: SharePictureRequest & { callerAddress: string | null }): Promise<Response> {
+    const { shareId, projectId } = await this.#options.pictures.openImageProxySeal({ sig });
+    if (!(await this.#liveLink({ id: shareId, projectId }))) {
+      throw new UnauthorizedError("unauthenticated");
+    }
+
+    return this.#options.pictures.proxySignedImage({ sig, callerAddress });
+  }
+
+  /** The link while it still exists, sharing is on and it has not expired; else nothing. */
+  async #liveLink(scope: { id: string; projectId: string }): Promise<ShareWithProject | null> {
+    const share = await this.#options.repository.findById(scope);
+    const live = share && ShareService.#isSharingOn(share) && !ShareService.#isExpired(share);
+
+    return live ? share : null;
+  }
+
   async findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {
     const parsed = sharedPayloadCacheInputSchema.parse(input);
     const key = ShareService.buildPayloadCacheKey(parsed);
@@ -402,6 +454,13 @@ export class ShareService {
       .slice(0, 32);
 
     return `${token}:${fingerprint}`;
+  }
+
+  /** A trace link needs both kill switches on; a thread link answers to neither. */
+  static #isSharingOn(share: ShareWithProject): boolean {
+    if (share.resourceType !== "TRACE") return true;
+
+    return share.project.team.organization.traceSharingEnabled && share.project.traceSharingEnabled;
   }
 
   static #isExpired(share: Pick<ShareLink, "expiresAt">, now: Instant = nowInstant()): boolean {

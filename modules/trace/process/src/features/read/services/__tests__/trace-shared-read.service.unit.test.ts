@@ -1,6 +1,5 @@
 import type { RateLimitDecision } from "@langwatch/process-stores/members";
 import type { ResolveShareInput, ShareApi, ShareWithProject } from "@langwatch/share-contract";
-import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   baseSpanSchema,
@@ -123,7 +122,7 @@ function setup(options: Setup = {}) {
     limitKeys: [] as string[],
     cached: [] as unknown[],
     cutoffs: [] as (number | null | undefined)[],
-    signed: [] as { shareId: string; urls: readonly string[] }[],
+    signed: [] as { shareId: string; projectId: string; urls: readonly string[] }[],
   };
   const protections: Protections = {
     canSeeCosts: options.canSeeCosts ?? false,
@@ -161,9 +160,7 @@ function setup(options: Setup = {}) {
     cachePayload: async ({ payload }) => {
       calls.cached.push(payload);
     },
-  });
-  const images = createApiFixture<StoredObjectApi>({
-    getImageProxyUrls: async (input) => {
+    getPictureAddresses: async (input) => {
       calls.signed.push(input);
       return Object.fromEntries(input.urls.map((url) => [url, `/signed/${input.shareId}/${url}`]));
     },
@@ -172,7 +169,6 @@ function setup(options: Setup = {}) {
     authorize: ownProofAuthorizer,
     reads,
     share: shareApi,
-    images,
     projects: {
       findById: async () => ({
         name: "Demo",
@@ -385,7 +381,7 @@ describe("TraceSharedReadService", () => {
       const payload = await service.getSharedTrace(ANONYMOUS);
 
       expect(payload.imageProxyUrls).toEqual({ [CAT]: `/signed/share-1/${CAT}` });
-      expect(calls.signed).toEqual([{ shareId: "share-1", urls: [CAT] }]);
+      expect(calls.signed).toEqual([{ shareId: "share-1", projectId: PROJECT_ID, urls: [CAT] }]);
     });
 
     /** @scenario "A shared trace hands its viewer a short-lived signed address for each outside picture" */

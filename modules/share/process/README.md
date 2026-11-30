@@ -6,7 +6,7 @@ The server half of [share](../README.md). Share links: creating, resolving and r
 
 ## Installation
 
-`defineProcessModule("share").withRepositories(shareRepositories).withApi(ShareModule).withTransports(shareTrpcTransport, pinnedTraceTrpcTransport).withEventing(shareTraceSharingRevocationEventing)`, `src/share.module.ts:10`.
+`defineProcessModule("share").withRepositories(shareRepositories).withApi(ShareModule).withTransports(shareTrpcTransport, pinnedTraceTrpcTransport, sharePictureRest).provideMiddlewareContext(…).withEventing(shareTraceSharingRevocationEventing)`, `src/share.module.ts:12`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Every share-link operation, plus the retention pin an active link holds. A pin is retention state, but a trace unpinned under a live link cannot be redeemed, so share is the door that guards it.
 
-Peers call these through the token, declared at `../contract/src/share.api.ts:21`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/share.api.ts:22`; nothing else in this package is public.
 
 #### `listForResource`
 
@@ -84,6 +84,14 @@ findTracePin(input: TracePinInput): Promise<PinnedTrace | null>;
 listTracePins(input: ShareProjectScope): Promise<PinnedTrace[]>;
 ```
 
+#### `getPictureAddresses`
+
+Where share serves each outside picture while the link is live; nothing once it is not.
+
+```typescript
+getPictureAddresses(input: SharePictureAddressesInput): Promise<Record<string, string>>;
+```
+
 #### `findCachedPayload`
 
 ```typescript
@@ -98,7 +106,29 @@ cachePayload(input: SharedPayloadCacheInput & { payload: unknown }): Promise<voi
 
 ## REST transport
 
-None: this module declares no REST family.
+### `sharePictureRest`
+
+|             |                                          |
+| ----------- | ---------------------------------------- |
+| Declared at | `src/transport/share-picture.rest.ts:22` |
+| Base URL    | none: each route's path is its address   |
+| Addressing  | literal                                  |
+| Credential  | browser                                  |
+
+#### `GET /api/share/picture` · `proxySharePicture`
+
+Public: signed URL: the seal names one outside address and one share link, and lapses within the hour; relays are counted per link and per network address, and every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/share-picture.rest.ts:27`.
+
+Answers at `/api/share/picture`.
+
+```typescript
+// Query: sharePictureQuerySchema, ../contract/src/share.ts:118
+interface Query {
+  sig: string;
+}
+// Response: inline, src/transport/share-picture.rest.ts:38
+type Response = unknown;
+```
 
 ## tRPC transport
 
@@ -203,7 +233,7 @@ interface Input {
   expiresAt?: unknown | null;
   maxViews?: number | null;
 }
-type Output = z.infer<typeof shareLinkSchema>; // ../contract/src/share.ts:30
+type Output = z.infer<typeof shareLinkSchema>; // ../contract/src/share.ts:31
 
 // share.revoke
 // Input: shareRevokeInputSchema, ../contract/src/share.trpc.ts:40

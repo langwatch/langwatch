@@ -14,6 +14,7 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { createShareTestStoredObjects } from "../../app/__tests__/share.fixture.ts";
 import type { ShareCacheRepository } from "../../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../../repositories/share.repository.ts";
 import { ShareService } from "../share.service.ts";
@@ -60,6 +61,7 @@ describe("ShareService", () => {
   let permissions: { getDecision: Mock };
   let projects: Pick<ProjectApi, "findTraceSharingConfig">;
   let cache: ShareCacheRepository;
+  let pictures: ReturnType<typeof createShareTestStoredObjects>;
   let service: ShareService;
 
   beforeEach(() => {
@@ -96,12 +98,14 @@ describe("ShareService", () => {
       findPayload: vi.fn().mockResolvedValue(null),
       setPayload: vi.fn().mockResolvedValue(void 0),
     };
+    pictures = createShareTestStoredObjects();
     service = ShareService.create({
       repository: repo,
       dataRetention: createApiFixture<DataRetentionApi>(dataRetention),
       permissions: createApiFixture<AuthzApi>(permissions),
       projects,
       cache,
+      pictures,
     });
   });
 
@@ -548,6 +552,95 @@ describe("ShareService", () => {
           projectId: PROJECT_ID,
         });
         expect(repo.deleteById).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("given a share page's outside pictures", () => {
+    const CAT = "https://pics.test/cat.png";
+    const SEAL = `seal.share_1.${PROJECT_ID}`;
+    const ask = () => service.proxyPicture({ sig: SEAL, callerAddress: "203.0.113.9" });
+    const sharingOff = (organizationOn: boolean, projectOn: boolean) =>
+      buildShare({
+        project: {
+          traceSharingEnabled: projectOn,
+          team: { organizationId: ORG_ID, organization: { traceSharingEnabled: organizationOn } },
+        },
+      });
+
+    it("relays the picture while the link is live", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(buildShare());
+
+      const response = await ask();
+
+      expect(response.status).toBe(200);
+      expect(repo.findById).toHaveBeenCalledWith({ id: "share_1", projectId: PROJECT_ID });
+      expect(pictures.relayed).toEqual([SEAL]);
+    });
+
+    describe("given the link has been turned off", () => {
+      /** @scenario "A turned-off link's outside pictures stop loading at once" */
+      it("refuses the picture of a revoked link with 401 and relays nothing", async () => {
+        vi.mocked(repo.findById).mockResolvedValue(null);
+
+        await expect(ask()).rejects.toMatchObject({ status: 401 });
+        expect(pictures.relayed).toEqual([]);
+      });
+
+      /** @scenario "A turned-off link's outside pictures stop loading at once" */
+      it.each([
+        ["the project", true, false],
+        ["the organization", false, true],
+      ])(
+        "refuses the picture once %s switches sharing off, links kept paused",
+        async (_who, organizationOn, projectOn) => {
+          vi.mocked(repo.findById).mockResolvedValue(sharingOff(organizationOn, projectOn));
+
+          await expect(ask()).rejects.toMatchObject({ status: 401 });
+          expect(pictures.relayed).toEqual([]);
+        },
+      );
+
+      it("hands out no picture address for a link that is no longer live", async () => {
+        vi.mocked(repo.findById).mockResolvedValue(sharingOff(true, false));
+
+        const addresses = await service.getPictureAddresses({
+          shareId: "share_1",
+          projectId: PROJECT_ID,
+          urls: [CAT],
+        });
+
+        expect(addresses).toEqual({});
+        expect(pictures.sealed).toEqual([]);
+      });
+    });
+
+    describe("given the link has expired", () => {
+      /** @scenario "An expired link's outside pictures stop loading at once" */
+      it("refuses the picture with 401 and relays nothing", async () => {
+        vi.mocked(repo.findById).mockResolvedValue(
+          buildShare({ expiresAt: new Date(Date.now() - 1000) }),
+        );
+
+        await expect(ask()).rejects.toMatchObject({ status: 401 });
+        expect(pictures.relayed).toEqual([]);
+      });
+
+      /** @scenario "An expired link's outside pictures stop loading at once" */
+      it("seals each picture address to lapse no later than the link", async () => {
+        const expiresAt = new Date(Date.now() + 10 * 60_000);
+        vi.mocked(repo.findById).mockResolvedValue(buildShare({ expiresAt }));
+
+        const addresses = await service.getPictureAddresses({
+          shareId: "share_1",
+          projectId: PROJECT_ID,
+          urls: [CAT],
+        });
+
+        expect(addresses).toEqual({ [CAT]: `/api/share/picture?sig=${encodeURIComponent(SEAL)}` });
+        expect(pictures.sealed).toEqual([
+          { shareId: "share_1", projectId: PROJECT_ID, notAfter: expiresAt },
+        ]);
       });
     });
   });

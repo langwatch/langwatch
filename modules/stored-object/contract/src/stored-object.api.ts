@@ -9,7 +9,12 @@ import type {
 } from "./metadata.ts";
 import type { StoredObjectReference } from "./references.ts";
 import type { StoredObjectStorageDestination } from "./storage-uri.ts";
-import type { ImageProxyUrls, ImageProxyUrlsInput } from "./stored-object-file-route.ts";
+import type {
+  ImageProxySealOwner,
+  ImageProxySealsInput,
+  ImageProxyUrls,
+  SignedImageProxyRequest,
+} from "./stored-object-file-route.ts";
 import type {
   StoredObjectsDeleteInput,
   StoredObjectsDeleteOutput,
@@ -196,10 +201,19 @@ export interface StoredObjectApi {
     signature: string;
   }): Promise<StoredObjectSignedContent>;
   /**
-   * For a share page: a short-lived `/api/image-proxy/signed` address per outside address,
-   * sealed for that address and share, so a viewer with no session loads it through the fence.
+   * For share: a seal per outside web address, naming that address, link and project. Each
+   * lapses within the hour and never after `notAfter`. Share serves the picture route.
    */
-  getImageProxyUrls(input: ImageProxyUrlsInput): Promise<ImageProxyUrls>;
+  sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls>;
+  /** The link and project a seal names; one that does not open or has lapsed is a 401. */
+  openImageProxySeal(input: SignedImageProxyRequest): Promise<ImageProxySealOwner>;
+  /**
+   * The outside picture a seal names, counted per link and caller, fetched behind the fence.
+   * It does not ask whether the link is live: call it only after share has (its picture route).
+   */
+  proxySignedImage(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<Response>;
   /** Throws `StoredObjectNotFoundError` when the project holds no such row. */
   readById(input: { projectId: string; id: string }): Promise<StoredObjectFileRead>;
   /** Throws `StoredObjectNotFoundError` when no instance holds the id. */

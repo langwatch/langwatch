@@ -43,6 +43,7 @@ const sealedImageProxySchema = z
     kind: z.literal("image-proxy"),
     url: z.string().min(1),
     shareId: z.string().min(1),
+    projectId: z.string().min(1),
     expiresAt: z.string().datetime({ offset: true }),
   })
   .strict();
@@ -134,18 +135,22 @@ export class StoredObjectUploadSignerService {
     return claims;
   }
 
-  /** The same-origin path a browser with no session loads one outside picture from. */
-  imageProxyPathFor(input: { url: string; shareId: string; expiresAt: Instant }): string {
-    const seal = this.seals.seal(
+  /** The seal a browser with no session loads one outside picture of a share with. */
+  imageProxySealFor(input: {
+    url: string;
+    shareId: string;
+    projectId: string;
+    expiresAt: Instant;
+  }): string {
+    return this.seals.seal(
       JSON.stringify({
         kind: "image-proxy",
         url: input.url,
         shareId: input.shareId,
+        projectId: input.projectId,
         expiresAt: toDate(input.expiresAt).toISOString(),
       }),
     );
-
-    return `/api/image-proxy/signed?${new URLSearchParams({ sig: seal }).toString()}`;
   }
 
   /** An image proxy seal that opens and has not lapsed; anything else is a 401. */
