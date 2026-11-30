@@ -138,28 +138,36 @@ function folded<State>(state: State): StoredProjection<State> {
   };
 }
 
-/** One kind of week fold: its repository on a backend, and a fold whose `count` marks it. */
-type WeekKind<State> = Readonly<{
+/**
+ * One kind of week fold: its repository on a backend, a fold whose `count` marks it, and the
+ * scope a read of that organization's folds names (a person's weeks are read by person).
+ */
+type WeekKind<State, Scope> = Readonly<{
   name: string;
-  repository: (backend: Backend) => StateProjectionStore<State> & DigestWeekReadRepository<State>;
+  repository: (
+    backend: Backend,
+  ) => StateProjectionStore<State> & DigestWeekReadRepository<State, Scope>;
   fold: (input: Readonly<{ organizationId: string; isoWeek: string; count: number }>) => State;
+  scopeOf: (organizationId: string) => Scope;
 }>;
 
-const projectWeekKind: WeekKind<ProjectWeekState> = {
+const projectWeekKind: WeekKind<ProjectWeekState, Readonly<Record<never, never>>> = {
   name: "project",
   repository: (backend) => backend.projectWeeks(),
+  scopeOf: () => ({}),
   fold: ({ organizationId, isoWeek, count }) => ({
     ...emptyProjectWeek(),
     projectId: `project-of-${organizationId}`,
     organizationId,
     isoWeek,
-    traces: count,
+    scenarios: { runs: count, passed: 0, failed: 0 },
   }),
 };
 
-const userWeekKind: WeekKind<UserWeekState> = {
+const userWeekKind: WeekKind<UserWeekState, Readonly<{ userId: string }>> = {
   name: "user",
   repository: (backend) => backend.userWeeks(),
+  scopeOf: (organizationId) => ({ userId: `user-of-${organizationId}` }),
   fold: ({ organizationId, isoWeek, count }) => ({
     ...emptyUserWeek(),
     userId: `user-of-${organizationId}`,
@@ -187,9 +195,9 @@ async function storeFold<State extends { organizationId: string; isoWeek: string
 const byWeek = <State extends { isoWeek: string }>(states: State[]) =>
   states.toSorted((left, right) => left.isoWeek.localeCompare(right.isoWeek));
 
-function weekCases<State extends { organizationId: string; isoWeek: string }>(
+function weekCases<State extends { organizationId: string; isoWeek: string }, Scope>(
   backend: Backend,
-  kind: WeekKind<State>,
+  kind: WeekKind<State, Scope>,
 ): void {
   describe(`given the ${kind.name} weeks`, () => {
     // Weeks no real fold reaches, at or after the retention test's cutoff, so its sweep keeps them.
@@ -246,7 +254,11 @@ function weekCases<State extends { organizationId: string; isoWeek: string }>(
         ];
         for (const state of stored) await storeFold(weeks, folded(state));
 
-        const read = await weeks.findWeeks({ isoWeeks: [W30, W31], organizationId: mine });
+        const read = await weeks.findWeeks({
+          isoWeeks: [W30, W31],
+          organizationId: mine,
+          ...kind.scopeOf(mine),
+        });
 
         expect(byWeek(read)).toEqual(stored.slice(0, 2));
       });
@@ -267,7 +279,11 @@ function weekCases<State extends { organizationId: string; isoWeek: string }>(
 
         await weeks.deleteBefore({ isoWeek: CUTOFF });
 
-        const left = await weeks.findWeeks({ isoWeeks: [BEFORE, CUTOFF, AFTER], organizationId });
+        const left = await weeks.findWeeks({
+          isoWeeks: [BEFORE, CUTOFF, AFTER],
+          organizationId,
+          ...kind.scopeOf(organizationId),
+        });
         expect(byWeek(left).map(({ isoWeek }) => isoWeek)).toEqual([CUTOFF, AFTER]);
       });
     });
@@ -275,28 +291,6 @@ function weekCases<State extends { organizationId: string; isoWeek: string }>(
 }
 
 describe.each(backends)("given the $name digest repositories", (backend) => {
-  describe("given the enrolled cohort", () => {
-    describe("when an organization is enrolled twice, then unenrolled twice", () => {
-      it("lists it once while enrolled, and not after", async () => {
-        const audience = backend.audience();
-        const organizationId = organization();
-        const enrol = (enrolled: boolean) =>
-          audience.setEnrolled({ organizationId, enrolled, by: "operator-1" });
-        const listings = async () =>
-          (await audience.findEnrolled()).filter((id) => id === organizationId);
-
-        await enrol(true);
-        await enrol(true);
-        const whileEnrolled = await listings();
-        await enrol(false);
-        await enrol(false);
-
-        expect(whileEnrolled).toEqual([organizationId]);
-        expect(await listings()).toEqual([]);
-      });
-    });
-  });
-
   describe("given opt-outs", () => {
     describe("when a person opts out twice, then resubscribes", () => {
       it("answers them as opted out, then not, and leaves the other person alone", async () => {
@@ -349,26 +343,36 @@ describe.each(backends)("given the $name digest repositories", (backend) => {
   });
 
   describe("given sends", () => {
-    describe("when a person's week is claimed twice", () => {
-      it("lets only the first claim through, even from another organization", async () => {
+    describe("when a person's week in one organization is claimed twice", () => {
+      it("lets only the first claim through, and another organization's week is its own", async () => {
         const sends = backend.sends();
         const userId = person();
+        const [first, second] = [organization(), organization()];
         const claim = { userId, isoWeek: "2001-W30", sentAt: AT } as const;
 
-        const first = await sends.claim({
-          ...claim,
-          organizationId: organization(),
-          templateId: "digest-coding-agent-week",
-        });
-        const second = await sends.claim({
-          ...claim,
-          organizationId: organization(),
-          templateId: "digest-traces-week",
-        });
+        const results = [
+          await sends.claim({
+            ...claim,
+            organizationId: first,
+            templateId: "digest-week",
+          }),
+          await sends.claim({ ...claim, organizationId: first, templateId: "digest-week" }),
+          await sends.claim({ ...claim, organizationId: second, templateId: "digest-week" }),
+        ];
 
-        expect([first, second]).toEqual([true, false]);
-        expect(await sends.isSent({ userId, isoWeek: "2001-W30" })).toBe(true);
-        expect(await sends.isSent({ userId, isoWeek: "2001-W31" })).toBe(false);
+        expect(results).toEqual([true, false, true]);
+        expect(await sends.isSent({ userId, organizationId: first, isoWeek: "2001-W30" })).toBe(
+          true,
+        );
+        expect(await sends.isSent({ userId, organizationId: second, isoWeek: "2001-W30" })).toBe(
+          true,
+        );
+        expect(await sends.isSent({ userId, organizationId: first, isoWeek: "2001-W31" })).toBe(
+          false,
+        );
+        expect(
+          await sends.isSent({ userId, organizationId: organization(), isoWeek: "2001-W30" }),
+        ).toBe(false);
       });
     });
 
@@ -376,31 +380,61 @@ describe.each(backends)("given the $name digest repositories", (backend) => {
       it("drops their weeks in every organization and keeps another person's", async () => {
         const sends = backend.sends();
         const [forgotten, kept] = [person(), person()];
-        const claimFor = (userId: string, isoWeek: string) =>
+        const [first, second] = [organization(), organization()];
+        const claimFor = (userId: string, organizationId: string, isoWeek: string) =>
           sends.claim({
             userId,
-            organizationId: organization(),
+            organizationId,
             isoWeek,
-            templateId: "digest-coding-agent-week",
+            templateId: "digest-week",
             sentAt: AT,
           });
-        await claimFor(forgotten, "2001-W30");
-        await claimFor(forgotten, "2001-W31");
-        await claimFor(kept, "2001-W30");
+        await claimFor(forgotten, first, "2001-W30");
+        await claimFor(forgotten, second, "2001-W30");
+        await claimFor(kept, first, "2001-W30");
 
         await sends.forgetUser({ userId: forgotten });
         await sends.forgetUser({ userId: forgotten });
 
-        expect(await sends.isSent({ userId: forgotten, isoWeek: "2001-W30" })).toBe(false);
-        expect(await sends.isSent({ userId: forgotten, isoWeek: "2001-W31" })).toBe(false);
-        expect(await sends.isSent({ userId: kept, isoWeek: "2001-W30" })).toBe(true);
-        expect(await claimFor(forgotten, "2001-W30")).toBe(true);
+        const isSent = (userId: string, organizationId: string) =>
+          sends.isSent({ userId, organizationId, isoWeek: "2001-W30" });
+        expect(await isSent(forgotten, first)).toBe(false);
+        expect(await isSent(forgotten, second)).toBe(false);
+        expect(await isSent(kept, first)).toBe(true);
+        expect(await claimFor(forgotten, first, "2001-W30")).toBe(true);
       });
     });
   });
 
   weekCases(backend, projectWeekKind);
   weekCases(backend, userWeekKind);
+
+  describe("given two people's weeks in one organization", () => {
+    describe("when one person's weeks are read", () => {
+      it("answers that person's fold alone, never the other member's", async () => {
+        const userWeeks = backend.userWeeks();
+        const organizationId = organization();
+        const [reader, other] = [person(), person()];
+        for (const userId of [reader, other]) {
+          await storeFold(
+            userWeeks,
+            folded({
+              ...userWeekKind.fold({ organizationId, isoWeek: "2001-W30", count: 1 }),
+              userId,
+            }),
+          );
+        }
+
+        const read = await userWeeks.findWeeks({
+          isoWeeks: ["2001-W30"],
+          organizationId,
+          userId: reader,
+        });
+
+        expect(read.map(({ userId }) => userId)).toEqual([reader]);
+      });
+    });
+  });
 
   describe("given a person's weeks in two organizations", () => {
     describe("when the person's weeks are forgotten twice", () => {
@@ -421,9 +455,15 @@ describe.each(backends)("given the $name digest repositories", (backend) => {
         await userWeeks.forgetUser({ userId: forgotten });
 
         const ownersIn = async (organizationId: string) =>
-          (await userWeeks.findWeeks({ isoWeeks: ["2001-W30"], organizationId })).map(
-            ({ userId }) => userId,
-          );
+          (
+            await Promise.all(
+              [forgotten, kept].map((userId) =>
+                userWeeks.findWeeks({ isoWeeks: ["2001-W30"], organizationId, userId }),
+              ),
+            )
+          )
+            .flat()
+            .map(({ userId }) => userId);
         expect(await ownersIn(first)).toEqual([kept]);
         expect(await ownersIn(second)).toEqual([]);
       });

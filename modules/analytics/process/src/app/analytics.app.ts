@@ -65,7 +65,11 @@ import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { InProcessTenantStatementLimiter } from "@langwatch/limiter";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
-import { OverloadedRefusal, StatementBoundTelemetry } from "@langwatch/process-stores";
+import {
+  OverloadedRefusal,
+  privateRouteNameOf,
+  StatementBoundTelemetry,
+} from "@langwatch/process-stores";
 import { isAggregateProjectKind, ProjectApi } from "@langwatch/project-contract";
 import {
   apiKeyPepper,
@@ -80,6 +84,7 @@ import {
   filtersReadSpanType,
   type SpanAnalyticsFloor,
   TraceApi,
+  type ThreadTraceIds,
   type Trace,
   TRACE_FILTER_EXAMPLES,
 } from "@langwatch/trace-contract";
@@ -91,6 +96,7 @@ import { statementMightCallEvalFunction } from "../features/app-functions/rules/
 import { LangWatchQLHydrationComputeService } from "../features/hydration/services/langwatch-ql-hydration-compute.service.ts";
 import {
   LangWatchQLHydrationReadService,
+  type LangWatchQLThreadTraceIdsReadInput,
   type LangWatchQLThreadTraceReadInput,
   type LangWatchQLTraceReadInput,
   type LangWatchQLTraceSource,
@@ -106,8 +112,13 @@ import type {
 import { ClickHouseLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { LwqlKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
+import { RoutedLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
+import type { LangWatchQLAccessModelAnswer } from "../repositories/langwatch-ql-access-model-answer.repository.ts";
 import type { LangWatchQLAppFunctionStoreRepository } from "../repositories/langwatch-ql-app-function-store.repository.ts";
-import type { LangWatchQLConnection } from "../repositories/langwatch-ql-executor.repository.ts";
+import type {
+  LangWatchQLConnection,
+  LangWatchQLRouter,
+} from "../repositories/langwatch-ql-executor.repository.ts";
 import {
   filterFieldRequiresKey,
   filterFieldRequiresSubkey,
@@ -116,7 +127,11 @@ import { readLegacyTimeseriesBody } from "../rules/analytics-legacy-body.rules.t
 import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } from "../rules/analytics-platform-url.rules.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
 import { langWatchQLJudgementCalls } from "../rules/langwatch-ql-judgement-questions.rules.ts";
-import { keyReachProjectIds, keyRunTelemetry } from "../rules/langwatch-ql-key-caller.rules.ts";
+import {
+  keyMaySpend,
+  keyReachProjectIds,
+  keyRunTelemetry,
+} from "../rules/langwatch-ql-key-caller.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import {
   langWatchQLQueryHashKey,
@@ -125,9 +140,15 @@ import {
 import { dashboardsEnabled, lwqlEnabled } from "../rules/lwql-access.rules.ts";
 import {
   derivedRestrictedUser,
+  LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX,
   type LwqlCredentials,
   resolveLwqlCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
+import {
+  type LwqlPrivateReaderOf,
+  parsePrivateReaderPasswords,
+  privateReaderLookupOf,
+} from "../rules/lwql-private-reader.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
 import { AnalyticsService as AnalyticsServiceClass } from "../services/analytics.service.ts";
@@ -144,6 +165,7 @@ import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
 } from "../services/langwatch-ql-placement-gate.service.ts";
+import { LangWatchQLPrivateAccessModelProbeService } from "../services/langwatch-ql-private-access-model-probe.service.ts";
 import {
   LangWatchQLQueryScopeService,
   type LangWatchQLQueryScope,
@@ -311,6 +333,14 @@ function lwqlAccessModelProbe({
     statements: admin.statements,
   });
   return { configured: true, probeOwner: () => repository.probeOwner({ names }) };
+}
+
+/** The private servers' provisioning read: the organisation's derived reader, never an admin. */
+function lwqlPrivateAccessModelProbe({ router }: { router: LangWatchQLRouter | null }): {
+  probe(input: { projectIds: readonly string[] }): Promise<LangWatchQLAccessModelAnswer>;
+} {
+  if (!router) return { probe: () => Promise.resolve("not_provisioned") };
+  return LangWatchQLPrivateAccessModelProbeService.create({ router });
 }
 
 /** The server LangWatchQL queries, by origin, for the placement gate to compare (ADR-200). */
@@ -487,6 +517,37 @@ async function queryHashKey(secrets: ScopedSecrets): Promise<Buffer> {
   return key;
 }
 
+/** Each organisation's private reader (ADR-200); a fallback to the pepper or to none is warned. */
+function lwqlPrivateReaders(secrets: ScopedSecrets): Promise<LwqlPrivateReaderOf> {
+  return secrets.into(AnalyticsModule.secrets.lwqlPrivateReaderPasswords, (family) =>
+    intoKeyPepper(secrets, (keyPepper) =>
+      privateReaderLookupOf({
+        passwords: parsePrivateReaderPasswords({
+          source: Object.fromEntries(family),
+          nameOf: privateRouteNameOf,
+        }),
+        keyPepper,
+        onFallback: ({ organizationId, fallback }) => {
+          if (fallback.kind === "derived") {
+            lwqlLogger.warn(
+              { organizationId },
+              "LangWatchQL signs in to this organisation's private ClickHouse with a reader password derived from the key pepper; set LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId> so no platform-derived secret reaches it",
+            );
+            return;
+          }
+          lwqlLogger.warn(
+            {
+              organizationId,
+              ...(fallback.kind === "refused" ? { variable: fallback.variable } : {}),
+            },
+            "LangWatchQL has no private reader for this organisation: its reader password variable is blank, shorter than 32 characters, shared with another organisation or names it twice, or neither it nor a key pepper is set; its queries are refused",
+          );
+        },
+      }),
+    ),
+  );
+}
+
 /**
  * The two reads hydration makes, in the Trace peer's own vocabulary: it names
  * traces and threads where hydration names keys.
@@ -514,6 +575,14 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
       protections,
       maxTraces,
     });
+  }
+
+  readThreadTraceIds({
+    projectId,
+    threadKeys,
+    maxTraces,
+  }: LangWatchQLThreadTraceIdsReadInput): Promise<readonly ThreadTraceIds[]> {
+    return this.traces.readThreadsTraceIds({ projectId, threadIds: [...threadKeys], maxTraces });
   }
 }
 
@@ -547,6 +616,8 @@ export class AnalyticsModule
     queryHashKey: apiKeyPepper,
     queryHashKeyFallback: credentialsSecret,
     queryHashKeyLastFallback: sessionSecret,
+    /** `LWQL_PRIVATE_READER_PASSWORD__<label>__<orgId>`: each private instance's own password. */
+    lwqlPrivateReaderPasswords: Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX),
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {
@@ -633,12 +704,22 @@ export class AnalyticsModule
     const runTelemetry = LangWatchQLRunTelemetryService.create({
       queryHashKey: await queryHashKey(setup.secrets),
     });
+    const privateReader = await lwqlPrivateReaders(setup.secrets);
+    const router = connection
+      ? RoutedLangWatchQLExecutorRepository.create({
+          connection,
+          route: langWatchQl.routeTenantSet,
+          createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
+          privateReader,
+        })
+      : null;
     const langWatchQL = LangWatchQLServiceClass.create({
-      executor: connection ? ClickHouseLangWatchQLExecutorRepository.create({ connection }) : null,
+      executor: router,
       placement: LangWatchQLPlacementGateService.create({
         placement: setup.repositories.lwqlPlacement,
         target: lwqlTargetOf({ connection }),
         accessModel: lwqlAccessModelProbe({ admin, connection }),
+        privateAccessModel: lwqlPrivateAccessModelProbe({ router }),
         answers: setup.repositories.lwqlAccessModelAnswer,
       }),
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
@@ -986,7 +1067,9 @@ export class AnalyticsModule
       ...(signal ? { signal } : {}),
       telemetry: input.telemetry,
       isInstantEvalsEnabled:
-        statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabledFor({ projects })),
+        statementMightCallEvalFunction(sql) &&
+        keyMaySpend(reach) &&
+        (await this.#isInstantEvalsEnabledFor({ projects })),
     });
   }
 
@@ -994,7 +1077,7 @@ export class AnalyticsModule
   async describeLangWatchQLSchemaForKey(
     input: Readonly<{ reach: LangWatchQLKeyReach }>,
   ): Promise<LangWatchQLSchema> {
-    return this.#schemaFor(await this.#queryScope.resolve(input));
+    return this.#schemaFor(await this.#queryScope.resolve(input), input.reach);
   }
 
   /**
@@ -1010,14 +1093,19 @@ export class AnalyticsModule
     return this.#queryReference({
       protections: scope.protections,
       canRunLangWatchQL: holdsQueryPermission && scope.projects.length > 0,
-      schema: () => this.#schemaFor(scope),
+      schema: () => this.#schemaFor(scope, input.reach),
     });
   }
 
-  async #schemaFor(scope: LangWatchQLQueryScope): Promise<LangWatchQLSchema> {
+  async #schemaFor(
+    scope: LangWatchQLQueryScope,
+    reach?: LangWatchQLKeyReach,
+  ): Promise<LangWatchQLSchema> {
     return this.#dependencies.langWatchQL.describeSchema({
       protections: scope.protections,
-      isInstantEvalsEnabled: await this.#isInstantEvalsEnabledFor(scope),
+      isInstantEvalsEnabled:
+        (reach === undefined || keyMaySpend(reach)) &&
+        (await this.#isInstantEvalsEnabledFor(scope)),
     });
   }
 
@@ -1043,7 +1131,6 @@ export class AnalyticsModule
     return buildQueryReference({
       protections: input.protections,
       lwqlEnabled: input.canRunLangWatchQL,
-      database,
       schema: input.canRunLangWatchQL
         ? await input.schema()
         : { database, functions: [], views: [], appFunctions: [] },
@@ -1190,6 +1277,12 @@ export class AnalyticsModule
 
   validateLangWatchQL(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement {
     return this.#dependencies.langWatchQL.validate(input);
+  }
+
+  validateLangWatchQLForRun(
+    input: LangWatchQLValidationInput,
+  ): Promise<LangWatchQLAcceptedStatement> {
+    return this.#dependencies.langWatchQL.validateForRun(input);
   }
 
   /** Where span_metrics' history starts, from trace's span_analytics replay (ADR-006). */

@@ -6,13 +6,13 @@ The server half of [ops](../README.md). Platform administration for every deploy
 
 ## Installation
 
-`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:46`.
+`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:50`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OpsApi`)
 
-Peers call these through the token, declared at `../contract/src/ops.api.ts:446`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/ops.api.ts:453`; nothing else in this package is public.
 
 #### `startAdminImpersonation`
 
@@ -340,6 +340,30 @@ readQueuePendingDrift(input: ReadQueuePendingDriftInput): Promise<number>;
 
 ```typescript
 listParkedQueueTenants(input: ListParkedQueueTenantsInput): Promise<OpsParkedTenantsPage>;
+```
+
+#### `countQueueGroupsForTenants`
+
+Per queue, how many groups of these tenants wait, are blocked, active, parked or dead lettered (ADR-202 ops functions): counts and one time, never a key, payload or error text.
+
+```typescript
+countQueueGroupsForTenants(input: TenantQueueCountInput): Promise<TenantQueueCount[]>;
+```
+
+#### `findClickHouseQueryErrors`
+
+The shared ClickHouse's failed statements in a window, by shape, source and code (ADR-202).
+
+```typescript
+findClickHouseQueryErrors(input: ClickHouseQueryErrorsInput): Promise<ClickHouseQueryErrorGroup[]>;
+```
+
+#### `getClickHouseHealth`
+
+The shared ClickHouse's replica, part, merge, disk and memory health (ADR-202).
+
+```typescript
+getClickHouseHealth(): Promise<ClickHouseServerHealth>;
 ```
 
 #### `isAdmin`
@@ -948,6 +972,14 @@ getUpgradeRun(input: OpsUpgradeIdInput): Promise<OpsUpgradeRun>;
 listUpgradeTargets(): Promise<OpsUpgradeTargetSummary[]>;
 ```
 
+#### `findServingProcesses`
+
+The processes serving now, by role, image and release; never a process id or host.
+
+```typescript
+findServingProcesses(): Promise<OpsServingProcess[]>;
+```
+
 #### `retryUpgradeStep`
 
 Reopens a failed step for the worker; refuses a step not failed or not in the ledger.
@@ -996,12 +1028,12 @@ Platform permission `ops:manage`. Credential `browser`. Declared at `src/transpo
 Answers at `/api/admin/impersonate`, `/api/v1/admin/impersonate`.
 
 ```typescript
-// Body: adminImpersonationRequestSchema, ../contract/src/features/admin/admin-operation.ts:99
+// Body: adminImpersonationRequestSchema, ../contract/src/features/admin/admin-operation.ts:113
 interface Body {
   userIdToImpersonate: string;
   reason: string;
 }
-// Response: adminImpersonationStartedSchema, ../contract/src/features/admin/admin-operation.ts:130
+// Response: adminImpersonationStartedSchema, ../contract/src/features/admin/admin-operation.ts:144
 interface Response {
   message: "Impersonation started";
 }
@@ -1014,9 +1046,9 @@ Platform permission `ops:view`. Credential `browser`. Declared at `src/transport
 Answers at `/api/admin/impersonate`, `/api/v1/admin/impersonate`.
 
 ```typescript
-// Body: adminEmptyRequestSchema, ../contract/src/features/admin/admin-operation.ts:103
+// Body: adminEmptyRequestSchema, ../contract/src/features/admin/admin-operation.ts:117
 type Body = Record<string, unknown>;
-// Response: adminImpersonationStoppedSchema, ../contract/src/features/admin/admin-operation.ts:138
+// Response: adminImpersonationStoppedSchema, ../contract/src/features/admin/admin-operation.ts:152
 interface Response {
   message: "Impersonation ended";
 }
@@ -1029,12 +1061,12 @@ Platform permission `ops:view`. Credential `browser`. Declared at `src/transport
 Answers at `/api/admin/:resource`, `/api/v1/admin/:resource`.
 
 ```typescript
-// Params: adminResourceParamsSchema, ../contract/src/features/admin/admin-operation.ts:112
+// Params: adminResourceParamsSchema, ../contract/src/features/admin/admin-operation.ts:126
 interface Params {
   resource: string;
 }
-type Body = z.infer<typeof adminOperationBodySchema>; // ../contract/src/features/admin/admin-operation.ts:121
-// Response: adminOperationResponseSchema, ../contract/src/features/admin/admin-operation.ts:171
+type Body = z.infer<typeof adminOperationBodySchema>; // ../contract/src/features/admin/admin-operation.ts:135
+// Response: adminOperationResponseSchema, ../contract/src/features/admin/admin-operation.ts:185
 interface Response {
   data: unknown;
   total?: number;
@@ -2705,11 +2737,11 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:839`           |
-| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:840`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:842`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:843`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:844`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:864`           |
+| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:865`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:867`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:868`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:869`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |

@@ -5,7 +5,10 @@
  * @see specs/suites/run-notes.feature
  * @see specs/suites/test-suite-run-plan-reuse.feature
  * @see specs/features/agent-testing/results-tabs.feature
+ * @see specs/licensing/cloud-free-creation-caps.feature
+ * @see modules/scenario/specs/scenario-run-hooks.feature
  */
+import { markHandledGlobally } from "@langwatch/browser-host/errors";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -42,6 +45,11 @@ const emptyQuery = vi.hoisted(() => () => ({
   isLoading: false,
 }));
 
+// The judge picker asks the judge preview flag; off in this suite.
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
 vi.mock("../../../../../behavior/scenario-api.ts", () => ({
   api: {
     useUtils: () => ({
@@ -210,6 +218,14 @@ const VOICE_AGENT = {
   updatedAt: "2026-07-01T12:00:00.000Z",
   config: { transport: "elevenlabs_convai", agentId: "el_agent_1" },
 };
+/** A Scenario Connector agent (ADR-194); its blocks are the scenario run's to read. */
+const CONNECTOR_AGENT = {
+  id: "agent_connector",
+  name: "shop-connector",
+  type: "connector" as const,
+  updatedAt: "2026-07-01T12:00:00.000Z",
+  config: {},
+};
 /** A connected agent whose own function declares two parameters. */
 const CONNECTED_AGENT = {
   id: "agent_connected",
@@ -343,6 +359,26 @@ describe("<RunDialog/>", () => {
     expect(screen.getByTestId("customize-run-chips")).toBeInTheDocument();
     expect(screen.queryByTestId("run-note-field")).not.toBeInTheDocument();
     expect(screen.queryByTestId("run-dialog-parameters")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Running a scenario from the app past the run cap opens the upgrade prompt" */
+  it("leaves a run refused for the plan's run cap to the upgrade prompt", async () => {
+    const user = userEvent.setup();
+    const refusal = Object.assign(new Error("Run cap reached"), {
+      data: {
+        httpStatus: 403,
+        cause: { limitType: "scenarioRuns", current: 100, max: 100 },
+      },
+    });
+    markHandledGlobally(refusal);
+    mockSuitesRunPlan.mockRejectedValue(refusal);
+    renderDialog(suiteSubject());
+
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("run-dialog-error")).not.toBeInTheDocument();
+    expect(mockRunScenario).not.toHaveBeenCalled();
   });
 
   /** @scenario "The only agent of a project is not chosen for a scenario with no saved agent" */
@@ -482,6 +518,27 @@ describe("<RunDialog/>", () => {
       expect.objectContaining({
         config: expect.objectContaining({
           targets: [expect.objectContaining({ type: "http", referenceId: "agent_1" })],
+        }),
+      }),
+    );
+  });
+
+  /** @scenario "A run plan can target a connector agent" */
+  it("offers a connector agent enabled and queues a plan whose target is type connector", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, CONNECTOR_AGENT] });
+    renderDialog(suiteSubject());
+
+    const card = screen.getByTestId("run-dialog-agent-agent_connector");
+    expect(card).toHaveAttribute("aria-disabled", "false");
+    await user.click(card);
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    expect(mockSuitesRunPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          targets: [expect.objectContaining({ type: "connector", referenceId: "agent_connector" })],
         }),
       }),
     );

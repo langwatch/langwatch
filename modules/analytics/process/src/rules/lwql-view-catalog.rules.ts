@@ -1120,6 +1120,14 @@ const TRACE_METRICS: UngatedViewDefinition = {
         "Version of the last managed prompt the trace used, by the rule traces.LastUsedPromptVersionId follows; the two can differ for a trace whose prompt span arrived late. Empty when the trace used none, or was last folded before this column existed.",
       sourceColumns: ["LastUsedPromptVersionId"],
     },
+    // Folded (goose 00135) so the Release check reads releases with no map (ADR-004).
+    {
+      name: "AppVersion",
+      type: "String",
+      description:
+        "The application version the trace ran on: the resource attribute service.version, else metadata.version, else metadata.app_version. Empty when the trace sent none, or was last folded before this column existed.",
+      sourceColumns: ["AppVersion"],
+    },
     // `HasAnnotation`, `EarliestSpanStartMs` and `Attributes` are withheld: the first would answer
     // "annotated?" two ways against the authoritative `annotations` table, the second is fold
     // working state (migration 00061) not a trace fact, and the third's silent trim can't tell a
@@ -2795,6 +2803,62 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       description: "Branch active when the event happened.",
       sourceColumns: ["Branch"],
     },
+    {
+      name: "AccountId",
+      type: "String",
+      description:
+        "Subscription account the call ran on: langwatch.account.id, else the agent's own account id. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountId"],
+    },
+    {
+      name: "AccountName",
+      type: "String",
+      description:
+        "Label the account's owner set. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountName"],
+    },
+    {
+      name: "AccountSource",
+      type: "LowCardinality(String)",
+      description:
+        "Where the login came from: personal, pool or computer, as the launcher reported it. Set on model_call and rate_limit rows only.",
+      sourceColumns: ["AccountSource"],
+    },
+    {
+      name: "AccountUsagePercent",
+      type: "Nullable(Float64)",
+      description:
+        "The provider's own usage figure for the account, 0 to 100, as reported with the call. Set on model_call and rate_limit rows only; NULL on other kinds and when none was sent.",
+      sourceColumns: ["AccountUsagePercent"],
+    },
+    {
+      name: "AccountUsageWindow",
+      type: "LowCardinality(String)",
+      description:
+        "Which usage window the reading is for, such as five_hour or seven_day. Set on model_call and rate_limit rows only, and only with a percent, reset or limit.",
+      sourceColumns: ["AccountUsageWindow"],
+    },
+    {
+      name: "AccountUsageResetsAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When that usage window resets. Set on model_call and rate_limit rows only; NULL when not reported.",
+      sourceColumns: ["AccountUsageResetsAt"],
+    },
+    {
+      name: "AccountUsageReadAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When the launcher read the usage figure. Set on model_call and rate_limit rows only, and only with a percent, reset or limit; NULL otherwise.",
+      sourceColumns: ["AccountUsageReadAt"],
+    },
+    {
+      name: "AccountLimitedUntil",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
+      sourceColumns: ["AccountLimitedUntil"],
+    },
   ],
 };
 
@@ -3135,6 +3199,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       EvaluationOutcomes: "omit",
       EvaluationRowsDigest: "omit",
       LastUsedPromptVersionId: "inherit",
+      AppVersion: "inherit",
     },
   }),
   trace_metrics_by_minute: defineTableCatalogue({
@@ -3459,6 +3524,14 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       RepositoryName: "inherit",
       Branch: "inherit",
       AiUnits: "omit",
+      AccountId: "inherit",
+      AccountName: "inherit",
+      AccountSource: "inherit",
+      AccountUsagePercent: "inherit",
+      AccountUsageWindow: "inherit",
+      AccountUsageResetsAt: "inherit",
+      AccountUsageReadAt: "inherit",
+      AccountLimitedUntil: "inherit",
     },
   }),
   coding_tool_results: defineTableCatalogue({

@@ -69,6 +69,8 @@ async function gatewayApp(): Promise<GatewayModule> {
       publicUrl: undefined,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets: noSecrets,
