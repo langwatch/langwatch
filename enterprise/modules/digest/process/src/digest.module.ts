@@ -8,7 +8,7 @@ import { digestChannels } from "./channels/digest-channels.registry.ts";
 import { digestSendEventing } from "./eventing/digest-send.pipeline.ts";
 import { digestEventing } from "./eventing/digest.pipeline.ts";
 import { digestRepositories } from "./repositories/digest-repositories.registry.ts";
-import { digestInternalRest } from "./transport/digest-internal.rest.ts";
+import { digestOpsRest } from "./transport/digest-ops.rest.ts";
 import { digestUnsubscribeRest } from "./transport/digest-unsubscribe.rest.ts";
 import { digestTrpcTransport } from "./transport/digest.trpc.ts";
 
@@ -17,9 +17,9 @@ export const digestProcessModule: PublishedProcessModule<"digest", DigestApi, Di
     .withRepositories(digestRepositories)
     .withChannels(digestChannels)
     .withApi(DigestModule)
-    .withTransports(digestTrpcTransport, digestUnsubscribeRest, digestInternalRest)
+    .withTransports(digestTrpcTransport, digestUnsubscribeRest, digestOpsRest)
     .provideMiddlewareBindings(({ app }) => [
-      bindRestCredential("internal_secret", () => app.agentDoor),
+      bindRestCredential("internal_secret", () => app.operatorDoor),
     ])
     // The unsubscribe throttle counts each caller by the address the door resolved.
     .provideMiddlewareContext({ callerAddress: callerAddressOfRequest })

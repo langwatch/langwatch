@@ -16,7 +16,7 @@ import { OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { Secret, sessionSecret } from "@langwatch/secrets";
+import { sessionSecret } from "@langwatch/secrets";
 import { nowEpochMs } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
@@ -73,12 +73,8 @@ export class DigestModule implements DigestApiContract {
     entitlement: EntitlementApi,
   };
   static readonly config = digestConfig;
-  static readonly secrets = {
-    /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
-    unsubscribe: sessionSecret,
-    /** The agent endpoint's bearer (ADR-005); unset, the door refuses every caller. */
-    agent: Secret.load("DIGEST_AGENT_SECRET", { optional: true }),
-  } as const;
+  /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
+  static readonly secrets = { unsubscribe: sessionSecret } as const;
 
   readonly #operators: DigestOperatorsService;
   readonly #commands: DigestCommandsService;
@@ -87,7 +83,7 @@ export class DigestModule implements DigestApiContract {
   readonly #tests: DigestTestSendService;
   readonly #unsubscribes: DigestUnsubscribeService;
   readonly #ownerTests: DigestOwnerTestsService;
-  readonly #agentDoor: RestIdentity;
+  readonly #operatorDoor: RestIdentity;
   readonly #pipeline: DigestPipeline;
   readonly #sendPipeline: DigestSendPipeline;
 
@@ -99,7 +95,7 @@ export class DigestModule implements DigestApiContract {
     tests: DigestTestSendService;
     unsubscribes: DigestUnsubscribeService;
     ownerTests: DigestOwnerTestsService;
-    agentDoor: RestIdentity;
+    operatorDoor: RestIdentity;
     pipeline: DigestPipeline;
     sendPipeline: DigestSendPipeline;
   }) {
@@ -110,27 +106,23 @@ export class DigestModule implements DigestApiContract {
     this.#tests = parts.tests;
     this.#unsubscribes = parts.unsubscribes;
     this.#ownerTests = parts.ownerTests;
-    this.#agentDoor = parts.agentDoor;
+    this.#operatorDoor = parts.operatorDoor;
     this.#pipeline = parts.pipeline;
     this.#sendPipeline = parts.sendPipeline;
   }
 
   static create(setup: DigestSetup): Promise<DigestModule> {
     return setup.secrets.into(DigestModule.secrets.unsubscribe, (secret) =>
-      setup.secrets.into(DigestModule.secrets.agent, (agentSecret) =>
-        DigestModule.#compose({ setup, secret, agentSecret }),
-      ),
+      DigestModule.#compose({ setup, secret }),
     );
   }
 
   static #compose({
     setup: { dependencies, repositories, channels, config },
     secret,
-    agentSecret,
   }: {
     setup: DigestSetup;
     secret: string | undefined;
-    agentSecret: string | undefined;
   }): DigestModule {
     const commands = DigestCommandsService.create();
     const unsubscribes = DigestUnsubscribeService.create({
@@ -185,7 +177,10 @@ export class DigestModule implements DigestApiContract {
         users: dependencies.users,
         tests,
       }),
-      agentDoor: BearerIdentity.create({ name: "digest-agent", token: agentSecret }),
+      operatorDoor: BearerIdentity.create({
+        name: "digest-ops-operator",
+        token: config.opsApiKey,
+      }),
       pipeline: buildDigestPipeline({
         projectWeeks: repositories.projectWeeks,
         userWeeks: repositories.userWeeks,
@@ -200,9 +195,9 @@ export class DigestModule implements DigestApiContract {
     });
   }
 
-  /** The `DIGEST_AGENT_SECRET` bearer door the owner-tests route answers behind (ADR-005). */
-  get agentDoor(): RestIdentity {
-    return this.#agentDoor;
+  /** The door over ops's operator key, `LANGWATCH_OPS_API_KEY`, that owner-tests answers behind. */
+  get operatorDoor(): RestIdentity {
+    return this.#operatorDoor;
   }
 
   /** The fold pipeline `digest` registers, built once by {@link create}. */
@@ -252,7 +247,7 @@ export class DigestModule implements DigestApiContract {
       operatorId: await this.#operators.admitManager(operator),
     });
 
-  // No admitManager: the recipient is fixed by config, so the agent bearer is the whole gate.
+  // No admitManager: the recipient is fixed by config, so the operator key is the whole gate.
   sendOwnerTests: DigestApiContract["sendOwnerTests"] = () => this.#ownerTests.send();
 
   getPreference: DigestApiContract["getPreference"] = (input) => this.#settings.preference(input);

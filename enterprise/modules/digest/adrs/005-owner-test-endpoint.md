@@ -10,18 +10,21 @@ endpoint"
 Staff test sends exist only as tRPC procedures behind `ops:manage`, reached from a signed-in
 browser session. The product owner reviews each copy change by reading their own test digests, and
 wants an agent to send them without a staff session: after a deploy, or when asked. Handing an
-agent a staff session, or an `ops:manage` grant, would let it send any test to anyone.
+agent a staff session, or an `ops:manage` grant, would let it send any test to anyone. The
+deployment already has an operator key for ops functions, `LANGWATCH_OPS_API_KEY`, which the
+ClickHouse EXPLAIN route (`/api/ops/clickhouse/explain`) answers behind.
 
 ## Decision
 
-- **One internal route.** `POST /api/internal/digest/owner-tests`
-  (`transport/digest-internal.rest.ts`), literal, no `/api/v1` twin, hidden from the API docs. It
+- **One route among the ops functions.** `POST /api/ops/digest/owner-tests`
+  (`transport/digest-ops.rest.ts`), literal, no `/api/v1` twin, hidden from the API docs. It
   takes no input and answers `DigestMyTests`, as "Send me my digests" does.
-- **A bearer is the whole gate.** The route names the `internal_secret` credential, which digest
-  binds to its own door: `BearerIdentity` over the optional `DIGEST_AGENT_SECRET`, as Langy's
-  internal routes do with `LANGY_INTERNAL_SECRET`. Credential bindings are per module mount, so
-  the name does not collide with Langy's or ops's. With the secret unset the door answers every
-  caller 404, as if the route were not there.
+- **The ops operator key is the whole gate.** The route names the `internal_secret` credential,
+  which digest binds to its own door: `BearerIdentity` over `LANGWATCH_OPS_API_KEY`, the key the
+  EXPLAIN route's door compares. Digest's config picks ops's own `opsConfig.apiKey` leaf rather
+  than declaring the variable again, so it keeps one owner and the boot admits both claims; no new
+  secret is added. Credential bindings are per module mount, so the name does not collide with
+  ops's. With the key unset the door answers every caller 404, as if the route were not there.
 - **The recipient is fixed by config.** `DIGEST_OWNER_EMAIL` names the one account; the route has
   no way to name another. `DigestApi.sendOwnerTests` finds that account by address and calls
   `sendMyTests` with its id. It skips `admitManager` on purpose: what the bearer grants is only
@@ -38,5 +41,7 @@ agent a staff session, or an `ops:manage` grant, would let it send any test to a
 - The mails are ordinary staff test sends: subject marked [Test], no `DigestSend` row, and links
   tagged `utm_campaign=weekly-digest-test` (ADR-004), so the A/B comparison, which reads only
   `utm_campaign=weekly-digest`, is unaffected.
-- A leaked secret can mail the owner at most five sets of test digests an hour, and nothing else.
-- Rotating the secret is setting a new `DIGEST_AGENT_SECRET` on the API process and the agent.
+- The only new setting is `DIGEST_OWNER_EMAIL`. Whoever holds the ops operator key can already
+  run ops functions; this adds "mail the owner their test digests", at most five sets an hour.
+- Rotating the key is ops's rotation: a new `LANGWATCH_OPS_API_KEY` on the API process and every
+  caller, this one included.

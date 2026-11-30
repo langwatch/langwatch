@@ -74,7 +74,7 @@ async function digestWithOwner({ ownerEmail }: { ownerEmail: string | undefined 
       ),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
     },
-    config: { publicBaseUrl: "https://app.example.test", ownerEmail },
+    config: { publicBaseUrl: "https://app.example.test", opsApiKey: undefined, ownerEmail },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     repositories: MemoryDigestRepositories.create(),

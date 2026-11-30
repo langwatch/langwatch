@@ -865,12 +865,13 @@ Feature: Weekly digest emails
   # The owner's agent endpoint (ADR-005)
 
   @unit
-  Scenario: The agent endpoint answers only the deployment's agent secret
-    Given DIGEST_AGENT_SECRET is set
+  Scenario: The agent endpoint answers only the deployment's ops operator key
+    Given the deployment's ops operator key, LANGWATCH_OPS_API_KEY, is set
     When the owner-tests endpoint is called with no bearer, or a wrong one
     Then it answers 401 and nothing is sent
-    And with no DIGEST_AGENT_SECRET set it answers 404 to every caller
-    And with the right bearer it answers 200 with the owner's tests
+    And with no LANGWATCH_OPS_API_KEY set it answers 404 to every caller
+    And with that key as the bearer it answers 200 with the owner's tests
+    And the key is ops's own setting, so digest declares no new secret
 
   @unit
   Scenario: The agent endpoint sends the configured owner their own tests
