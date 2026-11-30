@@ -25,7 +25,8 @@ export abstract class ModelProviderCredentialPolicy {
   abstract hasUsableReplacement(value: Record<string, unknown> | null): boolean;
   /**
    * Whether the provider's registry key schema is met by what `readValue` finds for each of
-   * its credential fields: the stored value, or whatever stands in for one.
+   * its credential fields: the stored value, or whatever stands in for one. A `MANAGED` marker
+   * is no credential: only the managed-provider answer makes a provider managed.
    */
   abstract hasUsableCredentials(input: {
     provider: string;
@@ -145,12 +146,13 @@ export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
     provider: string;
     readValue: (key: string) => string | null;
   }): boolean {
-    const found = [...credentialKeys(providerDefinition(input.provider))].flatMap((key) => {
+    const definition = providerDefinition(input.provider);
+    const found = registryCredentialKeys(definition).flatMap((key) => {
       const value = input.readValue(key);
       return value === null ? [] : [[key, value] as const];
     });
 
-    return getKeysNormalizer(input.provider).validate(Object.fromEntries(found));
+    return definition.keysSchema.validate(Object.fromEntries(found));
   }
 
   assertCredentialsCanBeSaved(input: {
@@ -264,8 +266,10 @@ function providerDefinition(provider: string): ModelProviderDefinition {
   return definition;
 }
 
-function credentialKeys(definition: ModelProviderDefinition): Set<string> {
-  const schema = z.toJSONSchema(definition.keysSchema);
+function registryCredentialKeys(definition: ModelProviderDefinition): string[] {
+  return Object.keys(z.toJSONSchema(definition.keysSchema).properties ?? {});
+}
 
-  return new Set([...Object.keys(schema.properties ?? {}), "MANAGED"]);
+function credentialKeys(definition: ModelProviderDefinition): Set<string> {
+  return new Set([...registryCredentialKeys(definition), "MANAGED"]);
 }

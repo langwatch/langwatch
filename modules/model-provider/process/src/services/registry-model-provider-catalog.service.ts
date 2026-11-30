@@ -211,7 +211,11 @@ export abstract class ModelProviderCatalog {
     const value = input.customKeys?.[input.key];
     return typeof value === "string" && value.length > 0 ? value : null;
   }
-  /** What a switched-on row would really authenticate with: by default, its execution value. */
+  /**
+   * What a switched-on row would really authenticate with: by default, its execution value. A
+   * row switched on from deployment settings alone is served in-app; the AI gateway reads only
+   * stored keys and gives it none.
+   */
   pickSwitchOnValue(input: {
     customKeys: Record<string, unknown> | null;
     key: string;

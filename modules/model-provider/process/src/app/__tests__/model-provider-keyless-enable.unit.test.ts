@@ -270,17 +270,46 @@ describe("ModelProviderModule.upsert, switching on a provider", () => {
         expect(saved.enabled).toBe(true);
       });
     });
-  });
 
-  describe("given a provider keyed with the managed marker", () => {
-    describe("when it is created enabled", () => {
+    describe("when Bedrock is created enabled with the managed marker the form sends", () => {
       /** @scenario "A provider cannot be switched on with no credential it can reach" */
       it("saves it enabled", async () => {
-        const { app } = await appWith({});
+        const { app } = await appWith({ managedOrganizationIds: ["organization-1"] });
 
-        const saved = await app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER);
+        const saved = await app.upsert(
+          write({ provider: "bedrock", customKeys: { MANAGED: "true" } }),
+          CALLER,
+        );
 
         expect(saved.enabled).toBe(true);
+      });
+    });
+  });
+
+  describe("given an organization LangWatch does not manage, and a row keyed with the managed marker", () => {
+    describe("when OpenAI is created enabled on a self-hosted deployment", () => {
+      /** @scenario "A managed marker does not switch on a provider LangWatch does not manage" */
+      it("refuses with model_provider_credentials_required and stores nothing", async () => {
+        const { app, repositories } = await appWith({});
+
+        expect(await codeOf(app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER))).toBe(
+          "model_provider_credentials_required",
+        );
+        expect(await repositories.providers.findForOrganization("organization-1")).toEqual([]);
+      });
+    });
+
+    describe("when OpenAI is created enabled on the hosted deployment, which holds its own key", () => {
+      /** @scenario "A managed marker does not switch on a provider LangWatch does not manage" */
+      it("refuses with model_provider_credentials_required", async () => {
+        const { app } = await appWith({
+          isSaas: true,
+          environment: { OPENAI_API_KEY: "sk-langwatch-system" },
+        });
+
+        expect(await codeOf(app.upsert(write({ customKeys: { MANAGED: "true" } }), CALLER))).toBe(
+          "model_provider_credentials_required",
+        );
       });
     });
   });

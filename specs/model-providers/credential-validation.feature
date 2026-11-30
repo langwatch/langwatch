@@ -417,6 +417,13 @@ Feature: Credential Validation
     Then the save is refused and nothing is stored
     And a stored key or a managed provider still lets it save
 
+  @unit
+  Scenario: A managed marker does not switch on a provider LangWatch does not manage
+    Given an organization LangWatch does not manage the provider for
+    When the provider is created switched on with only the managed marker as its keys
+    Then the save is refused and nothing is stored
+    And only an organization LangWatch manages the provider for saves it with the marker alone
+
   @integration
   Scenario: A save refused for a missing key asks for it in the form
     Given the save of a provider is refused because it has no API key

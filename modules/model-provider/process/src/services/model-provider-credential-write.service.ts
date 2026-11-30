@@ -22,8 +22,8 @@ export class ModelProviderCredentialWriteService {
 
   /**
    * A create or an enable flip that would leave the row on with nothing to authenticate with.
-   * A managed provider counts, and off the hosted deployment so do its own settings; a row
-   * already on is left alone.
+   * A managed provider counts, and off the hosted deployment so do its own settings; a stored
+   * `MANAGED` marker does not, and a row already on is left alone.
    */
   assertCanBeSwitchedOn(input: { provider: ModelProvider; existing: ModelProvider | null }): void {
     const { provider, existing } = input;
