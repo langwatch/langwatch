@@ -119,6 +119,8 @@ const gatewayA2aTargetDtoSchemaDefinition = z.object({
   createdById: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Null on a live target; set on the target an archive answers. */
+  archivedAt: z.string().nullable(),
 });
 export interface GatewayA2aTargetDtoSchema extends Named<
   typeof gatewayA2aTargetDtoSchemaDefinition
@@ -168,6 +170,42 @@ export class GatewayA2aTargetHeadersNeedReplacingError extends HandledError {
       { httpStatus: 422, fault: "customer" },
     );
     this.name = "GatewayA2aTargetHeadersNeedReplacingError";
+  }
+}
+
+/** Why the outbound address policy refused a target URL: the reasons `@langwatch/egress` gives. */
+export type GatewayA2aTargetDestinationRefusal =
+  | "metadata_endpoint"
+  | "cloud_internal_domain"
+  | "on_premise_domain"
+  | "private_address"
+  | "unresolvable_host"
+  | "invalid_url";
+
+const DESTINATION_FIELD_LABELS = {
+  cardUrl: "Agent Card URL",
+  upstreamUrl: "upstream URL",
+} as const;
+
+/** A target URL the gateway would refuse to dial: a metadata, private or unresolvable address. */
+export class GatewayA2aTargetDestinationRefusedError extends HandledError {
+  declare readonly code: "gateway_a2a_target_destination_refused";
+
+  constructor({
+    field,
+    refusal,
+    detail,
+  }: {
+    field: keyof typeof DESTINATION_FIELD_LABELS;
+    refusal: GatewayA2aTargetDestinationRefusal;
+    detail: string;
+  }) {
+    super(
+      "gateway_a2a_target_destination_refused",
+      `The ${DESTINATION_FIELD_LABELS[field]} is not allowed: ${detail}`,
+      { httpStatus: 400, fault: "customer", meta: { field, refusal } },
+    );
+    this.name = "GatewayA2aTargetDestinationRefusedError";
   }
 }
 

@@ -1,8 +1,8 @@
 module github.com/langwatch/langwatch/sdks/go
 
-go 1.25.0
+go 1.26.0
 
-toolchain go1.25.2
+toolchain go1.26.11
 
 require (
 	github.com/stretchr/testify v1.11.1

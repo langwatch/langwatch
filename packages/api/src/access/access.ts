@@ -164,6 +164,7 @@ export type Credential =
   | "cli_token"
   | "otlp_ingest"
   | "licence_token"
+  | "staff_access"
   | "public";
 
 /** An authenticated caller, normalized with a stable identifier for every kind. */
@@ -351,6 +352,37 @@ export async function decidePlatform({
   });
 }
 
+/**
+ * A platform question a door answers for its own caller, who is no person: the `staff_access`
+ * door's ops token (ADR-202), answered from its approved session. Same refusals as a person's.
+ */
+export async function decideDoorPlatform({
+  declaration,
+  ask,
+}: {
+  declaration: PlatformPermissionDeclaration;
+  ask: (input: { permission: PlatformTierPermission }) => Promise<PlatformDecision>;
+}): Promise<void> {
+  const holds = async (permission: PlatformTierPermission) => (await ask({ permission })).permitted;
+  const staff = declaration.hiddenWithout;
+
+  if (staff !== void 0 && !(await holds(staff))) {
+    throw refusedPlatform({
+      actor: null,
+      permission: staff,
+      refusal: new PlatformSurfaceHiddenError(),
+    });
+  }
+
+  if (staff === declaration.permission || (await holds(declaration.permission))) return;
+
+  throw refusedPlatform({
+    actor: null,
+    permission: declaration.permission,
+    refusal: platformRefusal(declaration),
+  });
+}
+
 function refusedPlatform({
   actor,
   permission,
@@ -375,8 +407,8 @@ function refusedPlatform({
 export interface AccessDenial {
   /** The membership exists but an admin disabled it, so it grants nothing. */
   membershipDisabled(): Error;
-  /** The organization role does not reach this feature at all. */
-  liteMemberRestricted(resource: string): Error;
+  /** The organization role does not reach this feature at all; `permission` is the one asked. */
+  liteMemberRestricted(resource: string, permission?: string): Error;
   /** A Developer seat (ADR-171) reached outside its personal project. */
   developerSeatRestricted?(resource: string): Error;
 }
@@ -717,6 +749,7 @@ export function securityRequirement(credential: Credential): readonly Record<str
     case "public":
       return [];
     case "licence_token":
+    case "staff_access":
     case "browser":
       throw new Error(
         `a "${credential}" route has no security scheme an API client can satisfy, ` +
@@ -1235,7 +1268,7 @@ function denied({
   // would put the generated Prisma client on this module's graph for one
   // constant.
   if (denials && decision.organizationRole === "EXTERNAL") {
-    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown");
+    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown", permission);
   }
 
   if (denials?.developerSeatRestricted && decision.organizationRole === "DEVELOPER") {

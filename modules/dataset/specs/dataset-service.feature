@@ -283,3 +283,10 @@ Feature: Shared Dataset service
     Given a ready dataset whose later chunk fails to read
     When a reader stops before that chunk, or reads up to it
     Then stopping early ends quietly, and reading up to it fails with that chunk's error
+
+  @unit
+  Scenario: Records added to a dataset stored in chunks answer with the ids they were stored under
+    Given a new dataset, stored in chunks
+    When records are added without ids
+    Then each record returned carries the id it was stored under
+    And those ids update and delete the stored records

@@ -33,9 +33,14 @@ import type {
 } from "./features/group/group.ts";
 import type {
   HeldMemberships,
+  MyAccessRequest,
   OpenSeatRequests,
   RecordRefusedSignInInput,
   RefusedSignInOutcome,
+  CompleteSeatApprovalInput,
+  RequestSeatAccessInput,
+  SeatApprovalCompletion,
+  SeatApprovalWithSeat,
   SeatRequestResolved,
   SeatRequestScope,
 } from "./features/seat-request/seat-request.ts";
@@ -59,6 +64,7 @@ import type {
   UpdateOrganizationTeamWithMembersInput,
 } from "./features/team/team.ts";
 import type { LimitCheckResult, LimitType } from "./license-limit-type.ts";
+import type { OrganizationInviteFact, OrganizationOpsSnapshot } from "./organization-ops.ts";
 import type {
   PendingInvitationForCaller,
   PendingInvitationsByEmail,
@@ -122,6 +128,12 @@ import type {
 } from "./personal-workspace.ts";
 import type { ScopeGraphOrganization } from "./scope-graph.ts";
 import type { OrganizationSeatPeak } from "./seat-peak.ts";
+import type {
+  ChangeMemberRoleWithSeatInput,
+  MemberRoleWithSeatResult,
+  PendingSeatRoleChange,
+  SeatRoleChangeOutcome,
+} from "./seat-role-change.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -451,6 +463,13 @@ export interface OrganizationApi {
   isInstantEvalsOptedIn(input: { organizationId: string }): Promise<boolean>;
   /** The organization's own Instant Evals consent; a second call keeps the first record. */
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Whether an organization admin accepted the PII Redaction Model's price (ADR-201). */
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+  /** An admin's acceptance of that price (ADR-201); a second call keeps the first record. */
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;
@@ -545,6 +564,33 @@ export interface OrganizationApi {
   listOpenSeatRequests(input: Readonly<{ organizationId: string }>): Promise<OpenSeatRequests>;
   /** Gives the person the full seat they asked for; refuses `member_seat_limit_reached`. */
   approveSeatRequest(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatRequestResolved>;
+  /**
+   * Approve, buying the one full seat it needs where the organization pays per seat in Stripe;
+   * answers the Stripe page when Stripe needs the customer first.
+   */
+  approveSeatRequestWithSeat(
+    input: SeatRequestScope,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalWithSeat>;
+  /** After the Stripe page: approves once the seat is paid; `waiting` while it is still open. */
+  completeSeatApproval(
+    input: CompleteSeatApprovalInput,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalCompletion>;
+  /**
+   * A member refused for want of a full seat asks for one; an open request answers as it is.
+   * Refuses `seat_request_full_member` when the caller holds a full seat already, and
+   * `seat_request_no_email` when their account has no email address.
+   */
+  requestSeatAccess(
+    input: RequestSeatAccessInput,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest>;
+  /** The caller's own latest seat request in the organization. */
+  getMyAccessRequest(
+    input: Readonly<{ organizationId: string }>,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest>;
   /** Closes the request; the membership stays as it is. */
   declineSeatRequest(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatRequestResolved>;
   /** Whether this person holds an open seat request in the organization. */
@@ -662,6 +708,28 @@ export interface OrganizationApi {
     }>,
     by: OrganizationCaller | null,
   ): Promise<{ teamsLeftWithoutAdmin: { id: string; name: string }[] }>;
+  /**
+   * A role change that needs one more full seat: refused by name before any charge when the
+   * change itself is refused, then the seat is bought and the role written
+   * (role-change-seat.feature).
+   */
+  changeMemberRoleWithSeat(
+    input: Readonly<ChangeMemberRoleWithSeatInput>,
+    by: OrganizationCaller,
+  ): Promise<MemberRoleWithSeatResult>;
+  /** Applies a change waiting on its seat payment once that is paid; idempotent. */
+  completeSeatRoleChange(
+    input: Readonly<{ organizationId: string; changeId: string }>,
+  ): Promise<SeatRoleChangeOutcome>;
+  /** The member's latest change waiting on a seat payment, or null. */
+  pendingSeatRoleChange(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<PendingSeatRoleChange>;
+  /** Keeps a seat role change the offer refused for two live subscriptions, for its admin. */
+  recordBlockedRoleChange(
+    input: Readonly<{ organizationId: string; userId: string; role: OrganizationUserRole }>,
+    by: OrganizationCaller,
+  ): Promise<{ recorded: boolean }>;
   getAuditLogs(
     input: Readonly<{
       organizationId: string;
@@ -821,7 +889,8 @@ export interface OrganizationApi {
     input: Readonly<{ userId: string; organizationId: string; email: string }>,
   ): Promise<OrganizationPendingInviteApplied>;
   /**
-   * Refuses, writing nothing, invitations that would confer more than `by` holds: the check
+   * Refuses, writing nothing, invitations to an address that is already a member
+   * (`already_organization_member`) or that would confer more than `by` holds: the check
    * {@link createPaymentPendingInvites} makes, for a caller that must ask before its own write.
    */
   checkInvitesWithinCaller(
@@ -977,6 +1046,16 @@ export interface OrganizationApi {
   findForOperators(
     input: Readonly<{ organizationIds: readonly string[] }>,
   ): Promise<OrganizationOperatorSummary[]>;
+  /**
+   * One organization for a staff investigation: ids, counts and its creation time, never a name,
+   * slug or address (ADR-202, ops functions). Throws `OrganizationNotFoundError`.
+   */
+  getOpsSnapshot(input: Readonly<{ organizationId: string }>): Promise<OrganizationOpsSnapshot>;
+  /**
+   * Every invitation of one organization, whatever its status, newest first, as ids, flags and
+   * times: never an address, a code or a link (ADR-202, ops functions). Empty when none.
+   */
+  findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]>;
 }
 
 export const OrganizationApi = moduleApi<OrganizationApi>()("organization");

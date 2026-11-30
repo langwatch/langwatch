@@ -2,7 +2,7 @@ module github.com/langwatch/langwatch/sdks/go/e2e
 
 replace github.com/langwatch/langwatch/sdks/go => ../
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/google/uuid v1.6.0

@@ -113,6 +113,7 @@ import {
   type GatewaySpendEventEnvelope,
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
+  type GatewayDailyKeySpend,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -236,6 +237,10 @@ import {
   GatewayUsageService,
   type UsageWindow,
 } from "../features/spend/services/gateway-spend-summary.service.ts";
+import {
+  GatewayUnbudgetedSpendService,
+  type UnbudgetedSpendSweepReport,
+} from "../features/spend/services/gateway-unbudgeted-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
   GatewayVirtualKeyDtoService,
@@ -800,6 +805,8 @@ type GatewayControlPlaneOptions = Readonly<{
   virtualKeyPepper: string | undefined;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
+  /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
+  destinationPolicy: Readonly<{ blockLocal: boolean; allowedHosts: string[] }>;
 }>;
 
 type GatewayControlPlane = GatewayAppDependencies &
@@ -878,7 +885,9 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       repository: repositories.a2aTargets,
       changeEvents: changes,
       auditLog: repositories.audit,
+      projects,
       transactions: repositories.transactions,
+      destinationPolicy: options.destinationPolicy,
     }),
     budgetSpend,
     changeEvents: changes,
@@ -1215,6 +1224,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
       governanceSignals: governanceEvents,
+      destinationPolicy: {
+        blockLocal: setup.config?.blockLocalHttpCalls ?? false,
+        allowedHosts: setup.config?.allowedProxyHosts ?? [],
+      },
     });
     // `settlementGraceMs` owns the parse, the bound and the warning on the raw
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
@@ -1303,6 +1316,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       guardrails,
       spend,
       realtimeSessions,
+      firstRequests: governanceEvents,
     });
 
     return new GatewayModule({
@@ -1364,6 +1378,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       connectUpstream,
       oneTimeReveals: setup.dependencies.oneTimeReveals,
       governanceEvents,
+      unbudgetedSpend: GatewayUnbudgetedSpendService.create({
+        keys: repositories.virtualKeys,
+        budgets: controlPlane.budgetDecisions,
+        spend: controlPlane.spendLedger,
+        projects: setup.dependencies.projects,
+        facts: governanceEvents,
+      }),
     });
   }
 
@@ -1388,6 +1409,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #addresses: GatewayDeploymentAddresses;
   #oneTimeReveals: SecretApi | undefined;
   #governanceEvents: GatewayGovernanceEventsService | undefined;
+  #unbudgetedSpend: GatewayUnbudgetedSpendService | undefined;
 
   private constructor({
     infrastructure,
@@ -1405,6 +1427,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     connectUpstream,
     oneTimeReveals,
     governanceEvents,
+    unbudgetedSpend,
   }: {
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
@@ -1417,10 +1440,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     connectUpstream?: GatewayConnectUpstreamService;
     oneTimeReveals?: SecretApi;
     governanceEvents?: GatewayGovernanceEventsService;
+    unbudgetedSpend?: GatewayUnbudgetedSpendService;
   }) {
     this.#addresses = addresses;
     this.#oneTimeReveals = oneTimeReveals;
     this.#governanceEvents = governanceEvents;
+    this.#unbudgetedSpend = unbudgetedSpend;
     this.#connectUpstream = connectUpstream;
     this.#spend = spend;
     this.#spendPipeline = spendPipeline;
@@ -1473,7 +1498,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   /** governance_events_processing: the same commands in every role; webhook subscribes itself. */
   governanceEventsPipeline(): GatewayGovernanceEventsDefinition {
-    return buildGatewayGovernanceEventsPipeline();
+    return buildGatewayGovernanceEventsPipeline({
+      sweepUnbudgetedSpend: () => this.sweepUnbudgetedSpend(),
+    });
+  }
+
+  /** One unbudgeted-spend sweep, what the governance pipeline's scheduled intent runs. */
+  async sweepUnbudgetedSpend(): Promise<UnbudgetedSpendSweepReport> {
+    const unbudgetedSpend = this.#unbudgetedSpend;
+    if (!unbudgetedSpend) throw this.spendStoreUnavailable();
+    return unbudgetedSpend.sweep();
   }
 
   /** gateway_pulled_usage_ledger: the ledger debits governance's priced pulled usage (Q208C). */
@@ -1891,6 +1925,15 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     since?: number;
   }): Promise<GatewayUsageCount> {
     return this.getSpendEvents().countUsage(input);
+  }
+
+  /** Staff investigation counts (ADR-202); refused where no spend ledger is composed. */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]> {
+    return this.getSpendEvents().findDailyKeySpend(input);
   }
 
   getBudgetSpend(): GatewayBudgetSpendRepository {
