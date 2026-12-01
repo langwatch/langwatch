@@ -1,5 +1,6 @@
 import type { ExperimentDspyRepository } from "./experiment-dspy.repository.ts";
 import type { ExperimentPeopleRepository } from "./experiment-people.repository.ts";
+import type { ExperimentRunSizeRepository } from "./experiment-run-size.repository.ts";
 import type { ExperimentRunProcessingStores } from "./experiment-run.repositories.ts";
 import type { ExperimentRunRepository } from "./experiment-run.repository.ts";
 import type { ExperimentRepository } from "./experiment.repository.ts";
@@ -9,6 +10,8 @@ export interface ExperimentRepositories {
   readonly experiments: ExperimentRepository;
   /** Historical runs, with each run's workflow version beside it. */
   readonly runHistory: ExperimentRunRepository;
+  /** How big experiments' runs are, without their content. */
+  readonly runSizes: ExperimentRunSizeRepository;
   readonly dspySteps: ExperimentDspyRepository;
   readonly people: ExperimentPeopleRepository;
   readonly runProcessing: ExperimentRunProcessingStores;

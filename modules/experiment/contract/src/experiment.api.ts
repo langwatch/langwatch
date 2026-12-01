@@ -137,6 +137,36 @@ export interface ExperimentUsageCount {
   readonly firstExperimentAt?: number;
 }
 
+/** One active experiment by id and type: no name, slug or workbench state. */
+export interface ExperimentKind {
+  readonly id: string;
+  readonly type: ExperimentType;
+}
+
+/**
+ * How big one experiment's runs are: counts, bytes and epoch-millisecond times, never content.
+ * Sizes are the highest of any measured run. A DSPy optimisation keeps steps, so it has no runs.
+ */
+export interface ExperimentRunSizes {
+  readonly experimentId: string;
+  readonly runs: number;
+  /** How many of the newest runs the sizes below cover. */
+  readonly measuredRuns: number;
+  /** Runs with no finish or stop, the interrupted ones included. */
+  readonly unfinishedRuns: number;
+  /** An unfinished run was written within the last five minutes. */
+  readonly running: boolean;
+  readonly lastRunAt: number | null;
+  readonly rowsPerRunP95: number;
+  readonly rowsPerRunMax: number;
+  readonly targets: number;
+  readonly evaluators: number;
+  /** Distinct metadata keys a run's targets carry, without the platform's own. */
+  readonly metadataKeys: number;
+  /** The longest single value stored: a dataset entry, an output, an error or a verdict's text. */
+  readonly biggestCellBytes: number;
+}
+
 // Callable API of the composed Experiment application. Four workbench writes
 // stay App-only because they reshape input to take the caller as a separate
 // argument (ADR-133).
@@ -354,6 +384,13 @@ export interface ExperimentApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<ExperimentUsageCount>;
+  /** The project's active experiments by id and type. */
+  findKinds(input: { projectId: string }): Promise<ExperimentKind[]>;
+  /** Run sizes for the experiments named, one row each, in the order named. */
+  findRunSizes(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+  }): Promise<ExperimentRunSizes[]>;
 }
 
 export const ExperimentApi = moduleApi<ExperimentApi>()("experiment");

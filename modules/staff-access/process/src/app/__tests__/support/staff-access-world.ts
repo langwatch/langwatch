@@ -50,6 +50,7 @@ import type { StaffAccessRepositories } from "../../../repositories/staff-access
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
+import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
 import {
   platformPeers,
   platformPeerState,
@@ -154,6 +155,7 @@ export function staffAccessWorld({
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
+    experiments: experimentPeerState(),
     /** Every suspension the agent route ran, as the suspension module was asked. */
     suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
     /** People a suspension refuses as platform operators. */
@@ -480,6 +482,7 @@ export function staffAccessWorld({
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
+      experiments: experimentPeer(state.experiments),
       billing,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({

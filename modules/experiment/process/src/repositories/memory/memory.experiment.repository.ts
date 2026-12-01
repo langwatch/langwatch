@@ -5,6 +5,7 @@ import {
   ExperimentTypeMismatchError,
   ExperimentVersionNotFoundError,
   type Experiment,
+  type ExperimentKind,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -108,6 +109,11 @@ export class MemoryExperimentRepository extends ExperimentRepository {
       experiments,
       ...(scoped.length > 0 ? { firstExperimentAt: first } : {}),
     });
+  }
+
+  findKinds({ projectId }: { projectId: string }): Promise<ExperimentKind[]> {
+    const kinds = this.active(projectId).map(({ id, type }) => ({ id, type }));
+    return Promise.resolve(kinds.toSorted((left, right) => left.id.localeCompare(right.id)));
   }
 
   findLatest(input: { projectId: string }): Promise<Experiment | null> {
