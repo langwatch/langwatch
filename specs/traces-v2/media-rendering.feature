@@ -293,3 +293,15 @@ Feature: Media rendering across trace surfaces
     When media is collected for the strips, list previews, or summary refs
     Then none of them are collected or folded into refs
     And external links remain visible as links in the raw text view
+
+  # A message's own picture part is drawn where it sits, not auto-mounted from
+  # collected content, so it may name an outside address. It loads through the
+  # image proxy, as markdown pictures do, never from the outside host.
+
+  @integration
+  Scenario: A message's picture at an outside address loads through the image proxy
+    Given a message part that shows a picture at an outside http(s) address,
+      as an image_url part, a bare image, or an image part with a url source
+    When a signed-in viewer reads the message in the conversation or transcript view
+    Then the picture is requested from /api/image-proxy?url= with that address
+    And the viewer's browser never asks the outside host itself

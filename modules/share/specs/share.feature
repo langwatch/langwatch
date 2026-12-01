@@ -79,6 +79,13 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When an unauthenticated person opens the link
       Then the picture is drawn from the signed image proxy address for its source alone
 
+  @integration
+  Scenario: A message's picture at an outside address in a shared trace loads from its signed address
+    Given a share link with public visibility for a trace whose message shows a picture part at an outside address
+    When an unauthenticated person opens the link and reads the conversation
+    Then the picture is drawn from the signed image proxy address the payload carries for that address
+    And so it stops loading once the link is turned off or expires
+
     @integration
     Scenario: A turned-off link's outside pictures stop loading at once
       Given a share link whose page handed its viewer a picture address
