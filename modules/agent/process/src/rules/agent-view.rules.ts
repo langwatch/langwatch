@@ -3,6 +3,7 @@ import {
   type Agent,
   type AgentType,
   type AgentWithFields,
+  type ConnectedAgentConfig,
   type WorkflowAgentConfig,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
@@ -13,17 +14,20 @@ import {
 } from "@langwatch/scenario-contract";
 
 /**
- * The run parameters an agent declares: a connected agent's from its code, an authored agent's
- * from `runParameters` in its config. Read per entry: one this version cannot read, a repeated
- * name or a secret is dropped without hiding the rest. Voice agents declare none.
+ * The run parameters an agent declares: a connected agent's from its code, as stored, an
+ * authored agent's from `runParameters` in its config, read per entry: one this version cannot
+ * read, a repeated name or a secret is dropped without hiding the rest. Voice declares none.
  */
 export function declaredAgentParameters(agent: {
   type?: AgentType | null;
   config: unknown;
 }): ScenarioParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
-  const declared =
-    agent.type === "connected" ? agent.config.parameters : agent.config.runParameters;
+  if (agent.type === "connected") {
+    const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
+    return Array.isArray(parameters) ? parameters : [];
+  }
+  const declared = agent.config.runParameters;
   if (!Array.isArray(declared)) return [];
   const names = new Set<string>();
   const readable = declared.flatMap((entry: unknown) => {

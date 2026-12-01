@@ -436,8 +436,14 @@ Feature: Scenario run parameters
     Then only "model" is declared
 
   @unit
+  Scenario: A connected agent's stored declarations are read as stored
+    Given a connected agent whose code declares "model" with a description longer than 500 characters
+    When the agent's declared parameters are read
+    Then "model" is declared
+
+  @unit
   Scenario: A stored declaration the platform cannot read hides only that entry
-    Given an agent whose stored parameters hold one entry that no longer parses and "world"
+    Given an authored agent whose stored "runParameters" hold an entry that no longer parses and "world"
     When the agent's declared parameters are read
     Then it declares only "world", and its runs go on without the unreadable one
 
@@ -453,6 +459,20 @@ Feature: Scenario run parameters
     When the config is saved
     Then it is refused
     And twenty are accepted
+
+  @unit
+  Scenario: An agent's config cannot default a parameter outside its options
+    Given an agent config declaring "world" with the options "no-recent-traces" and "busy-project"
+    When the config is saved with the default "empty-project"
+    Then it is refused on the default
+
+  @unit
+  Scenario: A default outside a declared option list is refused before scheduling
+    Given a scenario declaring "world" with the option "no-recent-traces" and no default
+    And the run's agent declaring "world" with the default "busy-project"
+    When the run supplies no value for "world"
+    Then the run is refused with the code "scenario_parameter_option_invalid"
+    And nothing is queued
 
   @unit
   Scenario: An agent's config cannot declare one name twice
@@ -531,3 +551,11 @@ Feature: Scenario run parameters
     When the agent defaulting to "y" carries "world" set to "x"
     Then the stored target keeps the override "world" = "x"
     And that target runs with "world" set to "x"
+
+  @unit
+  Scenario: A suite plan keeps an override equal to its default when the run sets another
+    Given a run against an agent declaring "world" with the default "a"
+    And the run supplies "world" set to "b"
+    When the target carries "world" set to "a"
+    Then the target keeps the override
+    And it runs with "world" set to "a"

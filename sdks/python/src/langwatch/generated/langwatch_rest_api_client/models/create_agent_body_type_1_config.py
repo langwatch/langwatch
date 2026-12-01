@@ -40,7 +40,7 @@ class CreateAgentBodyType1Config:
         behave_as (Literal['evaluator'] | Unset):
         run_parameters (list[CreateAgentBodyType1ConfigRunParametersItem] | Unset): The run parameters this agent
             declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name;
-            a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update
+            a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update
             keeps the stored list; an empty list clears it.
         timeout_ms (int | Unset):
         scenario_mappings (CreateAgentBodyType1ConfigScenarioMappings | Unset):

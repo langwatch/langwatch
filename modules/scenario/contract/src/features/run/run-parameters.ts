@@ -62,8 +62,8 @@ function assertEveryNameIsDeclared({
   });
 }
 
-/** Refuses run when supplied value violates closed option list; checks only
- * supplied values, not defaults.
+/** Refuses run when a value violates a closed option list; the first declaration
+ * listing options for a name is the one read.
  */
 function assertEveryValueIsAnOption({
   definitions,
@@ -269,15 +269,20 @@ export async function resolveRunParameters({
 
   const resolved = new Map<string, ResolvedScenarioParameters>();
   for (const scenario of scenarios) {
-    const { plain, secret, situation } = definitionsByScenarioId.get(scenario.id) ?? {
+    const { plain, secret, own, situation } = definitionsByScenarioId.get(scenario.id) ?? {
       plain: [],
       secret: [],
+      own: [],
       situation: scenario.situation,
     };
     const parameters = mergeRunParameters({
       definitions: plain,
       values: plainValues,
     });
+
+    // A default reaches the run too: one outside a list declared elsewhere for its name is
+    // refused here, as a supplied value is above.
+    assertEveryValueIsAnOption({ definitions: [...own, ...targetPlain], values: parameters });
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
 

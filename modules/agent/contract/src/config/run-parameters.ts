@@ -69,6 +69,14 @@ const agentRunParametersSchemaDefinition = z
         });
       }
       names.add(definition.name);
+      const { defaultValue, options } = definition;
+      if (defaultValue !== undefined && options && !options.includes(defaultValue)) {
+        context.addIssue({
+          code: "custom",
+          path: [index, "defaultValue"],
+          message: "A default must be one of the parameter's options",
+        });
+      }
     }
   });
 export interface AgentRunParametersSchema extends Named<

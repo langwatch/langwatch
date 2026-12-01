@@ -188,6 +188,7 @@ export class SuiteRunService {
       namedTargets,
       activeTargets: targetResolution.active,
       targetDeclarations: targetResolution.targetDeclarations,
+      parameters: parsed.parameters,
     });
 
     // Derived only once the run holds up, so a refused run reads no name it
@@ -408,14 +409,17 @@ export class SuiteRunService {
     namedTargets,
     activeTargets,
     targetDeclarations,
+    parameters,
   }: {
     scenarioConfigs: { parameters: unknown }[];
     namedTargets: SuiteTarget[];
     activeTargets: SuiteTarget[];
     targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
+    /** The run's own values, which a target override would otherwise replace. */
+    parameters: SuiteRunPlanInput["parameters"];
   }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    // A value equal to the target's own default is no override. The scenarios' defaults win
-    // over its agent's, as in resolveRunParameters; another agent's defaults never count.
+    // An override is dropped only when the run resolves the same value without it: the run's
+    // own value, else the scenarios' default, else the target's agent's (never another's).
     const scenarioDefinitions = scenarioConfigs.flatMap((scenario) =>
       parseScenarioParameterDefinitions(scenario.parameters),
     );
@@ -424,9 +428,12 @@ export class SuiteRunService {
         targets.flatMap((target) =>
           withCanonicalOverrides({
             targets: [target],
-            defaults: declaredDefaults([
-              ...scenarioDefinitions,
-              ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
+            defaults: new Map([
+              ...declaredDefaults([
+                ...scenarioDefinitions,
+                ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
+              ]),
+              ...Object.entries(parameters ?? {}),
             ]),
           }),
         ),

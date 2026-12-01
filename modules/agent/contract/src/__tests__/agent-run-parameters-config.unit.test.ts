@@ -76,6 +76,16 @@ describe("given two declarations of one name", () => {
   });
 });
 
+describe("given a default that is not one of its options", () => {
+  /** @scenario "An agent's config cannot default a parameter outside its options" */
+  it("is refused on the default", () => {
+    const parsed = connectorDeclaring([{ ...world, defaultValue: "empty-project" }]);
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(["runParameters", 0, "defaultValue"]);
+  });
+});
+
 describe("given a name outside the grammar", () => {
   /** @scenario "An agent's config refuses a parameter name outside the grammar" */
   it("is refused", () => {

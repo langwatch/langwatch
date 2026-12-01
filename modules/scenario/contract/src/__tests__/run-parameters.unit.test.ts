@@ -210,6 +210,25 @@ describe("resolveRunParameters", () => {
     });
   });
 
+  describe("given a target defaulting a parameter outside the scenario's options", () => {
+    describe("when the run supplies no value for it", () => {
+      /** @scenario "A default outside a declared option list is refused before scheduling" */
+      it("rejects the run naming the parameter and the default", async () => {
+        await expect(
+          resolveRunParameters({
+            scenarios: [
+              scenario({ parameters: [{ name: "world", options: ["no-recent-traces"] }] }),
+            ],
+            targetDefinitions: [{ name: "world", defaultValue: "busy-project" }],
+          }),
+        ).rejects.toMatchObject({
+          code: "scenario_parameter_option_invalid",
+          meta: { name: "world", value: "busy-project" },
+        });
+      });
+    });
+  });
+
   describe("given a target declaring a required parameter with no default", () => {
     const targetDefinitions: ScenarioParameterDefinition[] = [
       { name: "plan", required: true },

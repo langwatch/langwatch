@@ -36,7 +36,7 @@ class CreateAgentBodyType2Config:
         behave_as (Literal['evaluator'] | Unset):
         run_parameters (list[CreateAgentBodyType2ConfigRunParametersItem] | Unset): The run parameters this agent
             declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name;
-            a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update
+            a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update
             keeps the stored list; an empty list clears it.
         workflow_id (str | Unset):
         published_id (str | Unset):

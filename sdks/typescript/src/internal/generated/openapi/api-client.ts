@@ -1841,7 +1841,7 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
                         runParameters?: {
                             name: string;
                             description?: string;
@@ -1951,7 +1951,7 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
                         runParameters?: {
                             name: string;
                             description?: string;
@@ -2031,7 +2031,7 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
                         runParameters?: {
                             name: string;
                             description?: string;
@@ -2146,7 +2146,7 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
                         runParameters?: {
                             name: string;
                             description?: string;
@@ -2294,7 +2294,7 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
                         runParameters?: {
                             name: string;
                             description?: string;

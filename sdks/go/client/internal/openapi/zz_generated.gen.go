@@ -48913,7 +48913,7 @@ type CreateAgentJSONBody0 struct {
 		Prompt      *string `json:"prompt,omitempty"`
 		PromptDraft *bool   `json:"promptDraft,omitempty"`
 
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
 		RunParameters *[]struct {
 			DefaultValue *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`
@@ -49016,7 +49016,7 @@ type CreateAgentJSONBody1 struct {
 		} `json:"outputs,omitempty"`
 		Parameters []CreateAgentJSONBody_1_Config_Parameters_Item `json:"parameters"`
 
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
 		RunParameters *[]struct {
 			DefaultValue *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`
@@ -49182,7 +49182,7 @@ type CreateAgentJSONBody2 struct {
 		} `json:"parameters,omitempty"`
 		PublishedId *string `json:"publishedId,omitempty"`
 
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
 		RunParameters *[]struct {
 			DefaultValue *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`
@@ -49358,7 +49358,7 @@ type CreateAgentJSONBody3 struct {
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
 
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
 		RunParameters *[]struct {
 			DefaultValue *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`
@@ -49595,7 +49595,7 @@ type CreateAgentJSONBody6 struct {
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
 
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
 		RunParameters *[]struct {
 			DefaultValue *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`

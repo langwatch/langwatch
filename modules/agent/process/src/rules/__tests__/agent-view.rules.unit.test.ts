@@ -106,10 +106,27 @@ describe("declaredAgentParameters", () => {
     it("drops that entry and keeps the rest", () => {
       expect(
         declaredAgentParameters({
-          type: "connected",
-          config: { parameters: [{ name: "not a name" }, { name: "world", defaultValue: "busy" }] },
+          type: "connector",
+          config: {
+            call: CALL_BLOCK,
+            runParameters: [{ name: "not a name" }, { name: "world", defaultValue: "busy" }],
+          },
         }),
       ).toEqual([{ name: "world", defaultValue: "busy" }]);
+    });
+  });
+
+  describe("given a connected agent declaring past the scenario's limits", () => {
+    /** @scenario "A connected agent's stored declarations are read as stored" */
+    it("still declares a parameter with a 501 character description", () => {
+      const model = { name: "model", description: "d".repeat(501) };
+
+      const declared = declaredAgentParameters({
+        type: "connected",
+        config: { parameters: [model] },
+      });
+
+      expect(declared).toEqual([model]);
     });
   });
 
