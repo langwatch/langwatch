@@ -1,6 +1,5 @@
 import { ValidationError } from "@langwatch/handled-error";
 import {
-  declaredScenarioParameters,
   type EvaluatorAttachment,
   type RunTargetDeclarations,
   type ScenarioTestSuite,
@@ -10,7 +9,6 @@ import {
  * to the execution port. The suite's own CRUD stays on `SuiteService`, which composes this one.
  */
 import {
-  declaredDefaults,
   isDynamicScope,
   parseSuiteScope,
   RUN_ALL_SUITE_LABEL,
@@ -18,11 +16,9 @@ import {
   suiteRunAllInputSchema,
   suiteRunInputSchema,
   suiteRunPlanInputSchema,
-  sortSuiteTargets,
   SuiteScopeEmptyError,
   SuiteTargetsRequiredError,
   targetKeyOf,
-  withCanonicalOverrides,
   type Suite,
   type SuiteIdInput,
   type SuiteRunAllInput,
@@ -36,6 +32,7 @@ import {
 } from "@langwatch/suite-contract";
 
 import type { SuiteExecution } from "../app/suite.app.ts";
+import { canonicalPlanTargets } from "../rules/suite-plan-targets.rules.ts";
 import {
   suiteSlugOf,
   TARGET_SECRET_REFUSAL,
@@ -248,7 +245,7 @@ export class SuiteRunService {
       ids: scenarioResolution.active,
       projectId: parsed.projectId,
     });
-    const { targets, activeTargets } = this.canonicalPlanTargets({
+    const { targets, activeTargets } = canonicalPlanTargets({
       scenarioConfigs,
       namedTargets,
       activeTargets: targetResolution.active,
@@ -407,48 +404,6 @@ export class SuiteRunService {
     });
   }
 
-  private canonicalPlanTargets({
-    scenarioConfigs,
-    namedTargets,
-    activeTargets,
-    targetDeclarations,
-    parameters,
-  }: {
-    scenarioConfigs: { parameters: unknown; situation: string }[];
-    namedTargets: SuiteTarget[];
-    activeTargets: SuiteTarget[];
-    targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
-    /** The run's own values, which a target override would otherwise replace. */
-    parameters: SuiteRunPlanInput["parameters"];
-  }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    // An override is dropped only when every scenario resolves the same value without it: the
-    // run's own value, else that scenario's default (stored or inline), else the agent's.
-    const perScenario = scenarioConfigs.map(
-      (scenario) => declaredScenarioParameters(scenario).definitions,
-    );
-    const resolvedWithout = (target: SuiteTarget) =>
-      valuesEveryScenarioAgreesOn(
-        (perScenario.length > 0 ? perScenario : [[]]).map(
-          (scenarioDefinitions) =>
-            new Map([
-              ...declaredDefaults([
-                ...scenarioDefinitions,
-                ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
-              ]),
-              ...Object.entries(parameters ?? {}),
-            ]),
-        ),
-      );
-    const canonical = (targets: readonly SuiteTarget[]) =>
-      sortSuiteTargets(
-        targets.flatMap((target) =>
-          withCanonicalOverrides({ targets: [target], defaults: resolvedWithout(target) }),
-        ),
-      );
-
-    return { targets: canonical(namedTargets), activeTargets: canonical(activeTargets) };
-  }
-
   async runAll(input: SuiteRunAllInput): Promise<SuiteRunAllResult> {
     const parsed = suiteRunAllInputSchema.parse(input);
     // Refused before the managed Run-all row is written; `run` asks again for the stored targets.
@@ -482,16 +437,6 @@ export class SuiteRunService {
 
     return { ...result, suiteId: suite.id };
   }
-}
-
-/** The values every scenario resolves alike; a name they resolve differently is left out. */
-function valuesEveryScenarioAgreesOn<Value>(
-  resolved: readonly ReadonlyMap<string, Value>[],
-): Map<string, Value> {
-  const [first, ...rest] = resolved;
-  return new Map(
-    [...(first ?? [])].filter(([name, value]) => rest.every((other) => other.get(name) === value)),
-  );
 }
 
 /** One target per target key, so two spellings of one target are checked once. */
