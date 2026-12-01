@@ -122779,6 +122779,119 @@
                               }
                             ]
                           },
+                          "hooks": {
+                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                            "type": "object",
+                            "properties": {
+                              "setup": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "teardown": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "platformUrl": {
                             "type": "string",
                             "format": "uri"
@@ -123147,6 +123260,119 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "hooks": {
+                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                      "type": "object",
+                      "properties": {
+                        "setup": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "teardown": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "platformUrl": {
                       "type": "string",

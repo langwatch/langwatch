@@ -36342,6 +36342,60 @@ func (e GetApiSimulationRunsParamsInclude) Valid() bool {
 	}
 }
 
+// Defines values for GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus.
+const (
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusFailed   GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "failed"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusNotRun   GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "not_run"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusOk       GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "ok"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusSkipped  GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "skipped"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusTimedOut GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus enum.
+func (e GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusFailed:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusNotRun:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusOk:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusSkipped:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus.
+const (
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusFailed   GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "failed"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusNotRun   GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "not_run"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusOk       GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "ok"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusSkipped  GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "skipped"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusTimedOut GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus enum.
+func (e GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusFailed:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusNotRun:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusOk:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusSkipped:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus.
 const (
 	GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatusFailed       GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus = "failed"
@@ -36384,6 +36438,60 @@ func (e GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatus) Val
 	case GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatusScored:
 		return true
 	case GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus.
+const (
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusFailed   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "failed"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusNotRun   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "not_run"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusOk       GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "ok"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusSkipped  GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "skipped"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusTimedOut GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus enum.
+func (e GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusFailed:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusNotRun:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusOk:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusSkipped:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus.
+const (
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusFailed   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "failed"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusNotRun   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "not_run"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusOk       GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "ok"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusSkipped  GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "skipped"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusTimedOut GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus enum.
+func (e GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusFailed:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusNotRun:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusOk:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusSkipped:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusTimedOut:
 		return true
 	default:
 		return false
@@ -61034,6 +61142,12 @@ type GetApiSimulationRunsParams struct {
 // GetApiSimulationRunsParamsInclude defines parameters for GetApiSimulationRuns.
 type GetApiSimulationRunsParamsInclude string
 
+// GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus defines parameters for GetApiSimulationRuns.
+type GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus string
+
+// GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus defines parameters for GetApiSimulationRuns.
+type GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus string
+
 // GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus defines parameters for GetApiSimulationRuns.
 type GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus string
 
@@ -61054,6 +61168,12 @@ type GetApiSimulationRunsBatchesListParams struct {
 	Limit         *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor        *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
+type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus string
+
+// GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
+type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus string
 
 // GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsCriteriaStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
 type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsCriteriaStatus string
@@ -198156,7 +198276,33 @@ type GetApiSimulationRunsResponse struct {
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
-			Messages     []struct {
+
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			Hooks *struct {
+				Setup *struct {
+					DurationMs       float32                                                     `json:"durationMs"`
+					Error            *string                                                     `json:"error,omitempty"`
+					Refused          *bool                                                       `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                       `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                     `json:"state,omitempty"`
+					StateTooLarge    *bool                                                       `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus `json:"status"`
+					TraceId          *string                                                     `json:"traceId,omitempty"`
+				} `json:"setup,omitempty"`
+				Teardown *struct {
+					DurationMs       float32                                                        `json:"durationMs"`
+					Error            *string                                                        `json:"error,omitempty"`
+					Refused          *bool                                                          `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                          `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                        `json:"state,omitempty"`
+					StateTooLarge    *bool                                                          `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
+					TraceId          *string                                                        `json:"traceId,omitempty"`
+				} `json:"teardown,omitempty"`
+			} `json:"hooks,omitempty"`
+			Messages []struct {
 				Content string `json:"content"`
 				Role    string `json:"role"`
 			} `json:"messages"`
@@ -198356,7 +198502,33 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		BatchRunId   string  `json:"batchRunId"`
 		Description  *string `json:"description"`
 		DurationInMs float32 `json:"durationInMs"`
-		Messages     []struct {
+
+		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+		Hooks *struct {
+			Setup *struct {
+				DurationMs       float32                                                                `json:"durationMs"`
+				Error            *string                                                                `json:"error,omitempty"`
+				Refused          *bool                                                                  `json:"refused,omitempty"`
+				Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
+				ReturnedTooLarge *bool                                                                  `json:"returnedTooLarge,omitempty"`
+				State            *map[string]interface{}                                                `json:"state,omitempty"`
+				StateTooLarge    *bool                                                                  `json:"stateTooLarge,omitempty"`
+				Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus `json:"status"`
+				TraceId          *string                                                                `json:"traceId,omitempty"`
+			} `json:"setup,omitempty"`
+			Teardown *struct {
+				DurationMs       float32                                                                   `json:"durationMs"`
+				Error            *string                                                                   `json:"error,omitempty"`
+				Refused          *bool                                                                     `json:"refused,omitempty"`
+				Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
+				ReturnedTooLarge *bool                                                                     `json:"returnedTooLarge,omitempty"`
+				State            *map[string]interface{}                                                   `json:"state,omitempty"`
+				StateTooLarge    *bool                                                                     `json:"stateTooLarge,omitempty"`
+				Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
+				TraceId          *string                                                                   `json:"traceId,omitempty"`
+			} `json:"teardown,omitempty"`
+		} `json:"hooks,omitempty"`
+		Messages []struct {
 			Content string `json:"content"`
 			Role    string `json:"role"`
 		} `json:"messages"`
@@ -238292,7 +238464,33 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				BatchRunId   string  `json:"batchRunId"`
 				Description  *string `json:"description"`
 				DurationInMs float32 `json:"durationInMs"`
-				Messages     []struct {
+
+				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+				Hooks *struct {
+					Setup *struct {
+						DurationMs       float32                                                     `json:"durationMs"`
+						Error            *string                                                     `json:"error,omitempty"`
+						Refused          *bool                                                       `json:"refused,omitempty"`
+						Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
+						ReturnedTooLarge *bool                                                       `json:"returnedTooLarge,omitempty"`
+						State            *map[string]interface{}                                     `json:"state,omitempty"`
+						StateTooLarge    *bool                                                       `json:"stateTooLarge,omitempty"`
+						Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus `json:"status"`
+						TraceId          *string                                                     `json:"traceId,omitempty"`
+					} `json:"setup,omitempty"`
+					Teardown *struct {
+						DurationMs       float32                                                        `json:"durationMs"`
+						Error            *string                                                        `json:"error,omitempty"`
+						Refused          *bool                                                          `json:"refused,omitempty"`
+						Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
+						ReturnedTooLarge *bool                                                          `json:"returnedTooLarge,omitempty"`
+						State            *map[string]interface{}                                        `json:"state,omitempty"`
+						StateTooLarge    *bool                                                          `json:"stateTooLarge,omitempty"`
+						Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
+						TraceId          *string                                                        `json:"traceId,omitempty"`
+					} `json:"teardown,omitempty"`
+				} `json:"hooks,omitempty"`
+				Messages []struct {
 					Content string `json:"content"`
 					Role    string `json:"role"`
 				} `json:"messages"`
@@ -238486,7 +238684,33 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
-			Messages     []struct {
+
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			Hooks *struct {
+				Setup *struct {
+					DurationMs       float32                                                                `json:"durationMs"`
+					Error            *string                                                                `json:"error,omitempty"`
+					Refused          *bool                                                                  `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                                  `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                                `json:"state,omitempty"`
+					StateTooLarge    *bool                                                                  `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus `json:"status"`
+					TraceId          *string                                                                `json:"traceId,omitempty"`
+				} `json:"setup,omitempty"`
+				Teardown *struct {
+					DurationMs       float32                                                                   `json:"durationMs"`
+					Error            *string                                                                   `json:"error,omitempty"`
+					Refused          *bool                                                                     `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                                     `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                                   `json:"state,omitempty"`
+					StateTooLarge    *bool                                                                     `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
+					TraceId          *string                                                                   `json:"traceId,omitempty"`
+				} `json:"teardown,omitempty"`
+			} `json:"hooks,omitempty"`
+			Messages []struct {
 				Content string `json:"content"`
 				Role    string `json:"role"`
 			} `json:"messages"`

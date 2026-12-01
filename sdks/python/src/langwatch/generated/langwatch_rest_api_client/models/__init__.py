@@ -2932,6 +2932,33 @@ from .get_api_simulation_runs_batches_list_response_200_batches_item import (
     GetApiSimulationRunsBatchesListResponse200BatchesItem,
 )
 from .get_api_simulation_runs_by_scenario_run_id_response_200 import GetApiSimulationRunsByScenarioRunIdResponse200
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks import (
+    GetApiSimulationRunsByScenarioRunIdResponse200Hooks,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_returned import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_state import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_status import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupStatus,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_returned import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownReturned,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_state import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownState,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_status import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownStatus,
+)
 from .get_api_simulation_runs_by_scenario_run_id_response_200_messages_item import (
     GetApiSimulationRunsByScenarioRunIdResponse200MessagesItem,
 )
@@ -2965,6 +2992,31 @@ from .get_api_simulation_runs_by_scenario_run_id_response_200_role_latencies imp
 from .get_api_simulation_runs_by_scenario_run_id_response_404 import GetApiSimulationRunsByScenarioRunIdResponse404
 from .get_api_simulation_runs_response_200 import GetApiSimulationRunsResponse200
 from .get_api_simulation_runs_response_200_runs_item import GetApiSimulationRunsResponse200RunsItem
+from .get_api_simulation_runs_response_200_runs_item_hooks import GetApiSimulationRunsResponse200RunsItemHooks
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetup,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_returned import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupReturned,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_state import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupState,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_status import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupStatus,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardown,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_returned import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_state import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownState,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_status import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus,
+)
 from .get_api_simulation_runs_response_200_runs_item_messages_item import (
     GetApiSimulationRunsResponse200RunsItemMessagesItem,
 )
@@ -12967,6 +13019,15 @@ __all__ = (
     "GetApiSimulationRunsBatchesListResponse200",
     "GetApiSimulationRunsBatchesListResponse200BatchesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200",
+    "GetApiSimulationRunsByScenarioRunIdResponse200Hooks",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupStatus",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownReturned",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownState",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownStatus",
     "GetApiSimulationRunsByScenarioRunIdResponse200MessagesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200ResultsType0",
     "GetApiSimulationRunsByScenarioRunIdResponse200ResultsType0CriteriaItem",
@@ -12980,6 +13041,15 @@ __all__ = (
     "GetApiSimulationRunsByScenarioRunIdResponse404",
     "GetApiSimulationRunsResponse200",
     "GetApiSimulationRunsResponse200RunsItem",
+    "GetApiSimulationRunsResponse200RunsItemHooks",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetup",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupReturned",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupState",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupStatus",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardown",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownState",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus",
     "GetApiSimulationRunsResponse200RunsItemMessagesItem",
     "GetApiSimulationRunsResponse200RunsItemResultsType0",
     "GetApiSimulationRunsResponse200RunsItemResultsType0CriteriaItem",

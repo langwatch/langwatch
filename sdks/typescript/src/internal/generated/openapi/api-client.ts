@@ -13930,6 +13930,41 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
+                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                            hooks?: {
+                                setup?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                                teardown?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                            };
                             /** Format: uri */
                             platformUrl: string;
                         }[];
@@ -14022,6 +14057,41 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
+                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                        hooks?: {
+                            setup?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                            teardown?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                        };
                         /** Format: uri */
                         platformUrl: string;
                     };

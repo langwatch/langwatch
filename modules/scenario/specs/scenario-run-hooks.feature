@@ -182,6 +182,19 @@ Feature: Scenario run hooks: setup and teardown
       Then the wide run drawer shows "Not scored", the Setup band with its error and the Teardown band with the object
       And it does not show "No response"
 
+    @unit
+    Scenario: The simulation runs API returns the setup and teardown hook results
+      Given a run whose setup returned state and whose teardown returned an object and failed
+      When the run is read from GET /simulation-runs/{id}
+      Then the response carries hooks.setup with its status, duration, trace id and state
+      And hooks.teardown with its status, returned object and error
+
+    @unit
+    Scenario: A simulation run of an agent without hooks has no hooks field
+      Given a run whose agent declared no hooks
+      When the run is read from the simulation runs API
+      Then the response has no hooks field
+
   Rule: Timeouts
 
     @unit
