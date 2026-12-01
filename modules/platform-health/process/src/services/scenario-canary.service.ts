@@ -86,7 +86,11 @@ function logInterrupted(scenarioRunId: string | undefined): void {
 /** Settles with `work`, or rejects as soon as `signal` aborts, so no wait outlives its request. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return work;
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    // Nobody awaits `work` any more, so its own failure must not surface as unhandled.
+    work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
