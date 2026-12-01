@@ -6,7 +6,7 @@ The server half of [staff-access](../README.md). It enrols an operator's coding 
 
 ## Installation
 
-`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withChannels(staffAccessChannels).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:16`.
+`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withChannels(staffAccessChannels).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:17`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
