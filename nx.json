@@ -32,9 +32,17 @@
       "{workspaceRoot}/dev/nx/executors/**/*",
       "{workspaceRoot}/packages/architecture-enforcer/oxlint*",
       "{workspaceRoot}/modules/catalogue.json",
-      "{workspaceRoot}/modules/*/*/package.json",
-      "{workspaceRoot}/enterprise/modules/*/*/package.json",
-      "{workspaceRoot}/docs/api-reference/openapiLangWatch.json"
+      {
+        "json": "{workspaceRoot}/modules/*/*/package.json",
+        "excludeFields": ["dependencies", "devDependencies", "scripts", "description"]
+      },
+      {
+        "json": "{workspaceRoot}/enterprise/modules/*/*/package.json",
+        "excludeFields": ["dependencies", "devDependencies", "scripts", "description"]
+      },
+      {
+        "runtime": "node dev/nx/published-routes.mjs || od -An -N8 -tx8 /dev/urandom"
+      }
     ],
     "jsBuild": ["nodeMajor", "npmDeps"],
     "go": [

@@ -195,7 +195,6 @@ jobs:
               # edit to that action will silently not re-run the suite it
               # feeds. These entries cover every action this file uses
               # (`grep -o "uses: \./\.github/actions/[a-z-]*"`).
-              - '.github/actions/apt-ubuntu-sources/**'
               - '.github/actions/detect-changes/**'
               - '.github/actions/nx-remote-cache/**'
               - '.github/actions/post-required-status/**'
@@ -1235,14 +1234,12 @@ jobs:
 
       - uses: ./.github/actions/prepare-generated-files
 
-      - uses: ./.github/actions/apt-ubuntu-sources
-
-      # Each browser lane runs `playwright install --with-deps chromium` in its own
-      # script (browser-test-lane.md), and the first one on a shard spent ~17s
-      # downloading Chromium. Cached by Playwright version, that install finds the
-      # browser already there and only checks the system libraries. Keyed on the
-      # version rather than the lockfile, so an unrelated dependency bump keeps
-      # the cache and the repository's cache quota is not churned.
+      # Each browser lane runs `playwright install chromium` in its own script
+      # (browser-test-lane.md), and the first one on a shard spent ~17s downloading
+      # Chromium. Cached by Playwright version, that install finds the browser already
+      # there. Chromium's system libraries come with the runner image, so no lane runs
+      # apt. Keyed on the version rather than the lockfile, so an unrelated dependency
+      # bump keeps the cache and the repository's cache quota is not churned.
       - name: Read the Playwright version
         id: playwright
         run: |

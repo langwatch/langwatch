@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PUBLISHED_WIRE } from "../../packages/oxlint-rules/src/rules/rest-route-published.mjs";
 import { mergeDiagnostics } from "../../packages/oxlint-rules/src/unused-directives.mjs";
 import { memberRoots } from "./workspace-members.mjs";
 
@@ -75,9 +76,14 @@ function judgedWithoutTypes() {
   };
 }
 
-/** Workspace roots a change reached, dependents included; every root when unscoped. */
+/**
+ * Workspace roots a change reached, dependents included; every root when unscoped or a lint
+ * global changed (`nx show --affected` does not see JSON and runtime inputs).
+ */
 function affectedRoots({ roots, files, base }) {
   if (files === undefined && base === undefined) return roots;
+  const changed = files ?? changedFiles(base);
+  if (changesLintGlobal({ files: changed, globals: lintGlobals() })) return roots;
   const affected = base === undefined ? `--files=${files.join(",")}` : `--base=${base}`;
   const show = ["exec", "nx", "show", "projects", "--affected", affected, "--json"];
   const listed = spawnSync("pnpm", show, { cwd: root, encoding: "utf8" });
@@ -97,20 +103,28 @@ export function widenedScope({ roots, reached }) {
   return reached.length * 2 > roots.length ? roots : reached;
 }
 
-/** nx.json's `lintGlobals` as root-relative globs: editing one re-lints everything. */
-function lintGlobals() {
+/**
+ * nx.json's `lintGlobals` as root-relative globs, whole files even where Nx hashes a part
+ * (a JSON input, the published routes): editing one re-lints everything the run can reach.
+ */
+export function lintGlobals() {
   const { namedInputs } = JSON.parse(readFileSync(join(root, "nx.json"), "utf8"));
   const expand = (input) =>
     (namedInputs[input] ?? [input]).flatMap((i) => (i === input ? [i] : expand(i)));
+  const globs = expand("lintGlobals").map((input) => input.json ?? input);
 
-  return expand("lintGlobals").map((glob) => glob.replace("{workspaceRoot}/", ""));
+  return [...globs.filter((glob) => typeof glob === "string"), PUBLISHED_WIRE].map((glob) =>
+    glob.replace("{workspaceRoot}/", ""),
+  );
+}
+
+export function changesLintGlobal({ files, globals }) {
+  return files.some((file) => globals.some((glob) => matchesGlob(file, glob)));
 }
 
 /** A plain run's scope: the changed lintable files, or the tree when a lint global changed. */
 export function plainScope({ files, globals }) {
-  const isGlobal = (file) => globals.some((glob) => matchesGlob(file, glob));
-  const globalChanged = files.some(isGlobal);
-  if (globalChanged) return ["."];
+  if (changesLintGlobal({ files, globals })) return ["."];
 
   return files.filter((file) => LINTABLE.test(file) && existsSync(join(root, file)));
 }

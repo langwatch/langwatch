@@ -38,6 +38,7 @@
     "langwatch/no-redux": "error",
     "langwatch/no-raw-font-size": "error",
     "langwatch/query-data-in-state": "error",
+    "langwatch/table-data-is-stable": "error",
     "langwatch/unresolved-relative-import": "error",
     "langwatch/cognitive-complexity": ["error", { "max": 15 }],
     "langwatch/comment-block-size": "error",
