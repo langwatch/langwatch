@@ -50,13 +50,18 @@ describe("sessionDeadline", () => {
   /** @scenario "An approved request says how long its agent has to start" */
   it("counts down to the pickup of an approval and dates the end of a live hour", () => {
     expect(deadline({ status: "approved" })).toEqual({
-      kind: "countdown",
+      kind: "text",
       label: "9 min left to start",
     });
     expect(deadline({ status: "redeemed", accessExpiresAt: "2026-11-02T10:40:00Z" })).toEqual({
       kind: "date",
       at: "2026-11-02T10:40:00Z",
     });
+  });
+
+  /** @scenario "A denied request never started" */
+  it("says a denied request never started, though its own expiry is still ahead", () => {
+    expect(deadline({ status: "denied" })).toEqual({ kind: "text", label: "Never started" });
   });
 
   it("dates a request that ran out, and one that was revoked", () => {

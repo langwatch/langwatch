@@ -102,7 +102,7 @@ Contract `../contract/src/notification.ts:139`, router `src/transport/notificati
 // notification.webPushPublicKey
 // Input: inline, ../contract/src/notification.ts:141
 interface Input {}
-// Output: webPushPublicKeySchema, ../contract/src/web-push.ts:141
+// Output: webPushPublicKeySchema, ../contract/src/web-push.ts:146
 interface Output {
   publicKey: string;
 }
@@ -133,13 +133,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `notification_web_push` (aggregate `global`)
 
-Declared at `src/eventing/web-push.pipeline.ts:98`.
+Declared at `src/eventing/web-push.pipeline.ts:105`.
 
 | Kind            | Name                     | Handles                                                                                          | Declared at                             |
 | --------------- | ------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| process manager | `notificationWebPush`    | every 1 d (`WEB_PUSH_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune`, `send` (outbox) | `src/eventing/web-push.pipeline.ts:104` |
-| peer subscriber | `webPushUserDeactivated` | `lw.user.deactivated` from [user](../../user/README.md)                                          | `src/eventing/web-push.pipeline.ts:123` |
-| peer subscriber | `webPushUserErased`      | `lw.identity.user_erased` from [identity](../../identity/README.md)                              | `src/eventing/web-push.pipeline.ts:128` |
+| process manager | `notificationWebPush`    | every 1 d (`WEB_PUSH_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune`, `send` (outbox) | `src/eventing/web-push.pipeline.ts:111` |
+| peer subscriber | `webPushUserDeactivated` | `lw.user.deactivated` from [user](../../user/README.md)                                          | `src/eventing/web-push.pipeline.ts:130` |
+| peer subscriber | `webPushUserErased`      | `lw.identity.user_erased` from [identity](../../identity/README.md)                              | `src/eventing/web-push.pipeline.ts:135` |
 
 ## Configuration
 

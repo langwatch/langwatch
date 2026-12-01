@@ -154,6 +154,11 @@ Feature: Ops agent access pages
     Then its row reads "9 min left to start"
     And a live session reads when its hour ends
 
+  @unit
+  Scenario: A denied request never started
+    Given a request denied before it ran out
+    Then its row reads "Never started" and no time still ahead
+
   @integration
   Scenario: A waiting request of the operator's own stands above the page
     Given Olivia's agent has a request waiting

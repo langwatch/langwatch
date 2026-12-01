@@ -113,7 +113,7 @@ export function SessionsTable({
   );
 }
 
-/** A waiting request's own countdown, or when the hour of access ends or ended. */
+/** A row's own words, or when the hour of access ends or ended. */
 function Deadline({ session, nowMs }: { session: StaffAccessSessionView; nowMs: number }) {
   const deadline = sessionDeadline({ session, nowMs });
   if (deadline.kind === "date") return <FormattedDate value={deadline.at} display="relative" />;

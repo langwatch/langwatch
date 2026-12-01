@@ -126,14 +126,15 @@ export function sessionDeadline({
 }: {
   session: Pick<StaffAccessSessionView, "status" | "expiresAt" | "accessExpiresAt" | "revokedAt">;
   nowMs: number;
-}): { kind: "countdown"; label: string } | { kind: "date"; at: string } {
+}): { kind: "text"; label: string } | { kind: "date"; at: string } {
   const msLeft = toEpochMs(session.expiresAt) - nowMs;
   if (session.status === "pending" && msLeft > 0) {
-    return { kind: "countdown", label: `${wholeMinutes(msLeft)} left to approve` };
+    return { kind: "text", label: `${wholeMinutes(msLeft)} left to approve` };
   }
   if (session.status === "approved" && msLeft > 0) {
-    return { kind: "countdown", label: `${wholeMinutes(msLeft)} left to start` };
+    return { kind: "text", label: `${wholeMinutes(msLeft)} left to start` };
   }
+  if (session.status === "denied") return { kind: "text", label: "Never started" };
   return { kind: "date", at: session.revokedAt ?? session.accessExpiresAt ?? session.expiresAt };
 }
 
