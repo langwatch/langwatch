@@ -161,13 +161,17 @@ export class StaffAccessSessionService {
   }
 
   /** Live and recent sessions across every operator, newest first. */
-  async findRecentSessions(): Promise<StaffAccessSessionView[]> {
+  async findRecentSessions({
+    viewerUserId,
+  }: {
+    viewerUserId: string;
+  }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const rows = await this.deps.requests.findRecent({
       since: later({ at, ms: -STAFF_ACCESS_RECENT_WINDOW_MS }),
       limit: RECENT_SESSIONS_LIMIT,
     });
-    return this.viewsOf({ rows });
+    return this.viewsOf({ rows, viewerUserId });
   }
 
   /**
@@ -317,8 +321,10 @@ export class StaffAccessSessionService {
 
   async viewsOf({
     rows,
+    viewerUserId,
   }: {
     rows: readonly StaffAccessRequestRow[];
+    viewerUserId: string;
   }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const requesters = await this.deps.requesters.findByIds({
@@ -344,6 +350,7 @@ export class StaffAccessSessionService {
       requesterName: nameOf.get(row.requesterId) ?? "",
       ownerUserId: row.ownerUserId,
       ownerEmail: emailOf.get(row.ownerUserId) ?? null,
+      isOwnedByViewer: row.ownerUserId === viewerUserId,
       spendApproved: row.spendApproved,
       createdAt: isoText(row.createdAt),
       expiresAt: isoText(row.expiresAt),

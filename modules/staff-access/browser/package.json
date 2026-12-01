@@ -26,8 +26,10 @@
     "@langwatch/design-system": "workspace:*",
     "@langwatch/error-views": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/notification-contract": "workspace:*",
     "@langwatch/staff-access-contract": "workspace:*",
     "@langwatch/time": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@simplewebauthn/browser": "^13.3.0",
     "lucide-react": "catalog:"
   },

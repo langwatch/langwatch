@@ -12,7 +12,7 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { nowInstant } from "@langwatch/time";
 import type { ReactElement } from "react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 type Mutation =
   | "enrolOptions"
@@ -22,7 +22,10 @@ type Mutation =
   | "approve"
   | "deny"
   | "revokeSession"
-  | "revokeAll";
+  | "revokeAll"
+  | "setNotificationPreference"
+  | "subscribeWebPush"
+  | "unsubscribeWebPush";
 
 type Handler = (input: unknown) => unknown;
 
@@ -79,6 +82,7 @@ export function session(overrides: Partial<StaffAccessSessionView> = {}) {
     requesterName: "laptop agent",
     ownerUserId: "user_olivia",
     ownerEmail: "olivia@langwatch.ai",
+    isOwnedByViewer: true,
     spendApproved: false,
     createdAt: "2026-11-02T09:00:00.000Z",
     expiresAt: "2026-11-02T09:10:00.000Z",
@@ -111,6 +115,10 @@ class FakeStaffAccessBackend {
   overviewError: unknown = null;
   approval: StaffAccessApprovalView | undefined;
   approvalError: unknown = null;
+  /** The reader's staff access notification choice. */
+  choice: "enabled" | "declined" | null = null;
+  /** Another feature's notifications are on for the reader. */
+  otherTopicOn = false;
   /** How many times a screen asked to read the overview again. */
   refetches = 0;
   readonly calls: { procedure: Mutation; input: unknown }[] = [];
@@ -123,6 +131,8 @@ class FakeStaffAccessBackend {
     this.overviewError = null;
     this.approval = approvalView();
     this.approvalError = null;
+    this.choice = null;
+    this.otherTopicOn = false;
     this.calls.length = 0;
     this.refetches = 0;
     this.handlers = {};
@@ -149,11 +159,19 @@ class FakeStaffAccessBackend {
     this.calls.push({ procedure, input });
     const handler = this.handlers[procedure];
     if (handler) return handler(input);
-    return this.defaultAnswer(procedure);
+    return this.defaultAnswer(procedure, input);
   }
 
-  private defaultAnswer(procedure: Mutation): unknown {
+  private defaultAnswer(procedure: Mutation, input: unknown): unknown {
     switch (procedure) {
+      case "setNotificationPreference": {
+        const { topic, choice } = input as { topic: string; choice: "enabled" | "declined" };
+        this.choice = choice;
+        return { topic, choice, isAnyTopicEnabled: this.otherTopicOn || choice === "enabled" };
+      }
+      case "subscribeWebPush":
+      case "unsubscribeWebPush":
+        return { ok: true };
       case "enrolOptions":
       case "approvalOptions":
         return PASSKEY_OPTIONS;
@@ -177,8 +195,22 @@ class FakeStaffAccessBackend {
 
 export const backend = new FakeStaffAccessBackend();
 
-function useQuery<T>(read: () => { data: T | undefined; error: unknown }) {
+type QueryOptions = { refetchInterval?: number; refetchOnWindowFocus?: boolean | "always" };
+
+function useQuery<T>(
+  read: () => { data: T | undefined; error: unknown },
+  { refetchInterval, refetchOnWindowFocus }: QueryOptions = {},
+) {
   useSyncExternalStore(backend.subscribe, backend.snapshot);
+  useEffect(() => {
+    const reread = () => backend.changed();
+    const timer = refetchInterval ? setInterval(reread, refetchInterval) : undefined;
+    if (refetchOnWindowFocus) window.addEventListener("focus", reread);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", reread);
+    };
+  }, [refetchInterval, refetchOnWindowFocus]);
   const { data, error } = read();
   return {
     data: error ? undefined : data,
@@ -214,6 +246,8 @@ function mutation(procedure: Mutation) {
 /** Stands in for `staffAccessApi`: `vi.mock` the binding module to answer with it. */
 export const fakeStaffAccessApi = {
   useUtils: () => ({
+    user: { getNotificationPreference: { setData: () => backend.changed() } },
+    notification: { webPushPublicKey: { fetch: async () => ({ publicKey: "vapid-key" }) } },
     staffAccess: {
       overview: {
         setData: (
@@ -232,9 +266,21 @@ export const fakeStaffAccessApi = {
       },
     },
   }),
+  user: {
+    getNotificationPreference: {
+      useQuery: ({ topic }: { topic: string }) =>
+        useQuery(() => ({ data: { topic, choice: backend.choice }, error: null })),
+    },
+    setNotificationPreference: mutation("setNotificationPreference"),
+  },
+  notification: {
+    subscribeWebPush: mutation("subscribeWebPush"),
+    unsubscribeWebPush: mutation("unsubscribeWebPush"),
+  },
   staffAccess: {
     overview: {
-      useQuery: () => useQuery(() => ({ data: backend.overview, error: backend.overviewError })),
+      useQuery: (_input: undefined, options: QueryOptions) =>
+        useQuery(() => ({ data: backend.overview, error: backend.overviewError }), options),
     },
     getApprovalRequest: {
       useQuery: () => useQuery(() => ({ data: backend.approval, error: backend.approvalError })),

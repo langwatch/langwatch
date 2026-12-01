@@ -24,6 +24,9 @@ export const STAFF_ACCESS_REVOKE_ALL_CONFIRMATION = "revoke all" as const;
 /** The audit-log principal a staff session acts as, whatever its scopes. */
 export const STAFF_ACCESS_PRINCIPAL = "LangWatch Support" as const;
 
+/** The operator's preference topic for the push an agent's request sends them. */
+export const STAFF_ACCESS_NOTIFICATION_TOPIC = "staff-access" as const;
+
 export const STAFF_ACCESS_REASON_MAX_LENGTH = 500;
 export const STAFF_ACCESS_MACHINE_MAX_LENGTH = 200;
 export const STAFF_ACCESS_REQUESTER_NAME_MAX_LENGTH = 80;
@@ -75,6 +78,8 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   requesterName: z.string(),
   ownerUserId: z.string(),
   ownerEmail: z.string().nullable(),
+  /** The operator reading this enrolled the agent, so only they can open its approval page. */
+  isOwnedByViewer: z.boolean(),
   spendApproved: z.boolean(),
   createdAt: z.string(),
   /** When an undecided request lapses. */

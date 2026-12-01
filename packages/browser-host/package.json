@@ -42,6 +42,10 @@
       "types": "./dist/push/web-push.d.ts",
       "default": "./src/push/web-push.ts"
     },
+    "./web-push-device": {
+      "types": "./dist/push/web-push-device.d.ts",
+      "default": "./src/push/web-push-device.ts"
+    },
     "./push-service-worker": {
       "types": "./dist/push/push-service-worker.d.ts",
       "default": "./src/push/push-service-worker.ts"

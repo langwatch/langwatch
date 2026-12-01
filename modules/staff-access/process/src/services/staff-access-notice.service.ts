@@ -1,7 +1,12 @@
 import type { MailRender } from "@langwatch/mail";
-import type { NotificationService } from "@langwatch/notification-contract";
+import type {
+  NotificationService,
+  RequestWebPushDeliveryCommand,
+} from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OpsApi } from "@langwatch/ops-contract";
+import { STAFF_ACCESS_NOTIFICATION_TOPIC } from "@langwatch/staff-access-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 const logger = createLogger("langwatch:staff-access:notice");
 
@@ -10,13 +15,14 @@ type NoticeLine = Readonly<{ label: string; value: string }>;
 
 type StaffAccessNoticeDeps = {
   ops: Pick<OpsApi, "listPlatformOperators">;
-  notifications: Pick<NotificationService, "sendEmail">;
+  notifications: Pick<NotificationService, "sendEmail" | "requestWebPushDelivery">;
+  users: Pick<UserApi, "getNotificationPreference">;
   renderer: Pick<MailRender, "renderStaffAccessNotice">;
 };
 
 /**
- * Staff access emails: every other platform operator hears what one operator did, and an agent's
- * owner hears that a request waits for them. A failed send is logged and never undoes the action.
+ * Staff access notices: every other platform operator is emailed what one operator did, and an
+ * agent's owner is emailed and pushed that a request waits. A failed send never undoes the action.
  */
 export class StaffAccessNoticeService {
   private constructor(private readonly deps: StaffAccessNoticeDeps) {}
@@ -65,6 +71,22 @@ export class StaffAccessNoticeService {
       idempotencyKey,
       recipients: (operator) => operator.userId === ownerUserId,
     });
+  }
+
+  /** The owner's browsers, when they turned these notifications on and are still an operator. */
+  async pushToOwner(push: RequestWebPushDeliveryCommand): Promise<void> {
+    try {
+      const preference = await this.deps.users.getNotificationPreference({
+        id: push.userId,
+        topic: STAFF_ACCESS_NOTIFICATION_TOPIC,
+      });
+      if (preference.choice !== "enabled") return;
+      const operators = await this.deps.ops.listPlatformOperators();
+      if (!operators.some((operator) => operator.userId === push.userId)) return;
+      await this.deps.notifications.requestWebPushDelivery(push);
+    } catch (error) {
+      logger.warn({ error, tag: push.message.tag }, "a staff access push was not queued");
+    }
   }
 
   private async send({

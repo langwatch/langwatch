@@ -1,12 +1,19 @@
 /** Live and recent agent sessions across every operator, newest first, each live one revocable. */
 
+import { Link } from "@langwatch/browser-host/link";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
-import { Badge, Button, Text } from "@langwatch/design-system/primitives";
+import { Badge, Button, HStack, Text } from "@langwatch/design-system/primitives";
 import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
 import { ShieldCheck } from "lucide-react";
 
+import {
+  approvalHref,
+  isApprovable,
+  isRevocable,
+  sessionDeadline,
+} from "../../model/approval-view.ts";
 import { STATUS_LABEL } from "../../model/staff-access-copy.ts";
 import { ScopeBadges } from "../elements/scope-list.tsx";
 
@@ -21,11 +28,11 @@ const STATUS_PALETTE = {
 
 export function SessionsTable({
   sessions,
-  isRevocable,
+  nowMs,
   onRevoke,
 }: {
   sessions: readonly StaffAccessSessionView[];
-  isRevocable: (session: StaffAccessSessionView) => boolean;
+  nowMs: number;
   onRevoke: (session: StaffAccessSessionView) => void;
 }) {
   return (
@@ -73,10 +80,7 @@ export function SessionsTable({
               </Text>
             </ListTable.Cell>
             <ListTable.Cell>
-              <FormattedDate
-                value={session.revokedAt ?? session.accessExpiresAt ?? session.expiresAt}
-                display="relative"
-              />
+              <Deadline session={session} nowMs={nowMs} />
             </ListTable.Cell>
             <ListTable.Cell>
               <Badge size="sm" variant="subtle" colorPalette={STATUS_PALETTE[session.status]}>
@@ -84,15 +88,34 @@ export function SessionsTable({
               </Badge>
             </ListTable.Cell>
             <ListTable.Cell>
-              {isRevocable(session) ? (
-                <Button size="sm" variant="outline" onClick={() => onRevoke(session)}>
-                  Revoke
-                </Button>
-              ) : null}
+              <HStack gap={2} justify="end">
+                {isApprovable({ session, nowMs }) ? (
+                  <Button asChild size="sm" colorPalette="accent">
+                    <Link
+                      href={approvalHref({ requestId: session.requestId })}
+                      data-testid="staff-access-approve-link"
+                    >
+                      Approve
+                    </Link>
+                  </Button>
+                ) : null}
+                {isRevocable({ session, nowMs }) ? (
+                  <Button size="sm" variant="outline" onClick={() => onRevoke(session)}>
+                    Revoke
+                  </Button>
+                ) : null}
+              </HStack>
             </ListTable.Cell>
           </ListTable.Row>
         ))}
       </ListTable.Body>
     </ListTable>
   );
+}
+
+/** A waiting request's own countdown, or when the hour of access ends or ended. */
+function Deadline({ session, nowMs }: { session: StaffAccessSessionView; nowMs: number }) {
+  const deadline = sessionDeadline({ session, nowMs });
+  if (deadline.kind === "date") return <FormattedDate value={deadline.at} display="relative" />;
+  return <Text textStyle="bodySm">{deadline.label}</Text>;
 }

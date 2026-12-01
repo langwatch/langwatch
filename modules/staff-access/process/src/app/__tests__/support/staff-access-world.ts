@@ -26,7 +26,11 @@ import {
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
+import type {
+  NotificationService,
+  RequestWebPushDeliveryCommand,
+  SendEmailCommand,
+} from "@langwatch/notification-contract";
 import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -120,6 +124,11 @@ export function staffAccessWorld({
     usersRefused: false,
     keyRevokeRefused: new Set<string>(),
     mail: [] as SendEmailCommand[],
+    pushes: [] as RequestWebPushDeliveryCommand[],
+    pushRefused: false,
+    /** Each person's staff access notification choice; absent means they never chose. */
+    notificationChoices: new Map<string, "enabled" | "declined">(),
+    notificationChoicesRefused: false,
     minted: [] as { apiKeyId: string; organizationId: string; kind: string; expiresAt: Date }[],
     revokedKeys: [] as string[],
     activityAsks: [] as ActivityAsk[],
@@ -351,6 +360,11 @@ export function staffAccessWorld({
     sendEmail: async (command) => {
       state.mail.push(command);
     },
+    requestWebPushDelivery: async (command) => {
+      if (state.pushRefused) throw new Error("push queue unavailable");
+      state.pushes.push(command);
+      return { queued: 1 };
+    },
   });
 
   const app = StaffAccessModule.create({
@@ -370,6 +384,10 @@ export function staffAccessWorld({
       users: createApiFixture<UserApi>({
         findSignInAccounts: async ({ email }) => peopleSignInAccounts({ email }),
         getProfiles: async ({ userIds }) => peopleProfiles({ userIds }) as never,
+        getNotificationPreference: async ({ id, topic }) => {
+          if (state.notificationChoicesRefused) throw new Error("user store unavailable");
+          return { topic, choice: state.notificationChoices.get(id) ?? null };
+        },
         findById: async ({ id }) => {
           if (state.usersRefused) throw new Error("user store unavailable");
           return {

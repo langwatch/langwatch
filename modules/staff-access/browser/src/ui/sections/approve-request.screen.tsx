@@ -28,6 +28,7 @@ import { useState } from "react";
 
 import { useApproval } from "../../behavior/use-approval.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
+import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
 import {
   approvalPhase,
   canApprove,
@@ -35,6 +36,7 @@ import {
   isTypedNameRequired,
   type ApprovalPhase,
 } from "../../model/approval-view.ts";
+import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestDetails } from "../blocks/request-details.tsx";
 import { PasskeyFailure } from "../elements/passkey-failure.tsx";
 
@@ -94,6 +96,7 @@ function ApprovalBody({
   const nowMs = useNowMs({ running: view.status === "pending" });
   const phase = approvalPhase({ view, nowMs });
   const msLeft = toEpochMs(view.expiresAt) - nowMs;
+  const notifications = useStaffAccessNotifications();
 
   return (
     <VStack align="stretch" gap={6}>
@@ -113,6 +116,7 @@ function ApprovalBody({
         }
       />
       {phase === "pending" && <Decision view={view} approval={approval} />}
+      <NotificationSetup notifications={notifications} hideWhenOn />
     </VStack>
   );
 }

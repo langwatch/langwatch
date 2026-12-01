@@ -94,7 +94,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     featureFlags: FeatureFlagApi,
     /** The operator's passkey ceremonies, and members holding a live browser session. */
     auth: AuthApi,
-    /** The approver's name and email, for the audit row and the console. */
+    /** The approver's name and email, and whether an owner turned request pushes on. */
     users: UserApi,
     /** Resolves an organization by id or slug, and its members. */
     organizations: OrganizationApi,
@@ -104,7 +104,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     apiKeys: ApiKeyApi,
     /** The customer's audit log: approved, write, revoked and expired rows. */
     auditLog: AuditLogApi,
-    /** Tells the other operators about an enrolment or an approval. */
+    /** Emails the operators; pushes to an agent's owner that a request waits. */
     notifications: NotificationService,
     codingAgents: CodingAgentApi,
     gateway: GatewayApi,
@@ -150,6 +150,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     const notices = StaffAccessNoticeService.create({
       ops: dependencies.ops,
       notifications: dependencies.notifications,
+      users: dependencies.users,
       renderer: ReactEmailMailRenderer.create(),
     });
     this.#availability = StaffAccessAvailabilityService.create({
@@ -292,7 +293,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     const [hasPasskey, requesters, sessions] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
       this.#requesters.findForOwner({ userId }),
-      this.#sessions.findRecentSessions(),
+      this.#sessions.findRecentSessions({ viewerUserId: userId }),
     ]);
     return { hasPasskey, requesters, sessions };
   }

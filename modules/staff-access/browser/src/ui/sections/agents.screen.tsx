@@ -22,9 +22,12 @@ import { useState, type ReactNode } from "react";
 
 import { useAgentsOverview } from "../../behavior/use-agents-overview.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
-import { isRevocable } from "../../model/approval-view.ts";
+import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
+import { isApprovable, isUnderway } from "../../model/approval-view.ts";
+import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestersTable } from "../blocks/requesters-table.tsx";
 import { SessionsTable } from "../blocks/sessions-table.tsx";
+import { WaitingRequests } from "../blocks/waiting-requests.tsx";
 import { EnrolAgentDialog } from "./enrol-agent-dialog.tsx";
 import { RevokeAllDialog } from "./revoke-all-dialog.tsx";
 
@@ -104,7 +107,8 @@ function AgentsBody({
   data: StaffAccessOverview;
   agents: ReturnType<typeof useAgentsOverview>;
 }) {
-  const nowMs = useNowMs({ running: false });
+  const nowMs = useNowMs({ running: data.sessions.some(isUnderway) });
+  const notifications = useStaffAccessNotifications();
   const [enrolOpen, setEnrolOpen] = useState(false);
   const [revokeAllOpen, setRevokeAllOpen] = useState(false);
   const [revokingAgent, setRevokingAgent] = useState<StaffAccessRequesterView | null>(null);
@@ -124,6 +128,9 @@ function AgentsBody({
 
   return (
     <VStack align="stretch" gap={10}>
+      <WaitingRequests
+        requests={data.sessions.filter((session) => isApprovable({ session, nowMs }))}
+      />
       {failure !== null && <HandledErrorAlert error={failure} />}
 
       <Section
@@ -144,7 +151,10 @@ function AgentsBody({
         }
       >
         {data.hasPasskey ? (
-          <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />
+          <>
+            <NotificationSetup notifications={notifications} />
+            <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />
+          </>
         ) : (
           <AccessState
             kind="permission"
@@ -167,11 +177,7 @@ function AgentsBody({
         title="Sessions"
         description="Live and recent access from every operator's agents, newest first."
       >
-        <SessionsTable
-          sessions={data.sessions}
-          isRevocable={(session) => isRevocable({ session, nowMs })}
-          onRevoke={setEndingSession}
-        />
+        <SessionsTable sessions={data.sessions} nowMs={nowMs} onRevoke={setEndingSession} />
       </Section>
 
       <Card
@@ -196,6 +202,7 @@ function AgentsBody({
         onClose={() => setEnrolOpen(false)}
         enrolling={agents.enrolling}
         enrolAgent={agents.enrolAgent}
+        notifications={notifications}
       />
       <RevokeAllDialog
         open={revokeAllOpen}

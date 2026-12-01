@@ -82,6 +82,24 @@ Feature: Web Push delivery
       Then the laptop and the phone each receive exactly one push
 
     @unit
+    Scenario: A push of no project waits under the framework's own tenant
+      Given a push that names no project
+      When it is queued
+      Then its outbox row belongs to the framework's own tenant and to no project
+
+    @unit
+    Scenario: A push is never kept past its expiry
+      Given a push that expires in 90 seconds and is worth a day otherwise
+      When it is sent
+      Then the push service is asked to keep it 90 seconds
+
+    @unit
+    Scenario: A push that expired while it waited is not sent
+      Given a queued push whose expiry has passed
+      When its send runs
+      Then nothing is sent and the send is done
+
+    @unit
     Scenario: A person with no device queues nothing
       Given a person who never subscribed a browser
       When a producer requests a push to that person

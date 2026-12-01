@@ -16,9 +16,18 @@ import {
 import { signWithPasskey } from "./passkey-ceremony.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
 
+/**
+ * An agent's request comes from outside any browser and no event carries it, so a visible page
+ * reads again this often, and at once when it is shown; a hidden one waits.
+ */
+export const OVERVIEW_REFRESH_MS = 15_000;
+
 export function useAgentsOverview() {
   const utils = staffAccessApi.useUtils();
-  const overview = staffAccessApi.staffAccess.overview.useQuery();
+  const overview = staffAccessApi.staffAccess.overview.useQuery(undefined, {
+    refetchInterval: OVERVIEW_REFRESH_MS,
+    refetchOnWindowFocus: "always",
+  });
   const enrolOptions = staffAccessApi.staffAccess.enrolOptions.useMutation();
   const enrol = staffAccessApi.staffAccess.enrol.useMutation();
   const revokeRequester = staffAccessApi.staffAccess.revokeRequester.useMutation();

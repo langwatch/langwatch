@@ -3,7 +3,9 @@
  * Spec: modules/staff-access/specs/staff-access-pages.feature
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
+import { nowInstant } from "@langwatch/time";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -243,5 +245,121 @@ describe("given an operator with a passkey", () => {
         "1 session did not end cleanly",
       );
     });
+  });
+});
+
+describe("given requests waiting for approval", () => {
+  const waiting = (overrides: Partial<StaffAccessSessionView> = {}) =>
+    session({
+      status: "pending",
+      approvedAt: null,
+      redeemedAt: null,
+      accessExpiresAt: null,
+      expiresAt: nowInstant().add({ minutes: 119, seconds: 50 }).toString(),
+      ...overrides,
+    });
+  const show = (...sessions: StaffAccessSessionView[]) => {
+    backend.overview = { hasPasskey: true, requesters: [], sessions };
+  };
+
+  /** @scenario "The owner of a waiting request is offered Approve in the sessions list" */
+  it("links the owner to the approval page", () => {
+    show(waiting({ requestId: "sar_mine" }));
+
+    renderStaffAccess(<AgentsContent />);
+
+    const approve = screen.getByRole("link", { name: "Approve" });
+    expect(approve).toHaveAttribute("href", "/ops/agents/approve/sar_mine");
+  });
+
+  /** @scenario "Another operator's waiting request offers no Approve" */
+  it("offers no Approve on another operator's request, even under the reader's own email", () => {
+    show(waiting({ isOwnedByViewer: false }));
+
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.queryByRole("link", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeVisible();
+  });
+
+  it.each(["approved", "redeemed", "denied", "expired", "revoked"] as const)(
+    "offers no Approve on a request that is %s",
+    (status) => {
+      show(waiting({ status }));
+
+      renderStaffAccess(<AgentsContent />);
+
+      expect(screen.queryByRole("link", { name: "Approve" })).toBeNull();
+    },
+  );
+
+  /** @scenario "A request that expires on screen loses its Approve" */
+  it("drops Approve and Revoke when the request expires with the page open", async () => {
+    show(waiting({ expiresAt: nowInstant().add({ seconds: 2 }).toString() }));
+
+    renderStaffAccess(<AgentsContent />);
+    expect(screen.getByRole("link", { name: "Approve" })).toBeVisible();
+
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Approve" })).toBeNull(), {
+      timeout: 5000,
+    });
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+
+  /** @scenario "A waiting request says how long is left to approve it" */
+  it("says how long is left to approve it", () => {
+    show(waiting());
+
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.getByTestId("staff-access-session-row")).toHaveTextContent(
+      "1 h 59 min left to approve",
+    );
+  });
+
+  /** @scenario "A waiting request of the operator's own stands above the page" */
+  it("raises a banner for the reader's own requests, linked to the first to expire", () => {
+    show(
+      waiting({ requestId: "sar_later" }),
+      waiting({ requestId: "sar_first", expiresAt: nowInstant().add({ minutes: 5 }).toString() }),
+      waiting({ requestId: "sar_pedro", isOwnedByViewer: false }),
+    );
+
+    renderStaffAccess(<AgentsContent />);
+
+    const banner = screen.getByTestId("staff-access-waiting-requests");
+    expect(banner).toHaveTextContent("2 requests wait for your approval");
+    expect(within(banner).getByRole("link")).toHaveAttribute(
+      "href",
+      "/ops/agents/approve/sar_first",
+    );
+  });
+
+  it("raises no banner for another operator's request", () => {
+    show(waiting({ isOwnedByViewer: false }));
+
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.queryByTestId("staff-access-waiting-requests")).toBeNull();
+  });
+
+  /** @scenario "A new request shows without reloading the page" */
+  it("shows a new request on the next read, and when the operator returns to the tab", () => {
+    vi.useFakeTimers();
+    try {
+      show();
+      renderStaffAccess(<AgentsContent />);
+
+      show(waiting());
+      expect(screen.queryByTestId("staff-access-session-row")).toBeNull();
+      act(() => void vi.advanceTimersByTime(15_000));
+      expect(screen.getAllByTestId("staff-access-session-row")).toHaveLength(1);
+
+      show(waiting(), waiting({ requestId: "sar_2" }));
+      fireEvent.focus(window);
+      expect(screen.getAllByTestId("staff-access-session-row")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

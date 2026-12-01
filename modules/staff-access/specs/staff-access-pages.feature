@@ -116,3 +116,53 @@ Feature: Ops agent access pages
     Given a request that expired, was approved, lapsed unredeemed, is in use, ended its hour, or was denied
     When Olivia opens its approval page
     Then she reads that outcome and no approve button is offered
+
+  @integration
+  Scenario: The owner of a waiting request is offered Approve in the sessions list
+    Given Olivia's agent has a request waiting
+    When she opens "/ops/agents"
+    Then its row offers "Approve", which opens "/ops/agents/approve/<request id>"
+    And approving itself stays on that page, after she has read the request
+
+  @integration
+  Scenario: Another operator's waiting request offers no Approve
+    Given Pedro's agent has a request waiting
+    When Olivia opens "/ops/agents"
+    Then its row offers no "Approve"
+
+  @integration
+  Scenario: A request that expires on screen loses its Approve
+    Given Olivia's agent has a request that expires in a moment
+    When it expires with the page open
+    Then its row offers no "Approve" and no "Revoke"
+
+  @integration
+  Scenario: The server says which sessions are the reader's own
+    Given requests from Olivia's agent and from Pedro's
+    When each reads the agents overview
+    Then only their own agent's request is marked as theirs
+
+  @integration
+  Scenario: A waiting request says how long is left to approve it
+    Given Olivia's agent has a request waiting with 1 hour 59 minutes left
+    When she opens "/ops/agents"
+    Then its row reads "1 h 59 min left to approve"
+
+  @unit
+  Scenario: An approved request says how long its agent has to start
+    Given an approved request with 9 minutes left
+    Then its row reads "9 min left to start"
+    And a live session reads when its hour ends
+
+  @integration
+  Scenario: A waiting request of the operator's own stands above the page
+    Given Olivia's agent has a request waiting
+    When she opens "/ops/agents"
+    Then a banner says a request waits for her approval and links to it
+    And another operator's request raises no banner
+
+  @integration
+  Scenario: A new request shows without reloading the page
+    Given Olivia has "/ops/agents" open
+    When her agent asks for access
+    Then the request shows on the next read, every 15 seconds or when she returns to the tab

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { formatCountdown } from "../approval-view.ts";
+import { formatCountdown, sessionDeadline } from "../approval-view.ts";
 
 const ms = ({ h = 0, m = 0, s = 0 }: { h?: number; m?: number; s?: number }): number =>
   ((h * 60 + m) * 60 + s) * 1000;
@@ -30,5 +30,43 @@ describe("formatCountdown", () => {
 
   it("never goes negative", () => {
     expect(formatCountdown(-5_000)).toBe("0 s");
+  });
+});
+
+describe("sessionDeadline", () => {
+  const nowMs = Date.parse("2026-11-02T10:00:00Z");
+  const deadline = (session: Partial<Parameters<typeof sessionDeadline>[0]["session"]>) =>
+    sessionDeadline({
+      session: {
+        status: "pending",
+        expiresAt: "2026-11-02T10:09:00Z",
+        accessExpiresAt: null,
+        revokedAt: null,
+        ...session,
+      },
+      nowMs,
+    });
+
+  /** @scenario "An approved request says how long its agent has to start" */
+  it("counts down to the pickup of an approval and dates the end of a live hour", () => {
+    expect(deadline({ status: "approved" })).toEqual({
+      kind: "countdown",
+      label: "9 min left to start",
+    });
+    expect(deadline({ status: "redeemed", accessExpiresAt: "2026-11-02T10:40:00Z" })).toEqual({
+      kind: "date",
+      at: "2026-11-02T10:40:00Z",
+    });
+  });
+
+  it("dates a request that ran out, and one that was revoked", () => {
+    expect(deadline({ expiresAt: "2026-11-02T09:00:00Z" })).toEqual({
+      kind: "date",
+      at: "2026-11-02T09:00:00Z",
+    });
+    expect(deadline({ status: "revoked", revokedAt: "2026-11-02T09:30:00Z" })).toEqual({
+      kind: "date",
+      at: "2026-11-02T09:30:00Z",
+    });
   });
 });

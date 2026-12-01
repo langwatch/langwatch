@@ -38,6 +38,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { functionsFor } from "../rules/staff-access-function.rules.ts";
+import { approvalPathOf, requestPushOf } from "../rules/staff-access-notice.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
@@ -151,8 +152,8 @@ export class StaffAccessRequestService {
       at,
     });
     await this.deps.requests.create(row);
-    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}/ops/agents/approve/${row.id}`;
-    await this.deps.notices.tellOwner({
+    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}${approvalPathOf({ requestId: row.id })}`;
+    const emailed = this.deps.notices.tellOwner({
       ownerUserId,
       subject: "Your agent is waiting for your approval",
       lines: [
@@ -166,7 +167,23 @@ export class StaffAccessRequestService {
       ],
       idempotencyKey: `staff-access-requested:${row.id}`,
     });
+    await Promise.all([emailed, this.pushToOwner({ row })]);
     return { requestId: row.id, approvalUrl, expiresAt: isoText(row.expiresAt) };
+  }
+
+  /** The owner's push; an agent whose name cannot be read is still announced. */
+  private async pushToOwner({ row }: { row: StaffAccessRequestRow }): Promise<void> {
+    const [requester] = await this.deps.requesters
+      .findByIds({ ids: [row.requesterId] })
+      .catch(() => []);
+    await this.deps.notices.pushToOwner(
+      requestPushOf({
+        ownerUserId: row.ownerUserId,
+        requestId: row.id,
+        agentName: requester?.name ?? null,
+        expiresAt: row.expiresAt,
+      }),
+    );
   }
 
   /**
@@ -435,8 +452,12 @@ export class StaffAccessRequestService {
     return row;
   }
 
+  /** Only ever answered to the request's owner. */
   private async approvalViewOf(row: StaffAccessRequestRow): Promise<StaffAccessApprovalView> {
-    const [view] = await this.deps.sessions.viewsOf({ rows: [row] });
+    const [view] = await this.deps.sessions.viewsOf({
+      rows: [row],
+      viewerUserId: row.ownerUserId,
+    });
     const scopes = row.scopes as StaffAccessScope[];
     return {
       ...(view as StaffAccessSessionView),

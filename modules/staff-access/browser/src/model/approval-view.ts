@@ -85,6 +85,52 @@ export function formatCountdown(msLeft: number): string {
   return `${seconds} s`;
 }
 
+/** A request the reader may open and approve: theirs, undecided and not past its expiry. */
+export function isApprovable({
+  session,
+  nowMs,
+}: {
+  session: Pick<StaffAccessSessionView, "status" | "expiresAt" | "isOwnedByViewer">;
+  nowMs: number;
+}): boolean {
+  return (
+    session.isOwnedByViewer && session.status === "pending" && toEpochMs(session.expiresAt) > nowMs
+  );
+}
+
+/** A row whose standing a passing second can change: waiting, approved or in its hour. */
+export function isUnderway(session: Pick<StaffAccessSessionView, "status">): boolean {
+  return (
+    session.status === "pending" || session.status === "approved" || session.status === "redeemed"
+  );
+}
+
+/** Where the operator reads a request and approves it with their passkey. */
+export function approvalHref({ requestId }: { requestId: string }): string {
+  return `/ops/agents/approve/${encodeURIComponent(requestId)}`;
+}
+
+/**
+ * What a request or session is running out of: the time to approve it, the time its agent has to
+ * pick the key up, or the hour of access.
+ */
+export function sessionDeadline({
+  session,
+  nowMs,
+}: {
+  session: Pick<StaffAccessSessionView, "status" | "expiresAt" | "accessExpiresAt" | "revokedAt">;
+  nowMs: number;
+}): { kind: "countdown"; label: string } | { kind: "date"; at: string } {
+  const msLeft = toEpochMs(session.expiresAt) - nowMs;
+  if (session.status === "pending" && msLeft > 0) {
+    return { kind: "countdown", label: `${formatCountdown(msLeft)} left to approve` };
+  }
+  if (session.status === "approved" && msLeft > 0) {
+    return { kind: "countdown", label: `${formatCountdown(msLeft)} left to start` };
+  }
+  return { kind: "date", at: session.revokedAt ?? session.accessExpiresAt ?? session.expiresAt };
+}
+
 /** A session an operator can still end: undecided, approved, or picked up and not yet over. */
 export function isRevocable({
   session,
