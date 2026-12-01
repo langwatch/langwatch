@@ -76,6 +76,7 @@ describe("LiveBillingRepositories", () => {
         selfDispatch: async () => {},
         errorReporter: BillingErrorReporterService.create(),
         connectedUsageCeiling: async () => null,
+        meterUsageBetween: async () => 0,
       });
       const command = {
         tenantId: createTenantId("org_1"),

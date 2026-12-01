@@ -2060,6 +2060,7 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
         meter,
         lastReportedTotal: 0,
         pendingReportedTotal: 5_000,
+        pendingSinceMs: WRITTEN_JUST_NOW.pendingSinceMs,
       });
       mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());
       if (eligible instanceof Error) mockQueryPiiRedactionSpendTotal.mockRejectedValue(eligible);

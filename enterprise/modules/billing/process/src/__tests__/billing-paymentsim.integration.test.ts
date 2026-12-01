@@ -551,6 +551,7 @@ describe.skipIf(!goPresent)(
           }),
         errorReporter,
         connectedUsageCeiling: async () => null,
+        meterUsageBetween: async () => 0,
       };
       // Every report the roll-up dispatches, from the spend subscriber or from a report itself.
       const dispatched: ReportUsageForMonthCommandData[] = [];
