@@ -203,7 +203,7 @@ type Output = {
 
 ### `share`
 
-Contract `../contract/src/share.trpc.ts:46`, router `src/transport/share.trpc.ts:11`.
+Contract `../contract/src/share.trpc.ts:47`, router `src/transport/share.trpc.ts:11`.
 
 | Procedure                    | Kind     | Gate                        | Input                             | Output            |
 | ---------------------------- | -------- | --------------------------- | --------------------------------- | ----------------- |
@@ -221,10 +221,10 @@ interface Input {
   resourceType: "TRACE" | "THREAD";
   resourceId: string;
 }
-// Output: shareLinkSchema.array() (inline, ../contract/src/share.trpc.ts:54)
+// Output: shareLinkSchema.array() (inline, ../contract/src/share.trpc.ts:55)
 
 // share.createShare
-// Input: shareCreateInputSchema, ../contract/src/share.trpc.ts:36
+// Input: shareCreateInputSchema, ../contract/src/share.trpc.ts:37
 interface Input {
   projectId: string;
   resourceType: "TRACE";
@@ -236,25 +236,25 @@ interface Input {
 type Output = z.infer<typeof shareLinkSchema>; // ../contract/src/share.ts:31
 
 // share.revoke
-// Input: shareRevokeInputSchema, ../contract/src/share.trpc.ts:40
+// Input: shareRevokeInputSchema, ../contract/src/share.trpc.ts:41
 interface Input {
   projectId: string;
   id: string;
 }
-// Output: inline, ../contract/src/share.trpc.ts:63
+// Output: inline, ../contract/src/share.trpc.ts:64
 type Output = unknown;
 
 // share.countTraceShares
-// Input: shareProjectInputSchema, ../contract/src/share.trpc.ts:44
+// Input: shareProjectInputSchema, ../contract/src/share.trpc.ts:45
 interface Input {
   projectId: string;
 }
-// Output: inline, ../contract/src/share.trpc.ts:67
+// Output: inline, ../contract/src/share.trpc.ts:68
 type Output = number;
 
 // share.revokeAllTraceShares
-type Input = z.infer<typeof shareProjectInputSchema>; // ../contract/src/share.trpc.ts:44
-// Output: inline, ../contract/src/share.trpc.ts:71
+type Input = z.infer<typeof shareProjectInputSchema>; // ../contract/src/share.trpc.ts:45
+// Output: inline, ../contract/src/share.trpc.ts:72
 type Output = unknown;
 ```
 
