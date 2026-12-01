@@ -4,6 +4,8 @@
   "defaultProject": "workspace",
   "namedInputs": {
     "tsconfigReads": [],
+    "typeReads": ["production"],
+    "builtReads": [],
     "sharedGlobals": [
       "{workspaceRoot}/tsconfig.base.json",
       "{workspaceRoot}/tsconfig.shared.json",
@@ -304,9 +306,16 @@
     ],
     "lint:types": {
       "cache": true,
+      "dependsOn": [
+        "langwatch:build",
+        "@langwatch/mail:build",
+        "@langwatch/mcp-server:build",
+        "@langwatch/prisma-client:prisma:generate"
+      ],
       "inputs": [
         "default",
-        "^production",
+        "^typeReads",
+        "builtReads",
         "tsconfigReads",
         "lintGlobals",
         "npmDeps",

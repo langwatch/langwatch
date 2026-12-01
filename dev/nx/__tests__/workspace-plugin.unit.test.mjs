@@ -5,10 +5,13 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  isReadThroughDist,
+  lintNamedInputs,
   readConfig,
   readsOutside,
   sourceOnlyDependencies,
   typecheckTarget,
+  UNREAD_MANIFEST_FIELDS,
 } from "../typecheck-plugin.mjs";
 import { memberRoots } from "../workspace-members.mjs";
 import { createNodes } from "../workspace-plugin.mjs";
@@ -116,6 +119,24 @@ void describe("per-project typecheck", () => {
     assert.ok(!reads("modules/hosted-mcp/process/src/ambient.d.ts"));
   });
 
+  /** @scenario "A typecheck hashes the manifests its imports resolve through" */
+  void it("hashes every dependency's package.json, without the fields no resolver reads", () => {
+    const dirsByName = new Map([["@langwatch/time", "packages/time"]]);
+    const { inputs } = typecheckTarget(workspaceRoot, "packages/handled-error", dirsByName);
+    assert.deepEqual(
+      inputs.filter((input) => input.json),
+      [
+        {
+          json: "{workspaceRoot}/packages/time/package.json",
+          excludeFields: UNREAD_MANIFEST_FIELDS,
+        },
+      ],
+    );
+    for (const field of ["name", "type", "main", "module", "types", "typesVersions", "exports"]) {
+      assert.ok(!UNREAD_MANIFEST_FIELDS.includes(field), field);
+    }
+  });
+
   /** @scenario "Every exported entry of a declaration-built package reaches its dependants through dist" */
   void it("builds the source of every export whose types point into dist", () => {
     const unbuilt = memberRoots(workspaceRoot).flatMap((dir) => unbuiltExports(dir));
@@ -208,12 +229,77 @@ void describe("type-aware lint", () => {
   const nx = JSON.parse(readFileSync(join(workspaceRoot, "nx.json"), "utf8"));
 
   /** @scenario "Type-aware lint batches the projects Nx did not replay" */
-  void it("caches lint:types per project with no task dependency, so its misses form one batch", () => {
-    assert.equal(nx.targetDefaults["lint:types"].dependsOn, undefined);
+  void it("caches lint:types per project, behind the same few tasks, so its misses form one batch", () => {
+    for (const task of nx.targetDefaults["lint:types"].dependsOn) {
+      assert.match(task, /^(?:langwatch|@langwatch\/[a-z-]+):(?:build|prisma:generate)$/);
+    }
     assert.equal(nx.targetDefaults["lint:types"].cache, true);
-    assert.ok(nx.targetDefaults["lint:types"].inputs.includes("^production"));
     assert.ok(nx.namedInputs.lintGlobals.includes("{workspaceRoot}/dev/nx/lint.mjs"));
     assert.ok(nx.namedInputs.lintGlobals.includes("{workspaceRoot}/dev/nx/executors/**/*"));
     assert.ok(!targets["lint:tree"].dependsOn.some((task) => task.endsWith("typecheck")));
+  });
+
+  const manifests = new Map(
+    memberRoots(workspaceRoot).map((dir) => [
+      dir,
+      JSON.parse(readFileSync(join(workspaceRoot, dir, "package.json"), "utf8")),
+    ]),
+  );
+  const dirsByName = new Map([...manifests].map(([dir, { name }]) => [name, dir]));
+  const dependedOn = new Set(
+    [...manifests.values()].flatMap((manifest) =>
+      Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }),
+    ),
+  );
+
+  /** @scenario "A type-aware lint hashes the SDK's declarations, not its source" */
+  void it("hashes the SDK's built declarations and manifest, every other dependency's source", () => {
+    const built = [...manifests.keys()].filter((dir) => isReadThroughDist(workspaceRoot, dir));
+    assert.deepEqual(built, ["sdks/typescript"]);
+    assert.ok(nx.targetDefaults["lint:types"].inputs.includes("^typeReads"));
+    assert.ok(nx.targetDefaults["lint:types"].inputs.includes("builtReads"));
+    assert.deepEqual(nx.namedInputs.typeReads, ["production"]);
+    assert.deepEqual(nx.namedInputs.builtReads, []);
+
+    const sdk = lintNamedInputs(workspaceRoot, "sdks/typescript", dirsByName);
+    assert.deepEqual(sdk.typeReads, [
+      { json: "{projectRoot}/package.json", excludeFields: UNREAD_MANIFEST_FIELDS },
+    ]);
+    const handledError = lintNamedInputs(workspaceRoot, "packages/handled-error", dirsByName);
+    assert.equal(handledError.typeReads, undefined);
+
+    const globs = (inputs) => inputs.map((input) => input.dependentTasksOutputFiles);
+    const reads = (inputs, path) => globs(inputs).some((glob) => matchesGlob(path, glob));
+    const { builtReads } = lintNamedInputs(workspaceRoot, "modules/annotation/process", dirsByName);
+    assert.ok(reads(builtReads, "sdks/typescript/dist/observability-sdk/index.d.ts"));
+    assert.ok(!reads(builtReads, "sdks/typescript/dist/index.js"));
+    assert.ok(!reads(builtReads, "sdks/typescript/src/internal/generated/cli/skills.generated.ts"));
+    assert.ok(reads(builtReads, "packages/prisma-client/src/generated/client.ts"));
+    assert.ok(reads(sdk.builtReads, "sdks/typescript/src/internal/generated/types/tracer.ts"));
+    assert.ok(
+      !reads(
+        lintNamedInputs(workspaceRoot, "packages/time", dirsByName).builtReads,
+        "sdks/typescript/dist/index.d.ts",
+      ),
+    );
+  });
+
+  /** @scenario "A type-aware lint runs after the builds it reads" */
+  void it("builds every package a dependant resolves to built files, and the Prisma client", () => {
+    const entries = (target) =>
+      typeof target === "string"
+        ? [target]
+        : Object.entries(target ?? {}).flatMap(([condition, value]) =>
+            condition === "types" ? [] : entries(value),
+          );
+    const resolvesToDist = ([dir, manifest]) =>
+      manifest.scripts?.build !== undefined &&
+      dependedOn.has(manifest.name) &&
+      (isReadThroughDist(workspaceRoot, dir) || entries(manifest.exports).some(inDist));
+    const builds = [...manifests].filter(resolvesToDist).map(([, { name }]) => `${name}:build`);
+    assert.deepEqual(
+      nx.targetDefaults["lint:types"].dependsOn.toSorted(),
+      [...builds, "@langwatch/prisma-client:prisma:generate"].toSorted(),
+    );
   });
 });

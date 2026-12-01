@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { changesLintGlobal, lintGlobals } from "../lint.mjs";
 import { reads } from "../test-reads-plugin.mjs";
+import { isReadThroughDist, UNREAD_MANIFEST_FIELDS } from "../typecheck-plugin.mjs";
 import { memberRoots } from "../workspace-members.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url)).replace(/\/$/, "");
@@ -32,13 +33,16 @@ const jsonInputs = nx.namedInputs.lintGlobals.filter((input) => input.json);
 const routes = nx.namedInputs.lintGlobals.find((input) => input.runtime)?.runtime;
 const UNREAD = ["dependencies", "devDependencies", "scripts", "description"];
 const FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
-// One project of each kind the rules tell apart, each linted alone so a read has one owner.
+// One project of each kind the rules tell apart, each linted alone so a read has one owner;
+// the last two import the SDK, which lint:types hashes by its declarations.
 const PROJECTS = [
   "modules/annotation/process",
   "modules/annotation/browser",
   "modules/annotation/contract",
   "packages/group-queue",
   "apps/worker",
+  "packages/observability",
+  "modules/metric/process",
 ];
 
 const manifests = new Map(
@@ -48,7 +52,7 @@ const manifests = new Map(
   }),
 );
 
-/** The project and every workspace package it reaches, as `default` and `^production` hash. */
+/** The project and every workspace package it reaches, as `default` and `^typeReads` hash. */
 function closureOf(project) {
   const seen = new Set();
   const visit = ({ member, manifest }) => {
@@ -116,11 +120,15 @@ void describe("lint inputs", () => {
     void it(`reads nothing unhashed while linting ${project}`, async () => {
       const { paths, fields } = await trace({ project, index });
       const closure = closureOf(project);
+      const built = closure.filter((dir) => dir !== project && isReadThroughDist(root, dir));
       const globals = lintGlobals();
       const unhashed = paths
         .filter(inWorkspace)
         .map((path) => relative(root, path))
-        .filter((path) => !closure.some((dir) => isInside(path, dir)))
+        .filter((path) => {
+          const owner = closure.find((dir) => isInside(path, dir));
+          return owner === undefined || (built.includes(owner) && path !== `${owner}/package.json`);
+        })
         .filter((path) => !changesLintGlobal({ files: [path], globals }));
       assert.deepEqual(unhashed, []);
 
@@ -131,6 +139,11 @@ void describe("lint inputs", () => {
       assert.ok(read.has("exports"), "the trace sees what the rules read of another module");
       assert.deepEqual(
         foreign.filter(({ field }) => UNREAD.includes(field)),
+        [],
+      );
+      const ofBuilt = foreign.filter(({ path }) => built.some((dir) => isInside(path, dir)));
+      assert.deepEqual(
+        ofBuilt.filter(({ field }) => UNREAD_MANIFEST_FIELDS.includes(field)),
         [],
       );
     });
