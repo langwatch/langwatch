@@ -30,6 +30,7 @@ const PROJECT_KEYS = [
   "tenant.id",
   "langwatch.tenant_id",
 ] as const;
+const DECIMAL = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 /** The labels a metric function writes itself, each a number. */
 const NUMERIC_LABELS = new Set(["p", "__bucket"]);
 
@@ -146,7 +147,7 @@ export function seriesAnswerOf({
   maxPoints: number;
 }): SeriesAnswer {
   const labels = [...series.labels].flatMap(([key, value]): [string, string | null][] => {
-    if (NUMERIC_LABELS.has(key)) return [[key, Number.isFinite(Number(value)) ? value : null]];
+    if (NUMERIC_LABELS.has(key)) return [[key, DECIMAL.test(value) ? value : null]];
     const field = fieldOfLabel(key);
     if (!field) return [];
     const isKnown = !field.isId || known.projectIds.has(value) || known.organizationIds.has(value);

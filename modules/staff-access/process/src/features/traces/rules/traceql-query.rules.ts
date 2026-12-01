@@ -1,4 +1,5 @@
 /** A parsed TraceQL query and its sent form (ADR-202, amendment 2026-12-01). */
+import { StaffTraceQueryRefusedError } from "@langwatch/staff-access-contract";
 
 /** One selector's own condition; null for `{ }`. Anything else is text between selectors. */
 export type TraceQlPart = Readonly<{ selector: string | null }> | Readonly<{ text: string }>;
@@ -13,6 +14,7 @@ export type TraceQlQuery = Readonly<{
 /**
  * The query as sent: every selector with `condition` beside its own, then the closing stage.
  * Selectors are written nowhere else, so none is sent without the condition.
+ * @throws {StaffTraceQueryRefusedError} for text that is not ASCII
  */
 export function traceQlOf({
   query,
@@ -39,6 +41,10 @@ const WORD = /(?:"(?:\\.|[^"\\])*"|[^\s"])+/g;
  * spaces lie on one. A query cut there could still parse, without its condition.
  */
 function laidOut(query: string): string {
+  // Positions are counted in characters, which are Tempo's bytes only where all are ASCII.
+  if (!/^[\x20-\x7e]*$/.test(query)) {
+    throw new StaffTraceQueryRefusedError({ reason: "it is not sent as plain ASCII" });
+  }
   let written = "";
   for (const [word] of query.matchAll(WORD)) {
     const start = written === "" ? 0 : written.length + 1;
@@ -53,6 +59,9 @@ function laidOut(query: string): string {
 }
 
 function selectorOf({ own, condition }: { own: string | null; condition?: string | undefined }) {
-  const conditions = [own, condition].flatMap((text) => (text ? [`(${text})`] : []));
+  // A condition of no text would widen the selector, so it matches nothing instead.
+  const conditions = [own, condition].flatMap((text) =>
+    typeof text === "string" ? [`(${text || "false"})`] : [],
+  );
   return conditions.length === 0 ? "{ }" : `{ ${conditions.join(" && ")} }`;
 }

@@ -231,8 +231,8 @@ lose most of what Tempo can answer. Logs are out: Loki refuses the application's
   this check. Metrics and tag names are refused in organization scope, since their answers cannot
   be checked span by span.
 - **Which spans are a browser's** is read from every attribute, not from the service name alone:
-  the service, the SDK's language and the attributes only our pages write. A deployment whose
-  collector marks its browser receiver's spans can name that mark.
+  the service, the SDK's language and the attributes only our pages write. The check also takes a
+  mark a collector would write on its browser receiver's spans; no setting names one yet.
 - **A trace by id in organization scope** is searched for first with the organization's condition,
   and read by id only when that search returned a span of its own. Every other case, a failing store
   included, answers the same as a trace that does not exist.

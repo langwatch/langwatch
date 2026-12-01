@@ -222,7 +222,7 @@ describe("answering metrics and tags", () => {
         ["span.project.id", "project_acmesecretplan"],
         ["span.organization.id", "org_acme"],
         ["p", "0.95"],
-        ["__bucket", "acme"],
+        ["__bucket", "0x10"],
         ["__name__", "rate"],
       ]),
       points: [

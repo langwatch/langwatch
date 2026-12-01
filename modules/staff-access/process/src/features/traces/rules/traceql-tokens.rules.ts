@@ -163,7 +163,9 @@ function numberAt(query: string, at: number): { token: TraceQlToken; end: number
     pattern.lastIndex = at;
     const text = pattern.exec(query)?.[0];
     if (text !== undefined && isBoundary(query, at + text.length)) {
-      return { token: { kind, text, position: at }, end: at + text.length };
+      // Sent as ASCII, so a position in characters is one in bytes.
+      const sent = text.replaceAll("µs", "us");
+      return { token: { kind, text: sent, position: at }, end: at + text.length };
     }
   }
   return refuse("this number is not read", at);

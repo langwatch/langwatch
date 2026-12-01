@@ -1,13 +1,15 @@
 import { StaffTraceQueryRefusedError } from "@langwatch/staff-access-contract";
 
 import { parseTraceField, type TraceField } from "../rules/trace-field.rules.ts";
-import { SERVICE_NAMES } from "../rules/trace-vocabulary.rules.ts";
-import type { TraceQlPart, TraceQlQuery } from "../rules/traceql-query.rules.ts";
 import {
-  traceQlString,
-  traceQlTokensOf,
-  type TraceQlToken,
-} from "../rules/traceql-tokens.rules.ts";
+  comparisonOf,
+  isEquality,
+  isOrdering,
+  refuseToken,
+  shortOf,
+} from "../rules/traceql-comparison.rules.ts";
+import type { TraceQlPart, TraceQlQuery } from "../rules/traceql-query.rules.ts";
+import { traceQlTokensOf, type TraceQlToken } from "../rules/traceql-tokens.rules.ts";
 
 const SPANSET_OPERATORS = new Set([
   "&&",
@@ -28,9 +30,6 @@ const SPANSET_OPERATORS = new Set([
   "&<",
   "&~",
 ]);
-const EQUALITY = new Set(["=", "!="]);
-const REGEX = new Set(["=~", "!~"]);
-const ORDERING = new Set([">", "<", ">=", "<="]);
 const AGGREGATES = new Set(["avg", "min", "max", "sum"]);
 const RATE_METRICS = new Set(["rate", "count_over_time"]);
 const FIELD_METRICS = new Set([
@@ -42,9 +41,6 @@ const FIELD_METRICS = new Set([
   "histogram_over_time",
 ]);
 const METRIC_LIMITS = new Set(["topk", "bottomk"]);
-/** Words joined by `.*`, at most three times, and `|` between alternatives. */
-const SERVICE_PATTERN =
-  /^[a-z0-9-]*(?:\.[*+][a-z0-9-]*){0,3}(?:\|[a-z0-9-]*(?:\.[*+][a-z0-9-]*){0,3}){0,9}$/;
 const MAX_DEPTH = 20;
 const MAX_SELECTORS = 10;
 
@@ -54,6 +50,7 @@ export class TraceQlParserService {
   readonly #ids = new Set<string>();
   #at = 0;
   #depth = 0;
+  #isLimited = false;
 
   private constructor(
     private readonly tokens: readonly TraceQlToken[],
@@ -144,81 +141,8 @@ export class TraceQlParserService {
   private comparison(field: TraceField): string {
     const operator = this.next("a comparison");
     const value = this.next("a value");
-    const isNil = value.kind === "word" && value.text === "nil";
-    if (operator.kind !== "operator") this.refuse("a field is followed by a comparison", operator);
-    if (isNil && field.isIntrinsic) this.refuse(`"${field.name}" is never nil`, value);
-    if (isNil && operator.text === "!=") return `${field.name} != nil`;
-    // Tempo answers only some of the spans without an attribute, so that is not asked.
-    if (isNil) this.refuse(`nil follows != only`, operator);
-    if (field.canTakeRegex && REGEX.has(operator.text)) {
-      return this.patternOf({ field, operator, value });
-    }
-    return `${field.name} ${operator.text} ${this.literalOf({ field, operator, value })}`;
-  }
-
-  private literalOf({
-    field,
-    operator,
-    value,
-  }: {
-    field: TraceField;
-    operator: TraceQlToken;
-    value: TraceQlToken;
-  }): string {
-    if (field.type === "text") return this.textLiteralOf({ field, operator, value });
-    const isOrdered = field.type !== "status" && ORDERING.has(operator.text);
-    if (!EQUALITY.has(operator.text) && !isOrdered) {
-      this.refuse(`"${field.name}" does not take ${operator.text}`, operator);
-    }
-    const fits =
-      field.type === "status"
-        ? value.kind === "word" && field.answer({ value: value.text }) !== undefined
-        : value.kind === field.type;
-    if (!fits) this.refuse(`"${field.name}" is compared with a ${field.type}`, value);
-    return value.text;
-  }
-
-  /** A pattern as the services it names, so Tempo matches no text of the caller's. */
-  private patternOf({
-    field,
-    operator,
-    value,
-  }: {
-    field: TraceField;
-    operator: TraceQlToken;
-    value: TraceQlToken;
-  }): string {
-    if (value.kind !== "string") this.refuse(`"${field.name}" is compared with a string`, value);
-    if (!SERVICE_PATTERN.test(value.text)) {
-      this.refuse('a pattern holds lower case words, "-", ".*" and "|"', value);
-    }
-    const pattern = new RegExp(`^(?:${value.text})$`);
-    const named = SERVICE_NAMES.filter((service) => pattern.test(service));
-    const isMatch = operator.text === "=~";
-    if (named.length === 0) return isMatch ? "false" : "true";
-    const [sign, join] = isMatch ? ["=", " || "] : ["!=", " && "];
-    const compared = named.map((service) => `${field.name} ${sign} ${traceQlString(service)}`);
-    return `(${compared.join(join)})`;
-  }
-
-  private textLiteralOf({
-    field,
-    operator,
-    value,
-  }: {
-    field: TraceField;
-    operator: TraceQlToken;
-    value: TraceQlToken;
-  }): string {
-    if (value.kind !== "string") this.refuse(`"${field.name}" is compared with a string`, value);
-    if (!EQUALITY.has(operator.text)) {
-      this.refuse(`"${field.name}" does not take ${operator.text}`, operator);
-    }
-    if (field.answer({ value: value.text }) !== value.text) {
-      this.refuse(`"${field.name}" is compared with a value it can answer`, value);
-    }
-    if (field.isId) this.#ids.add(value.text);
-    return traceQlString(value.text);
+    if (field.isId && value.kind === "string") this.#ids.add(value.text);
+    return comparisonOf({ field, operator, value });
   }
 
   /** Writes one stage and answers whether the query is now a metrics query. */
@@ -227,7 +151,7 @@ export class TraceQlParserService {
     if (stage.kind !== "word") this.refuse("a stage starts with its name", stage);
     if (stage.text === "with") this.refuse("hints are not taken", stage);
     if (isMetrics) {
-      if (!METRIC_LIMITS.has(stage.text)) this.refuse("a metrics query ends here", stage);
+      this.limitOnce(stage);
       this.text(`${stage.text}(${this.count()})`);
     } else if (RATE_METRICS.has(stage.text) || FIELD_METRICS.has(stage.text)) {
       this.metric(stage);
@@ -257,10 +181,7 @@ export class TraceQlParserService {
         this.refuse("sum_over_time takes duration", stage);
       }
       written.push(name);
-      while (stage.text === "quantile_over_time" && this.is(",")) {
-        this.take(",");
-        written.push(this.numberText());
-      }
+      if (stage.text === "quantile_over_time") written.push(...this.quantiles());
     }
     this.take(")");
     const by = this.peek();
@@ -274,13 +195,30 @@ export class TraceQlParserService {
     this.text(`${stage.text}(${written.join(", ")})`);
   }
 
+  /** Limits the metric, which one stage does. */
+  private limitOnce(stage: TraceQlToken): void {
+    if (!METRIC_LIMITS.has(stage.text) || this.#isLimited) {
+      this.refuse("a metrics query ends here", stage);
+    }
+    this.#isLimited = true;
+  }
+
+  private quantiles(): string[] {
+    const written: string[] = [];
+    do {
+      this.take(",");
+      written.push(this.numberText());
+    } while (this.is(","));
+    return written;
+  }
+
   private scalarFilter(stage: TraceQlToken): void {
     this.take("(");
     const field = stage.text === "count" ? undefined : this.numericField();
     if (field?.isFilterOnly) this.refuse(`"${field.name}" is not aggregated here`, stage);
     this.take(")");
     const operator = this.next("a comparison");
-    if (!EQUALITY.has(operator.text) && !ORDERING.has(operator.text)) {
+    if (!isEquality(operator) && !isOrdering(operator)) {
       this.refuse("an aggregate is compared with a number", operator);
     }
     const value = this.next("a number");
@@ -328,9 +266,12 @@ export class TraceQlParserService {
 
   private count(): string {
     this.take("(");
-    const written = this.numberText();
+    const token = this.next("a number");
+    if (token.kind !== "number" || !/^\d+$/.test(token.text)) {
+      this.refuse("a whole number was expected", token);
+    }
     this.take(")");
-    return written;
+    return token.text;
   }
 
   private numberText(): string {
@@ -382,8 +323,6 @@ export class TraceQlParserService {
   }
 
   private refuse(reason: string, token: TraceQlToken): never {
-    throw new StaffTraceQueryRefusedError({ reason, position: token.position });
+    return refuseToken({ reason, token });
   }
 }
-
-const shortOf = (text: string): string => (text.length > 60 ? `${text.slice(0, 60)}…` : text);

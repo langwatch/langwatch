@@ -556,7 +556,11 @@ describe("the limits of a trace read", () => {
 
     const partly = await platformTraces({ start: NOW - 80 * HOUR, end: NOW - 60 * HOUR });
     expect(partly.coverage.state).toBe("partly_expired");
-    expect((await platformTraces({ traceId: SHARED })).coverage.state).toBe("unknown");
+    expect(await platformTraces({ traceId: SHARED })).toMatchObject({
+      items: [],
+      total: 0,
+      coverage: { state: "unknown" },
+    });
     expect((await orgTraces({ traceId: SHARED })).coverage.state).toBe("unknown");
   });
 
@@ -567,6 +571,14 @@ describe("the limits of a trace read", () => {
     expect(await window(NOW - 25 * HOUR, NOW)).toBe("staff_function_bad_input");
     expect(await window(NOW, NOW - HOUR)).toBe("staff_function_bad_input");
     expect(tempo.asked).toEqual([]);
+  });
+
+  it("answers only the spans of the window asked", async () => {
+    const inside = stored({});
+    stored({ startMs: NOW_MS - 5 * 3_600_000 });
+    const window = { start: NOW - HOUR, end: NOW };
+
+    expect(idsOf((await platformTraces({ q: "{}", ...window })).items)).toEqual([inside.spanId]);
   });
 
   /** @scenario "A trace read pages over its spans" */
@@ -850,6 +862,11 @@ describe("what a search says it left out", () => {
           { timestampMs, value: "NaN" },
           { timestampMs, value: "Infinity" },
           { timestampMs: "soon", value: 1 },
+          { timestampMs: null, value: 1 },
+          { timestampMs: true, value: 1 },
+          { timestampMs: "0x10", value: 1 },
+          { timestampMs: -1, value: 1 },
+          { timestampMs: "8640000000000001", value: 1 },
           { timestampMs, value: 2 },
         ],
       },

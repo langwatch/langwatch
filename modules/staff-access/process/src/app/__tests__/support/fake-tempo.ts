@@ -75,6 +75,13 @@ export class FakeTempo {
     response.writeHead(404).end();
   }
 
+  /** The spans that start in the asked window, all of them where none is asked. */
+  private spansIn(url: URL): StoredSpan[] {
+    const start = Number(url.searchParams.get("start") ?? 0) * 1000;
+    const end = Number(url.searchParams.get("end") ?? Number.MAX_SAFE_INTEGER) * 1000;
+    return this.spans.filter(({ startMs }) => startMs >= start && startMs < end);
+  }
+
   private answerSearch(url: URL, response: ServerResponse): void {
     const program = traceQlProgramOf(url.searchParams.get("q") ?? "");
     const spansPerTrace = Number(url.searchParams.get("spss"));
@@ -85,7 +92,7 @@ export class FakeTempo {
           key: field.replace(/^(span|resource)?\./, ""),
           value: anyValueOf(plainOf({ span, field }) ?? storedOf({ span, field }) ?? "nil"),
         }));
-    const found = groupedBy(this.spans, (span) => span.traceId)
+    const found = groupedBy(this.spansIn(url), (span) => span.traceId)
       .map((trace) => program.groupsOf(trace))
       .filter((groups) => groups.length > 0)
       .slice(0, Number(url.searchParams.get("limit")));
@@ -114,7 +121,7 @@ export class FakeTempo {
     if (this.series) return json(response, { series: this.series, ...this.status() });
     const program = traceQlProgramOf(url.searchParams.get("q") ?? "");
     const stepSeconds = Number.parseFloat(url.searchParams.get("step") ?? "60");
-    const traces = groupedBy(this.spans, (span) => span.traceId);
+    const traces = groupedBy(this.spansIn(url), (span) => span.traceId);
     json(response, {
       ...this.status(),
       series: seriesOf({ program, traces, stepSeconds }).map(({ labels, points }) => ({

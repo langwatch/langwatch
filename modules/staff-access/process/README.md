@@ -131,7 +131,7 @@ listFunctions(input: StaffAccessAgent): Promise<StaffAccessFunctionList>;
 Runs one function the session's approval named, against the approved organization.
 
 ```typescript
-callFunction(input: StaffAccessAgent & { name: string; input: unknown }): Promise<StaffAccessFunctionAnswer>;
+callFunction(input: StaffAccessAgent & { name: string; input: unknown; signal?: AbortSignal | undefined }): Promise<StaffAccessFunctionAnswer>;
 ```
 
 #### `listOrganizations`

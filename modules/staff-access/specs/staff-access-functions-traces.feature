@@ -188,7 +188,7 @@ Feature: Trace ops functions
     @integration
     Scenario: org.traces refuses metrics, tag names and other organizations' projects
       Given a redeemed "org:metadata" session on ACME naming "org.traces"
-      When the agent sends a metrics query, or names Globex's project
+      When the agent sends a metrics query, asks for tag names, or names Globex's project
       Then it is refused
 
     @integration
@@ -286,7 +286,8 @@ Feature: Trace ops functions
     Scenario: Two trace queries run at a time in a process
       Given two sessions with a trace query in flight in one process
       When a third session sends one
-      Then it is refused with "staff_trace_busy", and taken once another ended, failed or not
+      Then it is refused with "staff_trace_busy" and not queued
+      And sent again after one of the two ended, failed or not, it is taken
 
     @integration
     Scenario: A trace query stops when its caller goes away

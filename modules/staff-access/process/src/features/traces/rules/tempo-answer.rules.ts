@@ -86,9 +86,19 @@ const traceAnswer = z.object({
   status: z.union([z.string(), z.number()]).nullish(),
 });
 
+/** The last instant a time can name. */
+const LATEST_MS = 8_640_000_000_000_000;
 /** An absent value is zero, as protobuf's JSON leaves zero out. */
 const sample = z.object({
-  timestampMs: z.coerce.number().int().nonnegative(),
+  timestampMs: z
+    .union([
+      z.number(),
+      z
+        .string()
+        .regex(/^\d{1,16}$/)
+        .transform(Number),
+    ])
+    .pipe(z.number().int().min(0).max(LATEST_MS)),
   value: z.number().default(0),
 });
 const metricsAnswer = z.object({
@@ -228,7 +238,10 @@ function attributesOf(pairs: KeyValues): TempoSpan["tenancy"] {
     const held = textValue.safeParse(value);
     const scalar = held.success ? held.data.stringValue : scalarValue.safeParse(value).data;
     if (!held.success) notText.add(key);
-    if (scalar !== undefined) values.set(key, [...(values.get(key) ?? []), String(scalar)]);
+    if (scalar === undefined) continue;
+    const listed = values.get(key) ?? [];
+    listed.push(String(scalar));
+    values.set(key, listed);
   }
   return { values, notText };
 }

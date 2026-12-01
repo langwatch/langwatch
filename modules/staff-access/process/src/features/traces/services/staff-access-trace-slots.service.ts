@@ -9,8 +9,8 @@ import type { StaffAccessEventRepository } from "../../../repositories/staff-acc
 import type { StaffAccessFunctionCall } from "../../../rules/staff-access-function.rules.ts";
 
 const TRACE_FUNCTIONS = Object.keys(STAFF_ACCESS_TRACE_FUNCTIONS);
-/** Past the longest read, so a row its process never finished stops holding the session. */
-const UNFINISHED_MS = STAFF_ACCESS_TRACE_LIMITS.timeoutMs * 2;
+/** Past the longest call, two reads and its lookups, so a row never finished lets go in time. */
+const UNFINISHED_MS = STAFF_ACCESS_TRACE_LIMITS.timeoutMs * 3;
 
 /**
  * How many trace queries run at once. Tempo serves ingestion too, so a read past a limit is

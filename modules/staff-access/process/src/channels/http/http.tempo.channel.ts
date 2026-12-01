@@ -20,11 +20,15 @@ const TOO_LARGE = 422;
  * answer is read up to a byte cap inside the one timeout.
  */
 export class HttpTempoChannel implements TempoChannel {
-  private constructor(
-    private readonly endpoint: string,
-    private readonly timeoutMs: number,
-    private readonly maxBytes: number,
-  ) {}
+  private readonly endpoint: string;
+  private readonly timeoutMs: number;
+  private readonly maxBytes: number;
+
+  private constructor(settings: { endpoint: string; timeoutMs: number; maxBytes: number }) {
+    this.endpoint = settings.endpoint.replace(/\/+$/, "");
+    this.timeoutMs = settings.timeoutMs;
+    this.maxBytes = settings.maxBytes;
+  }
 
   static create({
     endpoint,
@@ -35,7 +39,7 @@ export class HttpTempoChannel implements TempoChannel {
     timeoutMs?: number;
     maxBytes?: number;
   }): HttpTempoChannel {
-    return new HttpTempoChannel(endpoint.replace(/\/+$/, ""), timeoutMs, maxBytes);
+    return new HttpTempoChannel({ endpoint, timeoutMs, maxBytes });
   }
 
   async search(input: Parameters<TempoChannel["search"]>[0]): Promise<TempoSpans> {
@@ -121,20 +125,26 @@ export class HttpTempoChannel implements TempoChannel {
       return stopped();
     }
     if (response.status === 404 && isAbsenceEmpty) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => undefined);
       return {};
     }
     const refusal = classifyStatus(response.status);
     if (refusal) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => undefined);
       if (response.status === TOO_LARGE) return this.tooLarge();
       return fail(refusal);
     }
-    const text = await this.textOf(response, stopped);
+    const text = await this.textOf({ response, stopped });
     return this.understood(() => JSON.parse(text) as unknown);
   }
 
-  private async textOf(response: Response, stopped: () => never): Promise<string> {
+  private async textOf({
+    response,
+    stopped,
+  }: {
+    response: Response;
+    stopped: () => never;
+  }): Promise<string> {
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     try {

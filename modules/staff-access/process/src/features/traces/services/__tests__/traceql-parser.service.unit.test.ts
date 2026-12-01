@@ -176,6 +176,10 @@ describe("reading TraceQL", () => {
   it.each([
     ["{ !(true) }", "opposite comparison"],
     ["{ name != nil }", "never nil"],
+    ["{} | rate() | topk(5) | bottomk(2)", "ends here"],
+    ["{} | rate() | topk(1.5)", "a whole number"],
+    ["{} | quantile_over_time(duration)", ", was expected"],
+    ['{} | count() ">" 2', "compared with a number"],
     ["{} | sum_over_time(span.http.status_code)", "sum_over_time takes duration"],
     ["{ .error.type = nil }", "nil follows != only"],
     ["{ .error.type =~ nil }", "nil follows != only"],

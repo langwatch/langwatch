@@ -357,6 +357,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
         (series?.items ?? []).map(({ labels, times, values }) => ({
           labels,
           points: times.flatMap((time, index) =>
+            // Tempo writes a zero for each step without a span, which the fake leaves out.
             values[index] ? [[time, Number(values[index].toPrecision(9))]] : [],
           ),
         })),

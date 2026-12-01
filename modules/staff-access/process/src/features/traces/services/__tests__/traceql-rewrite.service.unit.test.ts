@@ -6,7 +6,7 @@ import { StaffTraceQueryRefusedError } from "@langwatch/staff-access-contract";
 import { describe, expect, it } from "vitest";
 
 import { tenantConditionOf } from "../../rules/trace-tenancy.rules.ts";
-import { traceQlOf } from "../../rules/traceql-query.rules.ts";
+import { traceQlOf, type TraceQlQuery } from "../../rules/traceql-query.rules.ts";
 import { TraceQlParserService } from "../traceql-parser.service.ts";
 
 const CONDITION = tenantConditionOf({
@@ -178,12 +178,11 @@ describe("rewriting generated queries", () => {
     let refused = 0;
     for (let seed = 1; seed <= 20_000; seed += 1) {
       const query = queryOf(randomOf(seed));
+      let parsed: TraceQlQuery;
       let sent: string;
       try {
-        sent = traceQlOf({
-          query: TraceQlParserService.create({ query }).parse(),
-          condition: CONDITION,
-        });
+        parsed = TraceQlParserService.create({ query }).parse();
+        sent = traceQlOf({ query: parsed, condition: CONDITION });
       } catch (error) {
         if (!(error instanceof StaffTraceQueryRefusedError)) throw error;
         refused += 1;
@@ -192,7 +191,8 @@ describe("rewriting generated queries", () => {
       rewritten += 1;
       const selectors = sentSelectorsOf(sent);
       const bare = selectors.filter((selector) => !carriesCondition(selector));
-      if (selectors.length === 0 || bare.length > 0) {
+      const asked = parsed.parts.filter((part) => "selector" in part).length;
+      if (asked === 0 || selectors.length !== asked || bare.length > 0) {
         throw new Error(`seed ${seed}: ${JSON.stringify(query)} was sent as ${sent}`);
       }
     }
@@ -218,6 +218,38 @@ describe("rewriting generated queries", () => {
       expect(sent.replaceAll(/ +/g, " ")).toBe(plain.replaceAll(/ +/g, " "));
     }
     expect(onEdge).toBe(0);
+  });
+
+  it("keeps the edges in bytes whatever characters the caller wrote", () => {
+    const condition = `(span.tenant.id =~ ${JSON.stringify("project_acme|".repeat(40))})`;
+    let onEdge = 0;
+    for (let length = 1; length <= 60; length += 1) {
+      const query = TraceQlParserService.create({
+        query: `{ ${"duration > 1µs && ".repeat(length)}duration < 3s2µs }`,
+      }).parse();
+      const sent = traceQlOf({ query, condition, stage: "select(span.error.type)" });
+      expect(sent).toContain("3s2us");
+      expect(Buffer.byteLength(sent)).toBe(sent.length);
+      for (let edge = 1_024; edge < sent.length; edge += 1_024) {
+        const isInString = (sent.slice(0, edge).match(/"/g) ?? []).length % 2 === 1;
+        const around = sent.slice(edge - 4, edge + 4);
+        if (!isInString && around.trim() !== "" && !/[")]/.test(around)) onEdge += 1;
+      }
+    }
+    expect(onEdge).toBe(0);
+  });
+
+  it("sends no text it cannot place in bytes, and no condition of no text", () => {
+    const query = TraceQlParserService.create({ query: "{}" }).parse();
+
+    expect(() => traceQlOf({ query, condition: 'span.tenant.id = "é"' })).toThrow(
+      StaffTraceQueryRefusedError,
+    );
+    expect(traceQlOf({ query, condition: "" })).toBe("{ (false) }");
+  });
+
+  it("counts a selector that was not asked for", () => {
+    expect(sentSelectorsOf(`{ (${CONDITION}) } || { (${CONDITION}) }`)).toHaveLength(2);
   });
 
   it("finds a selector that lacks the condition", () => {
