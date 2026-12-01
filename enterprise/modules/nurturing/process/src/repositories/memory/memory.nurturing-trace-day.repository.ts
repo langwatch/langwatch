@@ -8,12 +8,10 @@ import type {
 import {
   type NurturingTraceDay,
   type NurturingTraceDaySource,
+  storedAppliedEventIds,
   traceDayOfKey,
 } from "../../rules/nurturing-trace-day.rules.ts";
-import {
-  type NurturingTraceDayRepository,
-  storedAppliedEventIds,
-} from "../nurturing-trace-day.repository.ts";
+import type { NurturingTraceDayRepository } from "../nurturing-trace-day.repository.ts";
 
 type StoredTraceDay = Readonly<{
   day: NurturingTraceDay;

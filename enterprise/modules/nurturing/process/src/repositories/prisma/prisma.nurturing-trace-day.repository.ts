@@ -10,12 +10,12 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import {
   type NurturingTraceDay,
   type NurturingTraceDaySource,
+  storedAppliedEventIds,
   traceDayOfKey,
 } from "../../rules/nurturing-trace-day.rules.ts";
 import {
   NURTURING_TRACE_DAY_PROJECTION_VERSION,
   type NurturingTraceDayRepository,
-  storedAppliedEventIds,
 } from "../nurturing-trace-day.repository.ts";
 
 type NurturingTraceDayDatabase = Pick<
