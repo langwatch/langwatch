@@ -161,9 +161,10 @@ describe("traceCountsOf()", () => {
 
 describe("storedAppliedEventIds", () => {
   it("keeps only the last delivery's ids for a spans row", () => {
-    expect(
-      storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"] }),
-    ).toEqual(["b", "c"]);
+    expect(storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"] })).toEqual([
+      "b",
+      "c",
+    ]);
   });
 
   it("keeps every fact's id once for a failures row", () => {
