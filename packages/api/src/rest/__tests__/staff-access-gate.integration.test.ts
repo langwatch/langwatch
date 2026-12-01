@@ -16,7 +16,12 @@ import { z } from "zod";
 
 import { authorizationPort } from "../../__tests__/api-double.ts";
 import { StaffAccessRevokedError, StaffSpendNotApprovedError } from "../../errors.ts";
-import type { RestAuditRow, RestCaller, RestIdentity } from "../../hosting/api-door.ts";
+import type {
+  RestAuditRow,
+  RestCaller,
+  RestDoorRefusal,
+  RestIdentity,
+} from "../../hosting/api-door.ts";
 import { recordOrganizationCredential, recordProjectCredential } from "../credential.ts";
 import { defineRestRouter } from "../declaration.ts";
 import { canonicalErrorResponse } from "../response.ts";
@@ -521,6 +526,27 @@ describe("the staff access gate", () => {
       ]);
     });
 
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("reports a request its input refused, which runs after the door", async () => {
+      const answer = await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/notify",
+        body: { channel: "pigeon" },
+      });
+
+      expect(answer.status).toBe(422);
+      expect(order).toEqual(["refused"]);
+      expect(refusals).toMatchObject([{ operation: "items.notify", status: 422 }]);
+    });
+
+    it("reports a refusal the gate itself gave only through the gate", async () => {
+      await call({ gate: recordingGate({ refuse: () => new StaffAccessRevokedError() }) });
+
+      expect(order).toEqual(["admit"]);
+      expect(refusals).toEqual([]);
+    });
+
     it("reports no refusal for a key that is no staff key", async () => {
       await call({ gate: recordingGate(), token: "customer", path: "/secrets" });
 
@@ -596,6 +622,51 @@ describe("the staff access credential", () => {
 
     expect(answer.status).toBe(403);
     expect(order).toEqual([]);
+  });
+
+  describe("when the door trails its own refusals", () => {
+    let told: RestDoorRefusal[];
+    const trailingDoor: RestIdentity = {
+      ...staffDoor,
+      refused: async (refusal) => void told.push(refusal),
+    };
+    const callTrailing = async (token: string) => {
+      const runtime = createRestRuntime({
+        authorization: authorizationPort,
+        identity: trailingDoor,
+        doors: { staff_access: trailingDoor },
+        servedDoors: true,
+      }).mount(opsRouter, { app: () => app, onError: canonicalErrorResponse });
+      const response = await runtime.request(`/api/staff-ops/${VERSION}/organizations`, {
+        headers: { authorization: token },
+      });
+      return response.status;
+    };
+    beforeEach(() => {
+      told = [];
+    });
+
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("tells the door once of a permission refusal, with the answer the caller got", async () => {
+      const status = await callTrailing("Bearer org");
+
+      expect(status).toBe(403);
+      expect(told).toMatchObject([
+        { status: 403, operation: "staff-ops.list", permissions: ["opsRead:view"] },
+      ]);
+    });
+
+    it("tells the door of a refusal its own identify gave", async () => {
+      const status = await callTrailing("Bearer revoked");
+
+      expect(status).toBe(403);
+      expect(told).toMatchObject([{ status: 403, errorCode: "staff_access_revoked" }]);
+    });
+
+    it("tells the door nothing of an answered request", async () => {
+      await expect(callTrailing("Bearer ops")).resolves.toBe(200);
+      expect(told).toEqual([]);
+    });
   });
 
   it("refuses a mount whose staff access door cannot answer the platform question", () => {

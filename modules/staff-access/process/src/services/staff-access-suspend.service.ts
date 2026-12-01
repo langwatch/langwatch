@@ -24,6 +24,7 @@ import type {
   StaffAccessEventRepository,
   StaffAccessRequestRepository,
 } from "../repositories/staff-access.repository.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 
@@ -38,6 +39,7 @@ type SuspendDeps = Readonly<{
   requesters: Pick<StaffAccessRequesterService, "findByIds">;
   sessions: Pick<StaffAccessSessionService, "endSession">;
   accountSuspensions: Pick<AccountSuspensionApi, "suspend">;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -131,6 +133,7 @@ export class StaffAccessSuspendService {
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }

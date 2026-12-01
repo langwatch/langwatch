@@ -77,6 +77,7 @@ import { StaffAccessNoticeService } from "../services/staff-access-notice.servic
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
   type StaffAccessRequestSenders,
@@ -173,6 +174,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       renderer: ReactEmailMailRenderer.create(),
     });
     this.#facts = StaffAccessRequestFactsService.create({ ops: dependencies.ops, now });
+    const refusals = StaffAccessRefusalTrailService.create({ events: repositories.events, now });
     this.#availability = StaffAccessAvailabilityService.create({
       ops: dependencies.ops,
       featureFlags: dependencies.featureFlags,
@@ -222,6 +224,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       traces: dependencies.traces,
       apiKeys: dependencies.apiKeys,
       auth: dependencies.auth,
+      refusals,
       now,
     });
     this.#functions = StaffAccessFunctionService.create({
@@ -274,6 +277,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           experiments: dependencies.experiments,
         }),
       }),
+      refusals,
       now,
     });
     this.#copies = StaffAccessCopyService.create({
@@ -288,6 +292,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       prompts: dependencies.prompts,
       datasets: dependencies.datasets,
       auditLog: dependencies.auditLog,
+      refusals,
       now,
     });
     this.#suspensions = StaffAccessSuspendService.create({
@@ -296,6 +301,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       requesters: this.#requesters,
       sessions: this.#sessions,
       accountSuspensions: dependencies.accountSuspensions,
+      refusals,
       now,
     });
     this.staffAccessDoor = StaffAccessDoorService.create({
@@ -303,6 +309,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       requesters: this.#requesters,
       sessions: this.#sessions,
       ops: dependencies.ops,
+      refusals,
       now,
     });
     this.staffAccessGate = StaffAccessGateService.create({
@@ -311,6 +318,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       events: repositories.events,
       ops: dependencies.ops,
       auditLog: dependencies.auditLog,
+      refusals,
       now,
     });
   }

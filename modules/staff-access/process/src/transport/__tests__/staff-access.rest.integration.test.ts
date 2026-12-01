@@ -38,11 +38,13 @@ function mount() {
     path,
     bearer,
     body,
+    ip = AGENT_IP,
   }: {
     method?: string;
     path: string;
     bearer: string;
     body?: unknown;
+    ip?: string;
   }) => {
     const request = new Request(`https://app.langwatch.test${path}`, {
       method,
@@ -53,7 +55,7 @@ function mount() {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
+    ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: ip });
     const response = await hono.fetch(request);
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   };
@@ -275,6 +277,104 @@ describe("given the staff access REST family", () => {
         },
       });
       expect(w.state.suspensions).toHaveLength(1);
+    });
+  });
+
+  describe("when an ops token is refused", () => {
+    const redeemedToken = async ({
+      w,
+      send,
+      agent,
+      scopes,
+    }: {
+      w: ReturnType<typeof mount>["w"];
+      send: ReturnType<typeof mount>["send"];
+      agent: { requesterKey: string };
+      scopes: ("ops:read" | "org:metadata")[];
+    }) => {
+      const created = await send({
+        method: "POST",
+        path: "/api/staff-access/requests",
+        bearer: agent.requesterKey,
+        body: requestBody({ scopes, functions: ["org.snapshot"] }),
+      });
+      const requestId = String(created.body.requestId);
+      await w.approve({ choice: { requestId, spendApproved: false } });
+      const redeemed = await send({
+        method: "POST",
+        path: `/api/staff-access/requests/${requestId}/redeem`,
+        bearer: agent.requesterKey,
+        body: { codeVerifier: VERIFIER },
+      });
+      return { requestId, token: String(redeemed.body.opsToken) };
+    };
+
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("writes one row per refusal, with the status and code it answered", async () => {
+      const { w, send } = mount();
+      const agent = await w.enrol();
+      const { requestId, token } = await redeemedToken({
+        w,
+        send,
+        agent,
+        scopes: ["ops:read", "org:metadata"],
+      });
+      const call = (name: string, body: unknown = { input: {} }, ip?: string) =>
+        send({
+          method: "POST",
+          path: `/api/staff-access/functions/${name}`,
+          bearer: token,
+          body,
+          ...(ip ? { ip } : {}),
+        });
+
+      const answers = [
+        await call("org.snapshot"),
+        await call("org.api_keys"),
+        await call("ORG.SNAPSHOT"),
+        await call("__proto__"),
+        await call(`org.${"x".repeat(64)}`),
+        await call("org.snapshot", { input: { nope: 1 } }),
+        await call("org.snapshot", { projectId: "p" }),
+        await send({ path: `/api/staff-access/requests/${requestId}`, bearer: token }),
+        await call("org.snapshot", { input: {} }, "198.51.100.9"),
+        await send({
+          path: "/api/staff-access/ops/organizations?cursor=bm90LWEtY3Vyc29y",
+          bearer: token,
+        }),
+      ];
+
+      const trail = await w.repositories.events.findByRequest({ requestId });
+      const answered = answers.map(({ status, body }) => [
+        status,
+        status === 200 ? null : (body.code ?? null),
+      ]);
+      expect(answered.slice(1).every(([status]) => Number(status) >= 400)).toBe(true);
+      expect(trail).toHaveLength(answers.length);
+      expect(
+        trail
+          .toSorted((a, b) => a.at.epochMilliseconds - b.at.epochMilliseconds)
+          .map(({ status, errorCode }) => [status, errorCode]),
+      ).toEqual(answered);
+    });
+
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("writes one row when an ops route its scopes do not reach answers hidden", async () => {
+      const { w, send } = mount();
+      const agent = await w.enrol();
+      const { requestId, token } = await redeemedToken({
+        w,
+        send,
+        agent,
+        scopes: ["org:metadata"],
+      });
+
+      const answer = await send({ path: "/api/staff-access/ops/organizations", bearer: token });
+
+      expect(answer.status).toBe(404);
+      await expect(w.repositories.events.findByRequest({ requestId })).resolves.toMatchObject([
+        { status: 404, errorCode: answer.body.code, path: "/api/staff-access/ops/organizations" },
+      ]);
     });
   });
 
