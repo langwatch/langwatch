@@ -7,8 +7,8 @@ import {
   REPLAY_ALL_TENANTS,
   type ReplayEvent,
   type ReplayEventSource,
-  maxEventPosition,
 } from "../../../replay/replayEventSource.ts";
+import { applyAggregatePages, isWithinCutoff } from "../../../replay/replayPages.ts";
 import { isAnyMemoryLimitExceeded } from "../../../services/errorHandling.ts";
 import type { EventingClickHouseReplayClient } from "../../clickhouse-client-resolver.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
@@ -462,35 +462,23 @@ async function streamAggregateInPages({
   onEvent,
 }: SliceRead & { size: AggregateSize; budget: ReplayReadBudget }): Promise<number> {
   logger.info({ tenantId, ...size }, "Replay reads an aggregate over the read budget in pages");
-  const maxCutoff = maxEventPosition(cutoffs.values());
-  let cursor: CutoffInfo | undefined;
-  let applied = 0;
-  for (;;) {
-    const events = await batchLoadAggregateEvents({
-      client,
-      lean,
-      tenantId,
-      aggregateIds,
-      eventTypes,
-      ...(occurredAtBounds === undefined ? {} : { occurredAtBounds }),
-      ...(cursor === undefined ? {} : { cursor }),
-      maxCutoff,
-      batchSize: budget.maxEvents,
-      maxPayloadBytes: budget.maxPayloadBytes,
-    });
-    const last = events.at(-1);
-    if (!last) return applied;
-    for (const event of events) {
-      // A UInt64 arrives as a JSON string, as the streamed rows' timestamp does.
-      const position = { timestamp: Number(event.timestamp), eventId: event.id };
-      const cutoff = cutoffs.get(`${tenantId}:${event.aggregateType}:${event.aggregateId}`);
-      if (isBeyondCutoff({ position, cutoff })) continue;
-      const maybePromise = onEvent(event);
-      if (maybePromise instanceof Promise) await maybePromise;
-      applied++;
-    }
-    cursor = { timestamp: last.timestamp, eventId: last.id };
-  }
+  return applyAggregatePages({
+    cutoffs,
+    loadPage: ({ maxCutoff, cursor }) =>
+      batchLoadAggregateEvents({
+        client,
+        lean,
+        tenantId,
+        aggregateIds,
+        eventTypes,
+        ...(occurredAtBounds === undefined ? {} : { occurredAtBounds }),
+        ...(cursor === undefined ? {} : { cursor }),
+        maxCutoff,
+        batchSize: budget.maxEvents,
+        maxPayloadBytes: budget.maxPayloadBytes,
+      }),
+    onEvent,
+  });
 }
 
 interface AggregateSize {
@@ -670,21 +658,7 @@ async function streamSlice({
 
 /** Whether a row falls past its aggregate's cutoff (skip it, live owns it). */
 function isRowBeyondCutoff(row: ClickHouseEventRow, cutoff: CutoffInfo | undefined): boolean {
-  const timestamp =
-    typeof row.EventTimestamp === "string" ? parseInt(row.EventTimestamp, 10) : row.EventTimestamp;
-  return isBeyondCutoff({ position: { timestamp, eventId: row.EventId }, cutoff });
-}
-
-function isBeyondCutoff({
-  position,
-  cutoff,
-}: {
-  position: CutoffInfo;
-  cutoff: CutoffInfo | undefined;
-}): boolean {
-  if (!cutoff) return false;
-  if (position.timestamp > cutoff.timestamp) return true;
-  return position.timestamp === cutoff.timestamp && position.eventId > cutoff.eventId;
+  return !isWithinCutoff({ timestamp: row.EventTimestamp, eventId: row.EventId, cutoff });
 }
 
 interface EventPage {

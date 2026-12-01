@@ -2,7 +2,6 @@ import { nowEpochMs, toEpochMs } from "@langwatch/time";
 
 import { isQueryMemoryLimitExceeded } from "../services/errorHandling.ts";
 import { pMapLimited } from "./pMapLimited.ts";
-import { isAtOrBeforeCutoff } from "./replayConstants.ts";
 import { pauseProjection, unpauseProjection, waitForAllActiveJobs } from "./replayDrain.ts";
 import {
   type CutoffInfo,
@@ -11,7 +10,6 @@ import {
   REPLAY_ALL_TENANTS,
   type ReplayEvent,
   type ReplayEventSource,
-  maxEventPosition,
 } from "./replayEventSource.ts";
 import {
   FoldAccumulator,
@@ -31,6 +29,7 @@ import {
   markPendingForProjections,
   unmarkForProjections,
 } from "./replayMarkers.ts";
+import { applyAggregatePages } from "./replayPages.ts";
 import type {
   BatchPhase,
   ProjectionKind,
@@ -1108,51 +1107,25 @@ export async function pageAggregateEvents({
   log: ReplayLogWriter;
   page?: AggregatePage;
 }): Promise<{ eventsApplied: number }> {
-  const maxCutoff = maxEventPosition(cutoffs.values());
-  let cursor: CutoffInfo | undefined;
-  let eventsApplied = 0;
-  for (let pageNum = 1; ; pageNum++) {
-    signal?.throwIfAborted();
-    const pageStart = nowEpochMs();
-    const events = await eventSource.loadAggregateEvents({
-      tenantId,
-      aggregateIds,
-      eventTypes,
-      maxCutoff,
-      cursor,
-      batchSize: page.maxEvents,
-      maxPayloadBytes: page.maxPayloadBytes,
-      occurredAtBounds,
-    });
-    const last = events.at(-1);
-    if (!last) return { eventsApplied };
-    for (const event of events) {
-      // As the bulk stream skips a row past its aggregate's cutoff: live owns it.
-      const cutoff = cutoffs.get(aggregateKey(event));
-      if (
-        cutoff &&
-        !isAtOrBeforeCutoff({
-          eventTimestamp: event.timestamp,
-          eventId: event.id,
-          cutoffTimestamp: cutoff.timestamp,
-          cutoffEventId: cutoff.eventId,
-        })
-      ) {
-        continue;
-      }
-      const maybePromise = onEvent(event);
-      if (maybePromise instanceof Promise) await maybePromise;
-      eventsApplied++;
-    }
-    cursor = { timestamp: last.timestamp, eventId: last.id };
-    log.write({
-      step: "page-aggregate",
-      page: pageNum,
-      events: events.length,
-      ms: nowEpochMs() - pageStart,
-      totalEvents: eventsApplied,
-    });
-  }
+  const eventsApplied = await applyAggregatePages({
+    cutoffs,
+    loadPage: ({ maxCutoff, cursor }) => {
+      signal?.throwIfAborted();
+      return eventSource.loadAggregateEvents({
+        tenantId,
+        aggregateIds,
+        eventTypes,
+        maxCutoff,
+        cursor,
+        batchSize: page.maxEvents,
+        maxPayloadBytes: page.maxPayloadBytes,
+        occurredAtBounds,
+      });
+    },
+    onEvent,
+    onPage: (applied) => log.write({ step: "page-aggregate", ...applied }),
+  });
+  return { eventsApplied };
 }
 
 /**
