@@ -249,7 +249,8 @@ hours, so a pending total first written more than 23 hours ago (`pendingSince` o
 or one with no recorded start, is not replayed: it holds the month with an alarm for an operator.
 The meter's summary cannot settle it instead, since it sums every send in a window: another month's
 send, an earlier send in the same minute or a negative correction can match or cancel this one. A
-held month is under-reported until an operator settles it, never charged twice
+held total may or may not have reached Stripe, so its charge is unknown until an operator settles
+it, but it is never charged twice
 (`stale-pending-replay.rules.ts`). The floor retired two other limits for this meter: a month the line or the acceptance
 narrows sends no negative PII delta, so none lands on an invoice Stripe already finalised, and no
 delta's identifier repeats.
