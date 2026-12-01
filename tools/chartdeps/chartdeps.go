@@ -37,6 +37,13 @@ type Dependency struct {
 // File is the cached archive name, the one helm itself writes into charts/.
 func (d Dependency) File() string { return d.Name + "-" + d.Version + ".tgz" }
 
+// CachePath is the archive's path relative to the cache, under a directory
+// per repository URL, so the same name and version from another repository
+// is a miss.
+func (d Dependency) CachePath() string {
+	return path.Join(sha256Hex([]byte(d.Repository))[:16], d.File())
+}
+
 // RemoteDependencies returns the chart's dependencies served from an http(s)
 // chart repository; file:// subcharts and OCI references are left to helm.
 func RemoteDependencies(chartDir string) ([]Dependency, error) {
@@ -117,7 +124,7 @@ type Cached struct {
 // downloaded; a miss resolves the archive through the repository index and
 // refuses one whose sha256 differs from the index digest.
 func (f Fetcher) Ensure(ctx context.Context, cacheDir string, dep Dependency) (Cached, error) {
-	archive := filepath.Join(cacheDir, dep.File())
+	archive := filepath.Join(cacheDir, filepath.FromSlash(dep.CachePath()))
 	if cached, err := load(archive, dep); err == nil {
 		fmt.Fprintf(f.Log, "chartdeps: %s from the cache\n", dep.File())
 		return cached, nil
@@ -172,12 +179,24 @@ func store(archive string, body []byte, digest string) error {
 	return writeAtomic(archive+".sha256", []byte(digest+"\n"))
 }
 
+// writeAtomic writes through a temporary file of its own, so two runs sharing
+// the cache can fill the same entry at once.
 func writeAtomic(target string, body []byte) error {
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, target)
+	_, writeErr := tmp.Write(body)
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), target); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
 
 type indexEntry struct {

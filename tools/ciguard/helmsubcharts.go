@@ -3,6 +3,7 @@ package ciguard
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -85,7 +86,7 @@ func rawUmbrellaBuild(step *ciscan.Step) bool {
 	if !rawHelmDeps.MatchString(step.Run) {
 		return false
 	}
-	return strings.TrimSuffix(step.WorkingDirectory, "/") == "charts/langwatch" || strings.Contains(step.Run, "charts/langwatch")
+	return path.Clean(step.WorkingDirectory) == "charts/langwatch" || strings.Contains(step.Run, "charts/langwatch")
 }
 
 func helmSubchartActionProblems(root string) ([]string, error) {

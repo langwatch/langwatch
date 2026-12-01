@@ -70,6 +70,7 @@ var (
 		"tools/docsdeploy",
 		"tools/chartheap",
 		"tools/charts3region",
+		"tools/chartdeps",
 		"tools/newestimage",
 		"tools/suiteweights",
 		"tools/matrixseed",

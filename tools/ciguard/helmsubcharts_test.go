@@ -86,12 +86,15 @@ func TestHelmSubchartCacheReportsADirectHelmBuildOfTheChart(t *testing.T) {
       - run: helm dependency build charts/langwatch
       - working-directory: charts/gateway
         run: helm dependency build .
+      - working-directory: ./charts/langwatch/
+        run: helm dependency build .
 `
 	problems := helmSubchartProblems(t, goodHelmSubchartAction, map[string]string{"ci.yml": job, "release-langwatch-chart.yml": job})
 
-	require.Len(t, problems, 2, "the release workflow and the leaf chart are exempt")
+	require.Len(t, problems, 3, "the release workflow and the leaf chart are exempt")
 	assert.Contains(t, problems[0], "step 1: runs helm dependency build on charts/langwatch")
 	assert.Contains(t, problems[1], "step 2: runs helm dependency build on charts/langwatch")
+	assert.Contains(t, problems[2], "step 4: runs helm dependency build on charts/langwatch")
 }
 
 // @scenario "Every CI job that builds the chart dependencies restores the cache"

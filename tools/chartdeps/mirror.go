@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -39,9 +40,15 @@ func StartMirror(ctx context.Context, dir string, cached []Cached) (*Mirror, err
 		return nil, err
 	}
 	files := http.NewServeMux()
+	served := map[string]bool{}
 	for _, c := range cached {
+		// Aliased entries of one chart share an archive and a route.
+		if served[c.CachePath()] {
+			continue
+		}
+		served[c.CachePath()] = true
 		archive := c.Path
-		files.HandleFunc("/"+c.File(), func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, archive) })
+		files.HandleFunc("/"+c.CachePath(), func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, archive) })
 	}
 	m := &Mirror{Dir: dir, server: &http.Server{Handler: files, ReadHeaderTimeout: 10 * time.Second}}
 	go func() {
@@ -88,9 +95,12 @@ func writeRepositories(dir, base string, cached []Cached) error {
 			repos = append(repos, repoEntry{Name: name, URL: c.Repository})
 			indexes[name] = map[string][]mirrorVersion{}
 		}
+		if slices.ContainsFunc(indexes[name][c.Name], func(v mirrorVersion) bool { return v.Version == c.Version }) {
+			continue
+		}
 		indexes[name][c.Name] = append(indexes[name][c.Name], mirrorVersion{
 			APIVersion: c.APIVersion, Name: c.Name, Version: c.Version,
-			URLs: []string{base + "/" + c.File()}, Digest: c.Digest,
+			URLs: []string{base + "/" + c.CachePath()}, Digest: c.Digest,
 		})
 	}
 	if err := writeYAML(filepath.Join(dir, "repositories.yaml"), map[string]any{"apiVersion": "", "repositories": repos}); err != nil {

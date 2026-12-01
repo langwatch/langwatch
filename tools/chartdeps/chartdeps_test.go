@@ -130,7 +130,7 @@ func TestEnsureGivesUpAfterTheAttemptBound(t *testing.T) {
 	assert.Contains(t, err.Error(), "3 attempts failed")
 	assert.Contains(t, err.Error(), "618")
 	assert.Equal(t, int32(3), repo.hits.Load())
-	assert.NoFileExists(t, filepath.Join(cache, "sub-1.2.3.tgz"))
+	assert.NoFileExists(t, filepath.Join(cache, filepath.FromSlash(repo.dep().CachePath())))
 }
 
 // @scenario "A damaged or mismatched archive is never used"
@@ -143,7 +143,7 @@ func TestEnsureRefusesAnArchiveThatDiffersFromTheIndexDigest(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "does not match the index digest")
-	assert.NoFileExists(t, filepath.Join(cache, "sub-1.2.3.tgz"))
+	assert.NoFileExists(t, filepath.Join(cache, filepath.FromSlash(repo.dep().CachePath())))
 }
 
 // @scenario "A damaged or mismatched archive is never used"
@@ -152,13 +152,26 @@ func TestEnsureDownloadsAgainWhenTheCachedArchiveIsDamaged(t *testing.T) {
 	cache := t.TempDir()
 	_, err := testFetcher().Ensure(t.Context(), cache, repo.dep())
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(cache, "sub-1.2.3.tgz"), []byte("half a download"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(cache, filepath.FromSlash(repo.dep().CachePath())), []byte("half a download"), 0o600))
 
 	cached, err := testFetcher().Ensure(t.Context(), cache, repo.dep())
 
 	require.NoError(t, err)
 	assert.Equal(t, repo.digest, cached.Digest)
 	assert.Equal(t, int32(2), repo.hits.Load())
+}
+
+func TestEnsureMissesForTheSameChartFromAnotherRepository(t *testing.T) {
+	repo := newFakeRepo(t, 0)
+	cache := t.TempDir()
+	_, err := testFetcher().Ensure(t.Context(), cache, repo.dep())
+	require.NoError(t, err)
+	moved := repo.dep()
+	moved.Repository = "http://127.0.0.1:1/charts"
+
+	_, err = testFetcher().Ensure(t.Context(), cache, moved)
+
+	require.Error(t, err, "an archive cached from another repository must not count as a hit")
 }
 
 func TestEnsureFailsForAVersionTheIndexLacks(t *testing.T) {
