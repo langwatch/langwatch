@@ -191,58 +191,28 @@ Applies to subscription users. Claude Code already gives their main conversation
 
 ### 8. Code Mode, or rtk when Code Mode isn't available
 
-Code Mode is an experimental Claude Code feature: Claude writes a short script that runs several reads, edits and commands in one step, so it makes fewer model calls. [rtk](https://github.com/rtk-ai/rtk) is a command-line tool that shortens shell output before the agent reads it.
+Code Mode lets Claude script several tool calls in one step. rtk shortens shell output, not `Read`, `Grep` or `Glob` results.
 
-```sql
-SELECT Agent, uniqExact(SessionId) AS sessions, count() AS tool_calls,
-  countIf(ToolName = 'REPL') AS code_mode_calls, countIf(ToolName = 'Bash') AS bash_calls
-FROM coding_session_events
-WHERE EventKind = 'tool_result' AND TimeUnixMs >= now() - INTERVAL 30 DAY
-GROUP BY Agent ORDER BY tool_calls DESC
-```
+**Fires when** `claude_code` sessions have `tool_result` rows and none with `ToolName = 'REPL'` (Code Mode), or another `Agent` has `tool_result` rows. They arrive with tracing on or off, and don't show rtk: run `rtk init --show` (`--codex` for Codex) or, for other agents, ask. If that agent has it, report it as in use.
 
-**Fires when** `claude_code` sessions make tool calls and `code_mode_calls` is zero, or another coding agent makes tool calls. Each `REPL` call is one Code Mode script. `ToolName` does not show rtk, so check on the user's machine, or ask: `rtk init --show` gives the hook status and `rtk gain` the savings. If rtk is already connected to that agent, do not recommend it again: report it as already in use.
+**Pick one:** Code Mode only when its [requirements](https://code.claude.com/docs/en/code-mode#requirements) hold: terminal `claude` session, supported model, no gateway (LangWatch's included), no `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`, and v2.1.333 with tracing on, as in LangWatch's setup. If one fails, recommend an update or rtk, not turning tracing off: that loses session cost, peak context and the tool call tree. Other agents get rtk.
 
-**Pick one** before recommending. Check the user's machine, or ask when you cannot run commands there. Recommend Code Mode only when every line holds ([requirements](https://code.claude.com/docs/en/code-mode), read them again: the feature changes often):
+**Saving:** measured on [one task](https://langwatch.ai/benchmarks/claude-code-token-tools), 3 to 4 sessions each: 25% lower cost with Code Mode and 21% with rtk, same judged quality. Quote it without USD. rtk was not measured on other agents.
 
-- An interactive `claude` session in a terminal. Not the VS Code panel, the Desktop app, a cloud session, a background job or Remote Control.
-- Claude Code v2.1.323 or later (`claude --version`). Bedrock, Google Cloud and Foundry need v2.1.331. OpenTelemetry events and metrics need v2.1.329, and tracing needs v2.1.333. LangWatch's setup turns tracing on, so sessions it captures need v2.1.333.
-- Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable 5.2.
-- No gateway or proxy for model calls, including the LangWatch AI Gateway (`ANTHROPIC_BASE_URL`), and no `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`.
-- The organisation allows it: no HIPAA configuration, no zero data retention, and no managed setting with the variable at `0`.
-
-When one fails and the user cannot change it, recommend rtk. For any other agent (Codex, Gemini CLI, OpenCode, Copilot, Cursor), recommend rtk. A Claude Code user who already has rtk can still try Code Mode, but the two together were not measured.
-
-**Tracing on an older version:** tell the user to run `claude update`. From v2.1.329, unsetting `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` also lets Code Mode start, but then LangWatch gets no spans: the traces lose their tool call tree, and the session list loses cost and peak context. The `model_call` rows this report reads still arrive. Below v2.1.329 it does not help, because events and metrics also block Code Mode. If the update has not reached their release channel, recommend rtk and keep capture as it is.
-
-**Saving:** measured in the [LangWatch benchmark](https://langwatch.ai/benchmarks/claude-code-token-tools) of 16 Nov 2026: one task on Claude Opus 5.5, 3 to 4 sessions per setup, so the sample is small. Code Mode cost 25% less on average than plain Claude Code (4.40 against 5.87 USD) and rtk 0.49.0 cost 21% less (4.64 USD). Both were lower in every session, with no serious bugs.
-
-An AI judge scored plain 7.0, Code Mode 7.0 and rtk 7.3 out of 10, all within plain's own range. Against plain rerun interactively, Code Mode used 44% fewer tokens and cost 21% less, though not less in every session. Quote these as the benchmark's result and do not multiply them by the user's spend. rtk was not measured on agents other than Claude Code.
-
-**Setting for Code Mode:** in `~/.claude/settings.json`, because Claude Code ignores this variable in project settings. Confirm on the first session. The line `Code Mode (experimental) is on` near the top shows it took effect; otherwise `/status` gives the reason.
+**Setting:** in `~/.claude/settings.json` only:
 
 ```json
 { "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" } }
 ```
 
-A Code Mode session can be resumed only with Code Mode on. When `OTEL_LOG_TOOL_CONTENT` is on, as in LangWatch's setup, the trace also holds output that the script read and Claude never saw.
-
-**Setting for rtk:** there is no settings key. Install it with `brew install rtk` (macOS, Linux) or `winget install rtk-ai.rtk` (Windows), connect the agent, then restart it:
-
-```bash
-rtk init -g                  # Claude Code
-rtk init -g --codex          # or --gemini, --opencode, --copilot, --agent cursor
-rtk gain                     # shows the savings so far
-```
-
-rtk shortens shell output only: `Read`, `Grep` and `Glob` results pass through. Another project named `rtk` exists on crates.io; if `rtk gain` is not a command, that is the wrong one.
+Or `brew install rtk` (`winget install rtk-ai.rtk`), then `rtk init -g`, with `--codex`, `--gemini`, `--opencode`, `--copilot` or `--agent cursor` for those.
 
 ## Step 5: Report
 
 Write a single self-contained `coding-agent-cost-report.html` in the project root (inline CSS, no external assets) with:
 
 - **The answer first:** the top two or three recommendations by saving, each in one line with the number, the label (measured or estimated) and the setting.
-- A table with one row per fired check: evidence (calls, tokens, example sessions by title), saving in USD and as a share of spend, the label, and the exact `settings.json` snippet, or the commands for rtk. The check 8 row has no USD figure, only the benchmark's result.
+- A table with one row per fired check: evidence (calls, tokens, example sessions by title), saving in USD and as a share of spend, the label, and the exact `settings.json` snippet.
 - For subscription users, every saving worded as usage before plan limits, with API-equivalent USD in brackets. For API-key users, cash.
 - The window used, the price list link with its fetch date, and the formula behind each estimate.
 - A note that savings overlap (checks 1 and 4 price the same Opus sub-agent calls; checks 2, 3 and 7 touch the same long threads; check 8 cuts the same cache reads), so the rows do not add up to a total.
@@ -255,7 +225,6 @@ State the top recommendation directly in the conversation too. To check the effe
 - Do NOT recommend a five-minute main cache to a subscription user, and do NOT recommend a one-hour sub-agent cache to anyone.
 - Do NOT set any of these as a shell `export`: a value in a `settings.json` `env` block wins over the shell, so the export is silently ignored. Put settings in `settings.json` and check every level (user, project, local, managed) for a conflicting value.
 - Do NOT present an estimated saving as measured. Only the numbers marked measured above came from controlled runs.
-- Do NOT recommend Code Mode without checking its requirements, and do NOT tell the user to turn off tracing for it without saying what LangWatch stops receiving.
 - Do NOT add the savings of overlapping checks into one total.
 - Do NOT count the first call of a session as a rebuild; it builds the cache.
 - If the CLI returns an error, report the user-facing consequence, not the raw error text.
