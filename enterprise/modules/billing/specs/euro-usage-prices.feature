@@ -112,7 +112,7 @@ Feature: Euro Growth subscriptions are charged for Instant Evals and PII redacti
     Scenario: A mapped euro usage price costs 0.85 of its dollar price
       Given the Stripe catalogue in either mode
       When a euro usage price is mapped beside its dollar price
-      Then it is a euro price on the same interval as its dollar price, whose unit amount is 0.85 of the dollar price's
+      Then it is a euro price whose unit amount is 0.85 of the dollar price's
 
     @unit
     Scenario: A euro usage price mapped without its dollar price is refused
@@ -121,7 +121,7 @@ Feature: Euro Growth subscriptions are charged for Instant Evals and PII redacti
       Then the catalogue check refuses the euro price, since it has no dollar price to follow
 
     @unit
-    Scenario: An annual euro usage price that does not bill yearly is refused
+    Scenario: A usage price that does not bill its own interval is refused
       Given the Stripe catalogue in either mode
-      When an annual euro usage price is mapped with a monthly interval
-      Then the catalogue check refuses it, naming the annual interval it must have
+      When a dollar or euro usage price is mapped under a name whose interval it does not bill
+      Then the catalogue check refuses it, naming the price

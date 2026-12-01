@@ -28,7 +28,8 @@ before).
 
 **Revised 2026-11-30:** an annual Growth subscription takes an annual PII redaction price in its
 currency, on the same meter at the same unit amount, and both Stripe modes map every price
-(decision 11, ADR-174 v24).
+(decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is checked
+against the meter's summary before it is replayed, so a live replay never charges twice.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
@@ -116,8 +117,7 @@ currency, on the same meter at the same unit amount, and both Stripe modes map e
     circuit breaker; a pending total is replayed. The other meters do not wait on it.
 11. **Checkout adds the price in the subscription's currency (revised 2026-11-26).** A Growth
     checkout in dollars carries the metered `GROWTH_PII_REDACTION_USD` line, like Instant Evals,
-    wherever the mode maps it: $1.00 per dollar of redaction usage, monthly, mapped in test mode
-    only until live is provisioned. A checkout in euros carries `GROWTH_PII_REDACTION_EUR` on the
+    wherever the mode maps it: $1.00 per dollar of redaction usage, monthly. A checkout in euros carries `GROWTH_PII_REDACTION_EUR` on the
     same dollar meter at 85 euro cents per dollar of redaction usage: the dollar price's unit
     amount times 0.85, the seat ratio of EUR 29 to USD 34. The currency is
     the one Stripe holds the customer in, never `Organization.currency`, which can disagree.
@@ -240,19 +240,19 @@ answers a repeat it holds as already existing, and counts one it never got, so d
 double-counts a send Stripe took. The cost: PII spend from before the acceptance that was already
 reported, by a release before this rule or in a pending send, is never corrected down; the floor
 keeps it as it keeps what a line's later start would take back (ADR-174 decision 26). It is accepted
-because no PII total is live: decision 11 maps the meter in test mode only, and the price-line rule
-means nothing is reported before a line exists.
+in live too: no release before this rule reported a live PII total, the price-line rule means nothing
+is reported before a line exists, and what is left is at most one cut-off send, counted once.
 
-One limit is the shared meter reporter's, the same for the events, Instant Evals and PII meters, and
-this ADR leaves it as it is: a pending total is replayed whenever the next report runs, with no
-bound on its age. Stripe keeps an identifier for 24 hours, so a replay after that counts the send
-twice if Stripe had taken it. That needs a day with no report after the cut-off send, or an operator
-clearing a tripped breaker more than a day later: five failures in a row stop every report of that
-meter until one succeeds. It is accepted here because it is not new, a PII total reaches Stripe only
-for a subscription that carries the PII price (decision 10; a pending total is only written after
-that check), and decision 11 maps the meter in test mode only. The follow-up, before the meter is
-mapped live: reconcile a pending total older than the window against Stripe's meter summaries before
-replaying it. The floor retired two other limits for this meter: a month the line or the acceptance
+The shared meter reporter, the same for the events, Instant Evals and PII meters, bounds a replay by
+age (revised 2026-11-30, before the meters were mapped live). Stripe keeps an identifier for 24
+hours, so a pending total written more than 23 hours ago (`pendingSince` on the checkpoint) is not
+replayed blindly: the reporter reads the meter's summary for the customer over the minutes its send
+could be dated in, from the intent to two minutes after the checkpoint's last write. Nothing there
+means Stripe never took it, and it is replayed; exactly its value means it landed, and it is
+confirmed unsent; anything else holds the month with an alarm for an operator, as does a total with
+no recorded start or a connected customer's, whose send is dated at its month's end. A failed read
+counts a failure and keeps the total pending. A held month is under-reported until an operator
+settles it, never charged twice (`stale-pending-replay.rules.ts`). The floor retired two other limits for this meter: a month the line or the acceptance
 narrows sends no negative PII delta, so none lands on an invoice Stripe already finalised, and no
 delta's identifier repeats.
 

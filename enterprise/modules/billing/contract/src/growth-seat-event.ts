@@ -215,16 +215,12 @@ const EURO_USAGE_PRICE_PAIRS = [
   GROWTH_INSTANT_EVAL_PRICE_NAMES,
   GROWTH_PII_REDACTION_PRICE_NAMES,
 ].flatMap((names: UsagePriceNames) =>
-  (Object.keys(STRIPE_INTERVAL) as BillingInterval[]).map((interval) => ({
-    interval,
-    USD: names[interval].USD,
-    EUR: names[interval].EUR,
-  })),
+  (Object.keys(STRIPE_INTERVAL) as BillingInterval[]).map((interval) => names[interval]),
 );
 
 /**
  * Why the catalogue's mapped euro usage prices are wrong in this mode, or nothing: each must be a
- * euro price of its own interval at the ratio times its dollar price, so an invoice never drifts.
+ * euro price at the ratio times its dollar price, so an invoice never drifts from it.
  */
 export const euroUsagePriceErrors = ({
   file,
@@ -233,19 +229,46 @@ export const euroUsagePriceErrors = ({
   file: StripePricesFile;
   environment: StripeEnvironment;
 }): string[] =>
-  EURO_USAGE_PRICE_PAIRS.flatMap(({ interval, USD, EUR }) => {
+  EURO_USAGE_PRICE_PAIRS.flatMap(({ USD, EUR }) => {
     const euro = file.prices[file.mapping[EUR]?.[environment] ?? ""];
     if (!euro) return [];
     const dollar = file.prices[file.mapping[USD]?.[environment] ?? ""];
     if (dollar?.unitAmount == null) return [`${EUR} has no dollar price ${USD} to follow`];
     const expected = Math.round(dollar.unitAmount * GROWTH_USAGE_EUR_PER_USD);
-    const sameInterval =
-      euro.recurring?.interval === STRIPE_INTERVAL[interval] && euro.recurring.intervalCount === 1;
-    if (euro.currency === "eur" && euro.unitAmount === expected && sameInterval) return [];
+    if (euro.currency === "eur" && euro.unitAmount === expected) return [];
     return [
-      `${EUR} must be a eur price of ${expected} cents billed every ${STRIPE_INTERVAL[interval]} (${GROWTH_USAGE_EUR_PER_USD} of ${USD}), found ${euro.currency} ${euro.unitAmount} every ${euro.recurring?.interval}`,
+      `${EUR} must be a eur price of ${expected} cents (${GROWTH_USAGE_EUR_PER_USD} of ${USD}), found ${euro.currency} ${euro.unitAmount}`,
     ];
   });
+
+/**
+ * Why the catalogue's mapped usage prices bill the wrong interval in this mode, or nothing: an
+ * annual name on a monthly price would bring back Checkout's mixed-interval refusal.
+ */
+export const usagePriceIntervalErrors = ({
+  file,
+  environment,
+}: {
+  file: StripePricesFile;
+  environment: StripeEnvironment;
+}): string[] =>
+  [GROWTH_INSTANT_EVAL_PRICE_NAMES, GROWTH_PII_REDACTION_PRICE_NAMES].flatMap(
+    (names: UsagePriceNames) =>
+      (Object.keys(STRIPE_INTERVAL) as BillingInterval[]).flatMap((interval) =>
+        Object.values(names[interval]).flatMap((name) => {
+          const price = file.prices[file.mapping[name]?.[environment] ?? ""];
+          if (!price) return [];
+          const billsInterval =
+            price.recurring?.interval === STRIPE_INTERVAL[interval] &&
+            price.recurring.intervalCount === 1;
+          return billsInterval
+            ? []
+            : [
+                `${name} must bill every ${STRIPE_INTERVAL[interval]}, found every ${price.recurring?.interval}`,
+              ];
+        }),
+      ),
+  );
 
 /**
  * Stripe checkout line items for Growth: a seat item (quantity = coreMembers), metered events,

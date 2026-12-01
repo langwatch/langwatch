@@ -156,6 +156,7 @@ export function billing({
             prices: prices.map((priceName) => ({ priceName, priceId: PRICE_IDS[priceName] })),
             billingMonth,
           }),
+    meterUsageBetween: async () => 0,
     selfDispatch: async () => {},
     organizationCache: repositories.organizationCache,
     errorReporter: BillingErrorReporterService.create(),

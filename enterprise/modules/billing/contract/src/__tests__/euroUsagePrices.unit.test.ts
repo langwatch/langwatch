@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   euroUsagePriceErrors,
+  usagePriceIntervalErrors,
   GROWTH_USAGE_EUR_PER_USD,
   parseStripePricesFile,
   type StripePriceDetail,
@@ -70,7 +71,6 @@ describe("euroUsagePriceErrors()", () => {
     it.each([
       ["another amount", { unitAmount: 100 }],
       ["dollars", { currency: "usd" }],
-      ["an annual interval", { recurring: { interval: "year" as const, intervalCount: 1 } }],
     ])("refuses one in %s, naming it", (_case, detail) => {
       const errors = euroUsagePriceErrors({
         file: withEuroInstantEvalPrice(detail),
@@ -96,28 +96,40 @@ describe("euroUsagePriceErrors()", () => {
       expect(errors).toEqual([expect.stringContaining("GROWTH_INSTANT_EVAL_EUR")]);
     });
   });
+});
 
-  describe("given an annual euro price mapped with a monthly interval", () => {
-    /** @scenario "An annual euro usage price that does not bill yearly is refused" */
-    it("refuses it, naming the annual interval it must have", () => {
-      const annualId = committed.mapping.GROWTH_INSTANT_EVAL_EUR_ANNUAL?.test ?? "";
-      const annual = committed.prices[annualId];
-      expect(annual?.recurring?.interval).toBe("year");
+describe("usagePriceIntervalErrors()", () => {
+  describe("given the committed catalogue", () => {
+    /** @scenario "A usage price that does not bill its own interval is refused" */
+    it.each(["test", "live"] as const)("finds nothing wrong in %s mode", (environment) => {
+      expect(usagePriceIntervalErrors({ file: committed, environment })).toEqual([]);
+    });
+  });
 
-      const errors = euroUsagePriceErrors({
+  describe("given a usage price mapped under an interval it does not bill", () => {
+    /** @scenario "A usage price that does not bill its own interval is refused" */
+    it.each([
+      ["a monthly price under an annual dollar name", "GROWTH_PII_REDACTION_USD_ANNUAL", "month"],
+      ["a monthly price under an annual euro name", "GROWTH_INSTANT_EVAL_EUR_ANNUAL", "month"],
+      ["an annual price under a monthly euro name", "GROWTH_INSTANT_EVAL_EUR", "year"],
+    ] as const)("refuses %s, naming it", (_case, name, interval) => {
+      const id = committed.mapping[name]?.test ?? "";
+      const price = committed.prices[id];
+      expect(price).toBeDefined();
+
+      const errors = usagePriceIntervalErrors({
         file: {
           ...committed,
           prices: {
             ...committed.prices,
-            [annualId]: { ...annual!, recurring: { interval: "month", intervalCount: 1 } },
+            [id]: { ...price!, recurring: { interval, intervalCount: 1 } },
           },
         },
         environment: "test",
       });
 
       expect(errors).toHaveLength(1);
-      expect(errors[0]).toContain("GROWTH_INSTANT_EVAL_EUR_ANNUAL");
-      expect(errors[0]).toContain("billed every year");
+      expect(errors[0]).toContain(name);
     });
   });
 });

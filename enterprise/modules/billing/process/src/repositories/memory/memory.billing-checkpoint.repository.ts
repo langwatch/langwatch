@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
+import { nowInstant } from "@langwatch/time";
+
 import {
   type BillingCheckpoint,
   BillingCheckpointRepository,
@@ -12,6 +14,8 @@ const UNREPORTED: BillingCheckpoint = {
   pendingReportedTotal: null,
   consecutiveFailures: 0,
   lastCountedEventId: null,
+  pendingSinceMs: null,
+  lastWriteMs: 0,
 };
 
 /**
@@ -41,12 +45,14 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     meter: string;
     lastReportedTotal: number;
     pendingReportedTotal: number;
+    pendingSinceMs: number;
     countedEventId?: string;
   }): Promise<void> {
     const current = await this.findCheckpoint(params);
     this.write(params, {
       lastReportedTotal: current?.lastReportedTotal ?? params.lastReportedTotal,
       pendingReportedTotal: params.pendingReportedTotal,
+      pendingSinceMs: params.pendingSinceMs,
       consecutiveFailures: current?.consecutiveFailures ?? UNREPORTED.consecutiveFailures,
       lastCountedEventId: params.countedEventId,
     });
@@ -71,6 +77,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     this.write(params, {
       lastReportedTotal: params.lastReportedTotal,
       pendingReportedTotal: null,
+      pendingSinceMs: null,
       consecutiveFailures: 0,
     });
   }
@@ -85,6 +92,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     this.write(params, {
       lastReportedTotal: current?.lastReportedTotal ?? UNREPORTED.lastReportedTotal,
       pendingReportedTotal: null,
+      pendingSinceMs: null,
       consecutiveFailures: params.consecutiveFailures,
     });
   }
@@ -98,9 +106,12 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     pendingReportedTotal: number | null;
     consecutiveFailures: number;
   }): Promise<void> {
+    const current = await this.findCheckpoint(params);
     this.write(params, {
       lastReportedTotal: params.lastReportedTotal,
       pendingReportedTotal: params.pendingReportedTotal,
+      pendingSinceMs:
+        params.pendingReportedTotal === null ? null : (current?.pendingSinceMs ?? null),
       consecutiveFailures: params.consecutiveFailures,
     });
   }
@@ -108,7 +119,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
   /** Keeps the stored month_counted cursor unless the write names a new one. */
   private write(
     key: { organizationId: string; billingMonth: string; meter: string },
-    checkpoint: Omit<BillingCheckpoint, "lastCountedEventId"> & {
+    checkpoint: Omit<BillingCheckpoint, "lastCountedEventId" | "lastWriteMs"> & {
       lastCountedEventId?: string | undefined;
     },
   ): void {
@@ -117,6 +128,10 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
       checkpoint.lastCountedEventId ??
       this.store.checkpoints.get(storeKey)?.lastCountedEventId ??
       null;
-    this.store.checkpoints.set(storeKey, { ...checkpoint, lastCountedEventId });
+    this.store.checkpoints.set(storeKey, {
+      ...checkpoint,
+      lastCountedEventId,
+      lastWriteMs: nowInstant().epochMilliseconds,
+    });
   }
 }

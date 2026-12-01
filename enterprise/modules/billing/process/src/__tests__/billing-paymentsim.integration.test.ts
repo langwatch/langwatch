@@ -556,6 +556,7 @@ describe.skipIf(!goPresent)(
       const dispatched: ReportUsageForMonthCommandData[] = [];
       const handler = ReportUsageForMonthCommandHandler.create({
         ...reportDeps,
+        meterUsageBetween: async () => 0,
         selfDispatch: async (data) => void dispatched.push(data),
       });
       const reporting = BillingReportingPipeline.create({
@@ -897,6 +898,7 @@ describe.skipIf(!goPresent)(
             })),
             billingMonth,
           }),
+        meterUsageBetween: async () => 0,
         selfDispatch: async () => {},
         errorReporter: new (class extends BillingErrorReporter {
           capture(error: Error): void {
