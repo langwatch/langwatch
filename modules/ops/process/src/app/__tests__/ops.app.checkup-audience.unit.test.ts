@@ -82,6 +82,8 @@ function checkupService(): OpsCheckupService {
     config: {
       apiKey: undefined,
       clickhouseOpsUrl: undefined,
+      clickhouseCluster: undefined,
+      clickhouseOpsPasswordFile: undefined,
       usageStats: { disabled: false, installMethod: undefined, chartVersion: undefined },
       collectClickHouseBackupMetrics: true,
       noticesDisabled: false,
@@ -151,6 +153,7 @@ function checkupService(): OpsCheckupService {
       usageReport: MemoryUsageReportChannel.create(),
       probes: MemoryCheckupProbeChannel.create(),
     },
+    gatewayInternalSecret: undefined,
   });
 }
 

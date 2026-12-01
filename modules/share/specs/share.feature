@@ -57,6 +57,28 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a member of the organization outside the project opens the link
       Then access is denied
 
+  Rule: A public link shows the trace's outside pictures without opening the image proxy to everyone
+
+    @unit
+    Scenario: A shared trace hands its viewer a short-lived signed address for each outside picture
+      Given a share link with public visibility for a trace whose content names a picture at an outside address
+      When an unauthenticated person opens the link
+      Then the payload carries, for that address, an image proxy address sealed for that address and that share
+      And the sealed address lapses after an hour
+
+    @integration
+    Scenario: An anonymous viewer of a public link sees the trace's outside pictures
+      Given a share link with public visibility for a trace that shows a picture from an outside address
+      When an unauthenticated person opens the link
+      Then the picture is drawn from the signed image proxy address the payload carries
+      And not from the signed-in image proxy address, which refuses them
+
+    @integration
+    Scenario: A titled markdown picture in a shared trace still loads from its signed address
+      Given a share link with public visibility for a trace whose markdown shows a picture with a title
+      When an unauthenticated person opens the link
+      Then the picture is drawn from the signed image proxy address for its source alone
+
   Rule: Links expire by time or by view count
 
     @integration
@@ -202,6 +224,14 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Given a share link for a trace ingested with a project API key
       When the holder opens the link
       Then the payload carries no API key identifier
+
+    # A braid (ADR-201) shows another project's spans to that project's own
+    # members; it never reaches past them to a link's holder.
+    @integration @unimplemented
+    Scenario: A shared link shows only the project's own spans, never braided ones
+      Given a share link for a trace that holds spans braided in from another project
+      When the holder opens the link
+      Then the payload carries only the sharing project's own spans
 
   Rule: The shared link renders the new Trace Explorer, read-only
 

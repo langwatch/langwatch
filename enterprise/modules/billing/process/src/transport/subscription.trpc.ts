@@ -1,7 +1,7 @@
 /**
- * The server half of `subscription.*`. Reading takes `organization:view`;
- * anything that changes what the organization pays takes `organization:manage`.
- * Nothing catches: every refusal below is a handled error the shared path maps.
+ * The server half of `subscription.*`. Reading takes `organization:view`, starting a
+ * subscription `subscription:upgrade` (every member); changing a live one, its portal and its
+ * invoices take `subscription:manage`, which administrators and the Billing role hold.
  */
 import {
   defineMiddlewareContext,
@@ -13,8 +13,15 @@ import {
   billingCallerEmailSchema,
   type BillingDisplayInvoice,
   type Currency,
+  type DeveloperSeatQuote,
+  type DeveloperSeats,
+  type PaymentRecoveryDetails,
+  type PaymentRecoveryPayLink,
+  type PaymentRecoverySummary,
+  type SeatOffer,
   type SubscribablePlan,
   type SubscriptionBillingInterval,
+  type BlockedSeatChangeAttempt,
 } from "@langwatch/enterprise-billing-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -39,6 +46,7 @@ export interface BillingSubscriptionApi {
     totalMembers: number;
     totalTraces: number;
     quotedAt?: number;
+    requestedBy?: { userId: string; attempt?: BlockedSeatChangeAttempt };
   }): Promise<{ success: boolean }>;
   createOrUpdateSubscription(input: {
     organizationId: string;
@@ -49,6 +57,9 @@ export interface BillingSubscriptionApi {
     customerId: string;
     currency?: Currency;
     billingInterval?: SubscriptionBillingInterval;
+    /** Who opened the checkout; given the Billing role when it completes. */
+    startedByUserId?: string;
+    retentionDays?: number;
   }): Promise<{ url: string | null }>;
   createBillingPortalSession(input: {
     customerId: string;
@@ -58,6 +69,8 @@ export interface BillingSubscriptionApi {
   /** The most recent subscription that has not been cancelled, or none. */
   findLastNonCancelledSubscription(input: { organizationId: string }): Promise<unknown>;
   previewProration(input: { organizationId: string; newTotalSeats: number }): Promise<unknown>;
+  /** What one more full seat costs, for a role change that needs it. */
+  seatOffer(input: { organizationId: string }): Promise<SeatOffer>;
   notifyProspective(input: {
     organizationId: string;
     plan: SubscribablePlan;
@@ -68,6 +81,26 @@ export interface BillingSubscriptionApi {
     actorEmail: string | null;
   }): Promise<unknown>;
   listInvoices(input: { organizationId: string }): Promise<BillingDisplayInvoice[]>;
+  /** Developer seats the subscription bills, and whether a price is configured to sell more. */
+  developerSeats(input: { organizationId: string }): Promise<DeveloperSeats>;
+  previewDeveloperSeats(input: {
+    organizationId: string;
+    quantity: number;
+  }): Promise<DeveloperSeatQuote>;
+  recordBlockedSeatPurchase(input: {
+    organizationId: string;
+    seats: number;
+    userId: string | undefined;
+  }): Promise<{ recorded: boolean }>;
+  setDeveloperSeats(input: {
+    organizationId: string;
+    quantity: number;
+    quotedAt?: number;
+  }): Promise<{ success: boolean }>;
+  /** Whether a failed payment is being recovered: none, failing or paused. */
+  paymentRecovery(input: { organizationId: string }): Promise<PaymentRecoverySummary>;
+  paymentRecoveryDetails(input: { organizationId: string }): Promise<PaymentRecoveryDetails>;
+  paymentRecoveryPayLink(input: { organizationId: string }): Promise<PaymentRecoveryPayLink>;
 }
 
 export const BillingSubscriptionApi = moduleApi<BillingSubscriptionApi>()("billing");
@@ -87,10 +120,10 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
   typeof subscriptionTrpc
 > = defineTrpcRouter(BillingSubscriptionApi, subscriptionTrpc)
   .procedure("addTeamMemberOrEvents")
-  .withPermission("organization:manage")
+  .withPermission("subscription:manage")
   // Raises the seat and volume lines on a live subscription, priced at the
   // instant the customer was quoted.
-  .handle(({ app, input }) =>
+  .handle(({ app, input, actor }) =>
     app.updateSubscriptionItems({
       organizationId: input.organizationId,
       plan: input.plan,
@@ -99,20 +132,29 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
       totalMembers: input.totalMembers,
       totalTraces: input.totalTraces,
       ...(input.quotedAt === undefined ? {} : { quotedAt: input.quotedAt }),
+      ...(actor.type === "user"
+        ? {
+            requestedBy: {
+              userId: actor.id,
+              ...(input.attempt ? { attempt: input.attempt } : {}),
+            },
+          }
+        : {}),
     }),
   )
 
   .procedure("create")
   .withMiddlewareContext(billingCallerEmailContext)
-  .withPermission("organization:manage")
-  // Starts a checkout for an organization that has no subscription.
-  .handle(async ({ app, input }, email) => {
+  .withPermission("subscription:upgrade")
+  // Starts a checkout; a live subscription is refused, the portal changes that one.
+  .handle(async ({ app, input, actor }, email) => {
     const customerId = await app.getOrCreateCustomerId({
       user: { email },
       organizationId: input.organizationId,
     });
 
     return app.createOrUpdateSubscription({
+      ...(actor.type === "user" ? { startedByUserId: actor.id } : {}),
       organizationId: input.organizationId,
       baseUrl: input.baseUrl,
       plan: input.plan,
@@ -121,12 +163,13 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
       ...(input.tracesToAdd === undefined ? {} : { tracesToAdd: input.tracesToAdd }),
       ...(input.currency === undefined ? {} : { currency: input.currency }),
       ...(input.billingInterval === undefined ? {} : { billingInterval: input.billingInterval }),
+      ...(input.retentionDays === undefined ? {} : { retentionDays: input.retentionDays }),
     });
   })
 
   .procedure("manage")
   .withMiddlewareContext(billingCallerEmailContext)
-  .withPermission("organization:manage")
+  .withPermission("subscription:manage")
   // A billing-portal session for card, address and cancellation.
   .handle(async ({ app, input }, email) => {
     const customerId = await app.getOrCreateCustomerId({
@@ -141,8 +184,12 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
     });
   })
 
+  .procedure("seatOffer")
+  .withPermission("subscription:manage")
+  .handle(({ app, input }) => app.seatOffer({ organizationId: input.organizationId }))
+
   .procedure("previewProration")
-  .withPermission("organization:manage")
+  .withPermission("subscription:manage")
   // What a seat change costs, before it is confirmed.
   .handle(({ app, input }) =>
     app.previewProration({
@@ -160,7 +207,7 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("prospective")
   .withMiddlewareContext(billingCallerEmailContext)
-  .withPermission("organization:manage")
+  .withPermission("subscription:manage")
   // Tells sales an organization asked about a plan that is not self-serve.
   .handle(({ app, input }, email) =>
     app.notifyProspective({
@@ -173,8 +220,57 @@ export const subscriptionTrpcTransport: TrpcRouterDeclaration<
     }),
   )
 
-  .procedure("listInvoices")
+  .procedure("developerSeats")
   .withPermission("organization:view")
+  // Developer seats billed, and whether a configured price sells more.
+  .handle(({ app, input }) => app.developerSeats({ organizationId: input.organizationId }))
+
+  .procedure("previewDeveloperSeats")
+  .withPermission("organization:manage")
+  // What a Developer seat change costs, before it is confirmed.
+  .handle(({ app, input }) =>
+    app.previewDeveloperSeats({ organizationId: input.organizationId, quantity: input.quantity }),
+  )
+
+  .procedure("recordBlockedSeatPurchase")
+  .withPermission("subscription:manage")
+  // Keeps a seat purchase refused for two live subscriptions for the admin who tried.
+  .handle(({ app, input, actor }) =>
+    app.recordBlockedSeatPurchase({
+      organizationId: input.organizationId,
+      seats: input.seats,
+      userId: actor.type === "user" ? actor.id : undefined,
+    }),
+  )
+
+  .procedure("setDeveloperSeats")
+  .withPermission("organization:manage")
+  // Sets the Developer seat line, priced at the instant the customer was quoted.
+  .handle(({ app, input }) =>
+    app.setDeveloperSeats({
+      organizationId: input.organizationId,
+      quantity: input.quantity,
+      ...(input.quotedAt === undefined ? {} : { quotedAt: input.quotedAt }),
+    }),
+  )
+
+  .procedure("listInvoices")
+  .withPermission("subscription:manage")
   // The organization's invoices, for the billing page.
   .handle(({ app, input }) => app.listInvoices({ organizationId: input.organizationId }))
+
+  .procedure("paymentRecovery")
+  .withPermission("organization:view")
+  // Whether a failed payment is being recovered, for every member's banner.
+  .handle(({ app, input }) => app.paymentRecovery({ organizationId: input.organizationId }))
+
+  .procedure("paymentRecoveryDetails")
+  .withPermission("subscription:manage")
+  // The open case's invoice, amount and card, for people who can pay it.
+  .handle(({ app, input }) => app.paymentRecoveryDetails({ organizationId: input.organizationId }))
+
+  .procedure("paymentRecoveryPayLink")
+  .withPermission("subscription:manage")
+  // Stripe's page for the open invoice, or the billing page when it cannot be read.
+  .handle(({ app, input }) => app.paymentRecoveryPayLink({ organizationId: input.organizationId }))
   .build();

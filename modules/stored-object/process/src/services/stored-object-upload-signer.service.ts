@@ -1,6 +1,7 @@
 /**
- * The local backend's upload URL and every backend's read URL: claims sealed by
- * the module's seal repository (AES-256-GCM live, whose seal is its own signature). ADR-158 §4.
+ * The local backend's upload URL, every backend's read URL and the image proxy's share
+ * addresses: claims sealed by the module's seal repository (AES-256-GCM live, whose seal is
+ * its own signature). ADR-158 §4.
  */
 import { UnauthorizedError } from "@langwatch/api/rest";
 import {
@@ -36,6 +37,17 @@ const sealedReadSchema = z
   .strict();
 type SealedRead = z.infer<typeof sealedReadSchema>;
 
+/** One outside picture a share's viewer may load through the image proxy, until it lapses. */
+const sealedImageProxySchema = z
+  .object({
+    kind: z.literal("image-proxy"),
+    url: z.string().min(1),
+    shareId: z.string().min(1),
+    expiresAt: z.string().datetime({ offset: true }),
+  })
+  .strict();
+type SealedImageProxy = z.infer<typeof sealedImageProxySchema>;
+
 export class StoredObjectUploadSignerService {
   static create(input: {
     seals: StoredObjectSealRepository;
@@ -57,18 +69,24 @@ export class StoredObjectUploadSignerService {
     mediaType: string;
     expiresAt: Instant;
   }): string {
-    if (this.publicBaseUrl === undefined) throw new DirectUploadUnavailableError();
-
+    const origin = this.publicOrigin();
     const seal = this.seals.seal(
       JSON.stringify({ ...input, expiresAt: toDate(input.expiresAt).toISOString() }),
     );
     const url = new URL(
       `/api/stored-objects/uploads/${encodeURIComponent(input.objectId)}/content`,
-      this.publicBaseUrl,
+      origin,
     );
     url.searchParams.set("sig", seal);
 
     return url.toString();
+  }
+
+  /** The origin clients send through-process uploads to; refuses where none is named. */
+  publicOrigin(): string {
+    if (this.publicBaseUrl === undefined) throw new DirectUploadUnavailableError();
+
+    return this.publicBaseUrl;
   }
 
   /** The claims, once the seal opens, names this object and has not lapsed. */
@@ -108,6 +126,36 @@ export class StoredObjectUploadSignerService {
     const claims = this.readClaimsOf(input.signature);
     if (claims.objectId !== input.objectId) throw new UnauthorizedError("unauthenticated");
 
+    const expiresAt = Temporal.Instant.from(claims.expiresAt);
+    if (Temporal.Instant.compare(expiresAt, input.now) <= 0) {
+      throw new UnauthorizedError("unauthenticated");
+    }
+
+    return claims;
+  }
+
+  /** The same-origin path a browser with no session loads one outside picture from. */
+  imageProxyPathFor(input: { url: string; shareId: string; expiresAt: Instant }): string {
+    const seal = this.seals.seal(
+      JSON.stringify({
+        kind: "image-proxy",
+        url: input.url,
+        shareId: input.shareId,
+        expiresAt: toDate(input.expiresAt).toISOString(),
+      }),
+    );
+
+    return `/api/image-proxy/signed?${new URLSearchParams({ sig: seal }).toString()}`;
+  }
+
+  /** An image proxy seal that opens and has not lapsed; anything else is a 401. */
+  openImageProxy(input: { signature: string; now: Instant }): SealedImageProxy {
+    let claims: SealedImageProxy;
+    try {
+      claims = sealedImageProxySchema.parse(JSON.parse(this.seals.open(input.signature)));
+    } catch {
+      throw new UnauthorizedError("unauthenticated");
+    }
     const expiresAt = Temporal.Instant.from(claims.expiresAt);
     if (Temporal.Instant.compare(expiresAt, input.now) <= 0) {
       throw new UnauthorizedError("unauthenticated");

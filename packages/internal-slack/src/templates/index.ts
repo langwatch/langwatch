@@ -1,5 +1,7 @@
 import type { RegisteredNotice } from "../notice.ts";
+import { accountPaymentFailedNotice } from "./account-payment-failed-notice.ts";
 import { billingThresholdFailureNotice } from "./billing-threshold-failure-notice.ts";
+import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
 import {
@@ -13,6 +15,7 @@ import {
 } from "./scim-sync-summary-notice.ts";
 import { selfHostedSignalNotice } from "./self-hosted-signal-notice.ts";
 import {
+  seatRequestedNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
   subscriptionProspectiveNotice,
@@ -27,8 +30,11 @@ export const slackNotices: readonly RegisteredNotice[] = [
   subscriptionProspectiveNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
+  seatRequestedNotice,
   licensePurchaseNotice,
   billingThresholdFailureNotice,
+  accountPaymentFailedNotice,
+  duplicateActiveSubscriptionsNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   selfHostedSignalNotice,
@@ -38,13 +44,16 @@ export const slackNotices: readonly RegisteredNotice[] = [
 export type { NewOrganizationNoticeProps, NewUserNoticeProps, ScimSyncSummaryNoticeProps };
 
 export {
+  accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,
+  seatRequestedNotice,
   selfHostedSignalNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,

@@ -8,6 +8,7 @@ import { privateTenantListing } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import { ClickHouseClickHouseRoutesRepository } from "../clickhouse/clickhouse.clickhouse-routes.repository.ts";
+import { ClickHouseClickHouseServerRepository } from "../clickhouse/clickhouse.clickhouse-server.repository.ts";
 import { ClickHouseClickHouseHealthRepository } from "../clickhouse/clickhouse.datastore-health.repository.ts";
 import { ClickHouseStorageFootprintRepository } from "../clickhouse/clickhouse.storage-footprint.repository.ts";
 import { EventingPipelineDefinitionsRepository } from "../eventing/eventing.pipeline-definitions.repository.ts";
@@ -25,7 +26,9 @@ import { RedisGroupQueueReaperRepository } from "../redis/redis.group-queue-reap
 import { RedisMigrationLeaseRepository } from "../redis/redis.migration-lease.repository.ts";
 import { RedisOpsMetricsRepository } from "../redis/redis.ops-metrics.repository.ts";
 import { RedisOpsSnapshotRepository } from "../redis/redis.ops-snapshot.repository.ts";
+import { RedisProcessFleetReadingsRepository } from "../redis/redis.process-fleet-readings.repository.ts";
 import { ReplayRedisRepository } from "../redis/redis.replay.repository.ts";
+import { RedisSeatSharingCheckRepository } from "../redis/redis.seat-sharing-check.repository.ts";
 import { RedisStorageStatsReadingsRepository } from "../redis/redis.storage-stats-readings.repository.ts";
 import { LiveReplayRuntimeRepository } from "./live.replay-runtime.repository.ts";
 
@@ -74,10 +77,13 @@ export const LiveOpsRepositories = {
       anomalyState: RedisAnomalyStateRepository.create(redis),
       rateTracker: RedisAnomalyRateTrackerRepository.create({ redis }),
       storageReadings: RedisStorageStatsReadingsRepository.create({ redis }),
+      processFleetReadings: RedisProcessFleetReadingsRepository.create({ redis }),
       cloudLatestRelease: RedisCloudLatestReleaseRepository.create({ redis }),
       cloudNotices: RedisCloudNoticeRepository.create({ redis }),
+      seatSharingChecks: RedisSeatSharingCheckRepository.create({ redis }),
       redisHealth: RedisRedisHealthRepository.create(redis),
       clickhouseHealth: ClickHouseClickHouseHealthRepository.create({ clickhouse }),
+      clickhouseServer: ClickHouseClickHouseServerRepository.create({ clickhouse }),
       events: EventingClickHouseEventExplorer.create({ clickhouse }),
       storageFootprint: ClickHouseStorageFootprintRepository.create({ clickhouse }),
     };

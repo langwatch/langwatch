@@ -1,7 +1,8 @@
 // Package lambdasim is a local stand-in for the AWS Lambda and CloudWatch Logs
 // calls the workflow module makes on its per-project NLP Lambda fleet. It keeps
-// functions and log groups in memory and runs every invocation on the stack's
-// own nlpgo over HTTP, framed the way the image's Lambda Web Adapter frames it
+// functions and log groups in memory and runs every invocation over HTTP on an
+// nlpgo that, like a per-project function, demands no shared secret, framed the
+// way the image's Lambda Web Adapter frames it
 // (RESPONSE_STREAM). A console under /_sim shows recent invocations.
 //
 // ponytail: signatures and credentials are accepted, never checked. It is a dev shim; never expose it.
@@ -34,7 +35,7 @@ type Config struct {
 	Addr string
 	// Stack is the haven stack slug the console names (LAMBDASIM_STACK, may be empty).
 	Stack string
-	// Target is the nlpgo base URL every invocation runs on (LAMBDASIM_TARGET).
+	// Target is the nlpgo base URL every invocation runs on: the function engine cmd starts.
 	Target string
 	// MaxCalls is how many recent invocations the console keeps (LAMBDASIM_MAX_CALLS).
 	MaxCalls int
@@ -45,15 +46,12 @@ type Config struct {
 // LoadConfig reads lambdasim's configuration from the environment.
 func LoadConfig() Config {
 	cfg := Config{
-		Addr: os.Getenv("LAMBDASIM_ADDR"), Stack: os.Getenv("LAMBDASIM_STACK"), Target: os.Getenv("LAMBDASIM_TARGET"),
+		Addr: os.Getenv("LAMBDASIM_ADDR"), Stack: os.Getenv("LAMBDASIM_STACK"),
 		MaxCalls:     envInt("LAMBDASIM_MAX_CALLS", defaultMaxCalls),
 		MaxBodyBytes: envInt("LAMBDASIM_MAX_BODY_BYTES", defaultBodyBytes),
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":5594"
-	}
-	if cfg.Target == "" {
-		cfg.Target = "http://127.0.0.1:5562" // nlpgo's own default address
 	}
 	return cfg
 }

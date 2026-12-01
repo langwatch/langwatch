@@ -24,11 +24,13 @@ from tenacity import (
 )
 from tqdm.auto import tqdm as tqdm_auto
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import (
     RequestEndpointWithoutKeyError,
     patch_litellm,
 )
 from langevals_core.request_env import bind_request_env, request_env
+from langevals_core.usage_ledger import ModelUsage, collect_usage
 
 import time
 import warnings
@@ -157,6 +159,10 @@ class EvaluationResult(BaseModel):
         default=None, description="Short human-readable description of the result"
     )
     cost: Optional[Money] = None
+    usage: Optional[List[ModelUsage]] = Field(
+        default=None,
+        description="Provider usage of the model calls this entry made, summed per model, for the spend ledger",
+    )
 
 
 class EvaluationResultSkipped(BaseModel):
@@ -172,6 +178,10 @@ class EvaluationResultSkipped(BaseModel):
     status: Literal["skipped"] = "skipped"
     details: Optional[str] = None
     cost: Optional[Money] = None
+    usage: Optional[List[ModelUsage]] = Field(
+        default=None,
+        description="Provider usage of the model calls this entry made, summed per model, for the spend ledger",
+    )
 
 
 class EvaluationResultError(BaseModel):
@@ -183,6 +193,10 @@ class EvaluationResultError(BaseModel):
     error_type: str = Field(description="The type of the exception")
     details: str = Field(description="Error message")
     traceback: List[str] = Field(description="Traceback information for debugging")
+    usage: Optional[List[ModelUsage]] = Field(
+        default=None,
+        description="Provider usage of the model calls this entry made, summed per model, for the spend ledger",
+    )
 
 
 # The retry shape one entry spends on its model call.
@@ -320,8 +334,14 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
         # executor picked, so this is the one place that binds the request env
         # for the model call underneath. Scoped, because executor threads are
         # reused and must not carry one request's credentials into the next.
-        with request_env(self.env):
-            return self.__evaluate_entry_bound(entry, retries, restore_tqdm)
+        # The usage collection is scoped the same way, and covers every retry:
+        # each attempt that reached a model was billed.
+        with request_env(self.env), collect_usage() as usage:
+            result = self.__evaluate_entry_bound(entry, retries, restore_tqdm)
+        models = usage.models()
+        if models and hasattr(result, "usage"):
+            result.usage = models
+        return result
 
     def __evaluate_entry_bound(self, entry, retries, restore_tqdm):
         try:
@@ -332,7 +352,10 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
                 # caller's request timeout, which turns a clear "content policy
                 # violation" into an opaque timeout. Fail fast and return the
                 # real error instead.
-                retry=retry_if_not_exception_type(litellm.BadRequestError),
+                # A refused destination is refused again on every attempt.
+                retry=retry_if_not_exception_type(
+                    (litellm.BadRequestError, EgressDestinationRefusedError)
+                ),
                 stop=stop_after_attempt(retries),
                 wait=wait_random_exponential(
                     multiplier=1,

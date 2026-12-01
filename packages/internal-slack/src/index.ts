@@ -25,7 +25,9 @@ export type {
   ScimSyncSummaryNoticeProps,
 } from "./templates/index.ts";
 export {
+  accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,
@@ -36,6 +38,7 @@ export {
   slackNotices,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
+  seatRequestedNotice,
   subscriptionProspectiveNotice,
   upgradeDiagnosticsNotice,
 } from "./templates/index.ts";

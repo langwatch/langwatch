@@ -1,8 +1,11 @@
+import { callerAddressOfRequest } from "@langwatch/api/rest";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import type { StoredObjectApi, StoredObjectServerConfig } from "@langwatch/stored-object-contract";
 
 import { StoredObjectModule } from "#app/stored-object.app";
 import { storedObjectChannels } from "#channels/stored-object-channels.registry";
+import { storedObjectEventing } from "#eventing/stored-object-maintenance.pipeline";
+import { storedObjectRetentionEventing } from "#eventing/stored-object-retention.pipeline";
 import { ClickHouseImportStoredObjectMigration } from "#migrations/clickhouse-import.stored-object.migration";
 import { storedObjectRepositories } from "#repositories/stored-object-repositories.registry";
 import { storedObjectFileRest } from "#transport/stored-object-file.rest";
@@ -24,6 +27,10 @@ export const storedObjectProcessModule: PublishedProcessModule<
     storedObjectImageProxyRest,
     storedObjectTrpcTransport,
   )
+  // `GET /api/image-proxy/signed` counts its relays per network address.
+  .provideMiddlewareContext({ callerAddress: callerAddressOfRequest })
+  .withEventing(storedObjectRetentionEventing)
+  .withEventing(storedObjectEventing)
   .withMigrations(({ repositories }) => [
     ClickHouseImportStoredObjectMigration.create({
       legacy: repositories.legacySource,
