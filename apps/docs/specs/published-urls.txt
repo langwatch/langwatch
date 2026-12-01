@@ -21,9 +21,11 @@
 /agent-testing/run-plans
 /agent-testing/scenarios
 /agent-testing/scenarios-in-code
+/agent-testing/scenario-connector
 /agent-testing/setup-and-teardown-hooks
 /agent-testing/simulated-users
 /agent-testing/targets
+/agent-testing/test-worlds
 /agent-testing/test-from-the-platform
 /agent-testing/test-suites
 /agent-testing/voice-agents

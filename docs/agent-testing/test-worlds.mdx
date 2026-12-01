@@ -11,7 +11,7 @@ A **test world** is the data a scenario runs against, built on purpose and known
 
 ## The lifecycle at a glance
 
-Every run follows the same steps, whichever way you connect.
+Every run follows the same steps, whichever way you connect, except that an HTTP agent has no setup or teardown.
 
 | Step | What happens | Who sees the result |
 |---|---|---|
@@ -52,7 +52,7 @@ See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) and [Sce
 
 Setup returns state. The state is shown on the run page, passed to every call and shown to the simulated user and the judge.
 
-- Put a plain one-line summary first, for example `about: "Seeded 5 traces, newest 7 h old"`. Keys are listed by name, so give the summary a key that sorts first, such as `about`.
+- Put a plain one-line summary first, for example `about: "Seeded 5 traces, newest 7 h old"`. Keys are listed in alphabetical order by byte value, so capital letters come before lowercase ones. Give the summary a lowercase key that sorts early, such as `about`.
 - Keep ids and counts in it. The state goes into model prompts and is stored on the run.
 - Keep credentials out of it. Put them in run-only secrets, which are never recorded and never shown to the simulated user or the judge.
 - State is capped at 64 kilobytes.

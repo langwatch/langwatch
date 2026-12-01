@@ -119,7 +119,7 @@ Setup's `secrets` are secrets that exist for this run only, for example an API k
 
 Run-only secrets are never recorded and never shown to the simulated user or the judge.
 
-LangWatch removes every secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder. Values shorter than 8 characters are not removed, so use real keys.
+LangWatch removes every non-empty secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder. This also catches the value written as escaped JSON, base64 or a URL-encoded string. A setup block may return at most 50 run-only secrets.
 
 ## How state moves through a run
 
@@ -137,7 +137,7 @@ If setup fails, the state it did return is still kept and given to teardown, so 
 
 Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say.
 
-A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A scenario that also declares one with a different type, or a value outside the agent's options, fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
+A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A value outside the options declared by the agent or the scenario fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
 
 See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
 
@@ -399,7 +399,7 @@ The second scenario sets `newest_trace_age_hours` to 1 and asks about the last 9
 
 ## Where to see what a block did
 
-Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, by name, under **State at start**. Keys are listed by name, so give the summary a key that sorts first, such as `about`, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, by name, under **State at start**. Keys are listed in alphabetical order by byte value, so capital letters come before lowercase ones. Give the summary a lowercase key that sorts early, such as `about`, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
 
 Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
 
