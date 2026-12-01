@@ -979,7 +979,7 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:5
 Answers at `/api/simulation-runs`, `/api/v1/simulation-runs`; also, undocumented, `/api/simulation-runs/2026-08-07`, `/api/v1/simulation-runs/2026-08-07`, `/api/simulation-runs/latest`, `/api/v1/simulation-runs/latest`.
 
 ```typescript
-// Query: simulationRunListQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:144
+// Query: simulationRunListQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:150
 interface Query {
   scenarioSetId?: string;
   batchRunId?: string;
@@ -987,7 +987,7 @@ interface Query {
   cursor?: string;
   include?: "messages";
 }
-type Response = z.infer<typeof simulationRunListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:176
+type Response = z.infer<typeof simulationRunListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:182
 ```
 
 #### `GET /:scenarioRunId` · `getApiSimulationRunsByScenarioRunId`
@@ -999,11 +999,11 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:7
 Answers at `/api/simulation-runs/:scenarioRunId`, `/api/v1/simulation-runs/:scenarioRunId`; also, undocumented, `/api/simulation-runs/2026-08-07/:scenarioRunId`, `/api/v1/simulation-runs/2026-08-07/:scenarioRunId`, `/api/simulation-runs/latest/:scenarioRunId`, `/api/v1/simulation-runs/latest/:scenarioRunId`.
 
 ```typescript
-// Params: scenarioRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:162
+// Params: scenarioRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:168
 interface Params {
   scenarioRunId: string;
 }
-type Response = z.infer<typeof scenarioRunRestResponseWithPlatformUrlSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:93
+type Response = z.infer<typeof scenarioRunRestResponseWithPlatformUrlSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:99
 ```
 
 #### `GET /batches/list` · `getApiSimulationRunsBatchesList`
@@ -1015,13 +1015,13 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:9
 Answers at `/api/simulation-runs/batches/list`, `/api/v1/simulation-runs/batches/list`; also, undocumented, `/api/simulation-runs/2026-08-07/batches/list`, `/api/v1/simulation-runs/2026-08-07/batches/list`, `/api/simulation-runs/latest/batches/list`, `/api/v1/simulation-runs/latest/batches/list`.
 
 ```typescript
-// Query: simulationBatchQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:155
+// Query: simulationBatchQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:161
 interface Query {
   scenarioSetId: string;
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof simulationBatchListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:187
+type Response = z.infer<typeof simulationBatchListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:193
 ```
 
 #### `GET /batches/:batchRunId` · `getApiSimulationRunsBatchesByBatchRunId`
@@ -1033,11 +1033,11 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:1
 Answers at `/api/simulation-runs/batches/:batchRunId`, `/api/v1/simulation-runs/batches/:batchRunId`; also, undocumented, `/api/simulation-runs/2026-08-07/batches/:batchRunId`, `/api/v1/simulation-runs/2026-08-07/batches/:batchRunId`, `/api/simulation-runs/latest/batches/:batchRunId`, `/api/v1/simulation-runs/latest/batches/:batchRunId`.
 
 ```typescript
-// Params: batchRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:165
+// Params: batchRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:171
 interface Params {
   batchRunId: string;
 }
-type Response = z.infer<typeof simulationBatchSummaryRestSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:126
+type Response = z.infer<typeof simulationBatchSummaryRestSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:132
 ```
 
 ## tRPC transport
