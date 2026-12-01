@@ -71,7 +71,6 @@ import type { ConnectedStatementMailChannel } from "../channels/connected-statem
 import type { PaymentRecoveryEmailChannel } from "../channels/payment-recovery-email.channel.ts";
 import { SlackBillingSubscriptionNotifierChannel } from "../channels/slack/slack.billing-subscription-notifier.channel.ts";
 import { SlackBillingWebhookHostChannel } from "../channels/slack/slack.billing-webhook-host.channel.ts";
-import type { StripeMetersChannel } from "../channels/stripe-meters.channel.ts";
 import type { StripeSubscriptionsChannel } from "../channels/stripe-subscriptions.channel.ts";
 import type { BillingLifecyclePipeline } from "../eventing/billing-lifecycle.pipeline.ts";
 import {
@@ -564,7 +563,6 @@ export class BillingModule
         nodeEnvironment,
         usageReporting: isSaas ? usageReporting : void 0,
         stripeSubscriptions: stripe?.channels.subscriptions,
-        stripeMeters: stripe?.channels.meters,
       }),
     };
     if (!stripe) {
@@ -1277,7 +1275,6 @@ export class BillingModule
     usageReporting,
     nodeEnvironment,
     stripeSubscriptions,
-    stripeMeters,
   }: {
     repositories: Pick<
       BillingRepositories,
@@ -1290,8 +1287,6 @@ export class BillingModule
     nodeEnvironment: string | undefined;
     /** Absent where no Stripe key is held: nothing reports there, so the PII month waits. */
     stripeSubscriptions: StripeSubscriptionsChannel | undefined;
-    /** Absent where no Stripe key is held; a stale pending total then waits. */
-    stripeMeters: StripeMetersChannel | undefined;
   }): BillingReportingPipeline {
     const projects = {
       findProjectIds: (organizationId: string) => facts.findProjectIds(organizationId),
@@ -1342,19 +1337,6 @@ export class BillingModule
               })),
               billingMonth,
             }),
-      meterUsageBetween: async ({ meter, stripeCustomerId, startTimeSec, endTimeSec }) => {
-        const meterId = meters()[meter];
-        if (stripeMeters === void 0 || meterId === void 0) {
-          throw new Error(`Stripe meter ${meter} cannot be read in this mode`);
-        }
-        const summaries = await stripeMeters.listEventSummaries({
-          meterId,
-          customerId: stripeCustomerId,
-          startTime: startTimeSec,
-          endTime: endTimeSec,
-        });
-        return summaries.reduce((sum, summary) => sum + summary.aggregatedValue, 0);
-      },
       organizationCache: repositories.organizationCache,
       errorReporter: BillingErrorReporterService.create(),
       connectedUsageCeiling: async (input) => {

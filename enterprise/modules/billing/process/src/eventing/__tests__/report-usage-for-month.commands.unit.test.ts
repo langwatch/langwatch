@@ -215,13 +215,7 @@ function usageBilledOrg({
 }
 
 /** A pending total written moments ago, still inside Stripe's identifier memory. */
-const WRITTEN_JUST_NOW = {
-  pendingSinceMs: nowInstant().epochMilliseconds,
-  lastWriteMs: nowInstant().epochMilliseconds,
-};
-
-/** The sum Stripe metered in a window; nothing unless a test says otherwise. */
-const mockMeterUsageBetween = vi.fn(async (_input: object): Promise<number> => 0);
+const WRITTEN_JUST_NOW = { pendingSinceMs: nowInstant().epochMilliseconds };
 
 async function createHandler({
   billingCheckpoints = mockBillingCheckpoints as any,
@@ -242,7 +236,6 @@ async function createHandler({
     queryPiiRedactionSpendTotal: mockQueryPiiRedactionSpendTotal,
     isPiiRedactionMeterProvisioned: () => piiRedactionMeterProvisioned,
     subscriptionPriceLine: mockSubscriptionPriceLine,
-    meterUsageBetween: mockMeterUsageBetween,
     selfDispatch: mockSelfDispatch,
     organizationCache: missingOrganizationCache,
     errorReporter: errorReporter as any,
@@ -301,7 +294,6 @@ function resetMocks() {
   mockQueryInstantEvalSpendTotal.mockResolvedValue({ outcome: "unavailable" });
   mockQueryPiiRedactionSpendTotal.mockResolvedValue({ outcome: "unavailable" });
   missingPrices = [];
-  mockMeterUsageBetween.mockResolvedValue(0);
   mockSubscriptionPriceLine.mockImplementation(async ({ prices }) =>
     lineFor(prices.some((price) => !missingPrices.includes(price))),
   );
@@ -669,37 +661,30 @@ describe("ReportUsageForMonthCommand", () => {
     });
   });
 
-  describe("given a pending total written more than a day ago", () => {
+  describe("given a pending total awaiting its confirm", () => {
     const HOUR_MS = 60 * 60 * 1000;
-    const writtenAt = nowInstant().epochMilliseconds - 30 * HOUR_MS;
-    const stalePending = {
+    const pendingFrom = (pendingSinceMs: number | null) => ({
       lastReportedTotal: 100,
       pendingReportedTotal: 150,
       consecutiveFailures: 0,
       lastCountedEventId: null,
-      pendingSinceMs: writtenAt,
-      lastWriteMs: writtenAt + 60_000,
-    };
+      pendingSinceMs,
+    });
 
     beforeEach(() => {
       mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());
-      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(stalePending);
       mockReportUsageDelta.mockResolvedValue([{ reported: true }]);
     });
 
-    /** @scenario "A stale pending total the meter never received is sent again" */
-    it("reads the meter over the minutes it could have been sent in, then replays it", async () => {
+    /** @scenario "A pending total first written less than 23 hours ago is sent again" */
+    it("replays one first written 22 hours ago under its identifier", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(
+        pendingFrom(nowInstant().epochMilliseconds - 22 * HOUR_MS),
+      );
       const handler = await createHandler();
 
       await handler.handle(makeCommand());
 
-      const minute = 60;
-      expect(mockMeterUsageBetween).toHaveBeenCalledWith({
-        meter: "BILLABLE_EVENTS",
-        stripeCustomerId: "cus_123",
-        startTimeSec: Math.floor(writtenAt / 60_000) * minute,
-        endTimeSec: (Math.floor((writtenAt + 60_000) / 60_000) + 2) * minute,
-      });
       expect(mockReportUsageDelta).toHaveBeenCalledWith(
         expect.objectContaining({
           events: [
@@ -709,64 +694,40 @@ describe("ReportUsageForMonthCommand", () => {
       );
     });
 
-    /** @scenario "A stale pending total the meter already holds is confirmed without sending it again" */
-    it("confirms it and sends nothing", async () => {
-      mockMeterUsageBetween.mockResolvedValue(50);
-      const handler = await createHandler();
-
-      await handler.handle(makeCommand());
-
-      expect(mockReportUsageDelta).not.toHaveBeenCalled();
-      expect(mockBillingCheckpoints.confirm).toHaveBeenCalledWith({
-        meter: "langwatch_billable_events",
-        organizationId: "org-1",
-        billingMonth: "2026-02",
-        lastReportedTotal: 150,
-      });
-    });
-
-    /** @scenario "A stale pending total the meter cannot account for is held for an operator" */
-    it("holds it, sends nothing and raises the alarm, when the meter shows another amount", async () => {
-      mockMeterUsageBetween.mockResolvedValue(80);
+    /** @scenario "A pending total first written more than 23 hours ago is held for an operator" */
+    it("holds one first written 30 hours ago, sends nothing and raises the alarm", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(
+        pendingFrom(nowInstant().epochMilliseconds - 30 * HOUR_MS),
+      );
       const handler = await createHandler();
 
       await handler.handle(makeCommand());
 
       expect(mockReportUsageDelta).not.toHaveBeenCalled();
       expect(mockBillingCheckpoints.confirm).not.toHaveBeenCalled();
+      expect(mockBillingCheckpoints.clearPendingAndIncrementFailures).not.toHaveBeenCalled();
       expect(mockCaptureException).toHaveBeenCalledWith(
         expect.any(Error),
-        expect.objectContaining({ handler: "reportUsageForMonth", targetTotal: 150 }),
+        expect.objectContaining({
+          handler: "reportUsageForMonth",
+          organizationId: "org-1",
+          billingMonth: "2026-02",
+          meter: "langwatch_billable_events",
+          targetTotal: 150,
+        }),
       );
+      expect(mockSelfDispatch).not.toHaveBeenCalled();
     });
 
-    /** @scenario "A stale pending total whose send time is unknown is held for an operator" */
-    it.each([
-      ["written before its start was recorded", { pendingSinceMs: null }, "cloud"],
-      ["for a connected customer, whose send is dated at its month's end", {}, "connected"],
-    ] as const)("holds one %s without reading the meter", async (_case, override, contract) => {
-      mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg({ contract }));
-      mockBillingCheckpoints.findCheckpoint.mockResolvedValue({ ...stalePending, ...override });
+    /** @scenario "A pending total with no recorded start is held for an operator" */
+    it("holds one written before its start was recorded", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(pendingFrom(null));
       const handler = await createHandler();
 
       await handler.handle(makeCommand());
 
-      expect(mockMeterUsageBetween).not.toHaveBeenCalled();
       expect(mockReportUsageDelta).not.toHaveBeenCalled();
       expect(mockCaptureException).toHaveBeenCalled();
-    });
-
-    /** @scenario "A stale pending total is sent again only after the meter answers" */
-    it("keeps it pending and counts a failure when the meter cannot be read", async () => {
-      mockMeterUsageBetween.mockRejectedValue(new Error("Stripe unavailable"));
-      const handler = await createHandler();
-
-      await handler.handle(makeCommand());
-
-      expect(mockReportUsageDelta).not.toHaveBeenCalled();
-      expect(mockBillingCheckpoints.incrementFailures).toHaveBeenCalledWith(
-        expect.objectContaining({ pendingReportedTotal: 150, consecutiveFailures: 1 }),
-      );
     });
   });
 
@@ -1658,6 +1619,7 @@ describe("ReportUsageForMonthCommand", () => {
         lastReportedTotal: 100,
         pendingReportedTotal: 200,
         consecutiveFailures: 0,
+        ...WRITTEN_JUST_NOW,
       });
       mockReportUsageDelta.mockResolvedValue([{ reported: true }]);
       mockBillingCheckpoints.confirm.mockResolvedValue(undefined);
@@ -1982,7 +1944,12 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
       mockBillingCheckpoints.findCheckpoint.mockImplementation(
         async ({ meter }: { meter: string }) =>
           meter === "langwatch_pii_redaction_usd"
-            ? { lastReportedTotal: 0, pendingReportedTotal: 5_000, consecutiveFailures: 0 }
+            ? {
+                lastReportedTotal: 0,
+                pendingReportedTotal: 5_000,
+                consecutiveFailures: 0,
+                ...WRITTEN_JUST_NOW,
+              }
             : null,
       );
       mockQueryPiiRedactionSpendTotal.mockResolvedValue({ outcome: "counted", total: 5_000 });

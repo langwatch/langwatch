@@ -7,8 +7,6 @@ export interface BillingCheckpoint {
   lastCountedEventId: string | null;
   /** When the pending total was written, or null when none is pending or it predates the field. */
   pendingSinceMs: number | null;
-  /** When the checkpoint was last written: the latest a pending total can have been sent. */
-  lastWriteMs: number;
 }
 
 /**

@@ -100,7 +100,6 @@ describe.each(backends)("given the $name billing repositories", ({ create }) => 
         consecutiveFailures: 0,
         lastCountedEventId: null,
         pendingSinceMs: 1_800_000_000_000,
-        lastWriteMs: expect.any(Number),
       });
 
       await repositories.checkpoints.confirm({ ...month, lastReportedTotal: 120 });
@@ -111,7 +110,6 @@ describe.each(backends)("given the $name billing repositories", ({ create }) => 
         consecutiveFailures: 0,
         lastCountedEventId: null,
         pendingSinceMs: null,
-        lastWriteMs: expect.any(Number),
       });
     });
   });

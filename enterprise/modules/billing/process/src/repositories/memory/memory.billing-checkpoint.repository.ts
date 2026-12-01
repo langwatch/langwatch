@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
-import { nowInstant } from "@langwatch/time";
-
 import {
   type BillingCheckpoint,
   BillingCheckpointRepository,
@@ -15,7 +13,6 @@ const UNREPORTED: BillingCheckpoint = {
   consecutiveFailures: 0,
   lastCountedEventId: null,
   pendingSinceMs: null,
-  lastWriteMs: 0,
 };
 
 /**
@@ -119,7 +116,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
   /** Keeps the stored month_counted cursor unless the write names a new one. */
   private write(
     key: { organizationId: string; billingMonth: string; meter: string },
-    checkpoint: Omit<BillingCheckpoint, "lastCountedEventId" | "lastWriteMs"> & {
+    checkpoint: Omit<BillingCheckpoint, "lastCountedEventId"> & {
       lastCountedEventId?: string | undefined;
     },
   ): void {
@@ -128,10 +125,6 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
       checkpoint.lastCountedEventId ??
       this.store.checkpoints.get(storeKey)?.lastCountedEventId ??
       null;
-    this.store.checkpoints.set(storeKey, {
-      ...checkpoint,
-      lastCountedEventId,
-      lastWriteMs: nowInstant().epochMilliseconds,
-    });
+    this.store.checkpoints.set(storeKey, { ...checkpoint, lastCountedEventId });
   }
 }

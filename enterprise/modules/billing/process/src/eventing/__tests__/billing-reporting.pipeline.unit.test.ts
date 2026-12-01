@@ -53,7 +53,6 @@ function rollUp(
     organizationCache: repositories.organizationCache,
     errorReporter: BillingErrorReporterService.create(),
     connectedUsageCeiling: async () => null,
-    meterUsageBetween: async () => 0,
   });
 }
 

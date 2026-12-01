@@ -64,40 +64,27 @@ Feature: Billing Meter Dispatch
     Then the error is re-thrown for the worker to retry
 
   # Stripe forgets a meter event identifier after 24 hours, so a pending total
-  # older than that is checked against the meter before it is sent again: a
-  # replay Stripe no longer recognises would charge the customer twice.
+  # first written longer ago could be charged twice if it were sent again. Its
+  # meter summary cannot tell this send apart from others, so it is held.
 
   @unit
-  Scenario: A stale pending total the meter never received is sent again
-    Given a pending total written more than 23 hours ago
-    When the report runs and the meter shows nothing in the minutes it could have been sent
+  Scenario: A pending total first written less than 23 hours ago is sent again
+    Given a pending total first written less than 23 hours ago
+    When the report runs
     Then the pending total is sent again under its own identifier
 
   @unit
-  Scenario: A stale pending total the meter already holds is confirmed without sending it again
-    Given a pending total written more than 23 hours ago
-    When the report runs and the meter shows exactly that delta in the minutes it could have been sent
-    Then the pending total is confirmed as reported
-    And nothing is sent to Stripe
-
-  @unit
-  Scenario: A stale pending total the meter cannot account for is held for an operator
-    Given a pending total written more than 23 hours ago
-    When the report runs and the meter shows another amount in those minutes
+  Scenario: A pending total first written more than 23 hours ago is held for an operator
+    Given a pending total first written more than 23 hours ago
+    When the report runs
     Then nothing is sent to Stripe and the pending total stays
     And an alarm names the organization, the month, the meter and the total
 
   @unit
-  Scenario: A stale pending total whose send time is unknown is held for an operator
-    Given a pending total written more than 23 hours ago, with no recorded start or for a connected customer
-    When the report runs
-    Then the meter is not read, nothing is sent and an alarm is raised
-
-  @unit
-  Scenario: A stale pending total is sent again only after the meter answers
-    Given a pending total written more than 23 hours ago
-    When the meter summary cannot be read
-    Then nothing is sent, the total stays pending and a failure is counted
+  Scenario: A pending total with no recorded start is held for an operator
+    Given a pending total written before its start was recorded
+    When the report runs, however recently the checkpoint was touched
+    Then nothing is sent to Stripe and an alarm is raised
 
   # ============================================================================
   # Billing Dispatch Subscriber — Post-Fold Side Effect

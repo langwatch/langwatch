@@ -28,8 +28,8 @@ before).
 
 **Revised 2026-11-30:** an annual Growth subscription takes an annual PII redaction price in its
 currency, on the same meter at the same unit amount, and both Stripe modes map every price
-(decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is checked
-against the meter's summary before it is replayed, so a live replay never charges twice.
+(decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is held
+for an operator instead of replayed, so a live replay never charges twice.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
@@ -245,14 +245,12 @@ is reported before a line exists, and what is left is at most one cut-off send, 
 
 The shared meter reporter, the same for the events, Instant Evals and PII meters, bounds a replay by
 age (revised 2026-11-30, before the meters were mapped live). Stripe keeps an identifier for 24
-hours, so a pending total written more than 23 hours ago (`pendingSince` on the checkpoint) is not
-replayed blindly: the reporter reads the meter's summary for the customer over the minutes its send
-could be dated in, from the intent to two minutes after the checkpoint's last write. Nothing there
-means Stripe never took it, and it is replayed; exactly its value means it landed, and it is
-confirmed unsent; anything else holds the month with an alarm for an operator, as does a total with
-no recorded start or a connected customer's, whose send is dated at its month's end. A failed read
-counts a failure and keeps the total pending. A held month is under-reported until an operator
-settles it, never charged twice (`stale-pending-replay.rules.ts`). The floor retired two other limits for this meter: a month the line or the acceptance
+hours, so a pending total first written more than 23 hours ago (`pendingSince` on the checkpoint),
+or one with no recorded start, is not replayed: it holds the month with an alarm for an operator.
+The meter's summary cannot settle it instead, since it sums every send in a window: another month's
+send, an earlier send in the same minute or a negative correction can match or cancel this one. A
+held month is under-reported until an operator settles it, never charged twice
+(`stale-pending-replay.rules.ts`). The floor retired two other limits for this meter: a month the line or the acceptance
 narrows sends no negative PII delta, so none lands on an invoice Stripe already finalised, and no
 delta's identifier repeats.
 

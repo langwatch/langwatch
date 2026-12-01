@@ -93,7 +93,6 @@ function rollUp({
     organizationCache: repositories.organizationCache,
     errorReporter: BillingErrorReporterService.create(),
     connectedUsageCeiling: async () => null,
-    meterUsageBetween: async () => 0,
   });
   const definition = pipeline.buildProcessing({ participation: "consume" });
   const sent: Sent[] = [];

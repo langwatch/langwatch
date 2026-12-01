@@ -5,7 +5,6 @@ import {
   usagePriceNames,
   reportUsageForMonthCommandDataSchema,
   type ReportUsageForMonthCommandData,
-  type StripeMeterName,
   type StripePriceName,
   type UsageBillingContract,
 } from "@langwatch/enterprise-billing-contract";
@@ -38,7 +37,7 @@ import {
   piiRedactionMeterIdentifier,
 } from "../rules/pii-redaction-meter.rules.ts";
 import { meterBilledSince, type PriceLine } from "../rules/price-line.rules.ts";
-import { checkPendingReplay, settleStalePending } from "../rules/stale-pending-replay.rules.ts";
+import { checkPendingReplay } from "../rules/stale-pending-replay.rules.ts";
 import { type NotUsageBilledReason, usageBilledOf } from "../rules/usage-billed.rules.ts";
 import type { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
 import type { InstantEvalSpendQueryService } from "../services/instant-eval-spend-query.service.ts";
@@ -67,8 +66,6 @@ export const BILLABLE_EVENTS_EVENT_NAME = "langwatch_billable_events";
  */
 interface BillingMeter {
   readonly eventName: string;
-  /** The catalogue's name for the meter, which a stale pending total's check reads. */
-  readonly catalogueMeter: StripeMeterName;
   /** Whether Stripe holds a meter under this name, so an event sent is aggregated. */
   readonly isProvisioned: () => boolean;
   /** Whether, and since when, the subscription prices this meter, so an event sent is invoiced. */
@@ -150,13 +147,6 @@ export interface ReportUsageForMonthCommandDeps {
     prices: readonly StripePriceName[];
     billingMonth: string;
   }) => Promise<PriceLine>;
-  /** The sum Stripe metered for the customer within a minute-aligned window, in meter values. */
-  meterUsageBetween: (input: {
-    meter: StripeMeterName;
-    stripeCustomerId: string;
-    startTimeSec: number;
-    endTimeSec: number;
-  }) => Promise<number>;
   /** Queues a report: a convergence re-run, or a spend report's one follow-up. */
   selfDispatch: (data: ReportUsageForMonthCommandData) => Promise<void>;
   /** Shared organization-read cache; see `billing-organization-cache.repository.ts`. */
@@ -314,7 +304,6 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
     this.meters = [
       {
         eventName: BILLABLE_EVENTS_EVENT_NAME,
-        catalogueMeter: "BILLABLE_EVENTS",
         // Every mode maps the events meter; the catalogue refuses to load without it.
         isProvisioned: () => true,
         // Every Growth subscription carries the events price; checkout cannot leave it out.
@@ -331,7 +320,6 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       },
       {
         eventName: INSTANT_EVAL_USD_EVENT_NAME,
-        catalogueMeter: "INSTANT_EVAL_USD",
         isProvisioned: deps.isInstantEvalMeterProvisioned,
         // Connected hosted usage is reported as before: which meter its quarterly price bills is
         // unchecked against Stripe (ADR-174 decision 18).
@@ -369,7 +357,6 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       },
       {
         eventName: PII_REDACTION_USD_EVENT_NAME,
-        catalogueMeter: "PII_REDACTION_USD",
         isProvisioned: deps.isPiiRedactionMeterProvisioned,
         priceLine: ({ stripeCustomerId, billingMonth }) =>
           deps.subscriptionPriceLine({
@@ -670,109 +657,36 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
     });
   }
 
-  /** Crash recovery: a previous run wrote the intent but never confirmed, so it is resent. */
-  private async recoverPendingTotal({
+  /**
+   * Crash recovery: a previous run wrote the intent but never confirmed. It is resent under its
+   * identifier while Stripe still remembers it; an older one holds for an operator, since nothing
+   * Stripe reports names one send (ADR-201, pending totals).
+   */
+  private recoverPendingTotal({
+    meter,
     checkpoint,
-    ...input
+    organizationId,
+    billingMonth,
+    lastReportedTotal,
   }: {
     meter: BillingMeter;
     checkpoint: BillingCheckpoint & { pendingReportedTotal: number };
     organizationId: string;
     billingMonth: string;
-    stripeCustomerId: string;
-    contract: UsageBillingContract;
     lastReportedTotal: number;
-    consecutiveFailures: number;
-  }): Promise<TargetChoice> {
+  }): TargetChoice {
     const targetTotal = checkpoint.pendingReportedTotal;
     logger.info(
-      {
-        organizationId: input.organizationId,
-        billingMonth: input.billingMonth,
-        targetTotal,
-        lastReportedTotal: input.lastReportedTotal,
-      },
+      { organizationId, billingMonth, targetTotal, lastReportedTotal },
       "recovering pending checkpoint from previous crash",
     );
-    const verdict = await this.checkPendingBeforeReplay({ ...input, checkpoint, targetTotal });
-    if (verdict === "replay") return { kind: "send", targetTotal };
-    return { kind: "stop", selfDispatch: verdict !== "hold" };
-  }
-
-  /**
-   * A pending total older than Stripe's identifier memory is replayed only when the meter shows its
-   * send never landed; one that landed is confirmed unsent, and anything unclear holds the month
-   * for an operator, so a customer is never charged twice (ADR-201, pending totals).
-   */
-  private async checkPendingBeforeReplay({
-    meter,
-    checkpoint,
-    organizationId,
-    billingMonth,
-    stripeCustomerId,
-    contract,
-    lastReportedTotal,
-    targetTotal,
-    consecutiveFailures,
-  }: {
-    meter: BillingMeter;
-    checkpoint: BillingCheckpoint;
-    organizationId: string;
-    billingMonth: string;
-    stripeCustomerId: string;
-    contract: UsageBillingContract;
-    lastReportedTotal: number;
-    targetTotal: number;
-    consecutiveFailures: number;
-  }): Promise<"replay" | "landed" | "retry" | "hold"> {
-    const check = checkPendingReplay({
+    const verdict = checkPendingReplay({
       pendingSinceMs: checkpoint.pendingSinceMs,
-      lastWriteMs: checkpoint.lastWriteMs,
       nowMs: nowInstant().epochMilliseconds,
     });
-    if (check.kind === "fresh") return "replay";
-    const context = { organizationId, billingMonth, meter: meter.eventName, targetTotal };
-    // A connected customer's send is dated at its month's end, so no window isolates it.
-    if (check.kind === "unknown" || contract === "connected") {
-      return this.holdStalePending({ ...context, reason: "send time unknown" });
-    }
-    let meteredValue: number;
-    try {
-      meteredValue = await this.deps.meterUsageBetween({
-        meter: meter.catalogueMeter,
-        stripeCustomerId,
-        startTimeSec: check.startTimeSec,
-        endTimeSec: check.endTimeSec,
-      });
-    } catch (error) {
-      logger.warn({ ...context, error }, "stale pending total: the meter summary read failed");
-      await this.deps.billingCheckpoints.incrementFailures({
-        organizationId,
-        billingMonth,
-        meter: meter.eventName,
-        lastReportedTotal,
-        pendingReportedTotal: targetTotal,
-        consecutiveFailures: consecutiveFailures + 1,
-      });
-      return "retry";
-    }
-    const verdict = settleStalePending({
-      meteredValue,
-      pendingValue: meter.toValue(targetTotal - lastReportedTotal),
-    });
-    if (verdict === "landed") {
-      logger.info(context, "stale pending total already landed in Stripe; confirming it unsent");
-      await this.deps.billingCheckpoints.confirm({
-        organizationId,
-        billingMonth,
-        meter: meter.eventName,
-        lastReportedTotal: targetTotal,
-      });
-    }
-    if (verdict === "hold") {
-      return this.holdStalePending({ ...context, reason: "meter summary is not this send alone" });
-    }
-    return verdict;
+    if (verdict === "replay") return { kind: "send", targetTotal };
+    this.holdStalePending({ organizationId, billingMonth, meter: meter.eventName, targetTotal });
+    return { kind: "stop", selfDispatch: false };
   }
 
   private holdStalePending(context: {
@@ -780,20 +694,15 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
     billingMonth: string;
     meter: string;
     targetTotal: number;
-    reason: string;
-  }): "hold" {
+  }): void {
     logger.error(
       context,
       "ALARM: stale pending meter total held; replaying it could charge twice. Manual check needed.",
     );
-    this.deps.errorReporter.capture(
-      new Error(`Stale pending meter total held: ${context.reason}`),
-      {
-        handler: "reportUsageForMonth",
-        ...context,
-      },
-    );
-    return "hold";
+    this.deps.errorReporter.capture(new Error("Stale pending meter total held"), {
+      handler: "reportUsageForMonth",
+      ...context,
+    });
   }
 
   /**
@@ -872,15 +781,12 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
 
     const choice =
       checkpoint?.pendingReportedTotal != null
-        ? await this.recoverPendingTotal({
+        ? this.recoverPendingTotal({
             meter,
             checkpoint: { ...checkpoint, pendingReportedTotal: checkpoint.pendingReportedTotal },
             organizationId,
             billingMonth,
-            stripeCustomerId,
-            contract,
             lastReportedTotal,
-            consecutiveFailures,
           })
         : sendOrStop(
             await this.nextTargetTotal({

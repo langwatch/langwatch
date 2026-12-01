@@ -42,7 +42,6 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
       consecutiveFailures: row.consecutiveFailures,
       lastCountedEventId: row.lastCountedEventId,
       pendingSinceMs: row.pendingSince?.getTime() ?? null,
-      lastWriteMs: row.updatedAt.getTime(),
     };
   }
 

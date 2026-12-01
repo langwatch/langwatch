@@ -551,13 +551,11 @@ describe.skipIf(!goPresent)(
           }),
         errorReporter,
         connectedUsageCeiling: async () => null,
-        meterUsageBetween: async () => 0,
       };
       // Every report the roll-up dispatches, from the spend subscriber or from a report itself.
       const dispatched: ReportUsageForMonthCommandData[] = [];
       const handler = ReportUsageForMonthCommandHandler.create({
         ...reportDeps,
-        meterUsageBetween: async () => 0,
         selfDispatch: async (data) => void dispatched.push(data),
       });
       const reporting = BillingReportingPipeline.create({
@@ -899,7 +897,6 @@ describe.skipIf(!goPresent)(
             })),
             billingMonth,
           }),
-        meterUsageBetween: async () => 0,
         selfDispatch: async () => {},
         errorReporter: new (class extends BillingErrorReporter {
           capture(error: Error): void {
