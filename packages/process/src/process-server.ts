@@ -9,7 +9,10 @@ import { z } from "zod";
 
 import { bootInstalledProcess } from "./boot-installed-process.ts";
 import type { LongRequestBody } from "./lifecycle/request-body-deadline.ts";
-import { processShutdownDeadlineMs } from "./lifecycle/shutdown-deadline.ts";
+import {
+  applicationDrainGraceMs,
+  processShutdownDeadlineMs,
+} from "./lifecycle/shutdown-deadline.ts";
 import type { IdIndexRetention } from "./migration/id-index-fill-step.ts";
 import { warnIgnoredMigrationSkips } from "./migration/ignored-migration-skips.ts";
 import {
@@ -57,6 +60,8 @@ export class ProcessServer implements ProcessBoot {
     idIndexRetention?: IdIndexRetention;
   }): ProcessServer {
     const settings = processSettings.parse(options.config.process ?? {});
+    const queueDrainMs = (options.config.stores as StoresConfig | undefined)
+      ?.shutdownDrainTimeoutMs;
     const server = Server.create({
       name: options.name,
       logger: options.logger,
@@ -65,7 +70,12 @@ export class ProcessServer implements ProcessBoot {
       ...(options.longRequestBodies ? { longRequestBodies: options.longRequestBodies } : {}),
       shutdownDeadlineMs: processShutdownDeadlineMs({
         deadlineMs: settings.shutdownDeadlineMs,
-        queueDrainMs: (options.config.stores as StoresConfig | undefined)?.shutdownDrainTimeoutMs,
+        queueDrainMs,
+      }),
+      applicationDrainMs: applicationDrainGraceMs({
+        deadlineMs: settings.shutdownDeadlineMs,
+        queueDrainMs,
+        ownsProcess: options.ownsProcess,
       }),
     });
     return new ProcessServer({
