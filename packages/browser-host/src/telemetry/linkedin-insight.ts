@@ -51,48 +51,37 @@ function writeAttempts({ win, attempts }: { win: Window; attempts: number }): vo
   }
 }
 
-/** Windows whose tag this module is still loading; a tag it never loaded is taken as sent. */
-const loading = new WeakSet<Window>();
+/** LinkedIn's own stub: it queues calls until insight.min.js loads and drains the queue. */
+function insightTag({ win }: { win: Window }): LinkedInTrack {
+  if (win.lintrk) return win.lintrk;
+  win._linkedin_partner_id = LINKEDIN_PARTNER_ID;
+  win._linkedin_data_partner_ids = [...(win._linkedin_data_partner_ids ?? []), LINKEDIN_PARTNER_ID];
+  const queue: unknown[][] = [];
+  const lintrk: LinkedInTrack = (...args) => {
+    queue.push(args);
+  };
+  lintrk.q = queue;
+  win.lintrk = lintrk;
+  const script = win.document.createElement("script");
+  script.async = true;
+  script.src = LINKEDIN_INSIGHT_TAG_SRC;
+  win.document.head.append(script);
+  return lintrk;
+}
 
-/**
- * LinkedIn's own stub: it queues calls until insight.min.js loads and drains the queue, sending
- * with keepalive requests that outlive the page. `onSent` runs once that has happened.
- */
+/** The tag calls `commandCallback(true)` once LinkedIn has answered the conversion. */
 function sendThroughTag({ win, onSent }: { win: Window; onSent: () => void }): void {
-  const call = ["track", { conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID }] as const;
-  if (win.lintrk && !loading.has(win)) {
-    win.lintrk(...call);
-    onSent();
-    return;
-  }
-  if (!win.lintrk) {
-    win._linkedin_partner_id = LINKEDIN_PARTNER_ID;
-    win._linkedin_data_partner_ids = [
-      ...(win._linkedin_data_partner_ids ?? []),
-      LINKEDIN_PARTNER_ID,
-    ];
-    const queue: unknown[][] = [];
-    const lintrk: LinkedInTrack = (...args) => {
-      queue.push(args);
-    };
-    lintrk.q = queue;
-    win.lintrk = lintrk;
-    loading.add(win);
-    const script = win.document.createElement("script");
-    script.async = true;
-    script.src = LINKEDIN_INSIGHT_TAG_SRC;
-    script.addEventListener("load", () => loading.delete(win), { once: true });
-    win.document.head.append(script);
-  }
-  win.document
-    .querySelector<HTMLScriptElement>(`script[src="${LINKEDIN_INSIGHT_TAG_SRC}"]`)
-    ?.addEventListener("load", onSent, { once: true });
-  win.lintrk(...call);
+  insightTag({ win })("track", {
+    conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID,
+    commandCallback: (isSent: unknown) => {
+      if (isSent === true) onSent();
+    },
+  });
 }
 
 function attemptPendingSignUp({ win, attempts }: { win: Window; attempts: number }): void {
   if (attempts > LINKEDIN_SIGN_UP_ATTEMPTS) return writeAttempts({ win, attempts: 0 });
-  // Marked before sending: a page change that cancels the tag's load leaves it for the next page.
+  // Marked before sending: a page change before LinkedIn answers leaves it for the next page.
   writeAttempts({ win, attempts });
   sendThroughTag({ win, onSent: () => writeAttempts({ win, attempts: 0 }) });
 }

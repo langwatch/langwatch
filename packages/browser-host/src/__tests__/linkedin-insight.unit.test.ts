@@ -49,6 +49,21 @@ beforeEach(() => {
   vi.spyOn(console, "dir").mockImplementation(() => undefined);
 });
 
+const CONVERSION = [
+  "track",
+  expect.objectContaining({ conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID }),
+];
+
+/** What the loaded tag does with each queued call: LinkedIn answers, the tag reports back. */
+function answerQueued({ isSent }: { isSent: boolean }) {
+  for (const [, options] of (window.lintrk?.q ?? []) as [
+    string,
+    { commandCallback?: (ok: boolean) => void },
+  ][]) {
+    options.commandCallback?.(isSent);
+  }
+}
+
 /** What a hard redirect does to the page: the tag never loads and the next page starts empty. */
 function changePage() {
   for (const script of insightScripts()) script.remove();
@@ -56,10 +71,7 @@ function changePage() {
 }
 
 afterEach(() => {
-  for (const script of insightScripts()) {
-    script.dispatchEvent(new Event("load"));
-    script.remove();
-  }
+  for (const script of insightScripts()) script.remove();
   window.sessionStorage.clear();
   delete window.lintrk;
   delete window._linkedin_partner_id;
@@ -79,13 +91,14 @@ describe("the LinkedIn sign-up conversion", () => {
         expect(insightScripts()[0]?.async).toBe(true);
         expect(window._linkedin_partner_id).toBe(LINKEDIN_PARTNER_ID);
         expect(window._linkedin_data_partner_ids).toEqual([LINKEDIN_PARTNER_ID]);
-        expect(window.lintrk?.q).toEqual([
-          ["track", { conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID }],
-        ]);
+        expect(window.lintrk?.q).toEqual([CONVERSION]);
       });
 
       it("hands the conversion to a tag that already loaded instead of loading a second one", () => {
-        const lintrk = vi.fn();
+        const lintrk = vi.fn(
+          (_command: string, options?: { commandCallback?: (ok: boolean) => void }) =>
+            options?.commandCallback?.(true),
+        );
         window.lintrk = lintrk;
 
         analyticsFor({ isSaaS: true, isDevelopment: false }).track({
@@ -93,9 +106,7 @@ describe("the LinkedIn sign-up conversion", () => {
           boundary: "onboarding_welcome",
         });
 
-        expect(lintrk).toHaveBeenCalledWith("track", {
-          conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID,
-        });
+        expect(lintrk).toHaveBeenCalledWith(...CONVERSION);
         expect(insightScripts()).toHaveLength(0);
         expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
       });
@@ -153,7 +164,7 @@ describe("the LinkedIn sign-up conversion", () => {
   describe("given a sign-up that changes the page before the Insight Tag loads", () => {
     describe("when the next page in the same tab starts", () => {
       /** @scenario "A sign-up followed at once by a page change still reports the conversion" */
-      it("tracks the conversion again and forgets it once the tag has loaded", () => {
+      it("tracks the conversion again and forgets it once LinkedIn has answered", () => {
         analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
         expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe("1");
         changePage();
@@ -161,10 +172,8 @@ describe("the LinkedIn sign-up conversion", () => {
         analyticsFor({ isSaaS: true, isDevelopment: false });
 
         expect(insightScripts()).toHaveLength(1);
-        expect(window.lintrk?.q).toEqual([
-          ["track", { conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID }],
-        ]);
-        insightScripts()[0]?.dispatchEvent(new Event("load"));
+        expect(window.lintrk?.q).toEqual([CONVERSION]);
+        answerQueued({ isSent: true });
         expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
 
         changePage();
@@ -172,11 +181,19 @@ describe("the LinkedIn sign-up conversion", () => {
         expect(insightScripts()).toHaveLength(0);
       });
 
-      it("leaves nothing pending when the tag loads before the page changes", () => {
+      it("leaves nothing pending when LinkedIn answers before the page changes", () => {
         analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
-        insightScripts()[0]?.dispatchEvent(new Event("load"));
+        answerQueued({ isSent: true });
 
         expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
+      });
+
+      it("keeps the conversion for the next page when LinkedIn's answer fails", () => {
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+        insightScripts()[0]?.dispatchEvent(new Event("load"));
+        answerQueued({ isSent: false });
+
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe("1");
       });
     });
 
