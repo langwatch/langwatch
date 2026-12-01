@@ -40,7 +40,13 @@ import {
   watchdogDelayMs,
 } from "./reconnect";
 import { AgentParameterError, type ParameterReader } from "./schema";
-import { AgentStateError, checkState, splitHookAnswer } from "./state";
+import {
+  AgentChangesError,
+  AgentStateError,
+  checkChanges,
+  checkState,
+  splitHookAnswer,
+} from "./state";
 import {
   type AgentTransport,
   defaultSocketFactory,
@@ -99,6 +105,18 @@ const errorCodeOf = (error: unknown): string =>
     ? error.code
     : "agent_call_failed";
 
+/** What a failed call answers; a setup's state rides on its error, so teardown can clean up. */
+const callFailureOf = (
+  error: unknown,
+): { code: string; message: string; state?: ScenarioState } => {
+  const state = error instanceof AgentChangesError ? error.state : undefined;
+  return {
+    code: errorCodeOf(error),
+    message: describeError(error),
+    ...(state ? { state } : {}),
+  };
+};
+
 /** Runs the turn or the hook a call asks for. */
 const answerCall = async ({
   runtime,
@@ -120,7 +138,8 @@ const answerCall = async ({
   );
   // The platform needs a setup's state; a setup that only seeds data sends an empty one.
   const state = checkState(frame.kind === "setup" ? (answer.state ?? {}) : answer.state);
-  return { state, ...(answer.changes ? { changes: answer.changes } : {}) };
+  const changes = checkChanges({ changes: answer.changes, state });
+  return { state, ...(changes ? { changes } : {}) };
 };
 
 export interface AgentClientConfig {
@@ -697,12 +716,11 @@ export class AgentClient {
       });
     } catch (error) {
       if (entry.cancelled) return;
-      const code = errorCodeOf(error);
-      const message = describeError(error);
-      this.logger.warn(`agent "${runtime.name}" call ${frame.callId} failed: ${message}`);
+      const failure = callFailureOf(error);
+      this.logger.warn(`agent "${runtime.name}" call ${frame.callId} failed: ${failure.message}`);
       this.releaseCall({ callId: frame.callId, entry });
       await this.flushSpans();
-      this.sendError({ callId: frame.callId, code, message });
+      this.sendError({ callId: frame.callId, ...failure });
     } finally {
       this.releaseCall({ callId: frame.callId, entry });
     }
@@ -808,12 +826,20 @@ export class AgentClient {
     callId,
     code,
     message,
+    state,
   }: {
     callId: string;
     code: string;
     message: string;
+    state?: ScenarioState;
   }): void {
-    this.send({ type: "result", protocol: PROTOCOL_VERSION, callId, error: { code, message } });
+    this.send({
+      type: "result",
+      protocol: PROTOCOL_VERSION,
+      callId,
+      error: { code, message },
+      ...(state ? { state } : {}),
+    });
   }
 
   private guard(action: () => void): void {

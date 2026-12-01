@@ -41,6 +41,17 @@ describe("capRunHooks()", () => {
 });
 
 describe("capRunHooks() with reported changes", () => {
+  describe("when the call blocks' changes are over 64 KiB in all", () => {
+    /** @scenario "Call block changes over the cap are dropped and marked" */
+    it("keeps the turns that fit, drops the rest whole and marks them", () => {
+      const turn = (index: number) => ({ turn: index, changes: ["x".repeat(20 * 1024)] });
+      const capped = capRunHooks({ calls: [0, 1, 2, 3].map(turn) });
+
+      expect(capped.calls).toEqual([0, 1, 2].map(turn));
+      expect(capped.callsTooLarge).toBe(true);
+    });
+  });
+
   describe("when setup and a call block reported changes", () => {
     /** @scenario "Changes are kept on the run with the hook results" */
     it("keeps the setup's changes and each turn's changes", () => {

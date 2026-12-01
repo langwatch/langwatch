@@ -302,8 +302,9 @@ function changesProblem({
 }
 
 /**
- * A call or teardown block's `changes`, or undefined when it returned none.
- * @throws ConnectorBlockError naming the shape or the limit they break.
+ * A call or teardown block's `changes`, or undefined when it returned none. Only a list of strings
+ * counts: a block written before ADR-210 may return a `changes` field that means something else.
+ * @throws ConnectorBlockError naming the limit they break.
  */
 export function connectorChanges({
   kind,
@@ -313,9 +314,10 @@ export function connectorChanges({
   outputs: ConnectorObject;
 }): string[] | undefined {
   const { changes } = outputs;
+  if (!isChangeList(changes)) return undefined;
   const problem = changesProblem({ kind, changes });
   if (problem) throw new ConnectorBlockError({ message: problem });
-  return isChangeList(changes) ? changes : undefined;
+  return changes;
 }
 
 /** Setup's answer: what teardown can still use, and why setup fails when it breaks its shape. */
@@ -469,17 +471,22 @@ export function connectorCallState(outputs: ConnectorObject): ConnectorObject | 
 }
 
 /**
- * Teardown's answer, which the run only shows: its `changes`, and whatever else it returned.
- * @throws ConnectorBlockError when its changes break their shape or a limit.
+ * Teardown's answer, which the run only shows: its `changes`, and whatever else it returned. A
+ * `state` returned alone is the new shape (ADR-210), so the returned object is what it holds.
+ * @throws ConnectorBlockError when its changes break a limit.
  */
 export function connectorTeardownAnswer(outputs: ConnectorObject): {
   state?: ConnectorObject;
   changes?: string[];
 } {
   const changes = connectorChanges({ kind: "teardown", outputs });
-  const rest = Object.fromEntries(Object.entries(outputs).filter(([key]) => key !== "changes"));
+  const rest = changes
+    ? Object.fromEntries(Object.entries(outputs).filter(([key]) => key !== "changes"))
+    : outputs;
+  const { state, ...others } = rest;
+  const returned = Object.keys(others).length === 0 && isObject(state) ? state : rest;
   return {
-    ...(Object.keys(rest).length > 0 ? { state: rest } : {}),
+    ...(Object.keys(returned).length > 0 ? { state: returned } : {}),
     ...(changes ? { changes } : {}),
   };
 }

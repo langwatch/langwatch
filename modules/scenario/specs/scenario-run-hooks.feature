@@ -336,6 +336,13 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record marks the state as too large and keeps no partial copy
 
+    @unit
+    Scenario: Call block changes over the cap are dropped and marked
+      Given a run whose call blocks reported changes over 64 KiB in all
+      When the result is recorded
+      Then the record keeps the turns that fit, drops the rest whole and marks the calls as too large
+      And the conversation says the later turns' changes were not kept
+
     @integration
     Scenario: The processor records hooks off the child's result line
       Given a scenario child that writes a result line naming a setup and a teardown result
@@ -389,6 +396,19 @@ Feature: Scenario run hooks: setup and teardown
       Given a connector teardown block that returns the changes "Deleted account acc_1" and deleted 1
       When teardown runs
       Then teardown records the changes "Deleted account acc_1" and the returned object deleted 1
+
+    @unit
+    Scenario: A connector teardown that returns only a state shows what it holds
+      Given a connector whose teardown block returns {"state": {"deleted": 1}}
+      When the run's teardown is recorded
+      Then the returned object is {"deleted": 1}
+
+    @unit
+    Scenario: A connector block's changes field that is not a list of strings is not read
+      Given a connector block written before changes, whose `changes` field is not a list of strings
+      When its teardown or call block answers
+      Then teardown's whole answer is the returned object, and the call block's reply is used
+      And neither records changes
 
     @integration
     Scenario: Each change a hook reports is a scenario.change span event on its hook span

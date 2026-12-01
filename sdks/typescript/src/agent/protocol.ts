@@ -89,6 +89,8 @@ export type ResultFrame =
       protocol: typeof PROTOCOL_VERSION;
       callId: string;
       error: CallError;
+      /** A failed hook's state, when it has one teardown still needs. */
+      state?: ScenarioState;
     };
 
 export interface DeregisterFrame {

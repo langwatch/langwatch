@@ -444,6 +444,54 @@ def test_an_answer_with_other_keys_beside_changes_is_old_style_state():
     assert without_envelope(result) == {"state": returned}
 
 
+# @scenario "A hook answer whose only key is state is the new shape"
+def test_an_answer_whose_only_key_is_state_sends_the_inner_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"state": {"account_id": "acct_42"}}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": {"account_id": "acct_42"}}
+
+
+# @scenario "A hook answer whose changes are not a list is old-style state"
+def test_an_answer_whose_changes_are_not_a_list_is_old_style_state():
+    agent = shop_assistant()
+    returned = {
+        "changes": "Created account acct_42",
+        "state": {"account_id": "acct_42"},
+    }
+
+    @agent.scenario.setup
+    async def setup(run):
+        return returned
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": returned}
+
+
+# @scenario "A change that is not a string fails the hook and keeps its state"
+def test_a_change_that_is_not_a_string_fails_with_the_state_kept():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {
+            "changes": ["Created account acct_42", 42],
+            "state": {"account_id": "acct_42"},
+        }
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert result["error"]["code"] == "agent_call_failed"
+    assert "changes[1]" in result["error"]["message"]
+    assert result["state"] == {"account_id": "acct_42"}
+
+
 # @scenario "A turn receives the state and may update it"
 def test_a_turn_receives_the_state_and_may_update_it():
     seen: dict[str, Any] = {}

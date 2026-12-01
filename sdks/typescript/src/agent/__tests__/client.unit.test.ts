@@ -1255,6 +1255,58 @@ describe("the agent client, given a fake platform", () => {
       });
     });
 
+    /** @scenario "A hook answer whose only key is state is the new shape" */
+    it("sends the inner state of an answer whose only key is state", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => ({ state: { accountId: "acct_42" } }));
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({ state: { accountId: "acct_42" } });
+    });
+
+    /** @scenario "A hook answer whose changes are not a list is old-style state" */
+    it("sends an answer whose changes are not a list whole as the state", async () => {
+      const returned = { changes: "Created account acct_42", state: { accountId: "acct_42" } };
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => returned);
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({ state: returned });
+    });
+
+    /** @scenario "A change that is not a string fails the hook and keeps its state" */
+    it("sends an error naming the item, with the state beside it", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => ({
+          changes: ["Created account acct_42", 42],
+          state: { accountId: "acct_42" },
+        }));
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({
+        error: { code: "agent_call_failed", message: expect.stringContaining("changes[1]") },
+        state: { accountId: "acct_42" },
+      });
+    });
+
     /** @scenario "A turn receives the state and may update it" */
     it("hands the turn the state and sends its update", async () => {
       const states: unknown[] = [];

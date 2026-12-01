@@ -747,4 +747,41 @@ describe("ScenarioConnectorService reporting what changed", () => {
       });
     });
   });
+
+  describe("when teardown returns only a state", () => {
+    /** @scenario "A connector teardown that returns only a state shows what it holds" */
+    it("records what the state holds as the returned object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { state: { deleted: 1 } } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({ status: "ok", returned: { deleted: 1 } });
+    });
+  });
+
+  describe("when a block written before changes returns a changes field of its own", () => {
+    /** @scenario "A connector block's changes field that is not a list of strings is not read" */
+    it("records teardown's whole answer as the returned object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { changes: 3, deleted: 1 } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "ok",
+        returned: { changes: 3, deleted: 1 },
+      });
+      expect(recorded.teardown).not.toHaveProperty("changes");
+    });
+
+    /** @scenario "A connector block's changes field that is not a list of strings is not read" */
+    it("answers the call block's reply and records no changes", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", changes: ["Refunded order ord_7", 42] } },
+      );
+
+      await expect(connector.callTurn(turn)).resolves.toBe("hi");
+      expect(connector.callChanges).toEqual([]);
+    });
+  });
 });

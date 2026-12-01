@@ -350,6 +350,34 @@ describe("ConnectedAgentDispatchService", () => {
     });
   });
 
+  describe("when an instance fails a setup with its state beside the error", () => {
+    /** @scenario "A change that is not a string fails the hook and keeps its state" */
+    it("fails the call with the state in its meta", async () => {
+      await connectInstance({
+        instanceId: "inst_1",
+        hooks: { setup: true, teardown: true },
+        behavior: async (_, reply) => {
+          await reply.ack();
+          await reply.result({
+            state: { accountId: "acct_42" },
+            error: { code: "agent_call_failed", message: "changes[1] must be a string" },
+          });
+        },
+      });
+
+      await expect(
+        runtime.dispatcher.dispatch({
+          projectId,
+          agent: agent(),
+          call: { ...call(), messages: [], newMessages: [], kind: "setup" },
+        }),
+      ).rejects.toMatchObject({
+        code: "agent_call_failed",
+        meta: { state: { accountId: "acct_42" } },
+      });
+    });
+  });
+
   describe("when the frame never reached the instance", () => {
     /** @scenario "A call the platform proves never arrived runs on another instance" */
     it("dispatches the call again to the other instance", async () => {

@@ -65,6 +65,8 @@ const scenarioRunHooksSchemaDefinition = z.object({
   teardown: scenarioHookResultSchema.optional(),
   /** The turns whose call block reported changes, in turn order. */
   calls: z.array(scenarioCallChangesSchema).optional(),
+  /** The calls' changes were over the cap, so the turns past it were dropped. */
+  callsTooLarge: z.boolean().optional(),
 });
 export interface ScenarioRunHooksSchema extends Named<typeof scenarioRunHooksSchemaDefinition> {}
 export const scenarioRunHooksSchema: ScenarioRunHooksSchema = scenarioRunHooksSchemaDefinition;

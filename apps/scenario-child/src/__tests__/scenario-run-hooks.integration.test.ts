@@ -253,6 +253,30 @@ describe("ScenarioRunHooksService over the connected channel", () => {
     });
   });
 
+  describe("when setup fails with its state beside the error", () => {
+    /** @scenario "A change that is not a string fails the hook and keeps its state" */
+    it("fails setup and hands teardown the state", async () => {
+      const relay = fakeRelay({
+        setup: {
+          status: 502,
+          payload: {
+            code: "agent_call_failed",
+            meta: { message: "changes[1] must be a string", state: { accountId: "acct_42" } },
+          },
+        },
+      });
+      const channel = channelOver(relay);
+
+      const error = await hooksFor(channel)
+        .around(twoTurns(channel))
+        .catch((caught: unknown) => caught);
+
+      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
+      expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
+      expect(scenarioChildFailureLine(error).error).toContain("changes[1] must be a string");
+    });
+  });
+
   describe("when setup does not answer within its timeout", () => {
     /** @scenario "Teardown runs after setup times out" */
     it("records setup as timed out, calls no turn and calls teardown once", async () => {

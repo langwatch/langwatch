@@ -197,13 +197,19 @@ def result_frame(
     return frame
 
 
-def error_result_frame(*, call_id: str, code: str, message: str) -> ResultFrame:
-    return {
+def error_result_frame(
+    *, call_id: str, code: str, message: str, state: dict[str, Any] | None = None
+) -> ResultFrame:
+    """A failed call; a failed hook may keep its state, for teardown to clean up."""
+    frame: ResultFrame = {
         "type": "result",
         "protocol": PROTOCOL_VERSION,
         "callId": call_id,
         "error": {"code": code, "message": message},
     }
+    if state is not None:
+        frame["state"] = state
+    return frame
 
 
 def deregister_frame() -> DeregisterFrame:

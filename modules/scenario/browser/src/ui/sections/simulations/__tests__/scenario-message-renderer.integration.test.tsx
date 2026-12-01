@@ -290,6 +290,23 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
+  describe("when the run dropped later turns' changes as over the cap", () => {
+    /** @scenario "Call block changes over the cap are dropped and marked" */
+    it("says the later turns' changes were not kept", () => {
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[]}
+          callsTooLarge
+        />,
+      );
+
+      expect(screen.getByTestId("turn-changes-too-large")).toHaveTextContent("over 64 KiB");
+    });
+  });
+
   // ------------------------------------------------------------------------- #4138 —
   // post-extraction `input_audio` URL shape.
   describe("when an assistant audio message arrives in the post-extraction url shape (#4138)", () => {

@@ -121,6 +121,25 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     Then the result frame carries that whole dictionary as state and no changes
 
   @unit
+  Scenario: A hook answer whose only key is state is the new shape
+    Given a setup function that returns {"state": {"accountId": "acct_42"}}
+    When the SDK answers the setup call
+    Then the result frame carries the state {"accountId": "acct_42"} and no changes
+
+  @unit
+  Scenario: A hook answer whose changes are not a list is old-style state
+    Given a setup function that returns {"changes": "Created account acct_42", "state": {"accountId": "acct_42"}}
+    When the SDK answers the setup call
+    Then the result frame carries that whole dictionary as state and no changes
+
+  @unit
+  Scenario: A change that is not a string fails the hook and keeps its state
+    Given a setup function that returns {"changes": ["Created account acct_42", 42], "state": {"accountId": "acct_42"}}
+    When the SDK answers the setup call
+    Then the result frame carries an error naming changes[1], and the state beside it
+    And the relay fails the call with that state, so the run hands it to teardown
+
+  @unit
   Scenario: The platform accepts a setup result with changes and no state
     Given a result frame for a setup with the changes ["Seeded the catalogue"] and no state
     When the platform checks it against the setup call

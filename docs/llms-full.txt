@@ -4461,9 +4461,11 @@ A hook answers with an object of two optional keys:
 | `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
 | `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
 
-An object with any other key beside `changes` counts as the state itself, as hooks returned it before `changes` existed.
+LangWatch reads an answer this way only when every key is `changes` or `state`, and `changes` is missing or a list. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key or a `changes` that is not a list, counts as the state itself, as hooks returned it before `changes` existed.
 
-The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit fails, naming the limit. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit, or hold an item that is not a string, fails and names the problem. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+
+In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
 
 Each change is also recorded as a `scenario.change` event, with the change as its `summary`, on the hook's span in the run's trace.
 
@@ -52229,7 +52231,9 @@ async def teardown(run, state, plan: str = "free") -> dict | None:
 
 A hook's keyword arguments join the agent's run parameters. A name declared with a different type or default by the agent and a hook logs a `parameters_invalid` warning, and the agent is not registered.
 
-A hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes. A dict with keys other than `changes` and `state` is sent as the state itself. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
+A hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
+
+The SDK reads that shape only when every key is `changes` or `state` and `changes` is `None` or a list; any other dict is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
 
 ### `langwatch.agent.serve()`
 
@@ -61450,7 +61454,11 @@ agent.scenario.teardown(async (run, state, params) => {
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 
-Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes. An object with keys other than `changes` and `state` is sent as the state itself. Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
+Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
+
+The SDK reads that shape only when every key is `changes` or `state` and `changes` is missing or a list; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown.
+
+Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
 
 ### Lifecycle
 

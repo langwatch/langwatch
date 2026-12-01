@@ -175,6 +175,7 @@ function ConversationBody({ detail, hooks }: { detail: RunDetail; hooks: RunHook
           typingRole={typingRole}
           isHumanCaller={isHumanCaller}
           callChanges={hooks.calls}
+          callsTooLarge={hooks.callsTooLarge}
         />
       </ConversationExpandContext.Provider>
     </ConversationBox>

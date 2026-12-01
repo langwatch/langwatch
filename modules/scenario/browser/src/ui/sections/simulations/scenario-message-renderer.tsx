@@ -25,6 +25,8 @@ export interface ScenarioMessageRendererProps {
   isHumanCaller?: boolean;
   /** What the call block reported it changed on each turn, shown under that turn's reply. */
   callChanges?: readonly ScenarioCallChanges[];
+  /** The run dropped the later turns' changes as over the cap. */
+  callsTooLarge?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function ScenarioMessageRenderer({
   typingRole,
   isHumanCaller = false,
   callChanges = [],
+  callsTooLarge = false,
 }: ScenarioMessageRendererProps) {
   const parts = useMemo(
     () => flattenMessages(overlayPreviews(messages, streamingMessages ?? [])),
@@ -76,6 +79,11 @@ export function ScenarioMessageRenderer({
           <ChangeList changes={call.changes} testId="turn-changes" />
         </VStack>
       ))}
+      {callsTooLarge && (
+        <Text fontSize="xs" color="fg.muted" data-testid="turn-changes-too-large">
+          Later turns' changes were over 64 KiB in all, so the run keeps no copy of them.
+        </Text>
+      )}
       {typingRole ? (
         <TypingBubble role={typingRole} size={variant === "grid" ? "compact" : "regular"} />
       ) : null}

@@ -269,6 +269,7 @@ export function RunDetailView({
                 // their turns read as "You", not "User Simulator" (#8020).
                 isHumanCaller={isHumanCallerRun(scenarioState.metadata)}
                 callChanges={hooks.calls}
+                callsTooLarge={hooks.callsTooLarge}
               />
             </ConversationExpandContext.Provider>
           </RunDetailSection>

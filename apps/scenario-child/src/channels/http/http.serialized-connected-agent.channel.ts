@@ -31,20 +31,25 @@ export const CONNECTED_CALL_FAILURE_PREFIX = "Connected agent call failed";
 export class ConnectedAgentCallError extends Error {
   readonly code: string;
   readonly httpStatus: number;
+  /** The state a failed hook still answered, for teardown to clean up with. */
+  readonly state: ConnectedRunState | undefined;
 
   constructor({
     code,
     message,
     httpStatus,
+    state,
   }: {
     code: string;
     message: string;
     httpStatus: number;
+    state?: ConnectedRunState;
   }) {
     super(`${CONNECTED_CALL_FAILURE_PREFIX} (${code}): ${message}`);
     this.name = "ConnectedAgentCallError";
     this.code = code;
     this.httpStatus = httpStatus;
+    this.state = state;
   }
 }
 
@@ -191,6 +196,12 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
       messages: [],
       newMessages: [],
       hookBudgetMs: timeoutMs,
+    }).catch((error: unknown) => {
+      // A setup that failed with a state still made test data, which teardown must remove.
+      if (kind === "setup" && error instanceof ConnectedAgentCallError && error.state) {
+        this.state = error.state;
+      }
+      throw error;
     });
     const state = payload.state ?? undefined;
     const { changes } = payload;
@@ -372,11 +383,17 @@ async function failureOf(response: {
   if (typeof meta.message === "string" && meta.message.length > 0) {
     message = meta.message;
   }
+  const { state } = meta;
   return new ConnectedAgentCallError({
     code,
     message,
     httpStatus: response.status,
+    ...(isRunState(state) ? { state } : {}),
   });
+}
+
+function isRunState(value: unknown): value is ConnectedRunState {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function retryAfterMsOf(header: string | null): number {

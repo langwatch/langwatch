@@ -93,14 +93,23 @@ const MAX_REMOTE_ERROR_LENGTH = 1000;
 export class AgentCallFailedError extends HandledError {
   declare readonly code: "agent_call_failed";
 
-  constructor({ remoteCode, remoteMessage }: { remoteCode: string; remoteMessage: string }) {
+  constructor({
+    remoteCode,
+    remoteMessage,
+    state,
+  }: {
+    remoteCode: string;
+    remoteMessage: string;
+    /** A failed hook's state, so the run can still hand it to teardown (ADR-210). */
+    state?: Record<string, unknown> | null;
+  }) {
     const message = remoteMessage.slice(0, MAX_REMOTE_ERROR_LENGTH);
     super("agent_call_failed", "The connected agent raised an error.", {
       httpStatus: 502,
       fault: "customer",
       // The SDK's own words, so the run drawer can show what the function
       // raised. Clamped, and rendered through safeProse on the client.
-      meta: { remoteCode, message },
+      meta: { remoteCode, message, ...(state ? { state } : {}) },
       ...remediation("agent_call_failed"),
     });
     this.name = "AgentCallFailedError";

@@ -20,18 +20,56 @@ export class AgentStateError extends Error {
   }
 }
 
+/** A hook's changes with an item that is not a string; carries the state so teardown gets it. */
+export class AgentChangesError extends AgentStateError {
+  readonly state: ScenarioState | undefined;
+
+  constructor({ message, state }: { message: string; state: ScenarioState | undefined }) {
+    super("agent_call_failed", message);
+    this.name = "AgentChangesError";
+    this.state = state;
+  }
+}
+
 const isPlainObject = (value: unknown): value is ScenarioState =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * A hook's answer split into its state and its changes (ADR-210): an object whose only keys are
- * `changes` and `state`, `changes` a list, is the new shape; anything else is old-style state.
- * The platform checks each change and its limits.
+ * A hook's answer split into its state and its changes (ADR-210). The new shape is an object with
+ * at least one key, every key `changes` or `state`, and `changes` absent, null or a list. Anything
+ * else is old-style state, the whole answer.
  */
-export function splitHookAnswer(value: unknown): { state?: unknown; changes?: string[] } {
-  if (!isPlainObject(value) || !Array.isArray(value.changes)) return { state: value };
-  const isNewShape = Object.keys(value).every((key) => key === "changes" || key === "state");
-  return isNewShape ? { state: value.state, changes: value.changes as string[] } : { state: value };
+export function splitHookAnswer(value: unknown): { state?: unknown; changes?: unknown[] } {
+  if (!isPlainObject(value)) return { state: value };
+  const keys = Object.keys(value);
+  const { changes } = value;
+  const isNewShape =
+    keys.length > 0 &&
+    keys.every((key) => key === "changes" || key === "state") &&
+    (changes === undefined || changes === null || Array.isArray(changes));
+  if (!isNewShape) return { state: value };
+  return { state: value.state, ...(Array.isArray(changes) ? { changes } : {}) };
+}
+
+/**
+ * The changes to send, each a string; the platform checks their limits.
+ * @throws AgentChangesError naming the first item that is not a string, with the state kept.
+ */
+export function checkChanges({
+  changes,
+  state,
+}: {
+  changes: unknown[] | undefined;
+  state: ScenarioState | undefined;
+}): string[] | undefined {
+  if (changes === undefined) return undefined;
+  const index = changes.findIndex((line) => typeof line !== "string");
+  if (index === -1) return changes as string[];
+  const found = changes[index] === null ? "null" : typeof changes[index];
+  throw new AgentChangesError({
+    message: `changes[${index}] must be a string, got ${found}`,
+    state,
+  });
 }
 
 /** The state to send, undefined for none; throws `AgentStateError` for one the platform refuses. */

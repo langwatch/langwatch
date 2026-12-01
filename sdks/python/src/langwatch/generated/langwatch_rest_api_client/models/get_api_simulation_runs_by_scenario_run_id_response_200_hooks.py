@@ -28,19 +28,22 @@ class GetApiSimulationRunsByScenarioRunIdResponse200Hooks:
     to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it
     reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by
     zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or
-    `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector
-    agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them.
-    Absent on a run whose agent declared no hooks.
+    `returnedTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario
+    Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents,
+    such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector
+    call block reported changes.
 
         Attributes:
             setup (GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup | Unset):
             teardown (GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown | Unset):
             calls (list[GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem] | Unset):
+            calls_too_large (bool | Unset):
     """
 
     setup: GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup | Unset = UNSET
     teardown: GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown | Unset = UNSET
     calls: list[GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem] | Unset = UNSET
+    calls_too_large: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         setup: dict[str, Any] | Unset = UNSET
@@ -58,6 +61,8 @@ class GetApiSimulationRunsByScenarioRunIdResponse200Hooks:
                 calls_item = calls_item_data.to_dict()
                 calls.append(calls_item)
 
+        calls_too_large = self.calls_too_large
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update({})
@@ -67,6 +72,8 @@ class GetApiSimulationRunsByScenarioRunIdResponse200Hooks:
             field_dict["teardown"] = teardown
         if calls is not UNSET:
             field_dict["calls"] = calls
+        if calls_too_large is not UNSET:
+            field_dict["callsTooLarge"] = calls_too_large
 
         return field_dict
 
@@ -106,10 +113,13 @@ class GetApiSimulationRunsByScenarioRunIdResponse200Hooks:
 
                 calls.append(calls_item)
 
+        calls_too_large = d.pop("callsTooLarge", UNSET)
+
         get_api_simulation_runs_by_scenario_run_id_response_200_hooks = cls(
             setup=setup,
             teardown=teardown,
             calls=calls,
+            calls_too_large=calls_too_large,
         )
 
         return get_api_simulation_runs_by_scenario_run_id_response_200_hooks

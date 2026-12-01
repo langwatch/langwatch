@@ -29,6 +29,7 @@ from .schema import (
     HookNotDeclared,
     ParameterConflict,
     analyze_signature,
+    check_changes,
     coerce_state,
     merge_parameters,
     split_hook_answer,
@@ -402,7 +403,8 @@ class ConnectedAgent:
         if kind == "setup" and state is None:
             # The platform needs a setup's state; a setup that only seeds data sends an empty one.
             state = {}
-        return CallAnswer(state=coerce_state(state), changes=changes)
+        checked = coerce_state(state)
+        return CallAnswer(state=checked, changes=check_changes(changes, state=checked))
 
     async def call(self, input: Any) -> Output:
         """Duck-typed entry for the scenario library's `AgentAdapter.call`.

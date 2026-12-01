@@ -39,6 +39,8 @@ export interface RunHooksView {
   asksForChanges: boolean;
   /** What the call block reported it changed, by the turn it reported it on. */
   calls: readonly ScenarioCallChanges[];
+  /** The record dropped the later turns' changes as over the cap. */
+  callsTooLarge: boolean;
 }
 
 const NO_CALLS: readonly ScenarioCallChanges[] = [];
@@ -88,6 +90,7 @@ export function runHooksViewOf({
     tag: tagOf({ setup, teardown }),
     asksForChanges: setupAsksForChanges(setup),
     calls: hooks?.calls ?? NO_CALLS,
+    callsTooLarge: hooks?.callsTooLarge ?? false,
   };
 }
 
