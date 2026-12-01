@@ -15,15 +15,7 @@ const PARTS_OF = {
   TSSatisfiesExpression: (node) => [node.expression],
 };
 
-function buildsAnArray(node) {
-  if (!node) return false;
-  if (node.type === "ArrayExpression") return true;
-  if (node.type === "CallExpression") return !HOOK_NAME.test(hookNameOf(node) ?? "");
-
-  return (PARTS_OF[node.type]?.(node) ?? []).some(buildsAnArray);
-}
-
-/** The initialiser of a `const` declared inside a function, the one render runs again. */
+/** The initialiser of a local declared inside a function, the one each render runs again. */
 function renderedInitOf({ context, identifier }) {
   let scope = context.sourceCode.getScope(identifier);
   while (scope && !scope.set.has(identifier.name)) scope = scope.upper;
@@ -34,6 +26,32 @@ function renderedInitOf({ context, identifier }) {
   return declarator.id.type === "Identifier" ? declarator.init : undefined;
 }
 
+/** What a node stands for once its local names are followed; a prop or module name stays itself. */
+function resolved({ context, node }) {
+  const seen = new Set();
+  let current = node;
+  while (current?.type === "Identifier" && !seen.has(current.name)) {
+    seen.add(current.name);
+    const init = renderedInitOf({ context, identifier: current });
+    if (!init) return current;
+    current = init;
+  }
+
+  return current;
+}
+
+/** Any call but a hook's counts: what it returns cannot be read here, and a mapper builds anew. */
+function buildsAnArray({ context, node }) {
+  const value = resolved({ context, node });
+  if (!value) return false;
+  if (value.type === "ArrayExpression") return true;
+  if (value.type === "CallExpression") return !HOOK_NAME.test(hookNameOf(value) ?? "");
+
+  return (PARTS_OF[value.type]?.(value) ?? []).some((part) =>
+    buildsAnArray({ context, node: part }),
+  );
+}
+
 export const tableDataIsStableRule = defineRule({
   name: "table-data-is-stable",
   kind: "problem",
@@ -42,22 +60,18 @@ export const tableDataIsStableRule = defineRule({
     dataBuiltInRender: {
       what: "`useReactTable` is given `data` that this component builds anew on every render.",
       why: "A new array resets the table, the reset renders it again, and the page never rests.",
-      fix: "Build it in `useMemo` (the React Compiler skips a component that calls `useReactTable`), or name an empty fallback as a module constant.",
+      fix: "Build it in `useMemo` (the React Compiler skips a component that calls `useReactTable`), or name an empty fallback as a module constant. Read the `browser-module` skill.",
     },
   },
   create(context) {
     return {
       CallExpression(node) {
         if (hookNameOf(node) !== "useReactTable") return;
-        const [options] = node.arguments;
+        const options = resolved({ context, node: node.arguments[0] });
         if (options?.type !== "ObjectExpression") return;
         const property = options.properties.find(({ key }) => key?.name === "data");
-        const data = property?.value;
-        if (!data) return;
-        const built =
-          data.type === "Identifier" ? renderedInitOf({ context, identifier: data }) : data;
-        if (buildsAnArray(built))
-          context.report({ node: property, messageId: "dataBuiltInRender" });
+        if (!property || !buildsAnArray({ context, node: property.value })) return;
+        context.report({ node: property, messageId: "dataBuiltInRender" });
       },
     };
   },

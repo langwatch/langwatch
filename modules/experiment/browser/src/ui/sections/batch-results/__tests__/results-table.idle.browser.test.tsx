@@ -165,17 +165,22 @@ describe("an open results table", () => {
   describe("given a live run whose reader has a cell expanded", () => {
     /** @scenario "A live run's new results leave the drawn cells in place" */
     it("keeps the cells, the headers and the expanded cell when a result arrives", async () => {
-      const view = renderWithDesignSystem(pageOf(resultsOf({ scoredRows: 10 })));
+      const view = renderWithDesignSystem(pageOf(resultsOf({ scoredRows: 1 })));
       const cells = await view.findAllByTestId("target-cell-target-a");
       const header = view.container.querySelector("thead th:last-child > *")!;
       within(cells[0]!)
         .getByText(/Refunds are accepted/)
         .click();
+      const drawnAverage = header.textContent;
+      const secondRow = view.container.querySelector('tr[data-index="1"]')!;
+      expect(secondRow.textContent).not.toContain("0.02");
       const backdrop = await view.findByTestId("expanded-cell-backdrop");
 
-      view.rerender(pageOf(resultsOf({ scoredRows: 11 })));
+      view.rerender(pageOf(resultsOf({ scoredRows: 2 })));
       await passMs(1_000);
 
+      expect(secondRow.textContent).toContain("0.02");
+      expect(header.textContent).not.toBe(drawnAverage);
       expect({
         isCellKept: cells[0]!.isConnected,
         isHeaderKept: header.isConnected,

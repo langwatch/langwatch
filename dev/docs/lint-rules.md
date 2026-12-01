@@ -1597,7 +1597,7 @@ Messages:
 
 - `dataBuiltInRender`
   - what: `useReactTable` is given `data` that this component builds anew on every render.
-  - fix: Build it in `useMemo` (the React Compiler skips a component that calls `useReactTable`), or name an empty fallback as a module constant.
+  - fix: Build it in `useMemo` (the React Compiler skips a component that calls `useReactTable`), or name an empty fallback as a module constant. Read the `browser-module` skill.
   - why: A new array resets the table, the reset renders it again, and the page never rests.
 
 ## `langwatch/temporal-only`

@@ -19,6 +19,14 @@ function report({ before = "", data, above = "" }) {
   );
 }
 
+function reportOptions(before) {
+  const code = `function AgentTable({ rows }) {\n${before}\nreturn useReactTable(options);\n}`;
+
+  return runRule(tableDataIsStableRule, { code, cwd: workspace.cwd, filename: FILE }).map(
+    ({ messageId }) => messageId,
+  );
+}
+
 describe("given a component that calls useReactTable", () => {
   describe("when its data is built in render", () => {
     /** @scenario "Table data built in render is reported" */
@@ -39,6 +47,23 @@ describe("given a component that calls useReactTable", () => {
     });
   });
 
+  describe("when its data reaches the table through local names", () => {
+    /** @scenario "Table data built in render is reported" */
+    it("follows an alias, a fallback's name and a named options object", () => {
+      const filtered = "const filtered = rows.filter(Boolean);";
+
+      expect(report({ before: `${filtered} const data = filtered;`, data: "data" })).toEqual([
+        "dataBuiltInRender",
+      ]);
+      expect(
+        report({ before: `${filtered} const held = run ? filtered : rows;`, data: "data: held" }),
+      ).toEqual(["dataBuiltInRender"]);
+      expect(reportOptions("const options = { data: rows.filter(Boolean), columns };")).toEqual([
+        "dataBuiltInRender",
+      ]);
+    });
+  });
+
   describe("when its data keeps its identity between renders", () => {
     /** @scenario "Table data that keeps its identity is left alone" */
     it("reports nothing for a prop, a hook's value or a module constant", () => {
@@ -55,6 +80,13 @@ describe("given a component that calls useReactTable", () => {
       ).toEqual([]);
       expect(report({ above: "const NO_ROWS = [];", data: "data: rows ?? NO_ROWS" })).toEqual([]);
       expect(report({ above: "const NO_ROWS = [];", data: "data: NO_ROWS" })).toEqual([]);
+      expect(report({ before: "const held = rows; const data = held;", data: "data" })).toEqual([]);
+      expect(reportOptions("const options = { data: rows, columns };")).toEqual([]);
+      expect(reportOptions("const options = useTableOptions({ rows });")).toEqual([]);
+    });
+
+    it("ends on names that only refer to each other", () => {
+      expect(report({ before: "let a = b; let b = a;", data: "data: a" })).toEqual([]);
     });
   });
 });
