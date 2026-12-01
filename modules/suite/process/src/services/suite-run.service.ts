@@ -1,6 +1,6 @@
 import { ValidationError } from "@langwatch/handled-error";
 import {
-  parseScenarioParameterDefinitions,
+  declaredScenarioParameters,
   type EvaluatorAttachment,
   type RunTargetDeclarations,
   type ScenarioTestSuite,
@@ -177,18 +177,11 @@ export class SuiteRunService {
         actor: parsed.actor,
       });
 
-    const scenarioConfigs = await this.checkedPlanConfigs({
+    const { scenarioConfigs, targets, activeTargets } = await this.checkedPlanConfigs({
       parsed,
       scenarioResolution,
       targetResolution,
-    });
-
-    const { targets, activeTargets } = this.canonicalPlanTargets({
-      scenarioConfigs,
       namedTargets,
-      activeTargets: targetResolution.active,
-      targetDeclarations: targetResolution.targetDeclarations,
-      parameters: parsed.parameters,
     });
 
     // Derived only once the run holds up, so a refused run reads no name it
@@ -234,26 +227,36 @@ export class SuiteRunService {
   /**
    * A refusal here (e.g. a missing secret) must throw before the plan row is touched,
    * matching `prepareRun` on main: nothing is written for a run that will not hold up.
+   * The canonical targets are the ones checked, since they are what is stored and run.
    */
   private async checkedPlanConfigs({
     parsed,
     scenarioResolution,
     targetResolution,
+    namedTargets,
   }: {
     parsed: SuiteRunPlanInput;
     scenarioResolution: { active: string[] };
     targetResolution: {
-      active: readonly SuiteTarget[];
+      active: SuiteTarget[];
       targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
     };
+    namedTargets: SuiteTarget[];
   }) {
     const { scenarios } = this.options;
     const scenarioConfigs = await scenarios.getRunConfigs({
       ids: scenarioResolution.active,
       projectId: parsed.projectId,
     });
+    const { targets, activeTargets } = this.canonicalPlanTargets({
+      scenarioConfigs,
+      namedTargets,
+      activeTargets: targetResolution.active,
+      targetDeclarations: targetResolution.targetDeclarations,
+      parameters: parsed.parameters,
+    });
     // Each target's names are checked against the scenarios plus its own agent's declarations.
-    for (const target of uniqueByTargetKey(targetResolution.active)) {
+    for (const target of uniqueByTargetKey(activeTargets)) {
       await scenarios.resolveRunParametersForScenarios({
         scenarios: scenarioConfigs,
         values: { ...parsed.parameters, ...target.runParameters },
@@ -265,7 +268,7 @@ export class SuiteRunService {
       targets: parsed.config.targets,
     });
 
-    return scenarioConfigs;
+    return { scenarioConfigs, targets, activeTargets };
   }
 
   /** The plan's own evaluators, read once its scope's mappings are known to hold. */
@@ -411,7 +414,7 @@ export class SuiteRunService {
     targetDeclarations,
     parameters,
   }: {
-    scenarioConfigs: { parameters: unknown }[];
+    scenarioConfigs: { parameters: unknown; situation: string }[];
     namedTargets: SuiteTarget[];
     activeTargets: SuiteTarget[];
     targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
@@ -419,9 +422,9 @@ export class SuiteRunService {
     parameters: SuiteRunPlanInput["parameters"];
   }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
     // An override is dropped only when the run resolves the same value without it: the run's
-    // own value, else the scenarios' default, else the target's agent's (never another's).
-    const scenarioDefinitions = scenarioConfigs.flatMap((scenario) =>
-      parseScenarioParameterDefinitions(scenario.parameters),
+    // own value, else the scenarios' default (stored or inline), else the target's agent's.
+    const scenarioDefinitions = scenarioConfigs.flatMap(
+      (scenario) => declaredScenarioParameters(scenario).definitions,
     );
     const canonical = (targets: readonly SuiteTarget[]) =>
       sortSuiteTargets(

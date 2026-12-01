@@ -561,6 +561,21 @@ Feature: Scenario run parameters
     And that target runs with "world" set to "x"
 
   @unit
+  Scenario: A suite plan reads a scenario's inline default before dropping an override
+    Given a run against an agent declaring "world" with the default "a"
+    And a scenario whose situation declares "world" inline with the default "b"
+    When the target carries "world" set to "a"
+    Then the stored target keeps the override
+
+  @unit
+  Scenario: A suite plan whose canonical target will not hold up stores nothing
+    Given a scenario declaring "world" with the option "empty" and the default "empty"
+    And the run's agent declaring "world" with the option "busy"
+    When the target carries "world" set to "empty", equal to the scenario's default
+    Then the run is refused with the code "scenario_parameter_option_invalid"
+    And no plan is stored
+
+  @unit
   Scenario: A suite plan keeps an override equal to its default when the run sets another
     Given a run against an agent declaring "world" with the default "a"
     And the run supplies "world" set to "b"
