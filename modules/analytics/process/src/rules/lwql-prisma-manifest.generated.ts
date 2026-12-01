@@ -74,6 +74,8 @@ export interface LwqlPrismaRows {
     readonly updatedAt: "DateTime";
     readonly lastLoginAt: "DateTime?";
     readonly deactivatedAt: "DateTime?";
+    readonly suspensionHeldAt: "DateTime?";
+    readonly suspensionHeldBy: "String?";
     readonly lastHomePath: "String?";
     readonly tracesExplorerTourDismissedAt: "DateTime?";
     readonly langyCodeAccessPreference: "String?";
@@ -3098,6 +3100,7 @@ export interface LwqlPrismaRows {
     readonly counterpartOrganizationId: "String?";
     readonly counterpartOrganizationName: "String?";
     readonly copyGrant: "String[]";
+    readonly subjectUserIds: "String[]";
     readonly reason: "String";
     readonly codeChallenge: "String";
     readonly machine: "String";
@@ -3204,5 +3207,26 @@ export interface LwqlPrismaRows {
     readonly targetProjectId: "String?";
     readonly incomplete: "String?";
     readonly createdAt: "DateTime";
+  };
+  readonly AccountSuspension: {
+    readonly id: "String";
+    readonly userId: "String";
+    readonly status: "String";
+    readonly reason: "String";
+    readonly actor: "Json";
+    readonly failedSteps: "String[]";
+    readonly retries: "Int";
+    readonly lastRunAt: "DateTime?";
+    readonly counts: "Json";
+    readonly needsHuman: "Json";
+    readonly wasDeactivated: "Boolean";
+    readonly disabledOrganizationIds: "String[]";
+    readonly stoppedProjectIds: "String[]";
+    readonly suspendedAt: "DateTime";
+    readonly updatedAt: "DateTime";
+    readonly liftedAt: "DateTime?";
+    readonly liftedByUserId: "String?";
+    readonly liftReason: "String?";
+    readonly liftAttemptId: "String?";
   };
 }
