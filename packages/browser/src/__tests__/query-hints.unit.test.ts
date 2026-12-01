@@ -3,6 +3,7 @@
  */
 
 import { trpcQueryKey } from "@langwatch/api/web";
+import { readHintGap } from "@langwatch/browser-host/cache-tiers";
 import {
   UiRpc,
   type UiRpcSubscription,
@@ -210,6 +211,97 @@ describe("startUiQueryHints", () => {
     latest()?.onHint({ path: "organization.getScopeGraph" });
 
     await vi.waitFor(() => expect(graph.fetches()).toBe(2));
+  });
+});
+
+describe("a read that is hinted faster than it is answered", () => {
+  const HINT = { path: "organization.getScopeGraph" };
+
+  /** A read mounted under a stream; each answer takes `answerMs`. Times are the fetches' starts. */
+  async function mountHinted({ answerMs, gapMs }: { answerMs: number; gapMs?: number }) {
+    vi.useFakeTimers();
+    focusManager.setFocused(true);
+    const queryClient = new QueryClient();
+    const starts: number[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey: graphKey,
+      queryFn: async () => {
+        starts.push(Date.now());
+        const answer = starts.length;
+        await new Promise((resolve) => setTimeout(resolve, answerMs));
+        return answer;
+      },
+      staleTime: Infinity,
+      ...(gapMs === undefined ? {} : { meta: readHintGap({ gapMs }) }),
+    });
+    const shown: unknown[] = [];
+    observer.subscribe(({ data }) => void (shown.at(-1) === data || shown.push(data)));
+    await vi.advanceTimersByTimeAsync(answerMs);
+    const { stream, latest } = fakeStream();
+    startUiQueryHints({ queryClient, stream, channel: fakeChannel() });
+    const opened = Date.now();
+
+    return {
+      queryClient,
+      shown,
+      hint: () => latest()?.onHint(HINT),
+      refetchedAt: () => starts.slice(1).map((at) => at - opened),
+    };
+  }
+
+  afterEach(() => void vi.useRealTimers());
+
+  /** @scenario "Hints that arrive while a read is in flight are answered by one read after it" */
+  it("keeps the read in flight and sends one more after it", async () => {
+    const { hint, refetchedAt, shown } = await mountHinted({ answerMs: 1_000 });
+
+    for (let hints = 0; hints < 6; hints += 1) {
+      hint();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(refetchedAt()).toEqual([0, 1_000]);
+    expect(shown).toEqual([1, 2, 3]);
+  });
+
+  /** @scenario "A read slower than its hints still shows new answers" */
+  it("shows each answer while the hints keep arriving", async () => {
+    const { hint, shown } = await mountHinted({ answerMs: 1_500 });
+
+    for (let hints = 0; hints < 12; hints += 1) {
+      hint();
+      await vi.advanceTimersByTimeAsync(500);
+    }
+
+    expect(shown.length).toBeGreaterThan(3);
+  });
+
+  /** @scenario "A heavy read is refetched at most once per gap, and once more after its last hint" */
+  it("spaces a heavy read's refetches by its gap and ends on one after the last hint", async () => {
+    const { hint, refetchedAt } = await mountHinted({ answerMs: 100, gapMs: 3_000 });
+
+    for (let hints = 0; hints < 20; hints += 1) {
+      hint();
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(refetchedAt()).toEqual([0, 3_000, 6_000, 9_000, 12_000]);
+  });
+
+  /** @scenario "A refetch that is due once its tab is hidden is left for when the tab is shown" */
+  it("leaves a due refetch stale in a tab that was hidden", async () => {
+    const { hint, queryClient, refetchedAt } = await mountHinted({ answerMs: 100, gapMs: 3_000 });
+    hint();
+    await vi.advanceTimersByTimeAsync(500);
+    hint();
+
+    focusManager.setFocused(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(refetchedAt()).toEqual([0]);
+    expect(isStale({ queryClient, queryKey: graphKey })).toBe(true);
   });
 });
 
