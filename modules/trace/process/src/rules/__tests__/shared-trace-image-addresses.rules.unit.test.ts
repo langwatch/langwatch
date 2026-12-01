@@ -22,6 +22,21 @@ describe("sharedTraceImageAddresses", () => {
       ]);
     });
 
+    /** @scenario "A message's picture whose address holds brackets keeps its signed address" */
+    it("keeps a whole address that holds brackets, as a value or JSON inside a string names it", () => {
+      const bracketed = "https://pics.test/Cat_(sleeping).png";
+      const payload = {
+        spansFull: [
+          { input: { image_url: { url: bracketed } } },
+          { input: JSON.stringify([{ type: "binary", url: "https://pics.test/{dog}[1].png" }]) },
+        ],
+      };
+
+      expect(sharedTraceImageAddresses(payload)).toEqual(
+        expect.arrayContaining([bracketed, "https://pics.test/{dog}[1].png"]),
+      );
+    });
+
     it("names no relative, data or other-scheme address", () => {
       const payload = ["/api/files/x", "data:image/png;base64,AAAA", "ftp://pics.test/cat.png"];
 
