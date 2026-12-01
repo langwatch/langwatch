@@ -65,6 +65,20 @@ describe("checkConnectorForm", () => {
     });
   });
 
+  describe("given a run parameter the user adds", () => {
+    /** @scenario "The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show" */
+    it("puts the parameter in the config to save", () => {
+      const form = formFromAgent(saved);
+      const rows = [{ ...BLANK_RUN_PARAMETER_ROW, name: "world" }];
+      const check = checkConnectorForm({
+        ...form,
+        runParameters: editedRunParameterRows({ rows }),
+      });
+
+      expect(check.ok && check.config.runParameters).toEqual([{ name: "world", type: "string" }]);
+    });
+  });
+
   describe("given its run parameters were all removed", () => {
     it("sends an empty list", () => {
       const form = formFromAgent(saved);
