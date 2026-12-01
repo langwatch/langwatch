@@ -138,8 +138,8 @@ jobs:
             local name="$1" version="$2" repo="$3" asset="$4" checksums="$5"
             local dir
             dir="$(mktemp -d)"
-            curl -sSfL "https://github.com/${repo}/releases/download/v${version}/${asset}" -o "$dir/$asset"
-            curl -sSfL "https://github.com/${repo}/releases/download/v${version}/${checksums}" -o "$dir/checksums.txt"
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors "https://github.com/${repo}/releases/download/v${version}/${asset}" -o "$dir/$asset"
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors "https://github.com/${repo}/releases/download/v${version}/${checksums}" -o "$dir/checksums.txt"
             (cd "$dir" && grep -F "  $asset" checksums.txt | sha256sum --check --strict)
             tar -xz -C /usr/local/bin -f "$dir/$asset" "$name"
             rm -rf "$dir"
