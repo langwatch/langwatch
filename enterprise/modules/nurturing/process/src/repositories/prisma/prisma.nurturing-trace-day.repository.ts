@@ -155,6 +155,15 @@ export class PrismaNurturingTraceDayRepository
         day: { gt: afterDay },
         projectionVersion: NURTURING_TRACE_DAY_PROJECTION_VERSION,
       },
+      // Only traceDayOf's columns: appliedEventIds (up to 1,000 ids per row) is read by the fold store alone.
+      select: {
+        projectId: true,
+        day: true,
+        traceCount: true,
+        errorCount: true,
+        lastTraceAt: true,
+        lastFailedTraceAt: true,
+      },
     });
     return rows.map(traceDayOf);
   }
