@@ -64,7 +64,7 @@ export class StaffAccessFunctionService {
   /**
    * @throws {StaffFunctionUnknownError} for a name the registry does not hold
    * @throws {StaffFunctionNotApprovedError} for a function the approval did not name
-   * @throws {StaffFunctionBadInputError} for an input its schema refuses
+   * @throws {StaffFunctionBadInputError} for an input its schema refuses, after its trail row
    * @throws {StaffAccessAuditUnavailableError} when the trail row could not be written
    */
   async callFunction({
@@ -94,13 +94,10 @@ export class StaffAccessFunctionService {
       throw new StaffFunctionScopeMismatchError({ name });
     }
     const parsed = STAFF_ACCESS_FUNCTIONS[name].input.safeParse(input ?? {});
-    if (!parsed.success) {
-      throw new StaffFunctionBadInputError({
-        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
-      });
-    }
-
-    const eventId = await this.trail({ session, row, name, input: parsed.data, organizationId });
+    const trailed = parsed.success
+      ? JSON.stringify(this.deps.reads.trailInputOf({ name, input: parsed.data }))
+      : null;
+    const eventId = await this.trail({ session, row, name, input: trailed, organizationId });
     const startedAt = this.deps.now();
     const finish = (status: number, errorCode: string | null, rowCount?: number) =>
       this.deps.events
@@ -112,6 +109,13 @@ export class StaffAccessFunctionService {
           ...(rowCount === undefined ? {} : { rowCount }),
         })
         .catch(() => undefined);
+    if (!parsed.success) {
+      const refused = new StaffFunctionBadInputError({
+        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+      });
+      await finish(refused.httpStatus, refused.code);
+      throw refused;
+    }
     try {
       const raw = await this.deps.reads.run({
         name,
@@ -141,7 +145,8 @@ export class StaffAccessFunctionService {
     session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
     row: StaffAccessRequestRow;
     name: StaffAccessFunctionName;
-    input: unknown;
+    /** Null for an input its schema refused: the row then names the function alone. */
+    input: string | null;
     organizationId: string | null;
   }): Promise<string> {
     const id = generate("staffevent").toString();
@@ -154,7 +159,7 @@ export class StaffAccessFunctionService {
         path: `/api/staff-access/functions/${name}`,
         operation: "staffAccess.callFunction",
         functionName: name,
-        functionInput: JSON.stringify(input),
+        functionInput: input,
         rowCount: null,
         permissions: [],
         organizationId,

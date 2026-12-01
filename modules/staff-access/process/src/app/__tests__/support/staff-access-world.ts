@@ -309,6 +309,8 @@ export function staffAccessWorld({
       projectIds: [`${organizationId}_project`],
     }),
     listTeams: copy.organizations.listTeams as never,
+    findForOperators: async ({ organizationIds }) =>
+      summaries.filter((summary) => organizationIds.includes(summary.id)) as never,
   });
 
   const projects = createApiFixture<ProjectApi>({
@@ -318,9 +320,13 @@ export function staffAccessWorld({
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) =>
-      pageProjects?.get(organizationId)?.map((project) => project.id) ?? [
-        `${organizationId}_project`,
-      ],
+      pageProjects
+        ? (pageProjects.get(organizationId) ?? []).map((project) => project.id)
+        : [`${organizationId}_project`],
+    listNamesByIds: async ({ projectIds }) =>
+      [...(pageProjects?.values() ?? [])]
+        .flat()
+        .filter((project) => projectIds.includes(project.id)) as never,
   });
 
   let keyCounter = 0;

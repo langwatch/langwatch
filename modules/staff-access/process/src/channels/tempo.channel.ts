@@ -11,16 +11,30 @@ export type TempoSpan = Readonly<{
   durationNanos: bigint;
   /** Span attributes by name, without their scope. */
   attributes: ReadonlyMap<string, readonly string[]>;
+  /** The same with the resource's attributes, and which names hold a value that is not text. */
+  tenancy: Readonly<{
+    values: ReadonlyMap<string, readonly string[]>;
+    notText: ReadonlySet<string>;
+  }>;
   /** The class of an exception the span recorded, from its events. */
   exceptionTypes: readonly string[];
+  /** Whether its ids and start were read; one that is not is counted, never answered. */
+  isReadable: boolean;
 }>;
 
-export type TempoSpans = Readonly<{ spans: readonly TempoSpan[]; isCapped: boolean }>;
+/** Two spans may share their ids, and a capped trace may have matched more than is here. */
+export type TempoSpans = Readonly<{
+  spans: readonly TempoSpan[];
+  cappedTraceIds: ReadonlySet<string>;
+}>;
 
 export type TempoSeries = Readonly<{
   labels: ReadonlyMap<string, string>;
   points: readonly Readonly<{ atMs: number; value: number }>[];
 }>;
+
+/** Partial: Tempo cut the series at its own limit. */
+export type TempoMetrics = Readonly<{ series: readonly TempoSeries[]; isPartial: boolean }>;
 
 export type TempoTag = Readonly<{ scope: string; tag: string }>;
 
@@ -43,6 +57,6 @@ export interface TempoChannel {
   ): Promise<TempoSpans>;
   queryMetrics(
     input: TempoWindow & TempoCall & Readonly<{ q: string; stepSeconds: number }>,
-  ): Promise<readonly TempoSeries[]>;
+  ): Promise<TempoMetrics>;
   findTags(input: TempoWindow & TempoCall): Promise<readonly TempoTag[]>;
 }

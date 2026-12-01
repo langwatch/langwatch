@@ -34,11 +34,14 @@ export const STAFF_ACCESS_TRACE_LIMITS = {
   maxQueriesPerProcess: 2,
   /** The longest one read takes. */
   timeoutMs: 10_000,
+  /** The longest address sent, below the 8 KiB a proxy commonly takes. */
+  maxSentLength: 6_000,
   /** The most bytes read of one answer. */
   maxBytes: 8 * 1024 * 1024,
 } as const;
 
-const unixSeconds = z.number().int().positive();
+/** The year 2100, past any time a trace can have. */
+const unixSeconds = z.number().int().positive().max(4_102_444_800);
 
 /** Tempo's search parameters by their own names; times are unix seconds. */
 const searchInput = {
@@ -67,6 +70,8 @@ const spanDefinition = z
     parentId: z.string().nullable(),
     service: z.string().nullable(),
     source: z.enum(["browser", "server"]),
+    /** False for a browser span: the page wrote it, so nothing in it was checked by a server. */
+    isVerified: z.boolean(),
     route: z.string().nullable(),
     /** A route pattern or a known operation; anything else is withheld. */
     spanName: z.string().nullable(),
@@ -95,8 +100,10 @@ const coverageDefinition = z
      * `partly_expired`: its start is. `unknown`: a trace id found nothing, absent or expired.
      */
     state: z.enum(["covered", "partly_expired", "expired", "unknown"]),
-    /** Tempo reached a cap, so more may have matched. */
+    /** Tempo reached a cap, or a span of the answer could not be read. */
     capped: z.boolean(),
+    /** Spans left out because they could not be read. */
+    unreadableSpans: z.number().int(),
   })
   .strict();
 

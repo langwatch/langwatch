@@ -6,14 +6,20 @@ import type {
 
 import type { TempoSeries, TempoSpan, TempoTag } from "../../../channels/tempo.channel.ts";
 import { isoOfMs } from "../../../rules/staff-access-function.rules.ts";
-import { BROWSER_SERVICE, asKnownErrorType, parseTraceField } from "./trace-field.rules.ts";
-import { asKnownSpanName } from "./trace-span-name.rules.ts";
-import type { TraceTenant } from "./trace-tenancy.rules.ts";
+import { parseTraceField } from "./trace-field.rules.ts";
+import { type BrowserMark, isBrowserSpan } from "./trace-tenancy.rules.ts";
+import { asKnownErrorType, asKnownSpanName, type TraceSource } from "./trace-vocabulary.rules.ts";
 
 type TraceFunctionName = keyof typeof STAFF_ACCESS_TRACE_FUNCTIONS;
 type SpanAnswer = StaffAccessFunctionOutput<TraceFunctionName>["items"][number];
 type PlatformAnswer = StaffAccessFunctionOutput<"platform.traces">;
 type SeriesAnswer = NonNullable<PlatformAnswer["series"]>["items"][number];
+
+/** The organizations and projects a read may name: those that exist, or the tenant's own. */
+export type KnownTraceIds = Readonly<{
+  organizationIds: ReadonlySet<string>;
+  projectIds: ReadonlySet<string>;
+}>;
 
 const NANOS_PER_MS = 1_000_000;
 const ERROR_KEYS = ["langwatch.error.code", "error.type"] as const;
@@ -27,83 +33,111 @@ const PROJECT_KEYS = [
 /** The labels a metric function writes itself, each a number. */
 const NUMERIC_LABELS = new Set(["p", "__bucket"]);
 
+/** The ids a span carries, each to be looked up before one is answered. */
+export function idsOfSpan(span: TempoSpan): string[] {
+  return ["organization.id", ...PROJECT_KEYS].flatMap((key) => span.attributes.get(key) ?? []);
+}
+
 export function spanAnswerOf({
   span,
-  tenant,
+  known,
+  organizationId,
+  mark,
 }: {
   span: TempoSpan;
+  known: KnownTraceIds;
   /** The approved organization; left out for a platform read. */
-  tenant?: TraceTenant | undefined;
+  organizationId?: string | undefined;
+  mark?: BrowserMark | undefined;
 }): SpanAnswer {
-  const isBrowser = span.service === BROWSER_SERVICE;
-  const stored = (key: string): string | null =>
-    asAnswered({ field: `span.${key}`, value: span.attributes.get(key)?.[0] }) ?? null;
-  const status = asAnswered({ field: "status", value: span.status ?? undefined });
+  const source: TraceSource = isBrowserSpan({ span, mark }) ? "browser" : "server";
+  const isBrowser = source === "browser";
+  const answered = (field: string, value: string | null | undefined): string | null =>
+    (value && parseTraceField(field)?.answer({ value, source })) || null;
+  const stored = (key: string) => answered(`span.${key}`, span.attributes.get(key)?.[0]);
+  const status = answered("status", span.status);
   const httpStatus = HTTP_STATUS_KEYS.flatMap((key) => stored(key) ?? [])[0];
   return {
-    traceId: asAnswered({ field: "trace:id", value: span.traceId }) ?? "",
-    spanId: asAnswered({ field: "span:id", value: span.spanId }) ?? "",
-    parentId: asAnswered({ field: "span:parentID", value: span.parentId ?? undefined }) ?? null,
-    service:
-      asAnswered({ field: "resource.service.name", value: span.service ?? undefined }) ?? null,
-    source: isBrowser ? "browser" : "server",
+    traceId: span.traceId,
+    spanId: span.spanId,
+    parentId: span.parentId,
+    service: answered("resource.service.name", span.service),
+    source,
+    isVerified: !isBrowser,
     route: stored("http.route"),
-    spanName: asKnownSpanName(span.name ?? "") ?? null,
+    spanName: asKnownSpanName({ value: span.name ?? "", source }) ?? null,
     startedAt: isoOfMs(Number(span.startNanos / BigInt(NANOS_PER_MS))),
     durationMs: Math.max(0, Number(span.durationNanos) / NANOS_PER_MS),
     status: status === "ok" || status === "error" || status === "unset" ? status : null,
-    errorType: pickErrorType(span) ?? null,
+    errorType: pickErrorType({ span, source }) ?? null,
     httpStatus: httpStatus === undefined ? null : Number(httpStatus),
     navigationType: stored("langwatch.navigation.type"),
     bootOutcome: stored("langwatch.boot.outcome"),
-    // A browser writes its own attributes, so its ids are never taken from them.
-    projectId: isBrowser ? null : (projectIdOf({ span, tenant }) ?? null),
-    organizationId: tenant?.organizationId ?? (isBrowser ? null : stored("organization.id")),
+    // A page writes its own attributes, so its ids are never taken from them.
+    projectId: isBrowser ? null : (pickProjectId({ span, known }) ?? null),
+    organizationId:
+      organizationId ?? (isBrowser ? null : (pickOrganizationId({ span, known }) ?? null)),
   };
 }
 
-function pickErrorType(span: TempoSpan): string | undefined {
+function pickErrorType({
+  span,
+  source,
+}: {
+  span: TempoSpan;
+  source: TraceSource;
+}): string | undefined {
   const candidates = [
     ...ERROR_KEYS.flatMap((key) => span.attributes.get(key) ?? []),
     ...span.exceptionTypes,
   ];
-  return candidates.flatMap((candidate) => asKnownErrorType(candidate) ?? [])[0];
+  return candidates.flatMap((value) => asKnownErrorType({ value, source }) ?? [])[0];
 }
 
-function projectIdOf({
+function pickProjectId({
   span,
-  tenant,
+  known,
 }: {
   span: TempoSpan;
-  tenant?: TraceTenant | undefined;
+  known: KnownTraceIds;
 }): string | undefined {
   const ids = PROJECT_KEYS.flatMap((key) => span.attributes.get(key) ?? []);
-  const id = tenant ? ids.find((candidate) => tenant.projectIds.includes(candidate)) : ids[0];
-  return asAnswered({ field: "span.langwatch.project.id", value: id });
+  return ids.find((id) => known.projectIds.has(id));
 }
 
-function asAnswered({
-  field,
-  value,
+function pickOrganizationId({
+  span,
+  known,
 }: {
-  field: string;
-  value: string | undefined;
+  span: TempoSpan;
+  known: KnownTraceIds;
 }): string | undefined {
-  return value === undefined ? undefined : parseTraceField(field)?.answer(value);
+  return (span.attributes.get("organization.id") ?? []).find((id) => known.organizationIds.has(id));
 }
 
-/** A metric series: labels this module knows, each value in its field's shape or withheld. */
+/** The ids a series' labels hold, each to be looked up before one is answered. */
+export function idsOfSeries(series: TempoSeries): string[] {
+  return [...series.labels].flatMap(([key, value]) => (fieldOfLabel(key)?.isId ? [value] : []));
+}
+
+const fieldOfLabel = (key: string) => parseTraceField(key) ?? parseTraceField(`.${key}`);
+
+/** A metric series: labels this module knows, each value in its field's form or withheld. */
 export function seriesAnswerOf({
   series,
+  known,
   maxPoints,
 }: {
   series: TempoSeries;
+  known: KnownTraceIds;
   maxPoints: number;
 }): SeriesAnswer {
   const labels = [...series.labels].flatMap(([key, value]): [string, string | null][] => {
     if (NUMERIC_LABELS.has(key)) return [[key, Number.isFinite(Number(value)) ? value : null]];
-    const field = parseTraceField(key) ?? parseTraceField(`.${key}`);
-    return field ? [[field.name, field.answer(value) ?? null]] : [];
+    const field = fieldOfLabel(key);
+    if (!field) return [];
+    const isKnown = !field.isId || known.projectIds.has(value) || known.organizationIds.has(value);
+    return [[field.name, isKnown ? (field.answer({ value }) ?? null) : null]];
   });
   const points = series.points.slice(0, maxPoints);
   return {

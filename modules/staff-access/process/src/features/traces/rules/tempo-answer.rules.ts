@@ -1,106 +1,103 @@
-/** Tempo's answers read once into the channel's own shapes; every other field is left behind. */
+/**
+ * Tempo's answers read once into the channel's own shapes; every other field is left behind. A
+ * span or sample that cannot be read is left out alone, so one odd span costs only itself.
+ */
 import { z } from "zod";
 
 import type {
+  TempoMetrics,
   TempoSeries,
   TempoSpan,
   TempoSpans,
   TempoTag,
 } from "../../../channels/tempo.channel.ts";
 
-const anyValue = z.object({
-  stringValue: z.string().optional(),
-  intValue: z.union([z.string(), z.number()]).optional(),
-  doubleValue: z.number().optional(),
-  boolValue: z.boolean().optional(),
-});
-const keyValues = z
-  .array(z.object({ key: z.string(), value: anyValue.optional() }))
-  .nullish()
-  .transform((pairs) => pairs ?? []);
+const odd = z.unknown().transform(() => undefined);
+const listOf = <Item extends z.ZodType>(item: Item) =>
+  z
+    .array(z.union([item, odd]))
+    .nullish()
+    .transform((items) => (items ?? []).flatMap((found) => (found === undefined ? [] : [found])));
+
+const keyValue = z.object({ key: z.string(), value: z.unknown() });
+const keyValues = listOf(keyValue);
 type KeyValues = z.infer<typeof keyValues>;
+const attributeList = keyValues.catch([]);
+
+const textValue = z.object({ stringValue: z.string() });
+const scalarValue = z.union([
+  z.object({ intValue: z.union([z.string(), z.number()]) }).transform((held) => held.intValue),
+  z.object({ doubleValue: z.number() }).transform((held) => held.doubleValue),
+  z.object({ boolValue: z.boolean() }).transform((held) => held.boolValue),
+]);
 
 const nanos = z
   .union([z.string().regex(/^\d{1,20}$/), z.number().int().nonnegative()])
   .transform((value) => BigInt(value));
+const startNanos = nanos.optional().catch(undefined);
+const text = z.string().optional().catch(undefined);
 
+const searchSpan = z.object({
+  spanID: text,
+  name: text,
+  startTimeUnixNano: startNanos,
+  durationNanos: nanos.optional().catch(undefined),
+  attributes: attributeList,
+});
 const spanSet = z.object({
-  spans: z
-    .array(
-      z.object({
-        spanID: z.string(),
-        name: z.string().optional(),
-        startTimeUnixNano: nanos,
-        durationNanos: nanos.optional(),
-        attributes: keyValues,
-      }),
-    )
-    .nullish(),
-  matched: z.number().optional(),
+  spans: listOf(searchSpan),
+  matched: z.number().optional().catch(undefined),
 });
 const searchAnswer = z.object({
-  traces: z
-    .array(
-      z.object({
-        traceID: z.string(),
-        spanSet: spanSet.nullish(),
-        spanSets: z.array(spanSet).nullish(),
-      }),
-    )
-    .nullish(),
+  traces: listOf(
+    z.object({
+      traceID: z.string(),
+      spanSet: spanSet.nullish().catch(undefined),
+      spanSets: listOf(spanSet).catch([]),
+    }),
+  ),
 });
 
-const resourceSpans = z.array(
-  z.object({
-    resource: z.object({ attributes: keyValues }).nullish(),
-    scopeSpans: z
-      .array(
-        z.object({
-          spans: z
-            .array(
-              z.object({
-                traceId: z.string(),
-                spanId: z.string(),
-                parentSpanId: z.string().nullish(),
-                name: z.string().optional(),
-                startTimeUnixNano: nanos,
-                endTimeUnixNano: nanos,
-                attributes: keyValues,
-                status: z.object({ code: z.union([z.string(), z.number()]).optional() }).nullish(),
-                events: z.array(z.object({ attributes: keyValues })).nullish(),
-              }),
-            )
-            .nullish(),
-        }),
-      )
-      .nullish(),
-  }),
-);
+const traceSpan = z.object({
+  traceId: text,
+  spanId: text,
+  parentSpanId: text,
+  name: text,
+  startTimeUnixNano: startNanos,
+  endTimeUnixNano: startNanos,
+  attributes: attributeList,
+  status: z
+    .object({ code: z.union([z.string(), z.number()]).optional() })
+    .nullish()
+    .catch(undefined),
+  events: listOf(z.object({ attributes: attributeList })).catch([]),
+});
 const traceAnswer = z.object({
-  trace: z.object({ resourceSpans: resourceSpans.nullish() }).nullish(),
+  trace: z
+    .object({
+      resourceSpans: listOf(
+        z.object({
+          resource: z.object({ attributes: attributeList }).nullish().catch(undefined),
+          scopeSpans: listOf(z.object({ spans: listOf(traceSpan) })),
+        }),
+      ),
+    })
+    .nullish(),
   status: z.union([z.string(), z.number()]).nullish(),
 });
 
+/** An absent value is zero, as protobuf's JSON leaves zero out. */
+const sample = z.object({
+  timestampMs: z.coerce.number().int().nonnegative(),
+  value: z.number().default(0),
+});
 const metricsAnswer = z.object({
-  series: z
-    .array(
-      z.object({
-        labels: keyValues,
-        samples: z
-          .array(
-            z.object({
-              timestampMs: z.coerce.number(),
-              value: z.number().nullish(),
-            }),
-          )
-          .nullish(),
-      }),
-    )
-    .nullish(),
+  series: listOf(z.object({ labels: attributeList, samples: listOf(sample).catch([]) })),
+  status: z.union([z.string(), z.number()]).nullish(),
 });
 
 const tagsAnswer = z.object({
-  scopes: z.array(z.object({ name: z.string(), tags: z.array(z.string()).nullish() })).nullish(),
+  scopes: listOf(z.object({ name: z.string(), tags: listOf(z.string()) })),
 });
 
 const STATUS_BY_CODE: Readonly<Record<string, string>> = {
@@ -112,108 +109,139 @@ const STATUS_BY_CODE: Readonly<Record<string, string>> = {
   STATUS_CODE_ERROR: "error",
 };
 
-/** A partial trace: Tempo cut it at its own size limit. */
-const PARTIAL = new Set<string | number>(["PARTIAL", 1]);
+/** Tempo cut the answer at its own limit. */
+const PARTIAL = new Set<unknown>(["PARTIAL", 1]);
 
-export function spansOfSearch({ answer, limit }: { answer: unknown; limit: number }): TempoSpans {
-  const traces = searchAnswer.parse(answer).traces ?? [];
-  const spans = new Map<string, TempoSpan>();
-  let isCapped = traces.length >= limit;
-  for (const trace of traces) {
-    const traceId = trace.traceID.toLowerCase().padStart(32, "0");
+/** @throws {ZodError} for an answer that is not a search's */
+export function spansOfSearch(answer: unknown): TempoSpans {
+  const spans: TempoSpan[] = [];
+  const cappedTraceIds = new Set<string>();
+  for (const trace of searchAnswer.parse(answer).traces) {
+    const traceId = hexOf({ id: trace.traceID, length: 32 });
     const single = trace.spanSet ? [trace.spanSet] : [];
-    const sets = trace.spanSets?.length ? trace.spanSets : single;
-    for (const set of sets) {
-      isCapped ||= (set.matched ?? 0) > (set.spans?.length ?? 0);
-      for (const span of set.spans ?? []) {
-        const attributes = attributesOf(span.attributes.filter(isPresent));
-        const spanId = span.spanID.toLowerCase().padStart(16, "0");
-        spans.set(`${traceId}/${spanId}`, {
-          traceId,
-          spanId,
-          parentId: parentOf(attributes),
-          name: span.name ?? null,
-          service: pickOnly(attributes.get("service.name")) ?? null,
-          status: pickOnly(attributes.get("status")) ?? null,
-          startNanos: span.startTimeUnixNano,
-          durationNanos: span.durationNanos ?? 0n,
-          attributes,
-          exceptionTypes: [],
-        });
-      }
+    for (const set of trace.spanSets.length > 0 ? trace.spanSets : single) {
+      if ((set.matched ?? 0) > set.spans.length) cappedTraceIds.add(traceId);
+      spans.push(...set.spans.map((span) => spanOfSearch({ span, traceId })));
     }
   }
-  return { spans: [...spans.values()], isCapped };
+  return { spans, cappedTraceIds };
 }
 
+function spanOfSearch({
+  span,
+  traceId,
+}: {
+  span: z.infer<typeof searchSpan>;
+  traceId: string;
+}): TempoSpan {
+  const tenancy = attributesOf(span.attributes.filter(isPresent));
+  const attributes = tenancy.values;
+  const spanId = hexOf({ id: span.spanID ?? "", length: 16 });
+  return {
+    traceId,
+    spanId,
+    parentId: parentOf(attributes),
+    name: span.name ?? null,
+    service: pickOnly(attributes.get("service.name")) ?? null,
+    status: pickOnly(attributes.get("status")) ?? null,
+    startNanos: span.startTimeUnixNano ?? 0n,
+    durationNanos: span.durationNanos ?? 0n,
+    attributes,
+    tenancy,
+    exceptionTypes: [],
+    isReadable: traceId !== "" && spanId !== "" && span.startTimeUnixNano !== undefined,
+  };
+}
+
+/** @throws {ZodError} for an answer that is not a trace's */
 export function spansOfTrace(answer: unknown): TempoSpans {
   const { trace, status } = traceAnswer.parse(answer);
   const spans = (trace?.resourceSpans ?? []).flatMap((resource) => {
-    const resourceAttributes = attributesOf(resource.resource?.attributes ?? []);
-    const service = pickOnly(resourceAttributes.get("service.name")) ?? null;
-    return (resource.scopeSpans ?? []).flatMap((scope) =>
-      (scope.spans ?? []).map((span): TempoSpan => ({
-        traceId: hexIdOf(span.traceId),
-        spanId: hexIdOf(span.spanId),
-        parentId: span.parentSpanId ? hexIdOf(span.parentSpanId) : null,
-        name: span.name ?? null,
-        service,
-        status: STATUS_BY_CODE[String(span.status?.code ?? "0")] ?? null,
-        startNanos: span.startTimeUnixNano,
-        durationNanos: span.endTimeUnixNano - span.startTimeUnixNano,
-        attributes: attributesOf(span.attributes),
-        exceptionTypes: (span.events ?? []).flatMap(
-          (event) => attributesOf(event.attributes).get("exception.type") ?? [],
-        ),
-      })),
+    const resourceAttributes = resource.resource?.attributes ?? [];
+    return resource.scopeSpans.flatMap((scope) =>
+      scope.spans.map((span) => spanOfTrace({ span, resourceAttributes })),
     );
   });
-  return { spans, isCapped: status !== null && status !== undefined && PARTIAL.has(status) };
+  const isPartial = PARTIAL.has(status);
+  return { spans, cappedTraceIds: new Set(isPartial ? spans.map((span) => span.traceId) : []) };
 }
 
-export function seriesOfMetrics(answer: unknown): TempoSeries[] {
-  return (metricsAnswer.parse(answer).series ?? []).map((series) => ({
+function spanOfTrace({
+  span,
+  resourceAttributes,
+}: {
+  span: z.infer<typeof traceSpan>;
+  resourceAttributes: KeyValues;
+}): TempoSpan {
+  const traceId = hexIdOf({ id: span.traceId ?? "", length: 32 });
+  const spanId = hexIdOf({ id: span.spanId ?? "", length: 16 });
+  const start = span.startTimeUnixNano;
+  const duration = (span.endTimeUnixNano ?? 0n) - (start ?? 0n);
+  return {
+    traceId,
+    spanId,
+    parentId: hexIdOf({ id: span.parentSpanId ?? "", length: 16 }) || null,
+    name: span.name ?? null,
+    service: pickOnly(attributesOf(resourceAttributes).values.get("service.name")) ?? null,
+    status: STATUS_BY_CODE[String(span.status?.code ?? "0")] ?? null,
+    startNanos: start ?? 0n,
+    durationNanos: duration > 0n ? duration : 0n,
+    attributes: attributesOf(span.attributes).values,
+    tenancy: attributesOf([...resourceAttributes, ...span.attributes]),
+    exceptionTypes: span.events.flatMap(
+      (event) => attributesOf(event.attributes).values.get("exception.type") ?? [],
+    ),
+    isReadable: traceId !== "" && spanId !== "" && start !== undefined,
+  };
+}
+
+/** @throws {ZodError} for an answer that is not a metrics query's */
+export function metricsOfAnswer(answer: unknown): TempoMetrics {
+  const { series, status } = metricsAnswer.parse(answer);
+  return { series: series.map(seriesOf), isPartial: PARTIAL.has(status) };
+}
+
+function seriesOf({
+  labels,
+  samples,
+}: z.infer<typeof metricsAnswer>["series"][number]): TempoSeries {
+  const values = attributesOf(labels).values;
+  return {
     labels: new Map(
-      series.labels.flatMap(({ key, value }) => {
-        const text = asText(value);
-        return text === undefined ? [] : [[key, text] as const];
-      }),
+      [...values].flatMap(([key, [value]]) => (value ? [[key, value] as const] : [])),
     ),
-    points: (series.samples ?? []).flatMap(({ timestampMs, value }) =>
-      Number.isFinite(value ?? 0) ? [{ atMs: timestampMs, value: value ?? 0 }] : [],
-    ),
-  }));
+    points: samples.map(({ timestampMs, value }) => ({ atMs: timestampMs, value })),
+  };
 }
 
+/** @throws {ZodError} for an answer that is not a list of tags */
 export function tagsOfAnswer(answer: unknown): TempoTag[] {
-  return (tagsAnswer.parse(answer).scopes ?? []).flatMap((scope) =>
-    (scope.tags ?? []).map((tag) => ({ scope: scope.name, tag })),
-  );
+  return tagsAnswer
+    .parse(answer)
+    .scopes.flatMap((scope) => scope.tags.map((tag) => ({ scope: scope.name, tag })));
 }
 
-function attributesOf(pairs: KeyValues): ReadonlyMap<string, readonly string[]> {
-  const found = new Map<string, string[]>();
+function attributesOf(pairs: KeyValues): TempoSpan["tenancy"] {
+  const values = new Map<string, string[]>();
+  const notText = new Set<string>();
   for (const { key, value } of pairs) {
-    const text = asText(value);
-    if (text !== undefined) found.set(key, [...(found.get(key) ?? []), text]);
+    const held = textValue.safeParse(value);
+    const scalar = held.success ? held.data.stringValue : scalarValue.safeParse(value).data;
+    if (!held.success) notText.add(key);
+    if (scalar !== undefined) values.set(key, [...(values.get(key) ?? []), String(scalar)]);
   }
-  return found;
+  return { values, notText };
 }
 
 /** A search writes a selected attribute the span does not hold as the text "nil". */
 function isPresent({ value }: KeyValues[number]): boolean {
-  return value?.stringValue !== "nil";
+  return textValue.safeParse(value).data?.stringValue !== "nil";
 }
 
 /** Tempo writes a root span's parent as zeros. */
 function parentOf(attributes: ReadonlyMap<string, readonly string[]>): string | null {
   const id = pickOnly(attributes.get("span:parentID")) ?? "";
-  return /[1-9a-f]/i.test(id) ? id.toLowerCase().padStart(16, "0") : null;
-}
-
-function asText(value: z.infer<typeof anyValue> | undefined): string | undefined {
-  const found = value?.stringValue ?? value?.intValue ?? value?.doubleValue ?? value?.boolValue;
-  return found === undefined ? undefined : String(found);
+  return /[1-9a-f]/i.test(id) ? hexOf({ id, length: 16 }) || null : null;
 }
 
 /** The one value under a name; none when two disagree. */
@@ -222,8 +250,16 @@ function pickOnly(values: readonly string[] | undefined): string | undefined {
   return distinct.size === 1 ? [...distinct][0] : undefined;
 }
 
+/** A hex id at its full length; empty for anything else. */
+function hexOf({ id, length }: { id: string; length: number }): string {
+  return /^[0-9a-f]+$/i.test(id) && id.length <= length
+    ? id.toLowerCase().padStart(length, "0")
+    : "";
+}
+
 /** Tempo's JSON writes ids as base64; hex ids are read too, told apart by their length. */
-function hexIdOf(id: string): string {
-  const isHex = /^([0-9a-f]{16}|[0-9a-f]{32})$/i.test(id);
-  return isHex ? id.toLowerCase() : Buffer.from(id, "base64").toString("hex");
+function hexIdOf({ id, length }: { id: string; length: number }): string {
+  if (id.length === length && /^[0-9a-f]+$/i.test(id)) return id.toLowerCase();
+  const decoded = Buffer.from(id, "base64").toString("hex");
+  return decoded.length === length ? decoded : "";
 }

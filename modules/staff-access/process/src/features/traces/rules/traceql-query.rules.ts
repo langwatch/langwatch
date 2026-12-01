@@ -3,7 +3,12 @@
 /** One selector's own condition; null for `{ }`. Anything else is text between selectors. */
 export type TraceQlPart = Readonly<{ selector: string | null }> | Readonly<{ text: string }>;
 
-export type TraceQlQuery = Readonly<{ parts: readonly TraceQlPart[]; isMetrics: boolean }>;
+export type TraceQlQuery = Readonly<{
+  parts: readonly TraceQlPart[];
+  isMetrics: boolean;
+  /** The organization and project ids its selectors compare with. */
+  ids: readonly string[];
+}>;
 
 /**
  * The query as sent: every selector with `condition` beside its own, then the closing stage.

@@ -6,12 +6,12 @@ import {
 } from "@langwatch/staff-access-contract";
 
 import {
-  seriesOfMetrics,
+  metricsOfAnswer,
   spansOfSearch,
   spansOfTrace,
   tagsOfAnswer,
 } from "../../features/traces/rules/tempo-answer.rules.ts";
-import type { TempoChannel, TempoSeries, TempoSpans, TempoTag } from "../tempo.channel.ts";
+import type { TempoChannel, TempoMetrics, TempoSpans, TempoTag } from "../tempo.channel.ts";
 
 const TOO_LARGE = 422;
 
@@ -39,52 +39,69 @@ export class HttpTempoChannel implements TempoChannel {
   }
 
   async search(input: Parameters<TempoChannel["search"]>[0]): Promise<TempoSpans> {
-    const answer = await this.read({ path: "/api/search", signal: input.signal, parameters: {
-      q: input.q,
-      start: input.startSeconds,
-      end: input.endSeconds,
-      limit: input.limit,
-      spss: input.spansPerTrace,
-    } });
-    return this.understood(() => spansOfSearch({ answer, limit: input.limit }));
+    const answer = await this.read({
+      path: "/api/search",
+      signal: input.signal,
+      parameters: {
+        q: input.q,
+        start: input.startSeconds,
+        end: input.endSeconds,
+        limit: input.limit,
+        spss: input.spansPerTrace,
+      },
+    });
+    return this.understood(() => spansOfSearch(answer));
   }
 
   async findTrace(input: Parameters<TempoChannel["findTrace"]>[0]): Promise<TempoSpans> {
-    const answer = await this.read({ path: `/api/v2/traces/${encodeURIComponent(input.traceId)}`, signal: input.signal, parameters: {
-      ...(input.startSeconds === undefined ? {} : { start: input.startSeconds }),
-      ...(input.endSeconds === undefined ? {} : { end: input.endSeconds }),
-    } });
+    const answer = await this.read({
+      path: `/api/v2/traces/${encodeURIComponent(input.traceId)}`,
+      isAbsenceEmpty: true,
+      signal: input.signal,
+      parameters: {
+        ...(input.startSeconds === undefined ? {} : { start: input.startSeconds }),
+        ...(input.endSeconds === undefined ? {} : { end: input.endSeconds }),
+      },
+    });
     return this.understood(() => spansOfTrace(answer));
   }
 
-  async queryMetrics(
-    input: Parameters<TempoChannel["queryMetrics"]>[0],
-  ): Promise<readonly TempoSeries[]> {
-    const answer = await this.read({ path: "/api/metrics/query_range", signal: input.signal, parameters: {
-      q: input.q,
-      start: input.startSeconds,
-      end: input.endSeconds,
-      step: `${input.stepSeconds}s`,
-    } });
-    return this.understood(() => seriesOfMetrics(answer));
+  async queryMetrics(input: Parameters<TempoChannel["queryMetrics"]>[0]): Promise<TempoMetrics> {
+    const answer = await this.read({
+      path: "/api/metrics/query_range",
+      signal: input.signal,
+      parameters: {
+        q: input.q,
+        start: input.startSeconds,
+        end: input.endSeconds,
+        step: `${input.stepSeconds}s`,
+      },
+    });
+    return this.understood(() => metricsOfAnswer(answer));
   }
 
   async findTags(input: Parameters<TempoChannel["findTags"]>[0]): Promise<readonly TempoTag[]> {
-    const answer = await this.read({ path: "/api/v2/search/tags", signal: input.signal, parameters: {
-      start: input.startSeconds,
-      end: input.endSeconds,
-    } });
+    const answer = await this.read({
+      path: "/api/v2/search/tags",
+      signal: input.signal,
+      parameters: {
+        start: input.startSeconds,
+        end: input.endSeconds,
+      },
+    });
     return this.understood(() => tagsOfAnswer(answer));
   }
 
-  /** The answer's JSON; an empty object where Tempo holds nothing under the path. */
+  /** The answer's JSON; with `isAbsenceEmpty`, an empty object where Tempo holds no such thing. */
   private async read({
     path,
     parameters,
+    isAbsenceEmpty = false,
     signal: caller,
   }: {
     path: string;
     parameters: Readonly<Record<string, string | number>>;
+    isAbsenceEmpty?: boolean;
     signal?: AbortSignal | undefined;
   }): Promise<unknown> {
     const query = new URLSearchParams(
@@ -103,7 +120,7 @@ export class HttpTempoChannel implements TempoChannel {
     } catch {
       return stopped();
     }
-    if (response.status === 404) {
+    if (response.status === 404 && isAbsenceEmpty) {
       await response.body?.cancel();
       return {};
     }

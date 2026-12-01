@@ -27,14 +27,14 @@ describe("reading TraceQL", () => {
     ["{}", "{ }"],
     ["{ /* } */ duration>100ms // { \n }", "{ (duration > 100ms) }"],
     [
-      "{ resource.service.name = `langwatch-app` && (status=error || !(.http.status_code >= 500)) }",
-      '{ (resource.service.name = "langwatch-app" && (status = error || !(span.http.status_code >= 500))) }',
+      "{ resource.service.name = `langwatch-app` && (status=error || (.http.status_code >= 500)) }",
+      '{ (resource.service.name = "langwatch-app" && (status = error || (span.http.status_code >= 500))) }',
     ],
     [
-      '{ span."langwatch.error.code" = "a\\"b\\\\}\\u0041" }',
-      '{ (span.langwatch.error.code = "a\\"b\\\\}A") }',
+      '{ span."langwatch.error.code" = "staff_function_b\\u0061d_input" }',
+      '{ (span.langwatch.error.code = "staff_function_bad_input") }',
     ],
-    ["{ span:name != nil }", "{ (name != nil) }"],
+    ["{ .error.type != nil }", "{ (span.error.type != nil) }"],
     [
       "({status = error} >> {duration > 1.5s}) && { true } | count() > 2 | avg(duration) > 1s",
       "( { (status = error) } >> { (duration > 1.5s) } ) && { (true) } | count() > 2 | avg(duration) > 1s",
@@ -130,23 +130,70 @@ describe("reading TraceQL", () => {
     expect(refusalOf(query).reason).not.toBe("");
   });
 
-  it("takes a regular expression over the service name only", () => {
-    expect(sent('{ resource.service.name =~ "langwatch-.*" }')).toBe(
-      '{ (resource.service.name =~ "langwatch-.*") }',
-    );
+  /** @scenario "A pattern over the service name is sent as the services it names" */
+  it.each([
+    [
+      '{ .service.name =~ "langwatch-service-nlp.*" }',
+      '{ ((resource.service.name = "langwatch-service-nlp" || resource.service.name = "langwatch-service-nlpgo")) }',
+    ],
+    [
+      '{ .service.name !~ "langwatch-api|langwatch-app" }',
+      '{ ((resource.service.name != "langwatch-api" && resource.service.name != "langwatch-app")) }',
+    ],
+    ['{ .service.name =~ "acme.*" }', "{ (false) }"],
+    ['{ .service.name !~ "acme.*" }', "{ (true) }"],
+  ])("sends %j as equalities", (query, canonical) => {
+    expect(sent(query)).toBe(canonical);
+  });
+
+  it.each(["(a+)+$", "[a-z]*", "a{2}", "\\\\w", ".*.*.*.*", "langwatch-app\\n"])(
+    "refuses the pattern %s",
+    (pattern) => {
+      expect(refusalOf(`{ .service.name =~ "${pattern}" }`).reason).toContain("a pattern holds");
+    },
+  );
+
+  /** @scenario "A text in a query must be one its field can answer" */
+  it.each([
+    '{ span.error.type = "AcmeSecretPlanError" }',
+    '{ span.langwatch.error.code != "acme" }',
+    '{ .organization.id = "olivia@acme.test" }',
+    '{ .langwatch.navigation.type = "acme" }',
+    '{ .langwatch.boot.outcome = "acme" }',
+    '{ .service.name = "acme" }',
+    '{ trace:id = "acme" }',
+    '{ name = "trpc.acmeplan.secret" }',
+  ])("refuses %s", (query) => {
+    expect(refusalOf(query).reason).toContain("a value it can answer");
+  });
+
+  it("names the ids a query compares with", () => {
+    const query = '{ .tenant.id = "project_acme" } || { .organization.id != "org_acme" && true }';
+
+    expect(parsed(query).ids).toEqual(["project_acme", "org_acme"]);
+  });
+
+  it.each([
+    ["{ !(true) }", "opposite comparison"],
+    ["{ name != nil }", "never nil"],
+    ["{} | by(trace:id)", "not grouped by"],
+    ["{} | max(.http.status_code) > 5", "not aggregated"],
+    ["{} | count() > 1 && {}", "was expected"],
+  ])("refuses %j, which the store does not take", (query, reason) => {
+    expect(refusalOf(query).reason).toContain(reason);
   });
 
   /** @scenario "A span name in a query must be a route pattern or a known operation" */
   it("takes a known name or route and refuses any other text", () => {
-    expect(sent('{ name = "navigation /:project/traces/:traceId" }')).toContain("/:traceId");
+    expect(sent('{ name = "navigation /:project/messages/:trace" }')).toContain("/:trace");
     expect(sent('{ name != "clickhouse.query" && .http.route = "/:project/traces" }')).toContain(
       "clickhouse.query",
     );
-    expect(refusalOf('{ name = "olivia@acme.test" }').reason).toContain("known operation");
-    expect(refusalOf('{ name = "GET /api/trace/acme-secret" }').reason).toContain(
-      "known operation",
+    expect(refusalOf('{ name = "olivia@acme.test" }').reason).toContain("it can answer");
+    expect(refusalOf('{ name = "GET /api/dataset/acme-secret" }').reason).toContain(
+      "it can answer",
     );
-    expect(refusalOf('{ .http.route = "/acme-secret/traces" }').reason).toContain("route pattern");
+    expect(refusalOf('{ .http.route = "/acme-secret/traces" }').reason).toContain("it can answer");
   });
 
   /** @scenario "Hints and stages the reader does not know are refused" */

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { seriesAnswerOf, spanAnswerOf, tagsAnswerOf } from "../trace-span-answer.rules.ts";
-import { asKnownRoute, asKnownSpanName } from "../trace-span-name.rules.ts";
+import { asKnownErrorType, asKnownRoute, asKnownSpanName } from "../trace-vocabulary.rules.ts";
 
 const span = {
   traceId: "0af7651916cd43dd8448eb211c80319c",
@@ -14,8 +14,17 @@ const span = {
   startNanos: 1_793_000_000_000_000_000n,
   durationNanos: 1_500_000n,
   attributes: new Map<string, readonly string[]>(),
+  tenancy: { values: new Map<string, readonly string[]>(), notText: new Set<string>() },
   exceptionTypes: [],
+  isReadable: true,
 };
+const KNOWN = {
+  organizationIds: new Set(["org_acme"]),
+  projectIds: new Set(["project_acme"]),
+};
+/** The answer to a span, as the service asks for it. */
+const answerOf = (over: Partial<typeof span>) =>
+  spanAnswerOf({ span: { ...span, ...over }, known: KNOWN });
 const CALLER_TEXTS = [
   "olivia@acme.test",
   "Summarise the contract for ACME",
@@ -32,49 +41,78 @@ const CALLER_TEXTS = [
 
 describe("answering a span name", () => {
   it.each([
-    "boot",
-    "browser.error",
     "clickhouse.query",
-    "HTTP GET",
     "trpc.traces.getById",
     "TraceService.findById",
-    "EventSourcingService.storeEvents",
     "{event-sourcing/jobs}/queue",
-    "process scenarioRun evolve",
-    "navigation /:project/traces/:traceId",
+    "process spendSettlement evolve",
     "POST /api/collector",
-    "[POST] /api/otel/v1/traces",
-  ])("answers %j as it is", (name) => {
-    expect(asKnownSpanName(name)).toBe(name);
+  ])("answers %j, which a server of ours writes, as it is", (value) => {
+    expect(asKnownSpanName({ value, source: "server" })).toBe(value);
   });
+
+  it.each(["boot", "browser.error", "HTTP GET", "navigation /:project/traces"])(
+    "answers %j, which a page of ours writes, as it is",
+    (value) => {
+      expect(asKnownSpanName({ value, source: "browser" })).toBe(value);
+    },
+  );
 
   /** @scenario "A span name that is not a route pattern or a known operation is withheld" */
   it.each([
     ...CALLER_TEXTS,
     "boot olivia@acme.test",
-    "trpc.olivia@acme.test",
-    "trpc.hello world",
-    "Service.x y",
-    "process olivia@acme.test evolve",
-    "{acme@x}/queue",
+    "trpc.acmeplan.secret",
+    "process acmeplan evolve",
+    "process acmeplan dispatch secret",
+    "AcmePlanService.secret",
+    "{acme-secret}/queue",
     "GET olivia@acme.test",
+    "GET /api/acme-secret",
     "boot\n",
-  ])("withholds %j", (name) => {
-    expect(asKnownSpanName(name)).toBeUndefined();
+  ])("withholds %j from either source", (value) => {
+    expect(asKnownSpanName({ value })).toBeUndefined();
   });
 
   it.each([
-    ["navigation /acme-secret/traces", "navigation /*/traces"],
-    ["GET /api/trace/olivia@acme.test", "GET /api/trace/*"],
-    ["GET /api/prompts/acme%20plan/versions/7", "GET /api/prompts/*/versions/*"],
-    ["navigation /:acmesecret/traces", "navigation /*/traces"],
-  ])("answers %j with the caller's segments as *", (name, answered) => {
-    expect(asKnownSpanName(name)).toBe(answered);
+    ["GET /api/dataset/acme-secret", "GET /api/dataset/:slugOrId"],
+    ["POST /api/dataset/acme%20plan/records", "POST /api/dataset/:slugOrId/records"],
+    ["GET /acme-secret/messages", "GET /:project/messages"],
+  ])("answers the template %j stands for", (value, answered) => {
+    const name = asKnownSpanName({ value, source: "server" });
+
+    expect(name).toBe(answered);
+    expect(asKnownSpanName({ value: answered, source: "server" })).toBe(answered);
   });
 
-  it("withholds a route of too many segments or without a leading slash", () => {
-    expect(asKnownRoute("/a".repeat(13))).toBeUndefined();
-    expect(asKnownRoute("traces")).toBeUndefined();
+  it.each([
+    "navigation /acme-secret/traces",
+    "trpc.traces.getById",
+    "clickhouse.query",
+    "POST /api/collector",
+  ])("withholds %j from a page, which writes only its own names and patterns", (value) => {
+    expect(asKnownSpanName({ value, source: "browser" })).toBeUndefined();
+  });
+
+  it("answers a page's route only as one of the app's own patterns", () => {
+    expect(asKnownRoute({ value: "/:project/traces", source: "browser" })).toBe("/:project/traces");
+    expect(asKnownRoute({ value: "/acme-secret/traces", source: "browser" })).toBeUndefined();
+    expect(asKnownRoute({ value: "/api/collector", source: "browser" })).toBeUndefined();
+    expect(asKnownRoute({ value: "traces" })).toBeUndefined();
+    expect(asKnownRoute({ value: `/api${"/a".repeat(2_000)}` })).toBeUndefined();
+  });
+
+  it("answers an error class of ours from a server and not from a page", () => {
+    expect(asKnownErrorType({ value: "StaffFunctionBadInputError" })).toBe(
+      "StaffFunctionBadInputError",
+    );
+    expect(
+      asKnownErrorType({ value: "StaffFunctionBadInputError", source: "browser" }),
+    ).toBeUndefined();
+    expect(asKnownErrorType({ value: "staff_function_bad_input", source: "browser" })).toBe(
+      "staff_function_bad_input",
+    );
+    expect(asKnownErrorType({ value: "AcmeSecretPlanError" })).toBeUndefined();
   });
 });
 
@@ -90,14 +128,15 @@ describe("answering a span", () => {
       }),
     );
 
-    expect(spanAnswerOf({ span: { ...span, attributes } })).toEqual({
+    expect(answerOf({ name: "clickhouse.query", attributes })).toEqual({
       traceId: span.traceId,
       spanId: span.spanId,
       parentId: null,
       service: "langwatch-app",
       source: "server",
+      isVerified: true,
       route: "/:project/traces",
-      spanName: "boot",
+      spanName: "clickhouse.query",
       startedAt: "2026-10-26T07:33:20.000Z",
       durationMs: 1.5,
       status: "error",
@@ -120,10 +159,9 @@ describe("answering a span", () => {
       }),
     );
 
-    expect(
-      spanAnswerOf({ span: { ...span, service: "langwatch-app-browser", attributes } }),
-    ).toMatchObject({
+    expect(answerOf({ service: "langwatch-app-browser", attributes })).toMatchObject({
       source: "browser",
+      isVerified: false,
       navigationType: "resolved",
       bootOutcome: "stalled",
       projectId: null,
@@ -132,9 +170,16 @@ describe("answering a span", () => {
   });
 
   it("answers an exception's class where no error code was written", () => {
-    expect(spanAnswerOf({ span: { ...span, exceptionTypes: ["TypeError"] } }).errorType).toBe(
-      "TypeError",
-    );
+    expect(answerOf({ exceptionTypes: ["TypeError"] }).errorType).toBe("TypeError");
+  });
+
+  it("answers no id of an organization or project that does not exist", () => {
+    const attributes = new Map([
+      ["organization.id", ["org_acmesecretplan"]],
+      ["project.id", ["project_acmesecretplan"]],
+    ]);
+
+    expect(answerOf({ attributes })).toMatchObject({ projectId: null, organizationId: null });
   });
 
   /** @scenario "A stored value that does not have its field's shape is withheld" */
@@ -153,15 +198,12 @@ describe("answering a span", () => {
       "organization.id",
       "project.id",
     ];
-    const answered = spanAnswerOf({
-      span: {
-        ...span,
-        name: text,
-        service: text,
-        status: text,
-        exceptionTypes: [text],
-        attributes: new Map(keys.map((key) => [key, [text]])),
-      },
+    const answered = answerOf({
+      name: text,
+      service: text,
+      status: text,
+      exceptionTypes: [text],
+      attributes: new Map(keys.map((key) => [key, [text]])),
     });
 
     expect(JSON.stringify(answered)).not.toContain(JSON.stringify(text).slice(1, -1));
@@ -176,6 +218,8 @@ describe("answering metrics and tags", () => {
         ["resource.service.name", "langwatch-app"],
         ["name", "olivia@acme.test"],
         ["span.url.path", "/acme"],
+        ["span.project.id", "project_acmesecretplan"],
+        ["span.organization.id", "org_acme"],
         ["p", "0.95"],
         ["__bucket", "acme"],
         ["__name__", "rate"],
@@ -186,8 +230,15 @@ describe("answering metrics and tags", () => {
       ],
     };
 
-    expect(seriesAnswerOf({ series, maxPoints: 1 })).toEqual({
-      labels: { "resource.service.name": "langwatch-app", name: null, p: "0.95", __bucket: null },
+    expect(seriesAnswerOf({ series, known: KNOWN, maxPoints: 1 })).toEqual({
+      labels: {
+        "resource.service.name": "langwatch-app",
+        "span.organization.id": "org_acme",
+        "span.project.id": null,
+        name: null,
+        p: "0.95",
+        __bucket: null,
+      },
       times: ["2026-10-26T07:33:20.000Z"],
       values: [1.5],
     });

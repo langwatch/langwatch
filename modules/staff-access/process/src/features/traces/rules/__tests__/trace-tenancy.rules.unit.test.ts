@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { traceQlProgramOf } from "../../../../app/__tests__/support/fake-traceql.ts";
-import { belongsToTenant, tenantConditionOf } from "../trace-tenancy.rules.ts";
+import { belongsToTenant, isBrowserSpan, tenantConditionOf } from "../trace-tenancy.rules.ts";
 
 const ACME = {
   organizationId: "org_acme",
@@ -27,7 +27,10 @@ function decisionsOf({
 }) {
   const span = {
     service,
-    attributes: new Map(Object.entries(attributes).map(([key, value]) => [key, [value]])),
+    tenancy: {
+      values: new Map(Object.entries(attributes).map(([key, value]) => [key, [value]])),
+      notText: new Set<string>(),
+    },
   };
   const stored = { traceId: "1", spanId: "1", name: "boot", service, startMs: 0, attributes };
   return {
@@ -90,7 +93,7 @@ describe("which spans belong to an organization", () => {
     expect(on("/globex/traces")).toEqual(neither);
   });
 
-  it("never trusts ids a browser wrote", () => {
+  it("keeps no browser span by its ids alone", () => {
     const attributes = { "organization.id": "org_acme", "url.path": "/globex/traces" };
 
     expect(decisionsOf({ service: BROWSER, attributes })).toEqual(neither);
@@ -105,20 +108,89 @@ describe("which spans belong to an organization", () => {
     expect(decisionsOf({ service: SERVER, attributes }).check).toBe(false);
   });
 
-  it("drops a span whose path or id was found twice with another value", () => {
-    const span = (service: string, key: string, values: string[]) => ({
-      span: { service, attributes: new Map([[key, values]]) },
-      tenant: ACME,
+  /** @scenario "A tenant id that is not exactly one text belongs to no organization" */
+  it("drops a span whose path or id was found twice, or is not text", () => {
+    const check = ({
+      service = SERVER,
+      values,
+      notText = [],
+    }: {
+      service?: string | null;
+      values: Record<string, string[]>;
+      notText?: string[];
+    }) =>
+      belongsToTenant({
+        span: {
+          service,
+          tenancy: { values: new Map(Object.entries(values)), notText: new Set(notText) },
+        },
+        tenant: ACME,
+      });
+    const own = { "organization.id": ["org_acme"] };
+
+    expect(check({ values: own })).toBe(true);
+    expect(check({ service: BROWSER, values: { "url.path": ["/acme", "/globex"] } })).toBe(false);
+    expect(check({ service: BROWSER, values: { "url.path": ["/acme", "/acme"] } })).toBe(false);
+    expect(
+      check({ service: BROWSER, values: { "url.path": ["/acme"] }, notText: ["url.path"] }),
+    ).toBe(false);
+    expect(check({ values: { "tenant.id": ["project_acme", "other"] } })).toBe(false);
+    expect(check({ values: { "tenant.id": ["project_acme", "project_acme"] } })).toBe(false);
+    expect(check({ values: own, notText: ["tenant.id"] })).toBe(false);
+    expect(check({ service: null, values: own })).toBe(false);
+  });
+
+  /** @scenario "A browser span that names another organization is not answered" */
+  it.each([
+    [{ "organization.id": "org_globex" }],
+    [{ "tenant.id": "project_globex" }],
+    [{ "langwatch.project.id": "project_globex" }],
+  ])("drops a browser span on ACME's page with %j", (ids: Attributes) => {
+    const attributes = { "url.path": "/acme/traces", ...ids };
+
+    expect(decisionsOf({ service: BROWSER, attributes }).check).toBe(false);
+  });
+
+  /** @scenario "A page path that moves to another place is not answered" */
+  it.each([
+    "/acme/../globex/traces",
+    "/acme/./traces",
+    "/acme/%2e%2e/globex",
+    "/acme/%2E./globex",
+    "/acme/%252e%252e/globex",
+    "/acme/..%2fglobex",
+    "/acme/x%5c..",
+    "/acme/%zz",
+  ])("drops a browser span on %j", (path) => {
+    expect(decisionsOf({ service: BROWSER, attributes: { "url.path": path } }).check).toBe(false);
+  });
+
+  /** @scenario "A span is a browser's when any of its attributes says so" */
+  it.each([
+    [{ "langwatch.navigation.type": "resolved" }],
+    [{ "langwatch.boot.outcome": "drawn" }],
+    [{ "browser.language": "en" }],
+    [{ "telemetry.sdk.language": "webjs" }],
+    [{ "service.name": BROWSER }],
+  ])("reads a span of a server's service with %j as a page's", (attributes: Attributes) => {
+    const ids = { "organization.id": "org_acme", ...attributes };
+
+    expect(decisionsOf({ service: SERVER, attributes: ids }).check).toBe(false);
+    expect(
+      decisionsOf({ service: SERVER, attributes: { ...ids, "url.path": "/acme" } }).check,
+    ).toBe(true);
+  });
+
+  it("reads a span with the deployment's own mark as a page's", () => {
+    const mark = { key: "langwatch.receiver", value: "rum" };
+    const span = (value: string) => ({
+      service: SERVER,
+      tenancy: { values: new Map([[mark.key, [value]]]), notText: new Set<string>() },
     });
 
-    expect(belongsToTenant(span(BROWSER, "url.path", ["/acme", "/globex"]))).toBe(false);
-    expect(belongsToTenant(span(SERVER, "tenant.id", ["project_acme", "other"]))).toBe(false);
-    expect(
-      belongsToTenant({
-        span: { service: null, attributes: new Map([["tenant.id", ["project_acme"]]]) },
-        tenant: ACME,
-      }),
-    ).toBe(false);
+    expect(isBrowserSpan({ span: span("rum"), mark })).toBe(true);
+    expect(isBrowserSpan({ span: span("otlp"), mark })).toBe(false);
+    expect(isBrowserSpan({ span: span("rum") })).toBe(false);
   });
 
   it("keeps only one project's spans when one was asked for", () => {

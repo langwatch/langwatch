@@ -8,6 +8,7 @@ import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   StaffFunctionNotFoundError,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
@@ -22,6 +23,7 @@ import {
   rangeOf,
   isoOfMs,
   pageInputOf,
+  type StaffAccessFunctionCall,
   type StaffAccessFunctionRun,
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
@@ -50,7 +52,7 @@ type ReadsDeps = Readonly<{
   activity: Pick<StaffAccessActivityFunctionReadsService, "reads">;
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
-  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads">;
+  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
 }>;
 
 type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
@@ -93,18 +95,28 @@ export class StaffAccessFunctionReadsService {
     input,
     organizationId,
     at,
+    call,
   }: {
     name: Name;
     input: unknown;
     organizationId: string | null;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<Name>> {
-    const read = this.reads[name] as Run<Name>;
+    const read = this.reads[name] as StaffAccessFunctionRun<Name>;
     return read({
       input: input as StaffAccessFunctionInput<Name>,
       organizationId: organizationId ?? "",
       at,
+      call,
     });
+  }
+
+  /** A call's input as its trail row keeps it. */
+  trailInputOf({ name, input }: { name: StaffAccessFunctionName; input: unknown }): unknown {
+    return Object.hasOwn(STAFF_ACCESS_TRACE_FUNCTIONS, name)
+      ? this.deps.platformTraces.trailInputOf(input)
+      : input;
   }
 
   private async findOrganizations({

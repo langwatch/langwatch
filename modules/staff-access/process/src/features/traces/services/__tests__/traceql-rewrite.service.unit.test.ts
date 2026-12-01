@@ -70,6 +70,14 @@ const HOSTILE = [
   "with(",
   "true",
 ];
+/** Comparisons whose literal the reader takes, so half the queries get past it. */
+const TAKEN = [
+  'span.error.type = "TypeError"',
+  '.tenant.id = "project_acme"',
+  "span.\"langwatch.error.code\" != `staff_function_bad_input` /* } || { */",
+  'name = "boot" // " } || {\n',
+  'resource.service.name =~ "langwatch-.*|acme"',
+];
 const FIELD = ["span.error.type", ".tenant.id", 'span."project.id"', "span.langwatch.error.code"];
 
 function stringOf(random: Random): string {
@@ -81,15 +89,16 @@ function stringOf(random: Random): string {
 }
 
 function conditionOf(random: Random, depth: number): string {
-  const kind = random.below(depth > 5 ? 4 : 8);
+  const kind = random.below(depth > 5 ? 12 : 16);
   if (kind === 0) return `${random.pick(FIELD)} ${random.pick(["=", "!="])} ${stringOf(random)}`;
   if (kind === 1) return `resource.service.name =~ ${stringOf(random)}`;
-  if (kind === 2) return random.pick(["true", "status = error", "duration > 5ms", "name != nil"]);
+  if (kind === 2) return random.pick(["true", "status = error", "duration > 5ms", ".error.type != nil"]);
   if (kind === 3)
     return `${random.pick(FIELD)} = ${stringOf(random)} /* ${random.pick(HOSTILE)} */`;
+  if (kind < 12) return random.pick(TAKEN);
   const inner = conditionOf(random, depth + 1);
-  if (kind === 4) return `(${inner})`;
-  if (kind === 5) return `!(${inner})`;
+  if (kind === 12) return `(${inner})`;
+  if (kind === 13) return `!(${inner})`;
   return `${inner} ${random.pick(["&&", "||"])} ${conditionOf(random, depth + 1)}`;
 }
 
@@ -133,9 +142,10 @@ function mutated(query: string, random: Random): string {
 function sentSelectorsOf(query: string): string[] {
   const withoutStrings = query.replaceAll(/"(?:\\.|[^"\\])*"/gs, (text) => "s".repeat(text.length));
   expect(withoutStrings).not.toMatch(/["`]|\/\/|\/\*/);
-  return [...withoutStrings.matchAll(/\{[^{}]*\}/g)].map((found) =>
-    query.slice(found.index, found.index + found[0].length),
-  );
+  const found = [...withoutStrings.matchAll(/\{[^{}]*\}/g)];
+  const outside = withoutStrings.replaceAll(/\{[^{}]*\}/g, "");
+  if (/[{}]/.test(outside)) throw new Error(`a brace outside every selector: ${query}`);
+  return found.map((one) => query.slice(one.index, one.index + one[0].length));
 }
 
 /** Whether the selector is a closed group beside exactly the condition. */
@@ -147,11 +157,12 @@ function carriesCondition(selector: string): boolean {
   if (!own.startsWith("(") || !own.endsWith(") &&")) return false;
   const group = own.slice(0, -3).replaceAll(/"(?:\\.|[^"\\])*"/gs, "s");
   let depth = 0;
-  return group.split("").every((char, at) => {
+  const isOneGroup = group.split("").every((char, at) => {
     if (char === "(") depth += 1;
     if (char === ")") depth -= 1;
     return depth > 0 || at === group.length - 1;
   });
+  return isOneGroup && depth === 0;
 }
 
 describe("rewriting generated queries", () => {
@@ -181,12 +192,14 @@ describe("rewriting generated queries", () => {
     }
     expect(rewritten).toBeGreaterThan(2_000);
     expect(refused).toBeGreaterThan(2_000);
-  });
+  }, 60_000);
 
   it("finds a selector that lacks the condition", () => {
     expect(carriesCondition("{ (true) }")).toBe(false);
     expect(carriesCondition(`{ (true) || (${CONDITION}) }`)).toBe(false);
     expect(carriesCondition(`{ (true) || (false) && (${CONDITION}) }`)).toBe(false);
     expect(carriesCondition(`{ (true) && (${CONDITION}) }`)).toBe(true);
+    expect(carriesCondition(`{ ((true) && (${CONDITION}) }`)).toBe(false);
+    expect(() => sentSelectorsOf(`{ { (${CONDITION}) } }`)).toThrow("a brace outside");
   });
 });

@@ -11,8 +11,11 @@ export type TraceQlSpan = Readonly<{
   durationMs?: number;
   parentId?: string;
   status?: "ok" | "error";
-  attributes?: Readonly<Record<string, string | number | boolean>>;
+  attributes?: Readonly<Record<string, Stored>>;
+  resource?: Readonly<Record<string, Stored>>;
 }>;
+/** A list is how OTLP writes several values under one name. */
+export type Stored = string | number | boolean | readonly string[];
 type Value = string | number | boolean | undefined;
 type Test = (span: TraceQlSpan) => boolean;
 /** One trace's spans, and the subset an expression is asked about. */
@@ -38,7 +41,7 @@ const STRUCTURAL = new Set(
 
 /** Each selector's text, read by braces outside strings. */
 export function selectorsOf(query: string): string[] {
-  const tokens = query.match(TOKENS) ?? [];
+  const tokens: string[] = query.match(TOKENS) ?? [];
   const opened = tokens.flatMap((token, at) => (token === "{" ? [at] : []));
   return opened.map((at) => tokens.slice(at + 1, tokens.indexOf("}", at)).join(" "));
 }
@@ -210,7 +213,15 @@ export function valueOf({ span, field }: { span: TraceQlSpan; field: string }): 
   if (field === "trace:id") return span.traceId;
   if (field === "span:id") return span.spanId;
   if (field === "span:parentID") return span.parentId ?? "0000000000000000";
-  return span.attributes?.[field.replace(/^span\./, "")];
+  const stored = storedOf({ span, field });
+  return typeof stored === "object" ? undefined : stored;
+}
+
+/** An attribute as it was written, a list included. */
+export function storedOf({ span, field }: { span: TraceQlSpan; field: string }): Stored | undefined {
+  if (field.startsWith("resource.")) return span.resource?.[field.slice("resource.".length)];
+  const key = field.replace(/^(?:span)?\./, "");
+  return span.attributes?.[key];
 }
 
 function compares({

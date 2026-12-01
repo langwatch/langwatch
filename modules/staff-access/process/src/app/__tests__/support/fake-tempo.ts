@@ -5,11 +5,21 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { groupedBy, seriesOf, traceQlProgramOf, valueOf, type TraceQlSpan } from "./fake-traceql.ts";
+import {
+  groupedBy,
+  seriesOf,
+  type Stored,
+  storedOf,
+  traceQlProgramOf,
+  type TraceQlSpan,
+  valueOf,
+} from "./fake-traceql.ts";
 
 export type StoredSpan = TraceQlSpan &
   Readonly<{
     statusMessage?: string;
+    /** Fields written over the span's own in the answer, to play a span no reader can take. */
+    over?: Readonly<Record<string, unknown>>;
     events?: readonly Readonly<{ name: string; attributes: Readonly<Record<string, string>> }>[];
   }>;
 
@@ -71,7 +81,7 @@ export class FakeTempo {
         .filter((field) => field !== "name")
         .map((field) => ({
           key: field.replace(/^(span|resource)\./, ""),
-          value: anyValueOf(valueOf({ span, field }) ?? "nil"),
+          value: anyValueOf(valueOf({ span, field }) ?? storedOf({ span, field }) ?? "nil"),
         }));
     const found = groupedBy(this.spans, (span) => span.traceId)
       .map((trace) => program.groupsOf(trace))
@@ -90,6 +100,7 @@ export class FakeTempo {
             startTimeUnixNano: nanosOf(span.startMs),
             durationNanos: nanosOf(span.durationMs ?? 5),
             attributes: attributesOf(span),
+            ...overOf(span),
           })),
         })),
       })),
@@ -118,17 +129,20 @@ export class FakeTempo {
 
   private answerTrace(traceId: string, response: ServerResponse): void {
     const spans = this.spans.filter((span) => span.traceId === traceId);
-    const byService = groupedBy(spans, (span) => span.service);
+    const byService = groupedBy(spans, (span) => span.service + JSON.stringify(span.resource));
     json(response, {
       trace: {
         resourceSpans: byService.map((own) => ({
-          resource: { attributes: keyValuesOf({ "service.name": own[0]?.service ?? "" }) },
+          resource: { attributes: keyValuesOf({ "service.name": own[0]?.service ?? "", ...own[0]?.resource }) },
           scopeSpans: [{ spans: own.map(otlpSpanOf) }],
         })),
       },
     });
   }
 }
+
+const overOf = (span: TraceQlSpan): Readonly<Record<string, unknown>> =>
+  "over" in span ? (span as StoredSpan).over ?? {} : {};
 
 /** Ids as Tempo's JSON writes them: base64. */
 const base64Of = (hex: string) => Buffer.from(hex, "hex").toString("base64");
@@ -151,14 +165,18 @@ function otlpSpanOf(span: StoredSpan) {
       name: event.name,
       attributes: keyValuesOf(event.attributes),
     })),
+    ...span.over,
   };
 }
 
-function keyValuesOf(attributes: Readonly<Record<string, string | number | boolean>>) {
+function keyValuesOf(attributes: Readonly<Record<string, Stored>>) {
   return Object.entries(attributes).map(([key, value]) => ({ key, value: anyValueOf(value) }));
 }
 
-function anyValueOf(value: string | number | boolean) {
+function anyValueOf(value: Stored) {
+  if (typeof value === "object") {
+    return { arrayValue: { values: value.map((stringValue) => ({ stringValue })) } };
+  }
   if (typeof value === "number") return { intValue: String(value) };
   return typeof value === "boolean" ? { boolValue: value } : { stringValue: value };
 }

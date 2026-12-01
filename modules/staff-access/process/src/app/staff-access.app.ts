@@ -263,6 +263,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           tempo: channels.tempo,
           slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
           projects: dependencies.projects,
+          organizations: dependencies.organizations,
         }),
       }),
       now,
