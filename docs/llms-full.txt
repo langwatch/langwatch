@@ -3292,6 +3292,25 @@ A scenario can declare up to 20 parameters.
 
 The API accepts the same declarations: `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take a `parameters` array of `{ name, description, defaultValue, secret }` objects.
 
+### Declare a parameter in the situation
+
+You can also declare a parameter where you use it. In the situation, write `{ NAME: default value }` with single braces:
+
+```text title="Situation"
+A customer on the { plan: free } plan in { region: eu-central } asks to cancel their subscription.
+```
+
+This declares `plan` with the default `free` and `region` with the default `eu-central`. The run replaces each declaration with the value it used: with no values set, the simulated user reads "A customer on the free plan in eu-central asks to cancel their subscription". A run that sets `plan=enterprise` reads "the enterprise plan" instead. The run dialog lists these parameters with their defaults, and the criteria can read them as `{{ params.plan }}`.
+
+- The value is text, up to the closing `}` on the same line. Spaces around it are trimmed.
+- Write the declaration once and use `{{ params.NAME }}` elsewhere, or repeat it: every place shows the one value of the run, and the first default wins.
+- A parameter declared in the **Parameters** dialog with the same name keeps that declaration and its default. When that declaration has no default, the inline default is not used either: the run must set a value, or it is refused with `scenario_parameter_missing`.
+- Declarations in the situation count towards the limit of 20 parameters on one scenario, after the ones in the **Parameters** dialog. A name declared past the limit is not a parameter: the editor marks it "over limit", and a run that reaches it is refused with `scenario_parameter_missing`.
+- Other braces stay as text: `{}`, `{ no colon }` and JSON such as `{"order_id": "123"}` are not declarations.
+- A situation that holds a declaration is rendered as a Liquid template, the same as a scenario with declared parameters. Every other `{{ }}` or `{% %}` in the situation and the criteria must then be valid Liquid and read a declared parameter, or the run is refused.
+- Do not put the declaration inside `{{ }}`. `{{ plan: free }}` is not a valid template.
+- A situation written before this feature that has text like `{ word: something }` now declares a parameter `word`. Quote it or reword it if you meant it as text.
+
 ## Parameters declared by the agent
 
 A [connected agent](/agent-testing/connect-your-agent) declares its parameters in the code, from the function that runs it. The platform reads them when the agent connects, so the declaration is the code and no second copy needs to be kept in step by hand.
@@ -3350,6 +3369,35 @@ An agent declaration and a scenario declaration share the name, the description 
 
 An agent declares up to 20 parameters. A type the platform cannot map is offered as text, and the SDK logs which parameter that happened to.
 
+### Declared in the agent's config
+
+Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: a Scenario Connector, an HTTP agent, a code agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`.
+
+A secret parameter stays on the scenario, so a declaration marked `secret` is refused.
+
+When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
+
+Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
+
+```json title="PATCH /api/agents/{id}"
+{
+  "config": {
+    "call": { "language": "python", "code": "..." },
+    "setup": { "language": "python", "code": "..." },
+    "runParameters": [
+      {
+        "name": "world",
+        "description": "Which project state the run starts from",
+        "options": ["no-recent-traces", "busy-project"],
+        "defaultValue": "no-recent-traces"
+      }
+    ]
+  }
+}
+```
+
+The setup, call and teardown blocks read the value as `input["params"]["world"]`, and the scenario text reads it as `{{ params.world }}`. An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
+
 ### How the run dialog offers them
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.
@@ -3375,7 +3423,7 @@ Secret parameters stay scenario-declared. An agent does not declare a secret par
 
 The situation and the criteria read a value as `{{ params.NAME }}`, as in the example above. Both render before the run starts, so the simulated user acts on the value and the judge scores against the same value.
 
-A scenario with no declared parameters is not a template. Its text does not render, so `{{` or `{%` in prose stays exactly as written. Declaring a parameter turns the scenario text into a template.
+A scenario with no declared parameters is not a template. Its text does not render, so `{{` or `{%` in prose stays exactly as written. Declaring a parameter, in the **Parameters** dialog or in the situation, turns the scenario text into a template.
 
 ## Use the values in the target
 
@@ -13948,13 +13996,15 @@ The receiver compares the signature in constant time before it checks the timest
 
 ## Egress controls
 
-A gateway whose `ENVIRONMENT` is set to anything other than `local` refuses to start unless the first two guards below are on. Turn them on for any deployment that reaches the public internet.
+A gateway whose `ENVIRONMENT` is set to anything other than `local` refuses to start unless the first two guards below are on. Every provider connection resolves the host once, checks each address and connects only to one it checked, so a name cannot pass the check on one address and connect to another. Turn them on for any deployment that reaches the public internet.
+
+Bedrock is the exception: its client connects on its own, so a Bedrock credential reaches only AWS regional hosts or a host on `ALLOWED_PROXY_HOSTS`, and its region must be an AWS region identifier such as `eu-west-1`. That keeps PrivateLink endpoints on private addresses working.
 
 | Variable                         | Effect                                                                                                                        |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `BLOCK_LOCAL_HTTP_CALLS`         | Refuses a customer-configured provider endpoint that resolves to a private or link-local address                              |
 | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS` | Refuses a customer-configured provider endpoint that is plain HTTP                                                            |
-| `ALLOWED_PROXY_HOSTS`            | Exact hostnames that pass the endpoint check on a private address while the guard is on. Chat dispatch still refuses private addresses until the guard is off. Cloud metadata and link-local destinations stay refused |
+| `ALLOWED_PROXY_HOSTS`            | Exact hostnames that may reach a private address while the guard is on, at the endpoint check and at dispatch. Cloud metadata and link-local destinations stay refused |
 
 ## Calling the gateway from a browser
 
@@ -14050,10 +14100,12 @@ These apply to the base URLs customers configure on their own provider credentia
 | -------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `BLOCK_LOCAL_HTTP_CALLS`         | `false` | Refuse a provider endpoint that resolves to a private, loopback or otherwise non-public address                                     |
 | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS` | `false` | Refuse a provider endpoint with an `http://` scheme                                                                                 |
-| `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed past the endpoint check on a private address while `BLOCK_LOCAL_HTTP_CALLS` is on. Chat dispatch still refuses private addresses until the block is off. See the matching rule below |
+| `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed to reach a private address while `BLOCK_LOCAL_HTTP_CALLS` is on, at the endpoint check and at dispatch. See the matching rule below |
 | `SSL_CERT_DIR`                   | unset   | Colon-separated directories of PEM CA certificates trusted beside the public roots, for provider endpoints on a private CA            |
 
 An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostname entry admits that hostname and every address it resolves to, and an IP address entry admits a URL whose host is that IP address. The address a hostname resolves to is never matched, so listing `127.0.0.1` admits `https://127.0.0.1` but not `https://localhost`. Provider endpoints and A2A targets follow the same rule.
+
+With `BLOCK_LOCAL_HTTP_CALLS` off, loopback is still reached only through a URL that names it: `127.0.0.1`, `::1`, `localhost` or a name under `.localhost`. A public hostname that resolves to `127.0.0.1` is refused unless `ALLOWED_PROXY_HOSTS` lists it, so a name cannot be pointed at the gateway's own listeners.
 
 ## A2A proxy
 
@@ -14087,6 +14139,8 @@ Rotating a key is not a revocation. The old secret keeps working through its gra
 
 A replica that cannot reach the control plane cannot learn about a revocation made during that outage. Set `LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS` to bound that window. Once a key's last check and its organization's change feed are both older than the limit, the gateway checks the key with the control plane once, at most every 5 seconds per key. If that check fails, the key gets a retryable `auth_upstream_unavailable` error.
 
+A disable or revoke still takes effect within about a minute while the change feed is down and the control plane answers: a cached key that neither the control plane nor its organization's change feed confirmed in the last 60 seconds is checked once, at most every 5 seconds per key, and a disabled or revoked key gets its `403`. When that check cannot reach the control plane, the key keeps serving inside the stale-serving window.
+
 The limit is off by default, so an outage does not stop traffic. When set, it must be at least 30 seconds, because a healthy change feed can hold a poll open for about 10 seconds.
 
 | Var                                        | Default | Purpose                                                                                                                                                                   |
@@ -14094,6 +14148,8 @@ The limit is off by default, so an outage does not stop traffic. When set, it mu
 | `LW_GATEWAY_AUTH_CACHE_SOFT_BUMP_SECONDS`  | `300`   | Extension granted per failed refresh during a control plane outage. `0` takes the default                                                                                 |
 | `LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS` | `21600` | Cap on stale serving, measured from the JWT expiry. `0` takes the default. A negative value disables stale serving, so a key fails at its JWT expiry                      |
 | `LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS` | `0` | When positive, refuses a cached key once its last control-plane check and its organization's last change-feed poll are both older than this. Minimum `30`. `0` turns off only this limit: cached keys still stop at JWT expiry plus `LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS`. A negative value is refused at startup |
+| `LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS` | `60` | While its organization's change feed is silent, a cached key that the control plane has not confirmed for this long is checked once more. `0` takes the default. A negative value turns the check off |
+| `LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS` | `2` | How long the request that starts that check waits for it before serving the cached key. Requests that arrive while it runs wait no longer than that request. `0` takes the default. A negative value is refused at startup |
 | `LW_GATEWAY_AUTH_CACHE_CONFIG_TTL_SECONDS` | `60`    | Age at which a cached key's configuration (credentials, endpoints, routing) is re-fetched in the background. `0` takes the default. A negative value disables the refresh |
 
 The retired names `LW_GATEWAY_AUTH_CACHE_SOFT_BUMP`, `LW_GATEWAY_AUTH_CACHE_HARD_GRACE` and `LW_GATEWAY_AUTH_CACHE_CONFIG_TTL` are refused: the gateway stops at startup and names the `_SECONDS` variable to set instead.
@@ -14317,7 +14373,7 @@ The `/health` call returns `{"status":"ok","checks":{"gateway":"ok","control_pla
 | `/v1` | `Prefix` | `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1/audio/*`, `/v1/images/*`, `/v1/models`, the realtime and ElevenLabs routes |
 | `/health` | `Exact` | The public status endpoint for uptime monitors |
 
-`/healthz`, `/readyz`, `/startupz`, `/debug/control-plane` and `/internal/*` stay in-cluster. Metrics are on their own port (`9464`). The Gemini-native routes under `/v1beta` are outside the `/v1` prefix and are not published by the chart Ingress. To publish them, route `/v1beta` to the gateway Service with your own route, as described in [Routing and ingress controllers](/self-hosting/deployment/routing).
+`/healthz`, `/readyz`, `/startupz` and `/internal/*` stay in-cluster. Metrics are on their own port (`9464`). The Gemini-native routes under `/v1beta` are outside the `/v1` prefix and are not published by the chart Ingress. To publish them, route `/v1beta` to the gateway Service with your own route, as described in [Routing and ingress controllers](/self-hosting/deployment/routing).
 
 ## Cloud load balancer in front of the Service
 
@@ -14363,7 +14419,7 @@ kubectl -n langwatch get svc langwatch-gateway \
   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
 ```
 
-A Service of type `LoadBalancer` publishes every route, including the probes and `/debug/control-plane`, which returns the resolved `LW_GATEWAY_BASE_URL` and takes no key. Put a load balancer listener rule or a security group in front of it when the address is public. Set `service.internal.enabled: true` to also render a ClusterIP Service named `langwatch-gateway-internal` for in-cluster callers, so they do not go out through the load balancer.
+A Service of type `LoadBalancer` publishes every route, including the probes and `/internal/*`. The `/internal/*` routes refuse any request not signed with `LW_GATEWAY_INTERNAL_SECRET`, and the probes take no key. Put a load balancer listener rule or a security group in front of it when the address is public. Set `service.internal.enabled: true` to also render a ClusterIP Service named `langwatch-gateway-internal` for in-cluster callers, so they do not go out through the load balancer.
 
 ## Other ingress controllers
 
@@ -14398,7 +14454,7 @@ TLS in front of the gateway is one boundary. The other is the provider endpoints
 | -------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
 | `security.requireHTTPSCustomEndpoints` | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS` | Refuse a provider base URL with an `http://` scheme                                         |
 | `security.blockLocalHTTPCalls`         | `BLOCK_LOCAL_HTTP_CALLS`         | Refuse a provider base URL that resolves to a private, loopback or other non-public address |
-| `security.allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`            | Hostnames that pass the endpoint check on a private address while the block is on. Chat dispatch still refuses them |
+| `security.allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`            | Hostnames that may reach a private address while the block is on                           |
 
 Both switches default to `false`, so a self-hosted install can route to a model server on the cluster network. Cloud metadata addresses, `0.0.0.0`, `::` and link-local ranges are refused with every setting. Setting `ENVIRONMENT` to anything other than `local` requires both switches to be `true`.
 
@@ -14426,7 +14482,7 @@ The chart mounts it at `/etc/langwatch/ca` and sets `SSL_CERT_DIR` to that path.
 | Streamed responses arrive all at once | Buffering is on at the proxy | With `ingress.className: nginx` the chart adds `proxy-buffering: "off"` to the gateway Ingress; on another controller, set the equivalent in `ingress.gateway.annotations` |
 | A long stream stops at 60 seconds | The load balancer idle timeout is shorter than the stream | Raise the controller's idle or read timeout |
 | CLI users get `http://localhost:5563` as the gateway URL | The control plane has no `LW_GATEWAY_PUBLIC_URL` | Set `ingress.gateway.host`, or `gateway.publicUrl` |
-| A provider credential with a private base URL fails to dispatch | `BLOCK_LOCAL_HTTP_CALLS` is on | Set `BLOCK_LOCAL_HTTP_CALLS` to `false`. `ALLOWED_PROXY_HOSTS` gets the host past the endpoint check, but chat dispatch refuses private addresses while the block is on |
+| A provider credential with a private base URL fails to dispatch | `BLOCK_LOCAL_HTTP_CALLS` is on | Add the base URL's host to `ALLOWED_PROXY_HOSTS`. Turning `BLOCK_LOCAL_HTTP_CALLS` off is open only where `ENVIRONMENT` is `local` |
 | A provider call fails with `x509: certificate signed by unknown authority` | The endpoint's certificate comes from a private CA | Set `gateway.security.extraCACertsConfigMap` (see [Provider endpoints on a private CA](#provider-endpoints-on-a-private-ca)) |
 
 More symptoms are on [Troubleshooting](/ai-gateway/troubleshooting).
@@ -14452,9 +14508,8 @@ The gateway serves its probes on the same port as the API (`5563`, the container
 | `/startupz`            | `startupProbe`                       | Startup is complete. The process marks startup complete before it opens the listener, so this endpoint answers 200 on the first request that reaches it |
 | `/health`              | Uptime monitors, through the ingress | The process is up and the control plane answered the signed probe within the last 60 seconds                                                            |
 | `/metrics` on port 9464 | Prometheus                          | When the metrics listener is enabled, with the bearer `METRICS_API_KEY`. See [Observability](/ai-gateway/observability#metrics-prometheus)               |
-| `/debug/control-plane` | Operators, in-cluster                | Always. Returns `{"control_plane_base_url":"..."}`, the resolved `LW_GATEWAY_BASE_URL`                                                                  |
 
-None of these endpoints requires a key. With the chart's ClusterIP Service and `ingress.gateway.host` set, `/health` is the only one published and the rest stay in-cluster. A Service of type `LoadBalancer` publishes all of them, `/debug/control-plane` included.
+None of these endpoints requires a key. With the chart's ClusterIP Service and `ingress.gateway.host` set, `/health` is the only one published and the rest stay in-cluster. A Service of type `LoadBalancer` publishes all of them. The control-plane URL the gateway resolved is not among them: the app reads it over the signed `/internal/control-plane` route for **Settings > Checkup**.
 
 ## Probe responses
 
@@ -14560,7 +14615,7 @@ On failure, read the `X-LangWatch-Gateway-Request-Id` response header and search
 
 | Symptom                                                         | Cause                                                                                        | First step                                                                                                  |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `/healthz` 200, `/v1/*` answers `503 auth_upstream_unavailable` | The gateway cannot reach the control plane                                                   | `curl /debug/control-plane` in-cluster and compare the URL with the app Service                             |
+| `/healthz` 200, `/v1/*` answers `503 auth_upstream_unavailable` | The gateway cannot reach the control plane                                                   | Compare `LW_GATEWAY_BASE_URL` in the gateway ConfigMap with the app Service                                 |
 | `/health` 503 with `control_plane: unreachable for Ns`          | Control plane down, unroutable, or `LW_GATEWAY_INTERNAL_SECRET` differs between the two pods | Compare the value on both Deployments, then read `statusprobe_control_plane_unreachable` in the gateway log |
 | `/health` 503 while completions succeed                         | Control plane outage longer than 60 seconds; warm keys still serve from the auth cache       | Fix the control plane. `/readyz` stays 200 on purpose                                                       |
 | `/readyz` flips to 503 mid-life                                 | The pod received `SIGTERM`                                                                   | `kubectl describe pod` for the termination reason                                                           |
@@ -14877,14 +14932,14 @@ Expected:
 
 A `503` with `"control_plane":"unreachable for Ns"` means one of two things: the gateway cannot reach `LW_GATEWAY_BASE_URL`, or `LW_GATEWAY_INTERNAL_SECRET` differs between the app and the gateway pods. The probe runs every 15 seconds and the verdict flips after 60 seconds without a success, so wait one minute after a fix before you read it again. The log line `statusprobe_control_plane_unreachable` on the gateway pod carries the underlying error.
 
-Confirm which control plane URL the pod resolved:
+Confirm which control plane URL the gateway is configured with:
 
 ```bash
-kubectl -n langwatch run curl --rm -it --image=curlimages/curl --restart=Never \
-  -- curl -sS http://langwatch-gateway/debug/control-plane
+kubectl -n langwatch get configmap langwatch-gateway \
+  -o jsonpath='{.data.LW_GATEWAY_BASE_URL}'
 ```
 
-Expected: `{"control_plane_base_url":"http://langwatch-app:5560"}`.
+Expected: `http://langwatch-app:5560`. The gateway row in **Settings > Checkup** asks the running gateway the same question over the signed internal channel.
 
 ## 4. The public hostname serves TLS
 
@@ -15465,7 +15520,7 @@ Rotations, revocations, budget edits, routing changes and cache-rule edits all t
 
 **Confirm the feed is running:** the pod log carries an `auth_cache_change_evict` line with the change kind and the key id when a change lands. A `change_feed_poll_failed` line instead means the pod cannot reach the control plane, and every cached key stays as it is until the poll recovers.
 
-**Fix:** restore the route to the control plane. `curl http://langwatch-gateway/debug/control-plane` inside the cluster prints the URL the pod resolved. A rolling restart clears every cache at once when you need the change now.
+**Fix:** restore the route to the control plane. The gateway row in **Settings > Checkup** compares the URL the running gateway resolved with this app, and `LW_GATEWAY_BASE_URL` in the gateway ConfigMap shows the configured one. A rolling restart clears every cache at once when you need the change now.
 
 ## Spend does not appear on the key
 
@@ -46175,7 +46230,7 @@ The SDK ships:
 
 Before you begin, ensure you have:
 
-- **Go 1.25 or later** installed on your system
+- **Go 1.26 or later** installed on your system
 - A **LangWatch account** at [app.langwatch.ai](https://app.langwatch.ai)
 - An **OpenAI API key** (or other LLM provider key)
 - Basic familiarity with Go and OpenTelemetry concepts
@@ -46692,7 +46747,7 @@ Since LangWatch is built on OpenTelemetry, it also supports any library or frame
 **Import errors:**
 
 - Run `go mod tidy` to ensure all dependencies are properly resolved
-- Verify you're using Go 1.25 or later
+- Verify you're using Go 1.26 or later
 - Make sure the OpenAI client import path is `github.com/openai/openai-go/v3` (and `/v3/option`)
 
 **OpenTelemetry configuration errors:**
@@ -47765,7 +47820,7 @@ go get github.com/langwatch/langwatch/sdks/go
 go get github.com/langwatch/langwatch/sdks/go/instrumentation/openai
 ```
 
-Requires Go 1.25+. The OpenAI client is `github.com/openai/openai-go/v3`.
+Requires Go 1.26+. The OpenAI client is `github.com/openai/openai-go/v3`.
 
 ## Core SDK (`langwatch`)
 
@@ -76174,6 +76229,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `MFA_ENROLLMENT_OPEN` | `on` turns on two-step verification | `off` |
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
+| `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
 
@@ -76183,6 +76239,7 @@ By default anybody who can reach the install can create an account and then crea
 
 - `SIGN_UP_MODE=invite_only` allows an account only for an address with a pending invitation. Members join the organizations that invited them. Only the operators in `ADMIN_EMAILS` can create a new organization, apart from the first organization on an install that has none.
 - `SIGN_UP_ALLOWED_DOMAINS` allows an account only for the listed email domains. It works with either mode.
+- `SIGN_UP_DISPOSABLE_EMAILS=refuse` refuses a new account on a disposable email domain, such as a throwaway inbox service. It works with either mode.
 
 An invited address can always sign up, whatever its domain, from the invitation link or from the sign-in screen. Either way it lands on its invitation. An address in `ADMIN_EMAILS` can always sign up.
 
@@ -76191,7 +76248,7 @@ The first administrator on an invite-only install:
 1. Set `ADMIN_EMAILS` to your address, then sign up with it. No other address can sign up without an invitation.
 2. Create the first organization and invite the rest of your team from **Settings > Members**.
 
-With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
+With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
 
@@ -79371,7 +79428,7 @@ LangWatch uses two hostnames. Browsers and SDKs reach the app. LLM clients and c
 
 `<release>` is the Helm release name. The gateway Service forwards its port to container port 5563. Port 80 is the default; if you set `gateway.service.port`, use that port in every route that names the gateway Service.
 
-Do not expose any other gateway path. `/healthz`, `/readyz`, `/startupz`, `/debug/control-plane` and `/internal/*` are for in-cluster use only. Metrics are served on a separate port (`9464`) and are not part of the gateway Service. `/a2a` is the agent-to-agent proxy; route it if agents call A2A targets through the gateway. Gemini-native clients also need `/v1beta`. Add it as another Prefix rule if you use them.
+Do not expose any other gateway path. `/healthz`, `/readyz`, `/startupz` and `/internal/*` are for in-cluster use only. Metrics are served on a separate port (`9464`) and are not part of the gateway Service. `/a2a` is the agent-to-agent proxy; route it if agents call A2A targets through the gateway. Gemini-native clients also need `/v1beta`. Add it as another Prefix rule if you use them.
 
 `/api/internal` on the app is the private control plane that the gateway and the Langy agent call over cluster DNS. The chart Ingress blocks it by default with `ingress.blockedPaths`. Your own routes must block it too. See [Security](/self-hosting/security#private-control-plane-paths-are-blocked-at-the-ingress).
 
@@ -82136,6 +82193,8 @@ ingress:
   blockedPaths:
     - /api/internal
     - /api/cron   # only if you do NOT drive cron from an external scheduler
+    - /api/ops    # ops-key routes: only if you do NOT run ops tooling from outside
+    - /api/digest/owner-tests
 ```
 
 Before you change it:
@@ -83713,6 +83772,23 @@ docker compose up -d
 
 ## Breaking Changes
 
+### Evaluator model calls refuse local addresses (Helm)
+
+LLM evaluators now follow the same outbound policy as workflows and the AI gateway, and the chart turns it on for them: `langevals.security.blockLocalHTTPCalls` defaults to `true`. Workflows (`langwatch_nlp`) and the gateway still default to `false`.
+
+After the upgrade, an evaluator whose model server sits on a private or loopback address, such as an Ollama or vLLM host on your network, an internal LiteLLM proxy or an Azure private endpoint, gets a "private or local address" error instead of an answer. To keep reaching it, list each such host in `langevals.security.allowedProxyHosts`:
+
+```yaml
+langevals:
+  security:
+    allowedProxyHosts:
+      - ollama.internal.example.com
+```
+
+Or set `langevals.security.blockLocalHTTPCalls: false` to keep the old behaviour. `helm upgrade` prints a note while the setting is on.
+
+Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
+
 ### Internal authentication for the NLP service
 
 The app can now authenticate itself to the NLP service with a shared credential, `LANGWATCH_NLP_INTERNAL_SECRET`. The app sends it on every NLP request, and the NLP service refuses requests that do not carry it. With the variable unset on the NLP service, it accepts unauthenticated requests as before.
@@ -84248,10 +84324,23 @@ CRITICAL: Do NOT guess how to instrument. Different frameworks have different in
 
 ## Step 2: Install the LangWatch SDK
 
-For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it); otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists, and only then `pip install langwatch`, `pip3 install langwatch`, `python3 -m pip install langwatch`, `python -m pip install langwatch`. A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
+For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it). The rungs after it, in order:
+
+- Otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists.
+- Only then `python3 -m pip install langwatch`, `python -m pip install langwatch`.
+
+Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's `-m pip`, the rungs above.
+
+A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
 For TypeScript: `npm install langwatch` when no lockfile names another manager, `pnpm add langwatch`, `yarn add langwatch` or `bun add langwatch` by the lockfile; a 127 on the named manager falls back to `npm`.
-`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `python -m pip show langwatch` gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
-Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript. A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there. A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
+`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `<interpreter> -m pip show langwatch`, with the interpreter of the rung that worked, gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
+Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript.
+
+Run the Python check through the interpreter of the rung that worked: `uv run python -c` after `uv add`, `.venv/bin/python -c` after `.venv/bin/python -m pip`, `python3 -c` after `python3 -m pip`, `python -c` after `python -m pip`.
+
+A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there.
+
+A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
 
 If install fails due to peer dependency conflicts, widen the conflicting range and retry. Do NOT silently skip.
 
@@ -84292,7 +84381,9 @@ The same config argument works on `ainvoke` and `stream`. Every node the run tou
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
 - TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
 
-Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
+Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
+
+The one change it takes is the loader: when the project loads the environment some other way than python-dotenv or dotenv, put the project's own loader in place of the dotenv call, or nothing when the environment comes from the shell. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
 
 ```bash
 uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; print(bool(os.getenv('LANGWATCH_API_KEY')))"
@@ -84304,16 +84395,18 @@ uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; prin
 node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"
 ```
 
-The command prints only whether `LANGWATCH_API_KEY` is set, never its value. Swap the loader for the project's own when it is not dotenv. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
+The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:
 
 1. Confirm dependencies installed cleanly.
-2. Run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
-3. Check traces arrived: `langwatch trace search --limit 5 --format json`. A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: the search already covers the last twenty four hours, so a trace that is in is in.
-4. Say what the wait ended on. Traces found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
+2. Note when the run starts, `date +%s000` (epoch milliseconds), then run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
+3. Check a trace from this run arrived: `langwatch trace search --start-date <the time you noted> --limit 5 --format json`. A trace from before the run is not this run's, and a search with no `--start-date` reads the last seven days, widening when they are empty, so it can answer with one.
+
+   A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: a trace that is in is in.
+4. Say what the wait ended on. A trace from this run found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
 5. If verification isn't possible (no shell access, can't run the code, missing external services), tell the user exactly what to check in their LangWatch dashboard and what you couldn't verify and why.
 
 This step only proves traces arrive. To find specific traces afterwards (a user, an error, a thumbs down), use the `find-traces` skill.
@@ -88011,10 +88104,23 @@ CRITICAL: Do NOT guess how to instrument. Different frameworks have different in
 
 ## Step 2: Install the LangWatch SDK
 
-For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it); otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists, and only then `pip install langwatch`, `pip3 install langwatch`, `python3 -m pip install langwatch`, `python -m pip install langwatch`. A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
+For Python, a ladder, stopping at the first that works, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line (a venv uv made has no pip in it). The rungs after it, in order:
+
+- Otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists.
+- Only then `python3 -m pip install langwatch`, `python -m pip install langwatch`.
+
+Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's `-m pip`, the rungs above.
+
+A command not found (exit 127) moves to the next rung, never a retry: it is a missing spelling, never a missing capability. When no rung exists, ask before giving up: "Install uv for me" or "I'll set up Python myself".
 For TypeScript: `npm install langwatch` when no lockfile names another manager, `pnpm add langwatch`, `yarn add langwatch` or `bun add langwatch` by the lockfile; a 127 on the named manager falls back to `npm`.
-`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `python -m pip show langwatch` gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
-Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript. A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there. A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
+`uv add` and the JavaScript managers write the manifest themselves. A pip install writes nothing, so add the package to the project's own requirements file (`requirements.txt`, or the file the folder uses, such as `requirements/base.txt`) yourself: `<interpreter> -m pip show langwatch`, with the interpreter of the rung that worked, gives the version, and the line is `langwatch==<installed version>`, pinned the way the file pins its other packages and unpinned when it pins none of them.
+Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require('langwatch')"` for TypeScript.
+
+Run the Python check through the interpreter of the rung that worked: `uv run python -c` after `uv add`, `.venv/bin/python -c` after `.venv/bin/python -m pip`, `python3 -c` after `python3 -m pip`, `python -c` after `python -m pip`.
+
+A Python release below 1.3.0 has neither, and pip installs one without a word when the interpreter is newer than the SDK supports: every release with the API declares an upper Python bound, and pip walks back to the last release with none. `pip install langwatch --upgrade` cannot help there.
+
+A failed check is a question about the interpreter, asked before giving up: "Install Python 3.13 with uv for me" or "I'll pick the interpreter myself".
 
 If install fails due to peer dependency conflicts, widen the conflicting range and retry. Do NOT silently skip.
 
@@ -88055,7 +88161,9 @@ The same config argument works on `ainvoke` and `stream`. Every node the run tou
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
 - TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
 
-Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
+Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
+
+The one change it takes is the loader: when the project loads the environment some other way than python-dotenv or dotenv, put the project's own loader in place of the dotenv call, or nothing when the environment comes from the shell. No variant before it (a probe such as `import langwatch` with no loader reads the bare process and always answers missing on a dotenv project) and none after it.
 
 ```bash
 uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; print(bool(os.getenv('LANGWATCH_API_KEY')))"
@@ -88067,16 +88175,18 @@ uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; prin
 node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"
 ```
 
-The command prints only whether `LANGWATCH_API_KEY` is set, never its value. Swap the loader for the project's own when it is not dotenv. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
+The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:
 
 1. Confirm dependencies installed cleanly.
-2. Run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
-3. Check traces arrived: `langwatch trace search --limit 5 --format json`. A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: the search already covers the last twenty four hours, so a trace that is in is in.
-4. Say what the wait ended on. Traces found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
+2. Note when the run starts, `date +%s000` (epoch milliseconds), then run the agent with a test input that produces at least one trace (study how the framework starts; only give up if it requires infrastructure you cannot spin up).
+3. Check a trace from this run arrived: `langwatch trace search --start-date <the time you noted> --limit 5 --format json`. A trace from before the run is not this run's, and a search with no `--start-date` reads the last seven days, widening when they are empty, so it can answer with one.
+
+   A trace is not searchable the moment the run ends: the export leaves the process first and ingestion adds a few seconds more, so an empty first answer means "not yet", not "not working". Wait and ask again, up to three times, about twenty seconds apart, and stop there. Do not change the command between tries: a trace that is in is in.
+4. Say what the wait ended on. A trace from this run found: say what the run produced. Nothing after the third try: say the instrumentation is in place and the trace had not arrived yet, name the project to look in, and do not report the change as verified.
 5. If verification isn't possible (no shell access, can't run the code, missing external services), tell the user exactly what to check in their LangWatch dashboard and what you couldn't verify and why.
 
 This step only proves traces arrive. To find specific traces afterwards (a user, an error, a thumbs down), use the `find-traces` skill.
@@ -90296,7 +90406,7 @@ langwatch trace search --limit 25 --start-date "$(( ($(date +%s) - 7*24*3600) * 
 ```
 
 (Widen or narrow the window as needed. `--start-date` accepts an ISO string or
-epoch milliseconds, and defaults to the last 24 hours. The epoch form above is
+epoch milliseconds, and defaults to the last 7 days. The epoch form above is
 used because `date -d '7 days ago'` is GNU-only and fails on macOS.)
 
 For each trace, ask:
@@ -90459,7 +90569,7 @@ langwatch trace search --errors-only -q "timeout" --start-date 2026-01-01 -o jso
 ```
 
 - `--errors-only` is how you find failures. An error is recorded on the span, not in the trace's searchable text, so `-q "error"` finds nothing and reads like a clean project.
-- `--start-date`/`--end-date` bound the window (ISO strings or epoch ms; default is the last 24h).
+- `--start-date`/`--end-date` bound the window (ISO strings or epoch ms; default is the last 7 days).
 - `-q` does a text search over one phrase: the error message, a user id, a thread id. AND, OR and NOT are matched as words, not as operators.
 - The result is `{ "traces": [...], "pagination": { "totalHits": N } }`. Pull fields out with `--jq` instead of reading the whole payload:
 
@@ -90506,7 +90616,7 @@ langwatch analytics query -m trace-count -a sum --group-by metadata.model -o jso
 
 1. Form a hypothesis from the failing span's input + the monitor's failure mode: prompt change, model change, bad retrieval, code regression. `git log` on the agent's code and prompts tells you what changed when the failures started.
 2. Apply the fix (prompt, code, or configuration).
-3. Generate fresh traffic, then re-run Step 1: the errored traces should stop appearing.
+3. Note the start time first (`date +%s000` prints epoch ms). Generate fresh traffic, then re-run Step 1 with `--start-date <that time>`. Confirm the new run produced a trace (search without `--errors-only`), then check no errored ones appear. Without `--start-date`, the old errors in the last 7 days still show.
 4. If the failure was a regression, add a scenario so it stays fixed. The `scenarios` skill covers this.
 
 ## Discovery
@@ -92250,6 +92360,8 @@ Decide which one applies before you run anything.
 
 When the turn context says the current page is the Trace Explorer, the primary way applies to any trace-finding ask, even a small one, because the user is already looking at the list.
 
+Outside a Langy worker there is no page to drive: `langwatch ui call` refuses with "ui call needs LANGY_CONVERSATION_ID". There, answer every ask the secondary way, with the same filter and window, and give the user the filter to paste into the Trace Explorer.
+
 ## Step 1: Take the window and the filter from the page
 
 The turn context of the Trace Explorer carries `from`, `to` and `search and attribute filters`. Those are the defaults:
@@ -92327,7 +92439,7 @@ The card lists the traces and links to the Explorer on the same filter and windo
 
 - Reporting "no traces found" after one empty search. Run the forms in Step 3 first.
 - Passing `--origin application` by habit. The count then disagrees with the Explorer.
-- Using the 24 hour CLI default while the user looks at 30 days. Pass the page's window.
+- Using the 7 day CLI default while the user looks at 30 days. Pass the page's window.
 - Driving the Explorer away from a task the user is in the middle of. That is the secondary way: cards and a link.
 - Saying the page shows something when `executedVia` was `"backend"`.
 ````

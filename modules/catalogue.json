@@ -319,7 +319,8 @@
       "id": "share",
       "root": "modules/share",
       "classification": "core",
-      "subjects": ["share"]
+      "subjects": ["share"],
+      "restNamespaces": ["share"]
     },
     {
       "id": "slack",

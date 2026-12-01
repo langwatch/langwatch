@@ -71,7 +71,7 @@ import type {
   ScenarioGenerateResponse,
 } from "./scenario-generate.schemas.ts";
 import type { ScenarioTabPresence, ScenarioTabRegistration } from "./scenario-tab-presence.ts";
-import type { RunParameterValues } from "./scenario.parameters.ts";
+import type { RunParameterValues, ScenarioParameterDefinition } from "./scenario.parameters.ts";
 import type { RunConfigurationEntryResponse, ScenarioRunScheduled } from "./scenario.responses.ts";
 import type { scenarioTrpcRunSchema } from "./scenario.trpc.ts";
 import type {
@@ -138,11 +138,18 @@ export interface CancelScenarioBatchInput {
   batchRunId: string;
 }
 
+/** What the run's target agent declares on its own, read after the scenario's declarations. */
+export type RunTargetDeclarations = {
+  targetDefinitions?: readonly ScenarioParameterDefinition[];
+  /** What the target is called, for a refusal that names it. */
+  targetLabel?: string;
+};
+
 export type ResolveScenarioRunParametersInput = {
   projectId: string;
   scenarioId: string;
   values?: RunParameterValues;
-};
+} & RunTargetDeclarations;
 
 export type ResolvedScenarioRunParameters = {
   parameters: RunParameterValues;
@@ -293,10 +300,12 @@ export interface ScenarioApi {
   resolveRunParameters(
     input: ResolveScenarioRunParametersInput,
   ): Promise<ResolvedScenarioRunParameters>;
-  resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: RunParameterValues;
-  }): Promise<ResolvedScenarioRunParametersForScenario[]>;
+  resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: RunParameterValues;
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]>;
   getNamesByIds(input: {
     ids: string[];
     projectId: string;

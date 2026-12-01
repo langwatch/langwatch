@@ -26,7 +26,8 @@ export const connectedParameterDefinitionSchema: ConnectedParameterDefinitionSch
   connectedParameterDefinitionSchemaDefinition;
 
 const connectedAgentConfigSchemaDefinition = z.object({
-  ...baseAgentConfigSchema.omit({ description: true }).shape,
+  // A connected agent declares its run parameters in code, as `parameters`.
+  ...baseAgentConfigSchema.omit({ description: true, runParameters: true }).shape,
   parameters: z.array(connectedParameterDefinitionSchema).default([]),
   /** Per-call budget in milliseconds, capped by the platform. */
   timeoutMs: z.number().int().positive().optional(),

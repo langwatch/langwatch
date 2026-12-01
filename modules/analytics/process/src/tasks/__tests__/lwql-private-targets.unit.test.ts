@@ -7,18 +7,21 @@ import { createHash } from "node:crypto";
 
 import type * as Observability from "@langwatch/observability";
 import { privateRouteNameOf } from "@langwatch/process-stores";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
 } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   parsePrivateReaderPasswords,
   privateReaderOf,
 } from "../../rules/lwql-private-reader.rules.ts";
 import {
   LwqlPrivateDatabaseNotReplicatedError,
+  LwqlPrivateReplicasUnreachableError,
   LwqlPrivateStaleSqlReaderError,
   provisionLwqlPrivateTargets,
 } from "../lwql-private-targets.task.ts";
@@ -455,20 +458,35 @@ describe("given a private ClickHouse provisioned without error", () => {
   });
 });
 
-/** A private repository holding what `available` says, recording the statements it is given. */
-function repositoryHolding({ available }: { available: string[] }) {
+/**
+ * A private repository holding what `available` says, recording the statements it is given.
+ * A read through the collection fails unless the caller answers it; other methods throw.
+ */
+function repositoryHolding({
+  available,
+  queryRows = async () => [],
+}: {
+  available: string[];
+  queryRows?: LangWatchQLProvisioningRepository["queryRows"];
+}) {
   const statements: string[] = [];
-  const repository = {
-    readCollectionState: async () => ({ available, bound: {} }),
-    inventoryConfigStore: async () => [],
-    queryRows: async () => [],
-    runStatements: async (input: { statements: readonly string[] }) => {
-      statements.push(...input.statements);
-      return { skipped: [] };
+  const repository = createApiFixture<LangWatchQLProvisioningRepository>(
+    {
+      readCollectionState: async () => ({ available, bound: {} }),
+      probePostgresCollection: async () => {
+        throw new Error("Unknown named collection");
+      },
+      inventoryConfigStore: async () => [],
+      queryRows,
+      runStatements: async (input) => {
+        statements.push(...input.statements);
+        return { skipped: [] };
+      },
+      close: async () => undefined,
     },
-    close: async () => undefined,
-  };
-  return { repository: repository as never, statements };
+    "PrivateRepository",
+  );
+  return { repository, statements };
 }
 
 describe("given a private ClickHouse that mounts its own lwql_postgres collection", () => {
@@ -492,20 +510,31 @@ describe("given a private ClickHouse that mounts its own lwql_postgres collectio
 });
 
 describe("given a private ClickHouse without a lwql_postgres collection", () => {
-  /** @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns" */
+  /**
+   * @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns"
+   * @scenario "A failed read through the collection stops setup with the absent-collection error"
+   */
   it("warns once, naming the organisation and the missing collection, and still resolves", async () => {
+    const cause = Object.assign(new Error("boom"), { code: "ECONNREFUSED" });
     const { done } = run({
       endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
       converge: async () => {
-        throw new LwqlPrivateCollectionAbsentError({ collection: "lwql_postgres" });
+        throw new LwqlPrivateCollectionAbsentError({ collection: "lwql_postgres", cause });
       },
     });
     await done;
 
     const warnings = logCalls.filter((call) => call.level === "warn");
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.fields).toMatchObject({ organizationId: "org-acme" });
+    expect(warnings[0]?.fields).toMatchObject({
+      organizationId: "org-acme",
+      cause: expect.objectContaining({ systemCode: "ECONNREFUSED" }),
+    });
     expect(String(warnings[0]?.message)).toContain("lwql_postgres");
+    expect(String(warnings[0]?.message)).toMatch(
+      /absent.*Postgres unreachable or refusing the login/,
+    );
+    expect(JSON.stringify(warnings)).not.toContain("boom");
   });
 
   /** @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns" */
@@ -517,10 +546,10 @@ describe("given a private ClickHouse without a lwql_postgres collection", () => 
       sourceDatabase: () => "acme_db",
     };
 
-    await expect(convergeLwqlPrivateRepository({ repository, plan })).rejects.toThrow(
-      "named collection absent",
-    );
+    const outcome = convergeLwqlPrivateRepository({ repository, plan });
 
+    await expect(outcome).rejects.toThrow("named collection absent");
+    await expect(outcome).rejects.toHaveProperty("cause.message", "Unknown named collection");
     expect(statements).toEqual([]);
     expect(logCalls.filter((call) => call.level === "warn")).toEqual([]);
   });
@@ -536,11 +565,10 @@ function serverAnswering({
   engine?: string;
   storages?: readonly string[];
 }) {
-  const held = repositoryHolding({ available: ["lwql_postgres"] });
   const queried: string[] = [];
-  const repository = {
-    ...(held.repository as object),
-    queryRows: async (sql: string) => {
+  const held = repositoryHolding({
+    available: ["lwql_postgres"],
+    queryRows: async (sql) => {
       queried.push(sql);
       if (sql.includes("system.clusters")) return [{ host_count: String(hosts) }];
       if (sql.includes("system.replicas")) return [{ max_total_replicas: String(hosts) }];
@@ -548,8 +576,8 @@ function serverAnswering({
       if (sql.includes("system.users")) return storages.map((storage) => ({ storage }));
       return [];
     },
-  };
-  return { repository: repository as never, statements: held.statements, queried };
+  });
+  return { ...held, queried };
 }
 
 const PRIVATE_PLAN = {
@@ -623,6 +651,31 @@ describe("given a rendered access model and a two-host private ClickHouse whose 
       engine: "Atomic",
     });
     expect(String(warnings[0]?.message)).toContain("Replicated");
+    expect(policyChecks).toEqual([]);
+  });
+});
+
+describe("given a private ClickHouse whose replicas its widest cluster does not reach", () => {
+  /** @scenario "A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read" */
+  it("warns naming the organisation, the replica count and the hosts reached", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
+      converge: async () => {
+        throw new LwqlPrivateReplicasUnreachableError({ replicaCount: 3, reached: 2 });
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toEqual({
+      organizationId: "org-acme",
+      replicaCount: 3,
+      reached: 2,
+    });
+    expect(String(warnings[0]?.message)).toContain(
+      "system.replicas reports more replicas than any cluster holding this host reaches",
+    );
     expect(policyChecks).toEqual([]);
   });
 });

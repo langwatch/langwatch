@@ -1,4 +1,5 @@
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { QueueStagingClosedError } from "@langwatch/group-queue";
 import { describe, expect, it } from "vitest";
 
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
@@ -11,23 +12,35 @@ const NOW = 1_700_000_000_000;
 /** The recorder takes no flag reader: a call is priced as its routing decided (ADR-201). */
 function setup({
   dispatchFails = false,
+  stagingClosed = false,
   noKey = false,
 }: {
   dispatchFails?: boolean;
+  stagingClosed?: boolean;
   noKey?: boolean;
 } = {}) {
   const facts: PiiRedactionSpendPricedEventData[] = [];
   const errors: { fields: Record<string, unknown>; message: string }[] = [];
+  const warnings: { fields: Record<string, unknown>; message: string }[] = [];
   const spend = PiiRedactionSpendService.create({
     requestIdKey: noKey ? undefined : piiRedactionRequestIdKey("test-key-pepper"),
     recordSpendPriced: async (fact) => {
       if (dispatchFails) throw new Error("queue unreachable");
+      if (stagingClosed) {
+        throw new QueueStagingClosedError({
+          queueName: "{event-sourcing/jobs}",
+          operation: "send",
+        });
+      }
       facts.push(fact);
     },
-    log: { error: (fields, message) => errors.push({ fields, message }) },
+    log: {
+      error: (fields, message) => errors.push({ fields, message }),
+      warn: (fields, message) => warnings.push({ fields, message }),
+    },
     now: () => NOW,
   });
-  return { spend, facts, errors };
+  return { spend, facts, errors, warnings };
 }
 
 const call = {
@@ -105,6 +118,40 @@ describe("PiiRedactionSpendService", () => {
         requestId: expect.stringMatching(/^piiredaction_/),
         priceNanoUsd: 500_000,
         errorName: "Error",
+      });
+    });
+  });
+
+  describe("when shutdown closed queue staging before a free call's fact was sent", () => {
+    /** @scenario "A free call's fact refused at shutdown is a warning, not an error" */
+    it("warns with the request id, and logs no error since nothing billable was lost", async () => {
+      const { spend, errors, warnings } = setup({ stagingClosed: true });
+
+      await expect(spend.record({ ...call, priced: false })).resolves.toBeUndefined();
+
+      expect(errors).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.fields).toEqual({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: expect.stringMatching(/^piiredaction_/),
+        priceNanoUsd: 0,
+      });
+    });
+  });
+
+  describe("when shutdown closed queue staging before a priced call's fact was sent", () => {
+    /** @scenario "A priced call's fact refused at shutdown stays an error" */
+    it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
+      const { spend, errors, warnings } = setup({ stagingClosed: true });
+
+      await expect(spend.record(call)).resolves.toBeUndefined();
+
+      expect(warnings).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.fields).toMatchObject({
+        priceNanoUsd: 500_000,
+        errorName: "QueueStagingClosedError",
       });
     });
   });
