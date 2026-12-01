@@ -16,6 +16,7 @@ import type { TempoChannel, TempoSpans } from "../../../channels/tempo.channel.t
 import {
   isoOfMs,
   pageOf,
+  type StaffAccessFunctionCall,
   type StaffAccessFunctionRuns,
 } from "../../../rules/staff-access-function.rules.ts";
 import { TRACE_SELECTED_FIELDS } from "../rules/trace-field.rules.ts";
@@ -27,6 +28,7 @@ import {
   type TraceTenantReach,
 } from "../rules/trace-tenancy.rules.ts";
 import { traceQlOf } from "../rules/traceql-query.rules.ts";
+import type { StaffAccessTraceSlotsService } from "./staff-access-trace-slots.service.ts";
 import { TraceQlParserService } from "./traceql-parser.service.ts";
 
 const LIMITS = STAFF_ACCESS_TRACE_LIMITS;
@@ -36,6 +38,8 @@ export const MAX_QUERY_PROJECTS = 100;
 const MAX_SENT_QUERY_LENGTH = 100_000;
 const PAGE_SIZE = 200;
 const DEFAULT_POINTS = 60;
+/** Both ends of a window are answered, and one more where it does not start on a step. */
+const MAX_POINTS = LIMITS.maxMetricsWindowSeconds / LIMITS.minStepSeconds + 2;
 const EVERY_SPAN = "{ }";
 
 type OrgInput = StaffAccessFunctionInput<"org.traces">;
@@ -48,6 +52,7 @@ type Window = Readonly<{ startSeconds: number; endSeconds: number }>;
 
 type TraceReadsDeps = Readonly<{
   tempo: TempoTarget;
+  slots: Pick<StaffAccessTraceSlotsService, "run">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listByOrganization">;
   /** The two guards of an organization's read; each must hold alone, so a test replaces one. */
   tenancy?: Readonly<{
@@ -81,12 +86,14 @@ export class StaffAccessTraceFunctionReadsService {
     input,
     organizationId,
     at,
+    call,
   }: {
     input: OrgInput;
     organizationId: string;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<SpanPage> {
-    const tempo = this.tempo();
+    const tempo = this.tempo(call);
     const tenant = await this.tenantOf({ organizationId, projectId: input.projectId });
     return this.spans({ name: "org.traces", input, at, tempo, tenant });
   }
@@ -94,11 +101,13 @@ export class StaffAccessTraceFunctionReadsService {
   private async platformTraces({
     input,
     at,
+    call,
   }: {
     input: PlatformInput;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<"platform.traces">> {
-    const tempo = this.tempo();
+    const tempo = this.tempo(call);
     const read = input.read ?? "spans";
     if (read === "spans") {
       const page = await this.spans({ name: "platform.traces", input, at, tempo });
@@ -107,7 +116,11 @@ export class StaffAccessTraceFunctionReadsService {
     if (input.traceId !== undefined) {
       throw new StaffFunctionBadInputError({ issues: ["traceId: only read as spans"] });
     }
-    const window = windowOf({ input, at });
+    const window = windowOf({
+      input,
+      at,
+      maxSeconds: read === "metrics" ? LIMITS.maxMetricsWindowSeconds : LIMITS.maxWindowSeconds,
+    });
     const coverage = coverageOf({ window, at });
     const empty = { items: [], total: 0, truncated: false, nextCursor: null };
     if (read === "tags") {
@@ -134,18 +147,13 @@ export class StaffAccessTraceFunctionReadsService {
       throw new StaffTraceQueryRefusedError({ reason: "a metrics read ends with a metric" });
     }
     const seconds = window.endSeconds - window.startSeconds;
-    const stepSeconds = input.step ?? Math.max(1, Math.ceil(seconds / DEFAULT_POINTS));
-    if (seconds / stepSeconds > LIMITS.maxPointsPerSeries) {
-      throw new StaffFunctionBadInputError({
-        issues: [`step: at most ${LIMITS.maxPointsPerSeries} points are answered`],
-      });
-    }
+    const stepSeconds = input.step ?? Math.max(LIMITS.minStepSeconds, Math.ceil(seconds / DEFAULT_POINTS));
     const found = expired
       ? []
       : await tempo.queryMetrics({ ...window, q: traceQlOf({ query }), stepSeconds });
     const items = found
       .slice(0, LIMITS.maxSeries)
-      .map((series) => seriesAnswerOf({ series, maxPoints: LIMITS.maxPointsPerSeries + 1 }));
+      .map((series) => seriesAnswerOf({ series, maxPoints: MAX_POINTS }));
     return {
       items,
       total: found.length,
@@ -254,9 +262,18 @@ export class StaffAccessTraceFunctionReadsService {
     return { ...found, coverage };
   }
 
-  private tempo(): TempoChannel {
+  /** The store for one call: each read holds a slot and stops when the caller goes away. */
+  private tempo(call: StaffAccessFunctionCall): TempoChannel {
     if (!this.deps.tempo.configured) throw new StaffTracesNotConfiguredError();
-    return this.deps.tempo.channel;
+    const { channel } = this.deps.tempo;
+    const { signal } = call;
+    const held = <Answer>(read: () => Promise<Answer>) => this.deps.slots.run({ call, read });
+    return {
+      search: (input) => held(() => channel.search({ ...input, signal })),
+      findTrace: (input) => held(() => channel.findTrace({ ...input, signal })),
+      queryMetrics: (input) => held(() => channel.queryMetrics({ ...input, signal })),
+      findTags: (input) => held(() => channel.findTags({ ...input, signal })),
+    };
   }
 
   /** The approved organization's ids and page slugs, or one project's when one is asked for. */
@@ -291,15 +308,23 @@ export class StaffAccessTraceFunctionReadsService {
   }
 }
 
-/** @throws {StaffFunctionBadInputError} when it ends before it starts or spans over 24 hours */
-function windowOf({ input, at }: { input: SearchInput; at: Instant }): Window {
+/** @throws {StaffFunctionBadInputError} when it ends before it starts or spans over the limit */
+function windowOf({
+  input,
+  at,
+  maxSeconds = LIMITS.maxWindowSeconds,
+}: {
+  input: SearchInput;
+  at: Instant;
+  maxSeconds?: number;
+}): Window {
   const endSeconds = input.end ?? Math.ceil(at.epochMilliseconds / 1000);
   const startSeconds = input.start ?? endSeconds - LIMITS.defaultWindowSeconds;
   if (endSeconds <= startSeconds) {
     throw new StaffFunctionBadInputError({ issues: ["end must be after start"] });
   }
-  if (endSeconds - startSeconds > LIMITS.maxWindowSeconds) {
-    throw new StaffFunctionBadInputError({ issues: ["the window spans at most 24 hours"] });
+  if (endSeconds - startSeconds > maxSeconds) {
+    throw new StaffFunctionBadInputError({ issues: [`the window spans at most ${maxSeconds / 3600} hours`] });
   }
   return { startSeconds, endSeconds };
 }

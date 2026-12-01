@@ -261,12 +261,41 @@ export class StaffTracesNotConfiguredError extends HandledError {
   }
 }
 
+/** Tempo serves ingestion too, so reads past the limit are refused rather than queued. */
+export class StaffTraceBusyError extends HandledError {
+  declare readonly code: "staff_trace_busy";
+
+  constructor({ limit }: { limit: "session" | "process" }) {
+    super("staff_trace_busy", "Another trace query is still running.", {
+      httpStatus: 429,
+      fault: "customer",
+      meta: { limit },
+      ...remediation("staff_trace_busy"),
+    });
+    this.name = "StaffTraceBusyError";
+  }
+}
+
+export class StaffTraceTooLargeError extends HandledError {
+  declare readonly code: "staff_trace_too_large";
+
+  constructor({ maxBytes }: { maxBytes: number }) {
+    super("staff_trace_too_large", "The trace store's answer is larger than one read takes.", {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { maxBytes },
+      ...remediation("staff_trace_too_large"),
+    });
+    this.name = "StaffTraceTooLargeError";
+  }
+}
+
 /** What kept the trace store from answering; its own words are never passed on. */
 export type StaffTraceStoreFailure =
   | "timeout"
   | "unreachable"
   | "redirected"
-  | "too_large"
+  | "cancelled"
   | "unreadable"
   | "refused"
   | "failed";

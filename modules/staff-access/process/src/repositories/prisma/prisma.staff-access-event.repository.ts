@@ -1,7 +1,7 @@
 /** The Postgres backend of the staff access trail: rows are only ever added and read. */
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient, StaffAccessEvent } from "@langwatch/prisma-client/generated";
-import { fromDate, toDate } from "@langwatch/time";
+import { fromDate, type Instant, toDate } from "@langwatch/time";
 
 import type {
   StaffAccessEventRepository,
@@ -49,6 +49,26 @@ export class PrismaStaffAccessEventRepository
       where: { requestId },
       orderBy: { at: "asc" },
     });
-    return records.map((record: StaffAccessEvent) => ({ ...record, at: fromDate(record.at) }));
+    return records.map(rowOf);
   }
+
+  async findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]> {
+    const records = await this.database.staffAccessEvent.findMany({
+      where: {
+        requestId: input.requestId,
+        functionName: { in: [...input.functionNames] },
+        at: { gte: toDate(input.since) },
+        status: null,
+      },
+    });
+    return records.map(rowOf);
+  }
+}
+
+function rowOf(record: StaffAccessEvent): StaffAccessEventRow {
+  return { ...record, at: fromDate(record.at) };
 }

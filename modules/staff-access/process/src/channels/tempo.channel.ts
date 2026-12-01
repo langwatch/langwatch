@@ -25,19 +25,24 @@ export type TempoSeries = Readonly<{
 export type TempoTag = Readonly<{ scope: string; tag: string }>;
 
 type TempoWindow = Readonly<{ startSeconds: number; endSeconds: number }>;
+/** Stops the read when its caller goes away. */
+type TempoCall = Readonly<{ signal?: AbortSignal | undefined }>;
 
 /**
  * The deployment's trace store, read only. Every operation throws
- * `StaffTraceStoreUnavailableError` with a reason code, never the store's own words.
+ * `StaffTraceStoreUnavailableError` with a reason code, never the store's own words, or
+ * `StaffTraceTooLargeError` for an answer past the byte cap.
  */
 export interface TempoChannel {
   search(
-    input: TempoWindow & Readonly<{ q: string; limit: number; spansPerTrace: number }>,
+    input: TempoWindow & TempoCall & Readonly<{ q: string; limit: number; spansPerTrace: number }>,
   ): Promise<TempoSpans>;
   /** No spans when the store holds no such trace. */
-  findTrace(input: Readonly<{ traceId: string }> & Partial<TempoWindow>): Promise<TempoSpans>;
+  findTrace(
+    input: Readonly<{ traceId: string }> & TempoCall & Partial<TempoWindow>,
+  ): Promise<TempoSpans>;
   queryMetrics(
-    input: TempoWindow & Readonly<{ q: string; stepSeconds: number }>,
+    input: TempoWindow & TempoCall & Readonly<{ q: string; stepSeconds: number }>,
   ): Promise<readonly TempoSeries[]>;
-  findTags(input: TempoWindow): Promise<readonly TempoTag[]>;
+  findTags(input: TempoWindow & TempoCall): Promise<readonly TempoTag[]>;
 }

@@ -17,6 +17,12 @@ export type TraceField = Readonly<{
   type: TraceFieldType;
   /** Stored text is a deployment fact, so a regular expression over it reveals no caller text. */
   takesRegex?: true;
+  /** Tempo refuses to compare it with nil. */
+  isIntrinsic?: true;
+  /** One value per span or trace, so grouping by it groups nothing. */
+  isUnique?: true;
+  /** Tempo's `max`, `min`, `avg` and `sum` stages miss this attribute's own column. */
+  isFilterOnly?: true;
   /** A literal compared with this field must already be an answerable value. */
   knownText?: (value: string) => string | undefined;
   /** The answerable form of a stored value, or undefined to withhold it. */
@@ -44,15 +50,21 @@ export function asKnownErrorType(value: string): string | undefined {
 }
 
 const FIELDS: readonly TraceField[] = [
-  { name: "name", type: "text", knownText: asKnownSpanName, answer: asKnownSpanName },
-  { name: "duration", type: "duration", answer: NUMERIC },
-  { name: "status", type: "status", answer: STATUS },
-  { name: "trace:id", type: "text", answer: HEX_ID },
-  { name: "span:id", type: "text", answer: HEX_ID },
-  { name: "span:parentID", type: "text", answer: HEX_ID },
+  {
+    name: "name",
+    type: "text",
+    isIntrinsic: true,
+    knownText: asKnownSpanName,
+    answer: asKnownSpanName,
+  },
+  { name: "duration", type: "duration", isIntrinsic: true, answer: NUMERIC },
+  { name: "status", type: "status", isIntrinsic: true, answer: STATUS },
+  { name: "trace:id", type: "text", isIntrinsic: true, isUnique: true, answer: HEX_ID },
+  { name: "span:id", type: "text", isIntrinsic: true, isUnique: true, answer: HEX_ID },
+  { name: "span:parentID", type: "text", isIntrinsic: true, isUnique: true, answer: HEX_ID },
   { name: "resource.service.name", type: "text", takesRegex: true, answer: SERVICE },
   { name: "span.http.route", type: "text", knownText: asKnownRoute, answer: asKnownRoute },
-  { name: "span.http.status_code", type: "number", answer: HTTP_STATUS },
+  { name: "span.http.status_code", type: "number", isFilterOnly: true, answer: HTTP_STATUS },
   { name: "span.http.response.status_code", type: "number", answer: HTTP_STATUS },
   { name: "span.langwatch.error.code", type: "text", answer: asKnownErrorType },
   { name: "span.error.type", type: "text", answer: asKnownErrorType },
@@ -85,7 +97,7 @@ export const TRACE_FIELD_NAMES: readonly string[] = FIELDS.map((field) => field.
 /** The fields read back from a search: every answered one, and the path the tenant check reads. */
 export const TRACE_SELECTED_FIELDS: readonly string[] = [
   ...TRACE_FIELD_NAMES.filter(
-    (name) => !["trace:id", "span:id", "duration"].includes(name) && name !== "span:parentID",
+    (name) => !["trace:id", "span:id", "duration"].includes(name),
   ),
   "span.url.path",
 ];

@@ -1,3 +1,5 @@
+import { type Instant, Temporal } from "@langwatch/time";
+
 import type {
   StaffAccessEventRepository,
   StaffAccessEventRow,
@@ -37,5 +39,19 @@ export class MemoryStaffAccessEventRepository implements StaffAccessEventReposit
 
   async findByRequest({ requestId }: { requestId: string }): Promise<StaffAccessEventRow[]> {
     return [...this.#rows.values()].filter((row) => row.requestId === requestId);
+  }
+
+  async findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]> {
+    const rows = await this.findByRequest(input);
+    return rows.filter(
+      (row) =>
+        row.status === null &&
+        input.functionNames.includes(row.functionName ?? "") &&
+        Temporal.Instant.compare(row.at, input.since) >= 0,
+    );
   }
 }

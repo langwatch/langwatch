@@ -1,7 +1,7 @@
 /** @see modules/staff-access/specs/staff-access-functions-traces.feature */
 import { describe, expect, it } from "vitest";
 
-import { matchesTraceQl } from "../../../../app/__tests__/support/fake-tempo.ts";
+import { traceQlProgramOf } from "../../../../app/__tests__/support/fake-traceql.ts";
 import { belongsToTenant, tenantConditionOf } from "../trace-tenancy.rules.ts";
 
 const ACME = {
@@ -32,7 +32,7 @@ function decisionsOf({
   const stored = { traceId: "1", spanId: "1", name: "boot", service, startMs: 0, attributes };
   return {
     check: belongsToTenant({ span, tenant }),
-    condition: matchesTraceQl({ query: `{ ${tenantConditionOf(tenant)} }`, span: stored }),
+    condition: traceQlProgramOf(`{ ${tenantConditionOf(tenant)} }`).groupsOf([stored]).length > 0,
   };
 }
 const both = { check: true, condition: true };

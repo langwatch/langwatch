@@ -63,6 +63,7 @@ import { UserApi } from "@langwatch/user-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
+import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -260,6 +261,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
+          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
           projects: dependencies.projects,
         }),
       }),
@@ -462,7 +464,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   }
 
   callFunction(
-    input: StaffAccessAgent & { name: string; input: unknown },
+    input: StaffAccessAgent & { name: string; input: unknown; signal?: AbortSignal | undefined },
   ): Promise<StaffAccessFunctionAnswer> {
     return this.#functions.callFunction(input);
   }

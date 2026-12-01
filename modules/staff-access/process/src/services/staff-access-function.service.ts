@@ -71,10 +71,12 @@ export class StaffAccessFunctionService {
     session,
     name,
     input,
+    signal,
   }: {
     session: StaffAccessDoorSession;
     name: string;
     input: unknown;
+    signal?: AbortSignal | undefined;
   }): Promise<StaffAccessFunctionAnswer> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     if (!isStaffAccessFunctionName(name)) {
@@ -116,6 +118,7 @@ export class StaffAccessFunctionService {
         input: parsed.data,
         organizationId,
         at: startedAt,
+        call: { requestId: row.id, eventId, signal },
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);

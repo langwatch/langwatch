@@ -123,9 +123,7 @@ export class TraceQlParserService {
   private condition(): string {
     const token = this.next("a condition");
     if (token.kind === "operator" && token.text === "!") {
-      const grouped = this.peek();
-      if (grouped?.text !== "(") this.refuse("! stands before a group", token);
-      return `!${this.nested(token, () => this.condition())}`;
+      this.refuse("! before a group is not taken, so write the opposite comparison", token);
     }
     if (token.kind === "punctuation" && token.text === "(") {
       const inner = this.nested(token, () => this.conditions());
@@ -143,6 +141,7 @@ export class TraceQlParserService {
     const value = this.next("a value");
     const isNil = value.kind === "word" && value.text === "nil";
     if (operator.kind !== "operator") this.refuse("a field is followed by a comparison", operator);
+    if (isNil && field.isIntrinsic) this.refuse(`"${field.name}" is never nil`, value);
     if (isNil && EQUALITY.has(operator.text)) return `${field.name} ${operator.text} nil`;
     return `${field.name} ${operator.text} ${this.literalOf({ field, operator, value })}`;
   }
@@ -205,7 +204,8 @@ export class TraceQlParserService {
     } else if (stage.text === "count" || AGGREGATES.has(stage.text)) {
       this.scalarFilter(stage);
     } else if (stage.text === "by" || stage.text === "select") {
-      this.text(`${stage.text}(${this.fields({ most: stage.text === "by" ? 1 : 20 })})`);
+      const isGrouping = stage.text === "by";
+      this.text(`${stage.text}(${this.fields({ most: isGrouping ? 1 : 20, isGrouping })})`);
     } else if (stage.text === "coalesce") {
       this.take("(");
       this.take(")");
@@ -230,7 +230,7 @@ export class TraceQlParserService {
     const by = this.peek();
     if (by?.kind === "word" && by.text === "by") {
       this.#at += 1;
-      this.text(`${stage.text}(${written.join(", ")}) by(${this.fields({ most: 4 })})`);
+      this.text(`${stage.text}(${written.join(", ")}) by(${this.fields({ most: 4, isGrouping: true })})`);
       return;
     }
     this.text(`${stage.text}(${written.join(", ")})`);
@@ -239,6 +239,7 @@ export class TraceQlParserService {
   private scalarFilter(stage: TraceQlToken): void {
     this.take("(");
     const field = stage.text === "count" ? undefined : this.numericField();
+    if (field?.isFilterOnly) this.refuse(`"${field.name}" is not aggregated here`, stage);
     this.take(")");
     const operator = this.next("a comparison");
     if (!EQUALITY.has(operator.text) && !ORDERING.has(operator.text)) {
@@ -251,16 +252,23 @@ export class TraceQlParserService {
     this.text(`${stage.text}(${field?.name ?? ""}) ${operator.text} ${value.text}`);
   }
 
-  private fields({ most }: { most: number }): string {
+  private fields({ most, isGrouping }: { most: number; isGrouping: boolean }): string {
     this.take("(");
-    const names = [this.fieldOf(this.next("a field")).name];
+    const names = [this.listedField({ isGrouping })];
     while (this.is(",")) {
       this.take(",");
-      names.push(this.fieldOf(this.next("a field")).name);
+      names.push(this.listedField({ isGrouping }));
     }
     const closing = this.take(")");
     if (names.length > most) this.refuse(`at most ${most} fields are taken here`, closing);
     return names.join(", ");
+  }
+
+  private listedField({ isGrouping }: { isGrouping: boolean }): string {
+    const token = this.next("a field");
+    const field = this.fieldOf(token);
+    if (isGrouping && field.isUnique) this.refuse(`"${field.name}" is not grouped by`, token);
+    return field.name;
   }
 
   private numericField(): TraceField {

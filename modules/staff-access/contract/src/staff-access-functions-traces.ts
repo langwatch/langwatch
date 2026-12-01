@@ -27,7 +27,15 @@ export const STAFF_ACCESS_TRACE_LIMITS = {
   /** Spans read for one answer, before paging. */
   maxSpans: 1_000,
   maxSeries: 200,
-  maxPointsPerSeries: 500,
+  maxMetricsWindowSeconds: 6 * 60 * 60,
+  minStepSeconds: 60,
+  /** One query in flight for a session, whichever process runs it. */
+  maxQueriesPerSession: 1,
+  maxQueriesPerProcess: 2,
+  /** The longest one read takes. */
+  timeoutMs: 10_000,
+  /** The most bytes read of one answer. */
+  maxBytes: 8 * 1024 * 1024,
 } as const;
 
 const unixSeconds = z.number().int().positive();
@@ -113,14 +121,19 @@ export const STAFF_ACCESS_TRACE_FUNCTIONS = {
     title: "The platform's own spans, trace metrics and tag names, by TraceQL",
     scope: "platform",
     answers:
-      "Where the platform itself is slow or failing, across organizations. Traces are kept 72 hours and sampled.",
+      "Where the platform itself is slow or failing, across organizations. Traces are kept 72 hours and sampled. A metrics query covers at most 6 hours.",
     input: z
       .object({
         ...searchInput,
         /** `metrics` runs `q` as a TraceQL metrics query; `tags` lists field names. */
         read: z.enum(["spans", "metrics", "tags"]).optional(),
         /** Seconds between the points of a metrics query. */
-        step: z.number().int().min(1).max(STAFF_ACCESS_TRACE_LIMITS.maxWindowSeconds).optional(),
+        step: z
+          .number()
+          .int()
+          .min(STAFF_ACCESS_TRACE_LIMITS.minStepSeconds)
+          .max(STAFF_ACCESS_TRACE_LIMITS.maxMetricsWindowSeconds)
+          .optional(),
       })
       .strict(),
     output: spanPage.extend({

@@ -201,6 +201,12 @@ export interface StaffAccessEventRepository {
     rowCount?: number;
   }): Promise<void>;
   findByRequest(input: { requestId: string }): Promise<StaffAccessEventRow[]>;
+  /** A request's calls of these functions written since `since` and not finished. */
+  findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]>;
 }
 
 export interface StaffAccessCopyLedgerRepository {

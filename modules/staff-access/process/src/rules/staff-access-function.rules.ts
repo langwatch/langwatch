@@ -23,11 +23,19 @@ import { isoText } from "./staff-access.rules.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The call a read runs for: its session, its trail row, and when its caller goes away. */
+export type StaffAccessFunctionCall = Readonly<{
+  requestId: string;
+  eventId: string;
+  signal?: AbortSignal | undefined;
+}>;
+
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
 export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (input: {
   input: StaffAccessFunctionInput<Name>;
   organizationId: string;
   at: Instant;
+  call: StaffAccessFunctionCall;
 }) => Promise<StaffAccessFunctionOutput<Name>>;
 export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
   [Name in Names]: StaffAccessFunctionRun<Name>;

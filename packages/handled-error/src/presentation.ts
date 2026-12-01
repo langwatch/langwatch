@@ -3234,6 +3234,14 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
   staff_trace_query_refused: {
     title: "The TraceQL query is refused",
     describe: () =>
@@ -3245,7 +3253,7 @@ const presentations = {
   },
   staff_trace_store_unavailable: {
     title: "The trace store did not answer",
-    describe: () => "The trace store failed, took too long, or answered too much to read.",
+    describe: () => "The trace store failed or took too long.",
   },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",

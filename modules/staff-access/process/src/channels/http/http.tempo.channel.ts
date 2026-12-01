@@ -1,5 +1,7 @@
 import {
+  STAFF_ACCESS_TRACE_LIMITS,
   StaffTraceStoreUnavailableError,
+  StaffTraceTooLargeError,
   type StaffTraceStoreFailure,
 } from "@langwatch/staff-access-contract";
 
@@ -11,8 +13,7 @@ import {
 } from "../../features/traces/rules/tempo-answer.rules.ts";
 import type { TempoChannel, TempoSeries, TempoSpans, TempoTag } from "../tempo.channel.ts";
 
-const TIMEOUT_MS = 10_000;
-const MAX_BYTES = 8 * 1024 * 1024;
+const TOO_LARGE = 422;
 
 /**
  * Tempo's HTTP query API. The address is the deployment's alone, no redirect is followed, and an
@@ -27,8 +28,8 @@ export class HttpTempoChannel implements TempoChannel {
 
   static create({
     endpoint,
-    timeoutMs = TIMEOUT_MS,
-    maxBytes = MAX_BYTES,
+    timeoutMs = STAFF_ACCESS_TRACE_LIMITS.timeoutMs,
+    maxBytes = STAFF_ACCESS_TRACE_LIMITS.maxBytes,
   }: {
     endpoint: string;
     timeoutMs?: number;
@@ -38,53 +39,60 @@ export class HttpTempoChannel implements TempoChannel {
   }
 
   async search(input: Parameters<TempoChannel["search"]>[0]): Promise<TempoSpans> {
-    const answer = await this.read("/api/search", {
+    const answer = await this.read({ path: "/api/search", signal: input.signal, parameters: {
       q: input.q,
       start: input.startSeconds,
       end: input.endSeconds,
       limit: input.limit,
       spss: input.spansPerTrace,
-    });
+    } });
     return this.understood(() => spansOfSearch({ answer, limit: input.limit }));
   }
 
   async findTrace(input: Parameters<TempoChannel["findTrace"]>[0]): Promise<TempoSpans> {
-    const answer = await this.read(`/api/v2/traces/${encodeURIComponent(input.traceId)}`, {
+    const answer = await this.read({ path: `/api/v2/traces/${encodeURIComponent(input.traceId)}`, signal: input.signal, parameters: {
       ...(input.startSeconds === undefined ? {} : { start: input.startSeconds }),
       ...(input.endSeconds === undefined ? {} : { end: input.endSeconds }),
-    });
+    } });
     return this.understood(() => spansOfTrace(answer));
   }
 
   async queryMetrics(
     input: Parameters<TempoChannel["queryMetrics"]>[0],
   ): Promise<readonly TempoSeries[]> {
-    const answer = await this.read("/api/metrics/query_range", {
+    const answer = await this.read({ path: "/api/metrics/query_range", signal: input.signal, parameters: {
       q: input.q,
       start: input.startSeconds,
       end: input.endSeconds,
       step: `${input.stepSeconds}s`,
-    });
+    } });
     return this.understood(() => seriesOfMetrics(answer));
   }
 
   async findTags(input: Parameters<TempoChannel["findTags"]>[0]): Promise<readonly TempoTag[]> {
-    const answer = await this.read("/api/v2/search/tags", {
+    const answer = await this.read({ path: "/api/v2/search/tags", signal: input.signal, parameters: {
       start: input.startSeconds,
       end: input.endSeconds,
-    });
+    } });
     return this.understood(() => tagsOfAnswer(answer));
   }
 
   /** The answer's JSON; an empty object where Tempo holds nothing under the path. */
-  private async read(
-    path: string,
-    parameters: Readonly<Record<string, string | number>>,
-  ): Promise<unknown> {
+  private async read({
+    path,
+    parameters,
+    signal: caller,
+  }: {
+    path: string;
+    parameters: Readonly<Record<string, string | number>>;
+    signal?: AbortSignal | undefined;
+  }): Promise<unknown> {
     const query = new URLSearchParams(
       Object.entries(parameters).map(([name, value]) => [name, String(value)]),
     );
-    const signal = AbortSignal.timeout(this.timeoutMs);
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const signal = caller ? AbortSignal.any([timeout, caller]) : timeout;
+    const stopped = () => fail(caller?.aborted ? "cancelled" : stopOf(timeout));
     let response: Response;
     try {
       response = await fetch(`${this.endpoint}${path}?${query.toString()}`, {
@@ -93,7 +101,7 @@ export class HttpTempoChannel implements TempoChannel {
         signal,
       });
     } catch {
-      return fail(signal.aborted ? "timeout" : "unreachable");
+      return stopped();
     }
     if (response.status === 404) {
       await response.body?.cancel();
@@ -102,13 +110,14 @@ export class HttpTempoChannel implements TempoChannel {
     const refusal = classifyStatus(response.status);
     if (refusal) {
       await response.body?.cancel();
+      if (response.status === TOO_LARGE) return this.tooLarge();
       return fail(refusal);
     }
-    const text = await this.textOf(response, signal);
+    const text = await this.textOf(response, stopped);
     return this.understood(() => JSON.parse(text) as unknown);
   }
 
-  private async textOf(response: Response, signal: AbortSignal): Promise<string> {
+  private async textOf(response: Response, stopped: () => never): Promise<string> {
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     try {
@@ -118,11 +127,15 @@ export class HttpTempoChannel implements TempoChannel {
         chunks.push(chunk);
       }
     } catch {
-      return fail(signal.aborted ? "timeout" : "unreachable");
+      return stopped();
     }
     return bytes > this.maxBytes
-      ? fail("too_large")
+      ? this.tooLarge()
       : new TextDecoder().decode(Buffer.concat(chunks));
+  }
+
+  private tooLarge(): never {
+    throw new StaffTraceTooLargeError({ maxBytes: this.maxBytes });
   }
 
   /** An answer of another shape fails by reason; what it held is never passed on. */
@@ -140,6 +153,9 @@ function classifyStatus(status: number): StaffTraceStoreFailure | undefined {
   if (status >= 400 && status < 500) return "refused";
   return status >= 200 && status < 300 ? undefined : "failed";
 }
+
+const stopOf = (timeout: AbortSignal): StaffTraceStoreFailure =>
+  timeout.aborted ? "timeout" : "unreachable";
 
 function fail(reason: StaffTraceStoreFailure): never {
   throw new StaffTraceStoreUnavailableError({ reason });

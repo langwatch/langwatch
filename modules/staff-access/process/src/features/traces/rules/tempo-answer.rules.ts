@@ -126,12 +126,12 @@ export function spansOfSearch({ answer, limit }: { answer: unknown; limit: numbe
     for (const set of sets) {
       isCapped ||= (set.matched ?? 0) > (set.spans?.length ?? 0);
       for (const span of set.spans ?? []) {
-        const attributes = attributesOf(span.attributes);
+        const attributes = attributesOf(span.attributes.filter(isPresent));
         const spanId = span.spanID.toLowerCase().padStart(16, "0");
         spans.set(`${traceId}/${spanId}`, {
           traceId,
           spanId,
-          parentId: null,
+          parentId: parentOf(attributes),
           name: span.name ?? null,
           service: pickOnly(attributes.get("service.name")) ?? null,
           status: pickOnly(attributes.get("status")) ?? null,
@@ -198,6 +198,17 @@ function attributesOf(pairs: KeyValues): ReadonlyMap<string, readonly string[]> 
     if (text !== undefined) found.set(key, [...(found.get(key) ?? []), text]);
   }
   return found;
+}
+
+/** A search writes a selected attribute the span does not hold as the text "nil". */
+function isPresent({ value }: KeyValues[number]): boolean {
+  return value?.stringValue !== "nil";
+}
+
+/** Tempo writes a root span's parent as zeros. */
+function parentOf(attributes: ReadonlyMap<string, readonly string[]>): string | null {
+  const id = pickOnly(attributes.get("span:parentID")) ?? "";
+  return /[1-9a-f]/i.test(id) ? id.toLowerCase().padStart(16, "0") : null;
 }
 
 function asText(value: z.infer<typeof anyValue> | undefined): string | undefined {

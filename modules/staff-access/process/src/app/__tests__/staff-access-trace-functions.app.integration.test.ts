@@ -20,7 +20,8 @@ import {
 } from "../../features/traces/rules/trace-tenancy.rules.ts";
 import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
-import { FakeTempo, selectorsOf, type StoredSpan } from "./support/fake-tempo.ts";
+import { FakeTempo, type StoredSpan } from "./support/fake-tempo.ts";
+import { selectorsOf } from "./support/fake-traceql.ts";
 import {
   ACME,
   codeOf,
@@ -154,6 +155,7 @@ function readsWith(tenancy: {
   belongs?: typeof belongsToTenant;
 }) {
   const service = StaffAccessTraceFunctionReadsService.create({
+    slots: { run: ({ read }) => read() },
     tempo: {
       configured: true,
       channel: HttpTempoChannel.create({ endpoint: tempo.endpoint }),
@@ -171,6 +173,7 @@ function readsWith(tenancy: {
       input,
       organizationId: ACME.id,
       at: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
+      call: { requestId: "staffreq_1", eventId: "staffevent_1" },
     });
 }
 
