@@ -7,7 +7,6 @@ import { ListTable, RawTable as Table } from "@langwatch/design-system/list-tabl
 import { Box, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import {
   createColumnHelper,
-  flexRender,
   getCoreRowModel,
   type Row,
   useReactTable,
@@ -37,7 +36,7 @@ import {
   type RenderBatchEvaluatorResult,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles } from "./table-utils.ts";
+import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 import { VirtualPaddingRow } from "./virtual-padding-row.tsx";
 
 type ComparisonTableProps = {
@@ -535,7 +534,7 @@ const GroupSection = ({
           <ListTable.Row key={tableRow.id} data-index={tableRow.index}>
             {tableRow.getVisibleCells().map((cell) => (
               <Table.Cell key={cell.id} style={{ width: cell.column.getSize() }}>
-                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
               </Table.Cell>
             ))}
           </ListTable.Row>
@@ -664,6 +663,8 @@ export function ComparisonTable({
     data: comparisonRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   const { collapsedGroups, toggleCollapse } = useCollapsedGroups();
@@ -751,7 +752,7 @@ export function ComparisonTable({
                   <Table.ColumnHeader key={header.id} style={{ width: header.getSize() }}>
                     {header.isPlaceholder
                       ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
+                      : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                   </Table.ColumnHeader>
                 ))}
               </ListTable.Row>
@@ -782,7 +783,7 @@ export function ComparisonTable({
                   <ListTable.Row key={row.id} data-index={row.index}>
                     {row.getVisibleCells().map((cell) => (
                       <Table.Cell key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </Table.Cell>
                     ))}
                   </ListTable.Row>
@@ -805,7 +806,7 @@ export function ComparisonTable({
                       >
                         {row.getVisibleCells().map((cell) => (
                           <Table.Cell key={cell.id} style={{ width: cell.column.getSize() }}>
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                           </Table.Cell>
                         ))}
                       </ListTable.Row>

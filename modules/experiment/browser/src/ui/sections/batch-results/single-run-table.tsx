@@ -4,12 +4,7 @@
 
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -50,7 +45,12 @@ import {
   type RenderDatasetImage,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles, inferColumnType } from "./table-utils.ts";
+import {
+  calculateMinTableWidth,
+  getTableStyles,
+  inferColumnType,
+  renderColumnTemplate,
+} from "./table-utils.ts";
 
 type SingleRunTableProps = {
   /** Transformed batch evaluation data */
@@ -441,13 +441,17 @@ export function SingleRunTable({
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
 
-  const heldRows = data ? rowsInRun(data.rows) : [];
+  // Memoised by hand: the compiler skips a component that calls `useReactTable`, and the table
+  // renders for ever when its data is a new array on every render.
+  const heldRows = useMemo(() => (data ? rowsInRun(data.rows) : []), [data]);
 
   // Create table instance
   const table = useReactTable({
     data: heldRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   // State for scroll container - using state triggers re-render when mounted
@@ -460,7 +464,6 @@ export function SingleRunTable({
 
   // Get row count from source data to avoid React scheduling loops
   const rowCount = heldRows.length;
-  // const rowCount = table.getRowModel().rows.length;
 
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
@@ -542,7 +545,7 @@ export function SingleRunTable({
                 <th key={header.id} style={{ width: `${header.getSize()}px` }}>
                   {header.isPlaceholder
                     ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
+                    : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                 </th>
               ))}
             </tr>
@@ -555,7 +558,7 @@ export function SingleRunTable({
               <tr key={row.id} data-index={row.index}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}
               </tr>
@@ -584,7 +587,7 @@ export function SingleRunTable({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>

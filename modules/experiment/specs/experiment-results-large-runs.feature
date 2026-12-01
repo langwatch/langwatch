@@ -21,6 +21,37 @@ Feature: Experiment pages stay responsive on large runs and many experiments
     And copying the cell copies the full value
 
   @integration
+  Scenario: A results table left alone does not render again
+    Given a finished run of 50 rows over four targets, scrolled once
+    When nothing else happens on its results page
+    Then the results table does not render again
+
+  @integration
+  Scenario: A comparison of runs left alone does not render again
+    Given two finished runs compared in the results table, scrolled once
+    When nothing else happens on the page
+    Then the results table does not render again
+
+  @integration
+  Scenario: Moving to another page from a results table completes
+    Given a finished run whose results table was scrolled
+    When the reader opens another page
+    Then the other page is drawn
+
+  @integration
+  Scenario: A live run's new results leave the drawn cells in place
+    Given a live run with one cell expanded
+    When a new result arrives
+    Then the drawn cells and headers are updated and not drawn anew
+    And the expanded cell stays open
+
+  @integration
+  Scenario: A live run's new results redraw the charts without animating them
+    Given the charts of a live run
+    When a new result arrives
+    Then the bars are drawn at their new size at once
+
+  @integration
   Scenario: A results cell draws its actions only once it is pointed at
     Given a target output with a cost, a latency and a trace
     When the results table renders it and nothing has pointed at it

@@ -5,12 +5,7 @@
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Box, HStack, Table, Text } from "@langwatch/design-system/primitives";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -43,7 +38,12 @@ import {
   type RenderDatasetImage,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles, inferColumnType } from "./table-utils.ts";
+import {
+  calculateMinTableWidth,
+  getTableStyles,
+  inferColumnType,
+  renderColumnTemplate,
+} from "./table-utils.ts";
 import { VirtualPaddingRow } from "./virtual-padding-row.tsx";
 
 type SingleRunTableProps = {
@@ -71,6 +71,9 @@ type SingleRunTableProps = {
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
 };
+
+/** One array, so the table's data keeps its identity while nothing is loaded. */
+const NO_ROWS: BatchResultRow[] = [];
 
 // Column helper for type-safe column definitions
 const columnHelper = createColumnHelper<BatchResultRow>();
@@ -371,9 +374,11 @@ export function SingleRunTable({
 
   // Create table instance
   const table = useReactTable({
-    data: data?.rows ?? [],
+    data: data?.rows ?? NO_ROWS,
     columns,
     getCoreRowModel: coreRowModel,
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   // State for scroll container - using state triggers re-render when mounted
@@ -468,7 +473,7 @@ export function SingleRunTable({
                 <Table.ColumnHeader key={header.id} style={{ width: `${header.getSize()}px` }}>
                   {header.isPlaceholder
                     ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
+                    : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                 </Table.ColumnHeader>
               ))}
             </Table.Row>
@@ -481,7 +486,7 @@ export function SingleRunTable({
               <Table.Row key={row.id} data-index={row.index}>
                 {row.getVisibleCells().map((cell) => (
                   <Table.Cell key={cell.id} style={{ width: cell.column.getSize() }}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                   </Table.Cell>
                 ))}
               </Table.Row>
@@ -502,7 +507,7 @@ export function SingleRunTable({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <Table.Cell key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </Table.Cell>
                     ))}
                   </Table.Row>
