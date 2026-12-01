@@ -43767,8 +43767,9 @@ of the sha256 of your organisation id.
 
 Put the file in ClickHouse's `users.d` directory on each replica, then reload
 the configuration. Do not also define this user anywhere else, such as your own
-`users.d` files or SQL: LangWatch stops provisioning when the reader exists in
-another place.
+`users.d` files or SQL. If the reader is stored in SQL, LangWatch stops
+provisioning. LangWatch does not detect a second definition in another file, so
+remove any duplicate file definition yourself.
 
 **Check:** run this on each replica, one at a time. It must return the user on
 every one.
@@ -43789,7 +43790,10 @@ LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai).
 
 The key map, `lwql_project_keys`, says which projects a caller's key may read.
 The reader's row policy filters every table through it, so without it the
-reader sees no rows and dashboards stay refused.
+reader sees no rows. When the key map table exists but holds no rows for
+your projects, dashboards show empty results and do not refuse. A missing
+key map table can make the probe fail and refuse dashboards with
+`lwql_not_provisioned`.
 
 ### 5. Provisioning runs by itself
 
@@ -43842,7 +43846,7 @@ form `lwql:project=<id>`. The probe's row has an empty project list
 | `lwql_not_provisioned` (403) | A check failed: the login, the `traces` grant, the tenant setting, or the probe returned rows. Usually the reader file is missing on a replica. | Re-check step 3 on every replica. LangWatch remembers the answer for 5 minutes, so wait before you retry. |
 | `lwql_unavailable` (503) | LangWatch has no route to your ClickHouse for your organisation, or cannot decide. | Contact LangWatch. This is not a ClickHouse setup problem. |
 | `projects_required` (422) | An organisation, team or personal key ran a query without naming projects. | Name the projects. This is not a setup problem. |
-| `query_memory_exceeded` (422) | ClickHouse error 241: the query ran out of memory. | Give the replicas more memory, or narrow the dashboard with a shorter time range or a filter. |
+| `query_memory_exceeded` (422) | ClickHouse error 241: the query ran out of memory. | Narrow the dashboard with a shorter time range or a filter. Adding replica memory does not raise the reader's memory cap, which LangWatch sets. To change the cap, contact LangWatch. |
 | `lwql_not_permitted` (400) | LangWatch's own query check refused the query: it names a table or column the caller may not see. | Change the query. This is not a ClickHouse problem. |
 
 <Note>
