@@ -12,6 +12,7 @@ import {
   PrismaTenancyGuardService,
   skipTenantCheck,
 } from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { nowEpochMs } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -224,22 +225,6 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
         },
       });
     };
-    /** Waits until another statement is queued on a row lock, so the ordering is the one named. */
-    const blockedOnRowLock = async () => {
-      for (let tries = 0; tries < 100; tries++) {
-        const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
-          ${skipTenantCheck({
-            // Reads the server's own activity table, no tenant data.
-            SKIP_TENANT_CHECK: true,
-          })}
-          SELECT count(*)::int AS "waiting" FROM pg_stat_activity
-           WHERE "wait_event_type" = 'Lock' AND "datname" = current_database()
-             AND "query" LIKE '%"ApiKey"%'`;
-        if ((row?.waiting ?? 0) > 0) return;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw new Error("the other statement never waited on the row lock");
-    };
 
     /** @scenario "A key activation and a suspension racing on one key never leave it usable" */
     it("refuses the activation that waited on the suspension's lock", async () => {
@@ -254,7 +239,7 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
           })}
           SELECT "id" FROM "ApiKey" WHERE "id" = ${raced.id} FOR UPDATE`;
         activation = repository.activate({ id: raced.id }).catch((error: unknown) => error);
-        await blockedOnRowLock();
+        await blockedBy({ holder: tx, prisma });
         await tx.$executeRaw`
           ${skipTenantCheck({
             // The suspension's stamp on the key it holds.
@@ -283,7 +268,7 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
           organizationIds: [],
           cause: "suspended",
         });
-        await blockedOnRowLock();
+        await blockedBy({ holder: tx, prisma });
       });
 
       const revoked = await suspension;
@@ -294,3 +279,31 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
     });
   });
 });
+
+/** Waits until the statement under test is queued behind the lock `holder`'s transaction holds. */
+async function blockedBy({
+  holder,
+  prisma,
+}: {
+  holder: Pick<PrismaClient, "$queryRaw">;
+  prisma: Pick<PrismaClient, "$queryRaw">;
+}): Promise<void> {
+  const [own] = await holder.$queryRaw<{ pid: number }[]>`
+    ${skipTenantCheck({
+      // The test transaction's own server process, no tenant data.
+      SKIP_TENANT_CHECK: true,
+    })}
+    SELECT pg_backend_pid() AS "pid"`;
+  for (let tries = 0; tries < 100; tries++) {
+    const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
+      ${skipTenantCheck({
+        // Reads the server's own activity table, no tenant data.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+       WHERE ${own?.pid ?? 0}::int = ANY(pg_blocking_pids("pid"))`;
+    if ((row?.waiting ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("the statement under test was never blocked by the test transaction");
+}

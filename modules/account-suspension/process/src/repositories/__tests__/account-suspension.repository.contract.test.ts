@@ -339,7 +339,7 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
           },
           { newestId: null },
         );
-        await blockedOnAdvisoryLock({ prisma });
+        await blockedBy({ holder: tx, prisma });
         await tx.$executeRaw`
           ${skipTenantCheck({
             // One person's suspension, written behind the waiting one.
@@ -357,8 +357,20 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
   });
 }
 
-/** Waits until the repository's write is queued on the per-person lock this test holds. */
-async function blockedOnAdvisoryLock({ prisma }: { prisma: PrismaClient }): Promise<void> {
+/** Waits until the statement under test is queued behind the lock `holder`'s transaction holds. */
+async function blockedBy({
+  holder,
+  prisma,
+}: {
+  holder: Pick<PrismaClient, "$queryRaw">;
+  prisma: Pick<PrismaClient, "$queryRaw">;
+}): Promise<void> {
+  const [own] = await holder.$queryRaw<{ pid: number }[]>`
+    ${skipTenantCheck({
+      // The test transaction's own server process, no tenant data.
+      SKIP_TENANT_CHECK: true,
+    })}
+    SELECT pg_backend_pid() AS "pid"`;
   for (let tries = 0; tries < 100; tries++) {
     const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
       ${skipTenantCheck({
@@ -366,10 +378,9 @@ async function blockedOnAdvisoryLock({ prisma }: { prisma: PrismaClient }): Prom
         SKIP_TENANT_CHECK: true,
       })}
       SELECT count(*)::int AS "waiting" FROM pg_stat_activity
-       WHERE "wait_event_type" = 'Lock' AND "wait_event" = 'advisory'
-         AND "datname" = current_database()`;
+       WHERE ${own?.pid ?? 0}::int = ANY(pg_blocking_pids("pid"))`;
     if ((row?.waiting ?? 0) > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new Error("the write never waited on the per-person lock");
+  throw new Error("the statement under test was never blocked by the test transaction");
 }
