@@ -8,6 +8,7 @@ import { isSpanContextValid, trace } from "@opentelemetry/api";
 import type { PostHog } from "posthog-js";
 
 import {
+  isSignUpCompleted,
   UiAnalytics,
   type UiAnalyticsEvent,
   type UiAnalyticsGroup,
@@ -15,6 +16,7 @@ import {
   type UiExceptionReport,
 } from "./analytics.ts";
 import { redactCrashError } from "./crash-redaction.ts";
+import { reportLinkedInSignUp } from "./linkedin-insight.ts";
 
 declare global {
   interface Window {
@@ -72,6 +74,14 @@ const GOOGLE_DESTINATION: AnalyticsDestination = {
       }
     }
     console.warn("gtag is not available");
+  },
+};
+
+/** LinkedIn hears one thing, the sign-up, as an ad conversion; every other event stays here. */
+const LINKEDIN_DESTINATION: AnalyticsDestination = {
+  id: "linkedin",
+  send: (event) => {
+    if (isSignUpCompleted(event)) reportLinkedInSignUp();
   },
 };
 
@@ -211,6 +221,7 @@ export function createBrowserUiAnalytics({
   if (isSaaS) {
     if (isGtagReady) destinations.push(GOOGLE_DESTINATION);
     if (posthogClient) destinations.push(postHogDestination(posthogClient));
+    if (!isDevelopment) destinations.push(LINKEDIN_DESTINATION);
   }
 
   return BrowserUiAnalytics.create(destinations);
