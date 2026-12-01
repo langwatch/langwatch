@@ -88,14 +88,14 @@ export class PrismaAccountSuspensionRepository
       })}
       INSERT INTO "AccountSuspension"
         ("id", "userId", "status", "reason", "actor", "counts", "wasDeactivated",
-         "suspendedAt", "updatedAt")
+         "suspendedAt", "lastRunAt", "updatedAt")
       SELECT ${row.id}, ${row.userId}, 'suspending', ${row.reason},
              ${JSON.stringify(row.actor)}::jsonb, ${JSON.stringify(row.counts)}::jsonb,
              ${row.wasDeactivated},
              GREATEST(${toDate(row.suspendedAt)}::timestamp(3),
                (SELECT max(p."suspendedAt") + interval '1 millisecond'
                 FROM "AccountSuspension" AS p WHERE p."userId" = ${row.userId})),
-             now()
+             ${toDate(row.suspendedAt)}, now()
       WHERE ${guard === undefined}::boolean
          OR (SELECT n."id" FROM "AccountSuspension" AS n WHERE n."userId" = ${row.userId}
              ORDER BY n."suspendedAt" DESC, n."id" DESC LIMIT 1)

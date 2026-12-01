@@ -10,6 +10,7 @@ import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaTenancyGuardService,
+  skipTenantCheck,
 } from "@langwatch/prisma-client";
 import { nowEpochMs } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -206,6 +207,75 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
         const row = await prisma.apiKey.findUnique({ where: { id: waiting.id } });
         expect(row?.revocationCause).toBe("suspended");
       });
+    });
+  });
+
+  describe("given an activation and a suspension reach one waiting key at once", () => {
+    const pendingKey = async (name: string) => {
+      const [, , elsewhere] = organizationIds as [string, string, string];
+      return prisma.apiKey.create({
+        data: {
+          name: `${name}-${ns}`,
+          lookupId: `lookup-${randomUUID()}`,
+          hashedSecret: `hashed-${randomUUID()}`,
+          organizationId: elsewhere,
+          userId: `racer-${ns}`,
+          revokedAt: new Date(nowEpochMs() - 60 * 1000),
+        },
+      });
+    };
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+    /** @scenario "A key activation and a suspension racing on one key never leave it usable" */
+    it("refuses the activation that waited on the suspension's lock", async () => {
+      const raced = await pendingKey("raced-activation");
+      let activation: Promise<unknown> | undefined;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`
+          ${skipTenantCheck({
+            // Stands in for the suspension's statement holding this one key.
+            SKIP_TENANT_CHECK: true,
+          })}
+          SELECT "id" FROM "ApiKey" WHERE "id" = ${raced.id} FOR UPDATE`;
+        activation = repository.activate({ id: raced.id }).catch((error: unknown) => error);
+        await pause();
+        await tx.$executeRaw`
+          ${skipTenantCheck({
+            // The suspension's stamp on the key it holds.
+            SKIP_TENANT_CHECK: true,
+          })}
+          UPDATE "ApiKey" SET "revocationCause" = 'suspended' WHERE "id" = ${raced.id}`;
+      });
+
+      await expect(activation).resolves.toMatchObject({ code: "api_key_already_revoked" });
+    });
+
+    /** @scenario "A key activation and a suspension racing on one key never leave it usable" */
+    it("revokes as live the key whose activation the suspension waited on", async () => {
+      const raced = await pendingKey("raced-suspension");
+      let suspension: Promise<{ id: string }[]> | undefined;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`
+          ${skipTenantCheck({
+            // Stands in for the activation's statement holding this one key.
+            SKIP_TENANT_CHECK: true,
+          })}
+          UPDATE "ApiKey" SET "revokedAt" = NULL WHERE "id" = ${raced.id}`;
+        suspension = repository.revokeForSuspension({
+          userId: `racer-${ns}`,
+          organizationIds: [],
+          cause: "suspended",
+        });
+        await pause();
+      });
+
+      const revoked = await suspension;
+      expect(revoked?.map((row) => row.id)).toContain(raced.id);
+      const row = await prisma.apiKey.findUnique({ where: { id: raced.id } });
+      expect(row).toMatchObject({ revocationCause: "suspended" });
+      expect(row?.revokedAt).not.toBeNull();
     });
   });
 });

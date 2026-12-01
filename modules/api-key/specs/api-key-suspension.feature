@@ -30,6 +30,14 @@ Feature: A suspension revokes a person's API keys
     Then it is refused with "api_key_already_revoked"
     And a suspension stamps keys that waited up to two days, so no activation still in flight can slip past it
 
+  @integration
+  Scenario: A key activation and a suspension racing on one key never leave it usable
+    Given a key is waiting to be activated
+    When the suspension holds the key while its activation waits
+    Then the activation is refused with "api_key_already_revoked"
+    When the activation holds another key while the suspension waits
+    Then the suspension revokes that key as a live one
+
   @unit
   Scenario: A suspension retires the legacy project keys of the person's own organizations
     Given project "P1" has a live legacy key and project "P2" a legacy key revoked earlier

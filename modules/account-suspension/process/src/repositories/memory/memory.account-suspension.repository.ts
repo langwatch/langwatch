@@ -63,7 +63,7 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       status: "suspending",
       failedSteps: [],
       retries: 0,
-      lastRunAt: null,
+      lastRunAt: row.suspendedAt,
       needsHuman: [],
       disabledOrganizationIds: [],
       stoppedProjectIds: [],

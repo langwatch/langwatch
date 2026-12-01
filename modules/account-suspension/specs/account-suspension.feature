@@ -327,6 +327,7 @@ Feature: Suspending an abusive account
     Given a suspension of Sam that was lifted
     When another suspension of Sam is written with a timestamp before it
     Then the newer one is the newest, and a write signed over the earlier one is refused
+    And a run of it that stops at once is rerun by the sweep after the usual quiet time
 
   @integration
   Scenario: A reopened lift is finished only by the attempt that takes it over
