@@ -61,7 +61,6 @@ var sharedSessionPython = sync.OnceValue(func() string {
 		if err != nil {
 			continue
 		}
-		//nolint:gosec // the interpreter path comes from this test's own list or from the operator's env var
 		if err := exec.Command(resolved, "-c", "import requests, langwatch").Run(); err == nil {
 			return resolved
 		}
