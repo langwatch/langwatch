@@ -1,0 +1,108 @@
+---
+title: "Test worlds: setup, state and teardown"
+sidebarTitle: Test worlds
+keywords: langwatch, agent simulations, test world, test data, setup, teardown, state, fixtures, run parameters, judge criteria, scenario connector, hooks
+description: Why an agent test needs a known world, how setup, state and teardown build and clean one, how to write judge criteria against it, and which way to connect to get it.
+---
+
+An agent's right answer depends on the data it can see. Ask an assistant "any traces in the last 2 hours?" and the right answer is "none" only if the newest trace is older than that. If you do not control the data, a pass or a fail proves little.
+
+A **test world** is the data a scenario runs against, built on purpose and known exactly. This page explains the idea, the lifecycle LangWatch gives you to build one, and how to choose between the ways to connect. It uses one example throughout: an assistant that answers questions about traces.
+
+## The lifecycle at a glance
+
+Every run follows the same steps, whichever way you connect, except that an HTTP agent has no setup or teardown.
+
+| Step | What happens | Who sees the result |
+|---|---|---|
+| 1. Setup | Builds the world and returns **state**: a short JSON object describing it. | The run page, the simulated user, the judge |
+| 2. Turns | The simulated user talks to your agent. Each call receives the state. | Your agent |
+| 3. Judge | Scores the conversation against your criteria, with the state in view. | The run page |
+| 4. Teardown | Removes the world. It runs after a pass, a failure and a failed setup. It does not run if the process running the scenario is killed or you cancel the run during its turns. | The run page |
+
+Two rules protect your pass rate:
+
+- If setup fails, the run is **not scored** and does not count towards the pass rate, because a fault in your test data is not the agent failing.
+- Teardown never changes the score, because the score is about the conversation.
+
+Build a fresh world for each run when you can:
+
+- **Isolation.** Runs of a suite can overlap. One run must not see another run's data.
+- **Repeatability.** The same setup gives the same world, so a changed result points at the agent, not the data.
+- **No residue.** Teardown removes what setup made, so tests do not pile data into a real project.
+
+For the assistant example, setup creates a new project and seeds traces. Teardown archives the project.
+
+## Choose how to connect
+
+Three ways give an agent a world. They differ in who hosts the code and where setup runs.
+
+| | SDK hooks | Scenario Connector | HTTP agent |
+|---|---|---|---|
+| Who hosts the code | You. Your process runs the agent and the hooks. | LangWatch. You write Python blocks, LangWatch stores and runs them. | You host an endpoint. LangWatch hosts none of your code. |
+| Where setup runs | In your process, next to your database and secrets. | In LangWatch's code runner. It calls your API over the network. | Nowhere. An HTTP agent has no setup. |
+| Your agent must be | Online and connected with the SDK. | Reachable from the code runner (public HTTPS on cloud). | Reachable by LangWatch. |
+| Choose it when | The agent already runs in your process, or the test data lives in a private network. | You have no code to host and your API is reachable. | You only need to test an endpoint and need no test data. |
+
+The Scenario Connector is its own agent type, made of code blocks rather than a request form, because real setup chains calls and reads ids out of the responses. Your existing code agents and HTTP agents are unaffected. LangWatch runs the blocks, so you host no code. Test data that exists only inside a private network still needs a connected agent.
+
+See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) and [Scenario Connector](/agent-testing/scenario-connector).
+
+## Make the state readable
+
+Setup returns state. The state is shown on the run page, passed to every call and shown to the simulated user and the judge.
+
+- Put a plain one-line summary first, for example `about: "Seeded 5 traces, newest 7 h old"`. Keys are listed in alphabetical order by byte value, so capital letters come before lowercase ones. Give the summary a lowercase key that sorts early, such as `about`.
+- Keep ids and counts in it. The state goes into model prompts and is stored on the run.
+- Keep credentials out of it. Put them in run-only secrets, which are never recorded and never shown to the simulated user or the judge.
+- State is capped at 64 kilobytes.
+
+## Write judge criteria against the state
+
+The judge sees the state. Name the exact facts of the world in your criteria.
+
+| Weak | Strong |
+|---|---|
+| "The agent reports recent traces correctly." | "The agent says there are no traces in the last 2 hours, and that the newest is about 7 hours old." |
+| "The agent counts traces." | "The agent says there are 200 traces." |
+
+Keep the window's edge well away from every trace's age. With traces at 1 hour and 2 hours old, a 90-minute window has 30 minutes of margin on each side. A window that cuts close to a trace's age makes the test flaky.
+
+## Vary the world
+
+One agent often needs several worlds. Do not name them and look them up. State the condition directly as plain run parameters, such as `trace_count` and `newest_trace_age_hours`, both numbers. Declare them in the agent's `runParameters`, read them in setup as `input["params"]["trace_count"]`, and use them in the scenario text as `{{ params.trace_count }}`. Setup builds exactly what the parameters say, and the state records what it built.
+
+Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. No name needs looking up, and no name's meaning can drift.
+
+Have setup check the values before it creates anything, so a bad value leaves no data behind. Add `options` only where a closed list helps, such as a small set of allowed ages: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs between conditions, give each its own scenario with its own criteria. The [Scenario Connector example](/agent-testing/scenario-connector#the-scenarios) shows two.
+
+## Design tips
+
+These are design advice, not product rules.
+
+1. **A pass without a world can be luck.** "Any traces in the last 2 hours?" passes when the newest trace happens to be 7 hours old. Build the world, so the pass is earned.
+2. **State the world in parameters.** Criteria can only state the truth for a world they know, and parameters such as `trace_count` give them the facts directly.
+3. **Ask the same question in two worlds with opposite answers.** An agent that always says "none" passes the empty world and fails the busy one.
+4. **Write facts into the state at setup time.** Ages drift during a run, so record "newest trace 7 h old" when you build the world, with the one-line summary first.
+5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until every trace is searchable, and undo the world and fail if they are not.
+6. **Undo the world when a check fails.** If a step after the world exists can fail, such as a check that the data arrived, it must remove what was made. Teardown must also cope with partial state, as it runs after a failed setup too.
+7. **A call's returned state replaces the whole state.** Return the old state with your change merged in, or the keys you leave out are gone.
+8. **Use `threadId` as your agent's conversation id.** See [Scenario Connector](/agent-testing/scenario-connector#what-input-holds).
+9. **Fit the criteria to the form of the answer.** A bare "yes" gives no age. If the criteria demand an age, a good short answer fails.
+
+## What is not built or still open
+
+- **The Scenario Connector is in early access.** On cloud, ask LangWatch to turn it on. Self-hosted, set `RELEASE_SCENARIO_CONNECTOR_STEPS=1`.
+- **No teardown for a killed run.** If the process running the scenario is killed, or you cancel the run during its turns, teardown does not run. Name test data with the run id so leftovers can be found ([Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks#limits)).
+- **Python only.** Connector blocks are written in Python today.
+
+## Troubleshooting
+
+If the model that plays the simulated user or the judge answers with no text, the run ends with the error `scenario_model_empty_response`. This is a run error, not a failed test. The message names the model. Try another model or a clearer end condition, and rerun before you debug the agent.
+
+## Related
+
+- [Scenario Connector](/agent-testing/scenario-connector): the full reference for blocks, state and limits.
+- [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host.
+- [Run parameters](/agent-testing/run-parameters): declare `trace_count` and other parameters.
+- [Scenarios](/agent-testing/scenarios): write the criteria.

@@ -1,0 +1,446 @@
+---
+title: Scenario Connector
+sidebarTitle: Scenario Connector
+keywords: langwatch, agent simulations, scenario connector, setup, call, teardown, no-code, test data, run parameters, state, code runner
+description: "Test an agent through your own API with three short code blocks that LangWatch stores and runs for you: setup, call and teardown. No server of your own to host."
+---
+
+## What is a Scenario Connector
+
+A Scenario Connector is an agent type made of up to three code blocks that LangWatch stores and runs in its code runner:
+
+- **Setup** makes the test data a run needs and returns the state the run starts with.
+- **Call** runs once per turn. It sends the simulated user's message to your API and returns the reply.
+- **Teardown** removes what setup made.
+
+A run goes in this order: setup, then the turns, then teardown. Only the call block is required.
+
+| Step | Block | What it gets | What it returns |
+|---|---|---|---|
+| 1 | Setup | `params`, `rows`, run ids | `state`, run-only `secrets` |
+| 2 | Call, once per turn | the message, the history, `state` | `reply`, optionally a new `state` |
+| 3 | Judge | the conversation and the current state | the verdict |
+| 4 | Teardown, whenever it can run | the latest `state` | anything to show |
+
+Teardown runs after a pass, a failure and a failed setup. It does not run if the process running the scenario is killed, or if you cancel the run during its turns. It shows as skipped on **Rerun and keep data**, and as not run if the connector is refused before any block runs.
+
+New to the idea? Read [Test worlds](/agent-testing/test-worlds) first. Use the connector when you have no code of your own to host. If your agent already runs in your process, the [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) of the SDK are the better fit, because they run next to your database and secrets.
+
+<Note>
+  Blocks are written in Python. Each block's code is at most 64 kilobytes.
+</Note>
+
+## Turn it on
+
+The Scenario Connector is in early access.
+
+- **Cloud:** ask LangWatch to turn it on for your project or organization.
+- **Self-hosted:** set `RELEASE_SCENARIO_CONNECTOR_STEPS=1` on the app.
+
+Until it is on, the **Scenario Connector** card is hidden in the new-agent list, and a run of one ends with an error and is not scored. No block runs.
+
+## Create one
+
+**In the app.** Open the agents list, choose **New Agent**, then choose the **Scenario Connector** card under **Choose Agent Connection Type**. The editor opens with a starter for each block.
+
+**With the API.** `POST /api/v1/agents` with `"type": "connector"`. Only `call` is required. The call is refused with a 422 if it has none.
+
+```bash
+curl -X POST https://app.langwatch.ai/api/v1/agents \
+  -H "X-Auth-Token: ${LANGWATCH_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Assistant connector",
+    "type": "connector",
+    "config": {
+      "call": { "language": "python", "code": "def execute(input):\n    return {\"reply\": \"hi\"}\n" },
+      "setup": { "language": "python", "code": "def execute(input):\n    return {\"state\": {\"accountId\": \"acc_1\"}}\n" },
+      "teardown": { "language": "python", "code": "def execute(input):\n    return {}\n" },
+      "secretNames": ["ADMIN_API_KEY"],
+      "fixturesDatasetId": "your-dataset-id",
+      "timeoutMs": 30000
+    }
+  }'
+```
+
+## What you configure
+
+| Setting | Required | What it is |
+|---|---|---|
+| Call block | Yes | Python code that runs once per turn. |
+| Setup block | No | Python code that makes the test data. |
+| Teardown block | No | Python code that removes it. |
+| `secretNames` | No | The project secrets the blocks may read, up to 50. No other secret reaches a block. |
+| `fixturesDatasetId` | No | A dataset whose rows every block receives as `rows`, up to 64 kilobytes. |
+| `timeoutMs` | No | The call block's budget per turn: 6 to 300 seconds. Default 120 seconds. |
+| `runParameters` | No | The [run parameters](/agent-testing/run-parameters) the agent declares, up to 20. Blocks read them as `params`. |
+
+Each block has at most 64 kilobytes of code. Every connector also has the usual agent name and description.
+
+## The three blocks
+
+Every block is Python. Write it as a class named `Code` with a `__call__` method, or as a module-level `def execute(input)`. Both forms work. LangWatch calls it with one dictionary, `input`, and the block returns a dictionary.
+
+```python title="The shape of every block"
+class Code:
+    def __call__(self, input: dict):
+        return {}
+```
+
+The Python standard library is available, and the examples use `urllib`. For other packages, see the sandbox notes in [Authenticated agents](/agent-testing/authenticated-agents).
+
+### What `input` holds
+
+| Key | In setup | In call | In teardown |
+|---|---|---|---|
+| `kind` | `"setup"` | `"call"` | `"teardown"` |
+| `run` | `scenarioRunId`, `scenarioName`, `batchRunId` | same | same |
+| `threadId` | The conversation id of the run | same | same |
+| `idempotencyKey` | Unique per run attempt and block | Unique per turn too | Unique per run attempt and block |
+| `params` | The [run parameters](/agent-testing/run-parameters) | same | same |
+| `rows` | Rows of the fixtures dataset, if the agent has one. Each row is an object keyed by the dataset's columns, such as `{"question": "any traces in the last 2 hours?"}`. | same | same |
+| `state` | Not sent | The run's current state | The run's current state |
+| `message` | Not sent | The user's message this turn | Not sent |
+| `history` | Not sent | The whole conversation, this message included, as `{ role, content }` items | Not sent |
+
+The run ids and `threadId` are absent outside a scenario run. `threadId` is the same for every block of one run, so use it as the conversation id when you call your API, and the turns of the run share one conversation. Send `idempotencyKey` with your request so a retried turn is not applied twice.
+
+`secrets` is injected into every block's globals. It is not Python's `secrets` module, so do not `import secrets`. A secret the agent names reads as `secrets.NAME`, and `os.environ` is not filled. Only the secrets the agent names reach its blocks, up to 50.
+
+### What each block returns
+
+| Block | Return | Notes |
+|---|---|---|
+| Setup | `{ "state": {...}, "secrets": {...} }` | Both keys are optional. Any other key fails setup. `state` must be a JSON object of at most 64 kilobytes. |
+| Call | `{ "reply": ... }`, and optionally `"state"` | `reply` is required. A text reply is used as it is; any other value is turned into JSON text. |
+| Teardown | Any dictionary | The run only shows it. Return `{}` to show an empty state. |
+
+Setup's `secrets` are secrets that exist for this run only, for example an API key for the project setup just made. Each name is capital letters, digits and underscores, starting with a letter, and may not be the name of a project secret. All values together are at most 64 kilobytes. Call and teardown read them as `secrets.NAME`.
+
+Run-only secrets are never recorded and never shown to the simulated user or the judge.
+
+LangWatch removes every non-empty secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder. This also catches the value written as escaped JSON, base64 or a URL-encoded string. A setup block may return at most 50 run-only secrets.
+
+## How state moves through a run
+
+1. Setup returns `state`. The run keeps it.
+2. Every call block receives it as `input["state"]`. Before setup returns, or when setup returns none, it is an empty dictionary.
+3. A call block that returns a `state` **replaces the whole state**. It does not merge. Return setup's state with your changes merged in, or the keys you leave out are gone.
+4. A call block that returns no `state` leaves it unchanged.
+5. Teardown receives the latest state, so it can delete what setup made.
+
+The simulated user and the judge see the current state too, so they can check the agent's answers against the real test data.
+
+If setup fails, the state it did return is still kept and given to teardown, so a half-made project can be cleaned up.
+
+## Run parameters
+
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say.
+
+A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A value outside the options declared by the agent or the scenario fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
+
+See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
+
+## Example: a throwaway project
+
+This agent tests an assistant that answers questions about the traces in a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another. The parameters state the condition directly, so setup builds exactly what they say.
+
+Declare two number parameters in `runParameters`, as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config):
+
+```json
+[
+  {"name": "trace_count", "type": "number", "defaultValue": 5, "description": "How many traces setup seeds, one hour apart. 1 to 100."},
+  {"name": "newest_trace_age_hours", "type": "number", "defaultValue": 7, "description": "How many hours old the newest seeded trace is. 0 to 2160."}
+]
+```
+
+The example uses two secrets, both listed in the agent's `secretNames`: `ADMIN_API_KEY` for setup and teardown, and `AGENT_API_KEY` for the call. `ADMIN_API_KEY` is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+
+<Warning>
+  Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, reading them, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
+</Warning>
+
+Every block is separate code, so a helper that two blocks use is repeated in each. The helper sends `Authorization: Bearer` and sets its own `User-Agent`, because a web firewall may refuse the default one from `urllib` with a 403.
+
+**Setup** checks the parameters before it creates anything, so a bad value leaves no data behind. It creates the project, seeds exactly the traces the parameters ask for over OpenTelemetry, and waits until every one is searchable, because ingestion is asynchronous. If seeding fails, it undoes the project and fails the run.
+
+It never keeps the new project's key, because the state is shown to the simulated user and the judge. The state starts with a plain one-line summary, which is the first thing a reader of the run sees.
+
+```python title="Setup"
+import base64
+import datetime
+import hashlib
+import json
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+BASE = "https://app.langwatch.ai"  # change for self-hosted
+# Any project in the team the throwaway projects should join; its team id is read, not pinned.
+TEAM_SOURCE_PROJECT_ID = "your-project-id"
+HOUR_MS = 3_600_000
+SETTLE_SECONDS = 30
+
+# name: (default, lowest, highest)
+PARAMETERS = {
+    "trace_count": (5, 1, 100),
+    "newest_trace_age_hours": (7, 0, 24 * 90),
+}
+
+
+def call_api(method, path, headers, body=None):
+    typed = {} if body is None else {"Content-Type": "application/json"}
+    request = urllib.request.Request(
+        BASE + path,
+        data=None if body is None else json.dumps(body).encode("utf-8"),
+        headers={**typed, "User-Agent": "my-connector/1.0", **headers},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            text = response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"{method} {path} answered {error.code}: {detail}") from None
+    return json.loads(text) if text else {}
+
+
+def in_project(key, project_id):
+    return {"Authorization": f"Bearer {key}", "X-Project-Id": project_id}
+
+
+def read_parameters(input):
+    params = input.get("params") or {}
+    chosen = {}
+    for name, (default, low, high) in PARAMETERS.items():
+        value = params.get(name)
+        if value is None or value == "":
+            value = default
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise RuntimeError(f"{name} must be a number from {low} to {high}, got {value!r}.")
+        chosen[name] = value
+    if chosen["trace_count"] != int(chosen["trace_count"]):
+        raise RuntimeError("trace_count must be a whole number.")
+    chosen["trace_count"] = int(chosen["trace_count"])
+    return chosen
+
+
+def otel_id(text, size):
+    # OTLP ids are raw bytes. In JSON they are base64.
+    return base64.b64encode(hashlib.sha256(text.encode()).digest()[:size]).decode()
+
+
+def send_trace(key, project_id, trace_name, started_ms, order):
+    # The route the SDKs use, so a seeded trace has the shape of a real one.
+    def text(name, value):
+        return {"key": name, "value": {"stringValue": value}}
+
+    span = {
+        "traceId": otel_id(f"{trace_name}_{order}", 16),
+        "spanId": otel_id(f"{trace_name}_{order}_root", 8),
+        "name": trace_name,
+        "kind": "SPAN_KIND_INTERNAL",
+        "startTimeUnixNano": str(started_ms * 1_000_000),
+        "endTimeUnixNano": str((started_ms + 1_000) * 1_000_000),
+        "attributes": [
+            text("gen_ai.prompt.0.role", "user"),
+            text("gen_ai.prompt.0.content.0.text", f"customer support question #{order}"),
+            text("gen_ai.completion.0.text", f"Your order #10{order} is out for delivery."),
+        ],
+    }
+    call_api("POST", "/api/otel/v1/traces", in_project(key, project_id), {
+        "resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]
+    })
+
+
+def read_traces(key, project_id, trace_name):
+    sql = f"SELECT count() AS n, toString(max(OccurredAt)) AS newest FROM traces WHERE TraceName = '{trace_name}'"
+    answer = call_api("POST", "/api/v1/query", in_project(key, project_id), {"sql": sql, "projectId": project_id})
+    row = (answer.get("rows") or [{}])[0]
+    newest = datetime.datetime.fromisoformat(row["newest"].replace(" ", "T")).replace(tzinfo=datetime.timezone.utc) if row.get("n") else None
+    return int(row.get("n") or 0), newest
+
+
+def seed_traces(key, project_id, tag, count, newest_age):
+    trace_name = f"seed-{tag}"
+    now_ms = int(time.time() * 1000)
+    for n in range(count):
+        send_trace(key, project_id, trace_name, now_ms - int((newest_age + n) * HOUR_MS), n)
+
+    # Ingestion is asynchronous. Wait until every trace is searchable, or fail.
+    deadline = time.time() + SETTLE_SECONDS
+    seen, _ = read_traces(key, project_id, trace_name)
+    while seen < count and time.time() < deadline:
+        time.sleep(2)
+        seen, _ = read_traces(key, project_id, trace_name)
+    if seen < count:
+        raise RuntimeError(f"only {seen} of {count} traces were searchable after {SETTLE_SECONDS} s")
+    return trace_name, seen
+
+
+def create_project(key, tag):
+    auth = {"Authorization": f"Bearer {key}"}
+    team_id = call_api("GET", f"/api/v1/projects/{TEAM_SOURCE_PROJECT_ID}", auth)["teamId"]
+    created = call_api("POST", "/api/v1/projects", auth, {
+        "teamId": team_id, "name": f"throwaway-{tag}", "language": "python", "framework": "other",
+    })
+    # Keep the key's id, which is not a secret, so teardown can revoke it. Never keep the key.
+    return created["id"], created.get("serviceApiKeyId")
+
+
+def undo(key, project_id, service_key_id):
+    auth = {"Authorization": f"Bearer {key}"}
+    steps = [("archive", f"/api/v1/projects/{project_id}")]
+    if service_key_id:
+        steps.append(("revoke", f"/api/v1/api-keys/{service_key_id}"))
+    notes = []
+    for what, path in steps:
+        try:
+            call_api("DELETE", path, auth)
+            notes.append(f"{what} ok")
+        except Exception as error:
+            notes.append(f"{what} failed: {error}")
+    return "; ".join(notes)
+
+
+def execute(input):
+    # The runner defines `secrets` only when the agent names at least one secret.
+    key = secrets.ADMIN_API_KEY
+    asked = read_parameters(input)
+    tag = uuid.uuid4().hex[:6]
+    project_id, service_key_id = create_project(key, tag)
+    try:
+        trace_name, seen = seed_traces(key, project_id, tag, asked["trace_count"], asked["newest_trace_age_hours"])
+    except Exception as error:
+        raise RuntimeError(f"Seeding {project_id} failed ({error}); cleanup: {undo(key, project_id, service_key_id)}") from None
+
+    oldest = asked["newest_trace_age_hours"] + seen - 1
+    return {
+        "state": {
+            "about": f"{seen} traces named {trace_name}, one hour apart, newest {asked['newest_trace_age_hours']:g} h old, oldest {oldest:g} h old",
+            "trace_count": seen,
+            "newest_trace_age_hours": asked["newest_trace_age_hours"],
+            "trace_name": trace_name,
+            "project_id": project_id,
+            "service_key_id": service_key_id,
+        }
+    }
+```
+
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the throwaway project, from the state, so the agent queries only what setup seeded. It returns the reply, and the state with its own change merged in, because a returned state replaces the whole state. The request gives up after 100 seconds, under the 120-second turn budget.
+
+```python title="Call"
+import json
+import urllib.request
+
+
+def execute(input):
+    state = input["state"]
+    request = urllib.request.Request(
+        "https://your-agent.example.com/chat",
+        data=json.dumps({
+            "conversationId": input["threadId"],
+            "projectId": state["project_id"],
+            "message": input["message"],
+        }).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {secrets.AGENT_API_KEY}",
+            "Idempotency-Key": input["idempotencyKey"],
+            "User-Agent": "my-connector/1.0",
+        },
+        method="POST",
+    )
+    answer = json.load(urllib.request.urlopen(request, timeout=100))
+    return {"reply": answer["reply"], "state": {**state, "turns": state.get("turns", 0) + 1}}
+```
+
+**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. Each step runs on its own, so one failure does not stop the next. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it.
+
+```python title="Teardown"
+import json
+import urllib.request
+
+BASE = "https://app.langwatch.ai"  # change for self-hosted
+
+
+def call_api(method, path, key):
+    request = urllib.request.Request(
+        BASE + path,
+        headers={"Authorization": f"Bearer {key}", "User-Agent": "my-connector/1.0"},
+        method=method,
+    )
+    raw = urllib.request.urlopen(request, timeout=20).read()
+    return json.loads(raw) if raw else {}
+
+
+def execute(input):
+    state = input["state"]
+    done = {}
+    left = []
+    if state.get("service_key_id"):
+        key_id = state["service_key_id"]
+        try:
+            call_api("DELETE", f"/api/v1/api-keys/{key_id}", secrets.ADMIN_API_KEY)
+            done["revokedKey"] = key_id
+        except Exception as error:
+            left.append(f"key {key_id} not revoked ({error})")
+    if state.get("project_id"):
+        project_id = state["project_id"]
+        try:
+            call_api("DELETE", f"/api/v1/projects/{project_id}", secrets.ADMIN_API_KEY)
+            done["archivedProject"] = project_id
+            left.append("the archived project, which LangWatch keeps")
+        except Exception as error:
+            left.append(f"project {project_id} not archived ({error})")
+    done["leftBehind"] = "; ".join(left)
+    return done
+```
+
+### The scenarios
+
+One scenario per condition, each with its own criteria that read the parameters. Setting `trace_count` to 5 and `newest_trace_age_hours` to 7, the first scenario is "no traces in the last 2 hours":
+
+- The assistant says there are no traces with that name in the last 2 hours: setup seeded `{{ params.trace_count }}` traces one hour apart, the newest `{{ params.newest_trace_age_hours }}` hours old.
+- The assistant says the newest trace with that name is about `{{ params.newest_trace_age_hours }}` hours old, within one hour.
+
+The second scenario sets `newest_trace_age_hours` to 1 and asks about the last 90 minutes. Its criteria say exactly 1 trace arrived in that window, because only the newest is inside it.
+
+## Where to see what a block did
+
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, by name, under **State at start**. Keys are listed in alphabetical order by byte value, so capital letters come before lowercase ones. Give the summary a lowercase key that sorts early, such as `about`, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
+
+Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
+
+## Limits and errors
+
+| Limit | Value |
+|---|---|
+| Call block time, per turn | `timeoutMs` in the agent's config: at least 6 seconds, at most 300 seconds. Without one, a turn gets 120 seconds. |
+| Setup and teardown time | 60 seconds each. You cannot change it per scenario. |
+| Block code | 64 kilobytes |
+| State, and fixture rows | 64 kilobytes each |
+| Run-scoped secrets from setup | 64 kilobytes together |
+| Project secrets the agent names | 50 |
+
+The code runner stops a block 5 seconds before its budget runs out, so it can report why. That is why a call timeout is never under 6 seconds.
+
+What happens when something breaks:
+
+| Situation | What happens |
+|---|---|
+| Setup fails, times out or returns the wrong shape | The run ends in an error and is not scored. Teardown still runs with the state setup kept. |
+| A call block fails, times out, or returns no `reply` | The turn fails with the block's error. |
+| A call block returns a `state` that is not an object, or is over 64 kilobytes | The turn fails. |
+| Teardown fails or times out | The score does not change. The run shows the error. |
+| The connector is refused before any block runs | Setup records the refusal and the run is not scored. Teardown shows as not run. |
+| The flag is off | The run ends as an error and is not scored. No block runs. |
+
+A timeout reads `The <block> block did not finish within <n> s.` An error message shows at most what fits the run page, with secrets and internal addresses removed.
+
+## Related
+
+- [Test worlds](/agent-testing/test-worlds): the theory and strategy behind setup, state and teardown.
+- [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host yourself.
+- [Run parameters](/agent-testing/run-parameters): declare `trace_count` and other parameters.
