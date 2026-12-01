@@ -355,6 +355,24 @@ describe("resolveRunParameters", () => {
     });
   });
 
+  describe("given the scenario and the target each listing other options for one name", () => {
+    describe("when the run supplies a value only the scenario lists", () => {
+      /** @scenario "A supplied value outside any option list declared for its name is refused" */
+      it("refuses it against the agent's options", async () => {
+        await expect(
+          resolveRunParameters({
+            scenarios: [scenario({ parameters: [{ name: "world", options: ["empty"] }] })],
+            targetDefinitions: [{ name: "world", options: ["busy"] }],
+            values: { world: "empty" },
+          }),
+        ).rejects.toMatchObject({
+          code: "scenario_parameter_option_invalid",
+          meta: { name: "world", value: "empty", options: ["busy"] },
+        });
+      });
+    });
+  });
+
   describe("given the scenario and the target declare different names", () => {
     const targetDefinitions: ScenarioParameterDefinition[] = [{ name: "model" }];
     const scenarios = [scenario({ parameters: [{ name: "tenant", defaultValue: "acme" }] })];

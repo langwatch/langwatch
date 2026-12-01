@@ -476,6 +476,13 @@ Feature: Scenario run parameters
     And a scenario's default outside its agent's options is refused the same way
 
   @unit
+  Scenario: A supplied value outside any option list declared for its name is refused
+    Given a scenario declaring "world" with the option "empty"
+    And the run's agent declaring "world" with the option "busy"
+    When the run supplies "world" set to "empty"
+    Then the run is refused with the code "scenario_parameter_option_invalid", naming the agent's options
+
+  @unit
   Scenario: A scenario's own default outside its own options still runs
     Given a scenario declaring "world" with the option "busy-project" and the default "empty"
     And no agent declaring "world"
@@ -590,3 +597,19 @@ Feature: Scenario run parameters
     When the target carries "world" set to "a"
     Then the target keeps the override
     And it runs with "world" set to "a"
+
+  @unit
+  Scenario: A suite plan keeps an override equal to the run's own value
+    Given a run against an agent declaring "world" with the default "a"
+    And the run supplies "world" set to "b"
+    When one target carries "world" set to "b" and another target of that agent carries "c"
+    Then the stored targets keep both overrides, since the plan stores no run values
+
+  @unit
+  Scenario: A suite plan drops an override every scenario resolves alike without it
+    Given a run against an agent declaring "world" with the default "a"
+    And no scenario declaring "world"
+    When the target carries "world" set to "a"
+    Then the stored target carries no override
+    And the run target carries no override
+    And the scenario runs with "world" set to "a"
