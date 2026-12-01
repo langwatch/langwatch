@@ -68,6 +68,18 @@ describe("runParameterRowsFrom", () => {
     });
   });
 
+  describe("given stored options that mix valid values with an object and null", () => {
+    /** @scenario "Run parameter rows seeded from a stored list it cannot read are left as stored" */
+    it("keeps only the string, number and boolean options, in order", () => {
+      const { rows } = runParameterRowsFrom({
+        stored: [{ name: "mix", options: ["a", { x: 1 }, 2, null, true] }],
+      });
+
+      expect(rows[0]?.loadedOptions.values).toEqual(["a", 2, true]);
+      expect(rows[0]?.options).toBe("a, 2, true");
+    });
+  });
+
   describe("given a stored declaration with no type and a number default", () => {
     it("reads it as a number parameter", () => {
       const state = runParameterRowsFrom({ stored: [{ name: "limit", defaultValue: 3 }] });
