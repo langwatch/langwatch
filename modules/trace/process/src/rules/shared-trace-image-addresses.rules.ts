@@ -37,9 +37,8 @@ function readText(value: string): { nested: unknown } | { addresses: string[] } 
   const text = value.trim();
   const nested = parsedJson(text);
   if (nested !== undefined) return { nested };
-  const named = WHOLE_ADDRESS.test(text)
-    ? [text]
-    : Array.from(text.matchAll(OUTSIDE_ADDRESS), ([address]) => address);
+  const named = Array.from(text.matchAll(OUTSIDE_ADDRESS), ([address]) => address);
+  if (WHOLE_ADDRESS.test(text)) named.push(text);
   return {
     addresses: named.filter((address) => encoder.encode(address).byteLength <= MAX_ADDRESS_BYTES),
   };

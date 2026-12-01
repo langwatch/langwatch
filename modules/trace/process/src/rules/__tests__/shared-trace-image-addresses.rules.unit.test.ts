@@ -37,6 +37,15 @@ describe("sharedTraceImageAddresses", () => {
       );
     });
 
+    /** @scenario "A message's picture whose address holds brackets keeps its signed address" */
+    it("still finds a picture named inside a value that starts with an address and holds no space", () => {
+      const glued = "https://docs.test/![cat](https://pics.test/cat.png)";
+
+      expect(sharedTraceImageAddresses({ input: glued })).toEqual(
+        expect.arrayContaining([glued, "https://pics.test/cat.png"]),
+      );
+    });
+
     it("names no relative, data or other-scheme address", () => {
       const payload = ["/api/files/x", "data:image/png;base64,AAAA", "ftp://pics.test/cat.png"];
 
