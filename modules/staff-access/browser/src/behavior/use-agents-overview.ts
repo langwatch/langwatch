@@ -26,6 +26,7 @@ export function useAgentsOverview() {
   const utils = staffAccessApi.useUtils();
   const overview = staffAccessApi.staffAccess.overview.useQuery(undefined, {
     refetchInterval: OVERVIEW_REFRESH_MS,
+    refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });
   const enrolOptions = staffAccessApi.staffAccess.enrolOptions.useMutation();

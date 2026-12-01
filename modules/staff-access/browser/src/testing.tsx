@@ -12,7 +12,7 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { nowInstant } from "@langwatch/time";
 import type { ReactElement } from "react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 type Mutation =
   | "enrolOptions"
@@ -212,8 +212,11 @@ function useQuery<T>(
     };
   }, [refetchInterval, refetchOnWindowFocus]);
   const { data, error } = read();
+  // As in the app, a failed reread keeps what was read before it.
+  const lastRead = useRef<T | undefined>(undefined);
+  if (!error) lastRead.current = data;
   return {
-    data: error ? undefined : data,
+    data: lastRead.current,
     error: error ?? null,
     isLoading: false,
     refetch: async () => {

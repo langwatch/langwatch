@@ -3,6 +3,7 @@
 import type {
   StaffAccessOverview,
   StaffAccessRequesterView,
+  StaffAccessSessionView,
 } from "@langwatch/staff-access-contract";
 
 type Overview = Pick<StaffAccessOverview, "requesters" | "sessions">;
@@ -48,6 +49,25 @@ export function withRevokedSession<T extends Overview>({
     sessions: overview.sessions.map((session) =>
       session.requestId === requestId
         ? { ...session, status: "revoked" as const, revokedAt }
+        : session,
+    ),
+  };
+}
+
+/** The overview once the reader decided a request on its own page. */
+export function withDecidedSession<T extends Overview>({
+  overview,
+  decided,
+}: {
+  overview: T;
+  decided: StaffAccessSessionView;
+}): T {
+  const { requestId, status, approvedAt, expiresAt, spendApproved } = decided;
+  return {
+    ...overview,
+    sessions: overview.sessions.map((session) =>
+      session.requestId === requestId
+        ? { ...session, status, approvedAt, expiresAt, spendApproved }
         : session,
     ),
   };

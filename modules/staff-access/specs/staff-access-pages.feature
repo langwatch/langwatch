@@ -166,3 +166,15 @@ Feature: Ops agent access pages
     Given Olivia has "/ops/agents" open
     When her agent asks for access
     Then the request shows on the next read, every 15 seconds or when she returns to the tab
+
+  @integration
+  Scenario: A failed refresh keeps the page
+    Given Olivia has just enrolled an agent and its key is on screen
+    When the next read of "/ops/agents" fails
+    Then the key stays on screen and the page says it could not load
+
+  @integration
+  Scenario: A decided request leaves the waiting list at once
+    Given Olivia came from "/ops/agents" to approve a request
+    When she approves or denies it and goes back
+    Then "/ops/agents" shows its new status and no Approve button, and reads the list again

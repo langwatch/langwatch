@@ -85,6 +85,12 @@ export function formatCountdown(msLeft: number): string {
   return `${seconds} s`;
 }
 
+/** A list's countdown: seconds only in the last minute, so a row does not change every second. */
+function wholeMinutes(msLeft: number): string {
+  const minuteMs = 60_000;
+  return formatCountdown(msLeft < minuteMs ? msLeft : Math.floor(msLeft / minuteMs) * minuteMs);
+}
+
 /** A request the reader may open and approve: theirs, undecided and not past its expiry. */
 export function isApprovable({
   session,
@@ -123,10 +129,10 @@ export function sessionDeadline({
 }): { kind: "countdown"; label: string } | { kind: "date"; at: string } {
   const msLeft = toEpochMs(session.expiresAt) - nowMs;
   if (session.status === "pending" && msLeft > 0) {
-    return { kind: "countdown", label: `${formatCountdown(msLeft)} left to approve` };
+    return { kind: "countdown", label: `${wholeMinutes(msLeft)} left to approve` };
   }
   if (session.status === "approved" && msLeft > 0) {
-    return { kind: "countdown", label: `${formatCountdown(msLeft)} left to start` };
+    return { kind: "countdown", label: `${wholeMinutes(msLeft)} left to start` };
   }
   return { kind: "date", at: session.revokedAt ?? session.accessExpiresAt ?? session.expiresAt };
 }

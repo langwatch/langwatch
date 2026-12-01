@@ -108,6 +108,28 @@ describe("given an operator with a passkey", () => {
       expect(screen.getAllByTestId("staff-access-requester-row")).toHaveLength(2);
     });
 
+    /** @scenario "A failed refresh keeps the page" */
+    it("keeps the key on screen when the next read fails", async () => {
+      renderStaffAccess(<AgentsContent />);
+      await userEvent.click(screen.getByTestId("staff-access-enrol-button"));
+      await userEvent.type(
+        await screen.findByTestId("staff-access-enrol-name-input"),
+        "desk agent",
+      );
+      await userEvent.click(screen.getByTestId("staff-access-enrol-submit"));
+      await screen.findByTestId("staff-access-requester-key");
+
+      act(() => {
+        backend.overviewError = new Error("the server is restarting");
+        backend.changed();
+      });
+
+      expect(screen.getByTestId("staff-access-requester-key")).toHaveTextContent(
+        "lwsr_lookup123_s3cr3t",
+      );
+      expect(screen.getByText("Couldn't load agent access")).toBeInTheDocument();
+    });
+
     /** @scenario "The requester key stays on screen until the operator presses Done" */
     it("keeps the key through Escape and a click outside", async () => {
       renderStaffAccess(<AgentsContent />);

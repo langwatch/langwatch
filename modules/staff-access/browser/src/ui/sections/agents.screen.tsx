@@ -58,17 +58,21 @@ export function AgentsContent() {
       />
     );
   }
-  if (overview.error) {
-    return (
-      <HandledErrorAlert
-        error={overview.error}
-        fallbackTitle="Couldn't load agent access"
-        onRetry={() => void overview.refetch()}
-      />
-    );
-  }
-  if (!overview.data) return <SkeletonRows rows={8} />;
-  return <AgentsBody data={overview.data} agents={agents} />;
+  const loadError = overview.error ? (
+    <HandledErrorAlert
+      error={overview.error}
+      fallbackTitle="Couldn't load agent access"
+      onRetry={() => void overview.refetch()}
+    />
+  ) : null;
+  if (!overview.data) return loadError ?? <SkeletonRows rows={8} />;
+  // A failed reread keeps the page: an enrolment's key is shown once and lives in its dialog.
+  return (
+    <VStack align="stretch" gap={4}>
+      {loadError}
+      <AgentsBody data={overview.data} agents={agents} />
+    </VStack>
+  );
 }
 
 function Section({

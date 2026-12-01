@@ -4,8 +4,10 @@
  */
 
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import { useState } from "react";
 
+import { withDecidedSession } from "../model/overview-updates.ts";
 import { signWithPasskey } from "./passkey-ceremony.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
 
@@ -23,6 +25,15 @@ export function useApproval({ requestId }: { requestId: string }) {
   const deny = staffAccessApi.staffAccess.deny.useMutation();
   const [failure, setFailure] = useState<unknown>(null);
   const [signing, setSigning] = useState(false);
+
+  /** The answer lands on this page and on the agents page's list, which may be cached. */
+  const showDecision = (view: StaffAccessApprovalView) => {
+    utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+    utils.staffAccess.overview.setData(
+      void 0,
+      (overview) => overview && withDecidedSession({ overview, decided: view }),
+    );
+  };
 
   const settle = async (error: unknown) => {
     setFailure(error);
@@ -47,7 +58,7 @@ export function useApproval({ requestId }: { requestId: string }) {
       const assertionOptions = await options.mutateAsync(choice);
       const assertion = await signWithPasskey(assertionOptions);
       const view = await approve.mutateAsync({ ...choice, assertion });
-      utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+      showDecision(view);
     } catch (error) {
       await settle(error);
     } finally {
@@ -59,7 +70,7 @@ export function useApproval({ requestId }: { requestId: string }) {
     setFailure(null);
     try {
       const view = await deny.mutateAsync({ requestId });
-      utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+      showDecision(view);
     } catch (error) {
       await settle(error);
     }

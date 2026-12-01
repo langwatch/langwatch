@@ -78,6 +78,7 @@ describe("given a pending request", () => {
   });
 
   describe("when the operator approves a metadata request", () => {
+    /** @scenario "A decided request leaves the waiting list at once" */
     it("signs the server's options and approves with the assertion", async () => {
       renderPage();
       await userEvent.click(screen.getByTestId("staff-access-approve-button"));
@@ -90,16 +91,19 @@ describe("given a pending request", () => {
         { requestId: "sar_1", spendApproved: false, assertion: PASSKEY_ASSERTION },
       ]);
       expect(screen.queryByTestId("staff-access-approve-button")).toBeNull();
+      expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["approved"]);
     });
   });
 
   describe("when the operator denies it", () => {
+    /** @scenario "A decided request leaves the waiting list at once" */
     it("shows it denied", async () => {
       renderPage();
       await userEvent.click(screen.getByTestId("staff-access-deny-button"));
 
       await screen.findByTestId("staff-access-phase-denied");
       expect(backend.callsTo("deny")).toEqual([{ requestId: "sar_1" }]);
+      expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["denied"]);
     });
   });
 });
