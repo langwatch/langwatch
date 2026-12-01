@@ -29,7 +29,8 @@ const shareCreateInputSchemaDefinition = z.object({
   resourceType: z.literal("TRACE"),
   resourceId: z.string(),
   visibility: shareVisibilitySchema.default("PUBLIC"),
-  expiresAt: z.date().nullish(),
+  /** The browser sends plain JSON, so the instant arrives as an ISO string. */
+  expiresAt: z.coerce.date().nullish(),
   maxViews: z.number().int().positive().nullish(),
 });
 export interface ShareCreateInputSchema extends Named<typeof shareCreateInputSchemaDefinition> {}
