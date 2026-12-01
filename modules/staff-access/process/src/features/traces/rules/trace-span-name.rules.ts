@@ -6,7 +6,7 @@
 const ROUTE_WORDS = new Set(
   `access actions activity admin agent-cache agent-stops agent-testing agents alerts all analytics
   annotation-scores annotations anomaly-rules api api-key api-keys approve ard ard.json attachments
-  audit audit-log auth authentication authorize automations backoffice batch batches billed
+  audit audit-log auth authentication authorize automations batch batches billed
   billing-events bindings blobs boards bootstrap braids browser-tab budget budget-overview budgets
   bug-reports cache-rules call calls cancel catalog charts chat checkup claim cli clickhouse clone
   cloud coding-agent collector confirmation connect connectors control conversations copies
