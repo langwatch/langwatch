@@ -299,7 +299,7 @@ jobs:
       # variable, trusts this workflow on main only. No AWS key is stored.
       - name: Configure AWS credentials (OIDC)
         if: ${{ !inputs.dry_run }}
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.EMBEDS_AWS_ROLE_ARN }}
