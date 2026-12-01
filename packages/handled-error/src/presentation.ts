@@ -5112,6 +5112,14 @@ const presentations = {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
   },
+  digest_owner_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () => "Wait an hour, then ask again.",
+  },
+  digest_owner_unavailable: {
+    title: "No owner configured",
+    describe: () => "This is on our side. Try again later.",
+  },
   digest_person_not_found: {
     title: "No account with that email",
     describe: () => "No LangWatch account uses that email address. Check it and try again.",
