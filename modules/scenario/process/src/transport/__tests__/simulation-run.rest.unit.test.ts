@@ -249,7 +249,10 @@ describe("the simulation-runs REST declaration", () => {
         },
       };
       const hooked = run("run-a", "batch-a");
-      hooked.metadata = { ...hooked.metadata, langwatch: { ...hooked.metadata?.langwatch, hooks } };
+      hooked.metadata = {
+        ...hooked.metadata,
+        langwatch: { ...hooked.metadata?.langwatch, targetReferenceId: "agent-a", hooks },
+      };
 
       expect((await listWith(hooked)).hooks).toEqual(hooks);
     });

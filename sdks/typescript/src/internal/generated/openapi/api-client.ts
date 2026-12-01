@@ -13930,6 +13930,41 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
+                            /** @description What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks. */
+                            hooks?: {
+                                setup?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                                teardown?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                            };
                             /** Format: uri */
                             platformUrl: string;
                         }[];
@@ -14022,6 +14057,41 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
+                        /** @description What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks. */
+                        hooks?: {
+                            setup?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                            teardown?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                        };
                         /** Format: uri */
                         platformUrl: string;
                     };
