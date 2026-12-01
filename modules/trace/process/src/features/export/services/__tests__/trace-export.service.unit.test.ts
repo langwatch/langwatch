@@ -96,7 +96,7 @@ describe("TraceExportService hides what the Explorer hides", () => {
 
     expect(seen).toHaveLength(2);
     for (const options of seen) {
-      expect(options.filterWhere?.params).toEqual({ hiddenOrigins: ["langy"] });
+      expect(options.filterWhere?.params).toMatchObject({ hiddenOrigins: ["langy"] });
       // The repository expands the filter's tenant markers from this proof.
       expect(options.authorization).toBe(authorization);
     }

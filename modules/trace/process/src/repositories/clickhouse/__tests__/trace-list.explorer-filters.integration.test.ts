@@ -97,6 +97,25 @@ async function insertTraces(rows: ReturnType<typeof traceRow>[]): Promise<void> 
   });
 }
 
+/** Each trace's analytics row, the one carrying the origin the hidden-origin lookup reads. */
+async function insertAnalyticsOrigins(rows: ReturnType<typeof traceRow>[]): Promise<void> {
+  await ch.insert({
+    table: "trace_analytics",
+    values: rows.map((row) => ({
+      TenantId: row.TenantId,
+      TraceId: row.TraceId,
+      Version: row.Version,
+      OccurredAt: row.OccurredAt,
+      CreatedAt: row.CreatedAt,
+      UpdatedAt: row.UpdatedAt,
+      TraceName: row.TraceName,
+      Origin: row.Attributes["langwatch.origin"] ?? "",
+    })),
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
+}
+
 function facetExpression(key: string): string {
   const facet = FACET_REGISTRY.find((entry) => entry.key === key);
   if (!facet || !("expression" in facet)) throw new Error(`the ${key} facet carries no expression`);
@@ -123,7 +142,7 @@ function compiled({
 function explorerFilter({ query }: { query: string }): TraceFilterWhere {
   return andFilterConditions([
     ...(query ? [compiled({ queryText: query })] : []),
-    ...findHiddenOriginConditions({ hiddenOrigins: explorerHiddenOrigins(query) }),
+    ...findHiddenOriginConditions({ hiddenOrigins: explorerHiddenOrigins(query), timeRange }),
   ]);
 }
 
@@ -174,7 +193,7 @@ describe.skipIf(!clickHouseConfigured)("the Explorer's hidden origins on the tra
   const langyTraceId = "ho-langy";
 
   beforeAll(async () => {
-    await insertTraces([
+    const rows = [
       traceRow({ tenantId, traceId: customerTraceId, offset: 0, attributes: {} }),
       traceRow({
         tenantId,
@@ -182,13 +201,19 @@ describe.skipIf(!clickHouseConfigured)("the Explorer's hidden origins on the tra
         offset: 1,
         attributes: { "langwatch.origin": LANGY_TRACE_ORIGIN },
       }),
-    ]);
+    ];
+    await insertTraces(rows);
+    await insertAnalyticsOrigins(rows);
   }, 120_000);
 
   afterAll(async () => {
     if (!ch) return;
     await ch.exec({
       query: "ALTER TABLE trace_summaries DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId },
+    });
+    await ch.exec({
+      query: "ALTER TABLE trace_analytics DELETE WHERE TenantId = {tenantId:String}",
       query_params: { tenantId },
     });
   });
@@ -416,7 +441,7 @@ async function sidebarCounts({
       queryText: query,
       compile: (text) =>
         traceQueryTranslation.translateFilter({ queryText: text, timeRange }) ?? undefined,
-      hide: explorerOriginExclusion({ hiddenOrigins: explorerHiddenOrigins(query) }),
+      hide: explorerOriginExclusion({ hiddenOrigins: explorerHiddenOrigins(query), timeRange }),
     }),
   });
   const counts = new Map<string, Record<string, number>>();

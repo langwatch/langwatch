@@ -3,7 +3,8 @@
  * Which origins those are is the contract's `explorerHiddenOrigins`.
  */
 
-import { TRACE_ORIGIN_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
+import { tenantSet } from "@langwatch/clickhouse-markers";
+import { DEFAULT_TRACE_ORIGIN, type TraceDateField } from "@langwatch/trace-contract";
 
 /** One compiled condition: a boolean expression and the values it binds. */
 export interface TraceFilterWhere {
@@ -12,23 +13,51 @@ export interface TraceFilterWhere {
 }
 
 export const HIDDEN_ORIGINS_PARAM = "hiddenOrigins";
+export const HIDDEN_ORIGINS_FROM_PARAM = "hiddenOriginsFrom";
+export const HIDDEN_ORIGINS_TO_PARAM = "hiddenOriginsTo";
+
+/** Slack around the window: the two tables file a trace under separately folded times. */
+export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The exclusion of the hidden origins, or nothing when none are hidden. It
- * reads the origin the way every other reader does, so an unstamped trace
- * still counts as "application" and is kept.
+ * The exclusion of the hidden origins, or nothing when none are hidden. Looked up by
+ * `trace_analytics.Origin`: one key of `Attributes` loads the whole map (#10121). On the
+ * updated axis a trace may have occurred before the window, so no lower bound.
  */
 export function findHiddenOriginConditions({
   hiddenOrigins,
+  timeRange,
+  dateField = "occurred",
 }: {
   hiddenOrigins: readonly string[];
+  timeRange: { from: number; to: number };
+  dateField?: TraceDateField;
 }): TraceFilterWhere[] {
   if (hiddenOrigins.length === 0) return [];
 
+  const fromBound =
+    dateField === "occurred"
+      ? { [HIDDEN_ORIGINS_FROM_PARAM]: timeRange.from - HIDDEN_ORIGINS_WINDOW_MARGIN_MS }
+      : {};
+  const bounds = [
+    ...(dateField === "occurred"
+      ? [`OccurredAt >= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_FROM_PARAM}:Int64})`]
+      : []),
+    `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
+  ];
+  const origin = `if(Origin = '', '${DEFAULT_TRACE_ORIGIN}', Origin)`;
+
   return [
     {
-      sql: `${TRACE_ORIGIN_CLICKHOUSE_EXPRESSION} NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
-      params: { [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins] },
+      sql:
+        `sipHash128(TenantId, TraceId) NOT IN (SELECT sipHash128(TenantId, TraceId) FROM trace_analytics` +
+        ` WHERE ${tenantSet()} AND ${bounds.join(" AND ")}` +
+        ` AND ${origin} IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)}))`,
+      params: {
+        [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins],
+        ...fromBound,
+        [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+      },
     },
   ];
 }
@@ -47,10 +76,12 @@ export function andFilterConditions(conditions: readonly TraceFilterWhere[]): Tr
 /** The Explorer's hide step: a filter with the hidden origins ANDed in, or nothing at all. */
 export function explorerOriginExclusion({
   hiddenOrigins,
+  timeRange,
 }: {
   hiddenOrigins: readonly string[];
+  timeRange: { from: number; to: number };
 }): (filter: TraceFilterWhere | undefined) => TraceFilterWhere | undefined {
-  const hidden = findHiddenOriginConditions({ hiddenOrigins });
+  const hidden = findHiddenOriginConditions({ hiddenOrigins, timeRange });
 
   return (filter) => {
     const conditions = [...(filter ? [filter] : []), ...hidden];
