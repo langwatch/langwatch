@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:143`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:173`; nothing else in this package is public.
 
 #### `getById`
 
@@ -452,6 +452,22 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<ExperimentUsageCount>;
+```
+
+#### `findKinds`
+
+The project's active experiments by id and type.
+
+```typescript
+findKinds(input: { projectId: string }): Promise<ExperimentKind[]>;
+```
+
+#### `findRunSizes`
+
+Run sizes for the experiments named, one row each, in the order named.
+
+```typescript
+findRunSizes(input: { projectId: string; experimentIds: readonly string[]; }): Promise<ExperimentRunSizes[]>;
 ```
 
 ## REST transport
