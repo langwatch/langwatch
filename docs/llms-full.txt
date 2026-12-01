@@ -43747,7 +43747,7 @@ you start.
 
 ### 1. LangWatch creates the reader password
 
-LangWatch generates a random password of at least 32 characters, for your
+LangWatch sets a password of at least 32 characters, for your
 organisation only, and keeps it. You never handle the password.
 
 **Check:** LangWatch confirms the password is in place for your organisation.
