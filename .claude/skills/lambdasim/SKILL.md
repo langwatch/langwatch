@@ -35,6 +35,8 @@ PUT        /2015-03-31/functions/{name}/code|configuration
 GET        /2015-03-31/functions                 ListFunctions (one page)
 POST       /2015-03-31/functions/{name}/invocations                       Invoke
 POST       /2021-11-15/functions/{name}/response-streaming-invocations    event stream
+GET        /2019-09-30/functions/{name}/concurrency   GetFunctionConcurrency
+PUT|DELETE /2017-10-31/functions/{name}/concurrency   Put/DeleteFunctionConcurrency (0 throttles invokes)
 POST       /  (X-Amz-Target Logs_20140328.*)     log groups, retention, DescribeLogStreams
 ```
 

@@ -151,6 +151,7 @@ describe("given a caller's own permissions bound what they may grant", () => {
         "ops:view",
         "opsCopy:create",
         "opsRead:view",
+        "opsSuspend:create",
         "spans:braided",
       ]);
     });

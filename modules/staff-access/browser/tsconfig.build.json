@@ -20,14 +20,33 @@
     "**/testing.tsx"
   ],
   "references": [
-    { "path": "../contract/tsconfig.build.json" },
-    { "path": "../../../packages/design-system/tsconfig.build.json" },
-    { "path": "../../../packages/browser-host/tsconfig.build.json" },
-    { "path": "../../../packages/browser/tsconfig.build.json" },
-    { "path": "../../../packages/api/tsconfig.build.json" },
-    { "path": "../../../packages/error-views/tsconfig.build.json" },
-    { "path": "../../../packages/handled-error/tsconfig.build.json" },
-    { "path": "../../../packages/time/tsconfig.build.json" }
+    {
+      "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/error-views/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/design-system/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/browser-host/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/browser/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../account-suspension/contract/tsconfig.build.json"
+    }
   ],
   "nx": {
     "sync": {

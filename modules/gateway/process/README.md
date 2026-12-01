@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:612`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:625`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -523,6 +523,22 @@ rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualK
 
 ```typescript
 revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
+```
+
+#### `revokeOrganizationVirtualKeys`
+
+Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too, each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
+
+```typescript
+revokeOrganizationVirtualKeys(input: GatewayOrganizationVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
+```
+
+#### `revokeVirtualKeysOfUser`
+
+Revokes the live virtual keys in these organizations created by or attributed to this person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+
+```typescript
+revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
 ```
 
 #### `disableVirtualKey`
@@ -2002,9 +2018,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1189`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1190`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1191`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1200`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1201`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1202`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:29` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:31` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:33` |

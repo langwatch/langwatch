@@ -6,6 +6,11 @@ import type { NlpLambdaFleetCredentials } from "@langwatch/workflow-contract";
 /** Every per-project studio function is named for the project behind it. */
 export const NLP_LAMBDA_NAME_PREFIX = "langwatch_nlp-";
 
+/** The one function a project's studio engine and workflow runs execute on. */
+export function nlpLambdaFunctionName({ projectId }: { projectId: string }): string {
+  return `${NLP_LAMBDA_NAME_PREFIX}${projectId}`;
+}
+
 /** Lambda's own hard invocation ceiling; a code block must finish under it. */
 export const LAMBDA_INVOCATION_TIMEOUT_SECONDS = 900;
 

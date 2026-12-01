@@ -21,10 +21,12 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import {
+  awaitingApproval,
   isoText,
   later,
   shownStatus,
   STAFF_ACCESS_RECENT_WINDOW_MS,
+  STAFF_ACCESS_REQUEST_TTL_MS,
 } from "../rules/staff-access.rules.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
@@ -32,6 +34,8 @@ import type { StaffAccessRequesterService } from "./staff-access-requester.servi
 const logger = createLogger("langwatch:staff-access:session");
 
 const RECENT_SESSIONS_LIMIT = 100;
+/** More pending requests than five an hour per requester for two hours ever makes. */
+const AWAITING_SCAN_LIMIT = 1000;
 const SWEEP_BATCH = 100;
 
 type SessionDeps = Readonly<{
@@ -158,6 +162,19 @@ export class StaffAccessSessionService {
       );
     }
     return { revoked, failed };
+  }
+
+  /**
+   * The operator's own requests still waiting for their passkey, read over the last request
+   * lifetime only, so a busy week of other sessions never pushes one out.
+   */
+  async findAwaitingApproval({ userId }: { userId: string }): Promise<StaffAccessSessionView[]> {
+    const at = this.deps.now();
+    const rows = await this.deps.requests.findRecent({
+      since: later({ at, ms: -STAFF_ACCESS_REQUEST_TTL_MS }),
+      limit: AWAITING_SCAN_LIMIT,
+    });
+    return awaitingApproval({ sessions: await this.viewsOf({ rows }), userId, at });
   }
 
   /** Live and recent sessions across every operator, newest first. */
@@ -324,9 +341,9 @@ export class StaffAccessSessionService {
     const requesters = await this.deps.requesters.findByIds({
       ids: rows.map((row) => row.requesterId),
     });
-    const ownerIds = [...new Set(rows.map((row) => row.ownerUserId))];
-    const owners = await Promise.all(ownerIds.map((id) => this.deps.users.findById({ id })));
-    const emailOf = new Map(ownerIds.map((id, index) => [id, owners[index]?.email ?? null]));
+    const userIds = [...new Set(rows.flatMap((row) => [row.ownerUserId, ...row.subjectUserIds]))];
+    const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
+    const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
 
     return rows.map((row) => ({
@@ -338,6 +355,10 @@ export class StaffAccessSessionService {
       functions: row.functions.map((name) => functionViewOf({ name })),
       counterpartOrganizationId: row.counterpartOrganizationId,
       counterpartOrganizationName: row.counterpartOrganizationName,
+      subjects: row.subjectUserIds.map((userId) => ({
+        userId,
+        email: emailOf.get(userId) ?? null,
+      })),
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,

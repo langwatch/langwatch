@@ -185,6 +185,99 @@ describe("given the staff access REST family", () => {
     });
   });
 
+  describe("when an agent suspends an account over the wire", () => {
+    const suspendRequest = (send: ReturnType<typeof mount>["send"], bearer: string) =>
+      send({
+        method: "POST",
+        path: "/api/staff-access/requests",
+        bearer,
+        body: requestBody({
+          scopes: ["account:suspend"],
+          subjectUserIds: ["user_sam"],
+          reason: "suspend an abusive account",
+        }),
+      });
+
+    /** @scenario "A key that is no staff key never reaches the suspension route" */
+    it("refuses an organization API key, a requester key and an ops:read token", async () => {
+      const { w, send } = mount();
+      const agent = await w.enrol();
+      const read = await send({
+        method: "POST",
+        path: "/api/staff-access/requests",
+        bearer: agent.requesterKey,
+        body: requestBody({ scopes: ["ops:read"] }),
+      });
+      const readId = String(read.body.requestId);
+      await w.approve({ choice: { requestId: readId, spendApproved: false } });
+      const readToken = await send({
+        method: "POST",
+        path: `/api/staff-access/requests/${readId}/redeem`,
+        bearer: agent.requesterKey,
+        body: { codeVerifier: VERIFIER },
+      });
+      const call = (bearer: string) =>
+        send({
+          method: "POST",
+          path: "/api/staff-access/ops/suspensions",
+          bearer,
+          body: { userIds: ["user_sam"] },
+        });
+
+      const answers = await Promise.all([
+        call("sk-lw-organizationkey0000000000000000"),
+        call(agent.requesterKey),
+        call(String(readToken.body.opsToken)),
+      ]);
+
+      // The route is hidden from every bearer but an approved suspend session's ops token.
+      expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404]);
+      expect(w.state.suspensions).toEqual([]);
+    });
+
+    /** @scenario "An approved agent suspends the person the passkey signed" */
+    it("answers the suspension to the approved session's ops token", async () => {
+      const { w, send } = mount();
+      const agent = await w.enrol();
+      const created = await suspendRequest(send, agent.requesterKey);
+      const requestId = String(created.body.requestId);
+      await w.approve({
+        choice: {
+          requestId,
+          spendApproved: false,
+          typedAccountEmail: "user_sam@langwatch.test",
+        },
+      });
+      const redeemed = await send({
+        method: "POST",
+        path: `/api/staff-access/requests/${requestId}/redeem`,
+        bearer: agent.requesterKey,
+        body: { codeVerifier: VERIFIER },
+      });
+
+      const answer = await send({
+        method: "POST",
+        path: "/api/staff-access/ops/suspensions",
+        bearer: String(redeemed.body.opsToken),
+        body: { userIds: ["user_sam"] },
+      });
+
+      expect(answer).toMatchObject({
+        status: 200,
+        body: {
+          outcomes: [
+            {
+              userId: "user_sam",
+              outcome: "suspended",
+              result: { suspension: { status: "active" } },
+            },
+          ],
+        },
+      });
+      expect(w.state.suspensions).toHaveLength(1);
+    });
+  });
+
   describe("when the surface is off", () => {
     /** @scenario "The surface is hidden unless cloud ops and the flag are both on" */
     it("answers 404 not_found to a requester key", async () => {

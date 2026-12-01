@@ -123,6 +123,8 @@ import {
   type GatewayResolvedBudget,
   type VirtualKeyBudgetInput,
   type GatewayMintedVirtualKey,
+  type GatewayOrganizationVirtualKeysRevokeCommand,
+  type GatewayUserVirtualKeysRevokeCommand,
   type GatewayVirtualKeyUsageSummary,
   type GatewayUsageSummary,
   type GatewayGuardrailResource,
@@ -391,6 +393,15 @@ type GatewayVirtualKeyOperations = Readonly<{
     organizationId: string;
     actorUserId: string;
   }): Promise<VirtualKeyWithScopes>;
+  revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
+  revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */
   revokeManagedInternal(input: {
     id: string;
@@ -2377,6 +2388,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   revokeVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<GatewayVirtualKeyRecord> {
     return this.#dependencies.virtualKeys.revoke(input);
+  }
+
+  revokeOrganizationVirtualKeys(
+    input: GatewayOrganizationVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOrganization(input);
+  }
+
+  revokeVirtualKeysOfUser(
+    input: GatewayUserVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOfUser(input);
   }
 
   #connectUpstreamService(): GatewayConnectUpstreamService {

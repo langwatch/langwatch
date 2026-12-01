@@ -782,6 +782,24 @@
           "documentation": ""
         },
         {
+          "name": "suspensionHeldAt",
+          "columnName": "suspensionHeldAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209)."
+        },
+        {
+          "name": "suspensionHeldBy",
+          "columnName": "suspensionHeldBy",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "lastHomePath",
           "columnName": "lastHomePath",
           "type": "String",
@@ -31165,6 +31183,15 @@
           "documentation": "What a copy target may create, fixed when asked; shown, signed and enforced as stored."
         },
         {
+          "name": "subjectUserIds",
+          "columnName": "subjectUserIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The people an `account:suspend` request names; the passkey signs them (ADR-209)."
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",
@@ -32053,6 +32080,187 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "AccountSuspension",
+      "tableName": "AccountSuspension",
+      "documentation": "One suspension of one person (account-suspension module, ADR-209): what it changed, so a rerun\nfinishes it and an unsuspend gives back exactly what it took. At most one open row per person\n(a partial unique index in the migration).",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "status",
+          "columnName": "status",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "suspending, active, failed (out of sweep retries), lifting or lifted."
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "actor",
+          "columnName": "actor",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Who ran it: { kind: \"operator\" | \"agent\", operatorUserId, requesterId?, requestId? }."
+        },
+        {
+          "name": "failedSteps",
+          "columnName": "failedSteps",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The steps the last run could not finish; empty once every step is done."
+        },
+        {
+          "name": "retries",
+          "columnName": "retries",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Sweep reruns since the last operator run; at 5 the suspension is failed."
+        },
+        {
+          "name": "lastRunAt",
+          "columnName": "lastRunAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the last run ended, or a sweep claimed a rerun."
+        },
+        {
+          "name": "counts",
+          "columnName": "counts",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "What the runs changed, summed."
+        },
+        {
+          "name": "needsHuman",
+          "columnName": "needsHuman",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Organizations shared with another enabled member, left for a person."
+        },
+        {
+          "name": "wasDeactivated",
+          "columnName": "wasDeactivated",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Whether the account was already retired before the suspension, so a lift leaves it so."
+        },
+        {
+          "name": "disabledOrganizationIds",
+          "columnName": "disabledOrganizationIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Memberships this suspension disabled, written before each change; a lift re-enables these."
+        },
+        {
+          "name": "stoppedProjectIds",
+          "columnName": "stoppedProjectIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Projects whose workflow runners this suspension stopped."
+        },
+        {
+          "name": "suspendedAt",
+          "columnName": "suspendedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "liftedAt",
+          "columnName": "liftedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "liftedByUserId",
+          "columnName": "liftedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "liftReason",
+          "columnName": "liftReason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "liftAttemptId",
+          "columnName": "liftAttemptId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209)."
         }
       ]
     }

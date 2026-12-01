@@ -11151,6 +11151,44 @@ from .submit_bug_report_body import SubmitBugReportBody
 from .submit_bug_report_body_kind import SubmitBugReportBodyKind
 from .submit_bug_report_body_metadata import SubmitBugReportBodyMetadata
 from .submit_bug_report_body_source import SubmitBugReportBodySource
+from .suspend_staff_access_account_body import SuspendStaffAccessAccountBody
+from .suspend_staff_access_account_response_200 import SuspendStaffAccessAccountResponse200
+from .suspend_staff_access_account_response_200_outcomes_item_type_0 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0Result,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_changed import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_0 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_failed_steps_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_status import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionStatus,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_1 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType1,
+)
 from .test_agent_response_200 import TestAgentResponse200
 from .timestamps import Timestamps
 from .trace import Trace
@@ -17140,6 +17178,20 @@ __all__ = (
     "SubmitBugReportBodyKind",
     "SubmitBugReportBodyMetadata",
     "SubmitBugReportBodySource",
+    "SuspendStaffAccessAccountBody",
+    "SuspendStaffAccessAccountResponse200",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0Result",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionStatus",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType1",
     "TestAgentResponse200",
     "Timestamps",
     "Trace",
