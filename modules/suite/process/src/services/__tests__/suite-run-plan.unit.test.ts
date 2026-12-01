@@ -342,3 +342,56 @@ describe("given a scenario declaring a secret parameter", () => {
     });
   });
 });
+
+describe("given two agents declaring one parameter with different defaults", () => {
+  const declaringWorld: Partial<AgentApi> = {
+    getReferenceStates: async ({ ids }: { ids: string[] }) =>
+      ids.map((id) => ({
+        id,
+        archivedAt: null,
+        type: "connector" as const,
+        name: id,
+        parameters: [{ name: "world", defaultValue: id === "agent-x" ? "x" : "y" }],
+      })),
+  };
+
+  describe("when the second agent's target overrides it with the first agent's default", () => {
+    /** @scenario "A suite plan keeps an override equal to another agent's default" */
+    it("keeps the override on the stored and the run target", async () => {
+      const executed = vi.fn(async () => ({
+        batchRunId: "batch-1",
+        setId: "suiteset_1",
+        jobCount: 2,
+        skippedArchived: { scenarios: [], targets: [] },
+        items: [],
+      }));
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: declaringWorld,
+        execution: createApiFixture<SuiteExecution>({ execute: executed }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-y",
+        runParameters: { world: "x" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: {
+          ...config,
+          targets: [{ type: "connector", referenceId: "agent-x" }, overridden],
+        },
+        idempotencyKey: "idem-world-1",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: expect.arrayContaining([overridden]) }),
+      );
+      expect(executed).toHaveBeenCalledWith(
+        expect.objectContaining({ activeTargets: expect.arrayContaining([overridden]) }),
+      );
+    });
+  });
+});

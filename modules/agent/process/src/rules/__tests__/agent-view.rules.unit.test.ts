@@ -101,13 +101,24 @@ describe("declaredAgentParameters", () => {
     });
   });
 
-  describe("given a stored list this version does not understand", () => {
-    /** @scenario "A stored declaration the platform cannot read declares nothing" */
+  describe("given a stored list with one entry this version does not understand", () => {
+    /** @scenario "A stored declaration the platform cannot read hides only that entry" */
+    it("drops that entry and keeps the rest", () => {
+      expect(
+        declaredAgentParameters({
+          type: "connected",
+          config: { parameters: [{ name: "not a name" }, { name: "world", defaultValue: "busy" }] },
+        }),
+      ).toEqual([{ name: "world", defaultValue: "busy" }]);
+    });
+  });
+
+  describe("given a stored value that is not a list", () => {
     it("declares none", () => {
       expect(
         declaredAgentParameters({
           type: "connector",
-          config: { call: CALL_BLOCK, runParameters: [{ name: "not a name" }] },
+          config: { call: CALL_BLOCK, runParameters: {} },
         }),
       ).toEqual([]);
     });

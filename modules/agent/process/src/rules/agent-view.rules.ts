@@ -7,14 +7,15 @@ import {
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
-  parseScenarioParameterDefinitions,
+  MAX_SCENARIO_PARAMETER_DEFINITIONS,
+  scenarioParameterDefinitionSchema,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
 
 /**
  * The run parameters an agent declares: a connected agent's from its code, an authored agent's
- * from `runParameters` in its config. Read tolerantly, as a scenario's own are: a stored list this
- * version does not understand declares none. Voice agents declare none.
+ * from `runParameters` in its config. Read per entry: one this version cannot read, a repeated
+ * name or a secret is dropped without hiding the rest. Voice agents declare none.
  */
 export function declaredAgentParameters(agent: {
   type?: AgentType | null;
@@ -23,9 +24,15 @@ export function declaredAgentParameters(agent: {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
   const declared =
     agent.type === "connected" ? agent.config.parameters : agent.config.runParameters;
-  return parseScenarioParameterDefinitions(declared).filter(
-    (definition) => definition.secret !== true,
-  );
+  if (!Array.isArray(declared)) return [];
+  const names = new Set<string>();
+  const readable = declared.flatMap((entry: unknown) => {
+    const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
+    if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
+    names.add(parsed.data.name);
+    return [parsed.data];
+  });
+  return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
 }
 
 /**

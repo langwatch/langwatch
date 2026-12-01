@@ -436,10 +436,10 @@ Feature: Scenario run parameters
     Then only "model" is declared
 
   @unit
-  Scenario: A stored declaration the platform cannot read declares nothing
-    Given an agent whose stored "runParameters" no longer parses
+  Scenario: A stored declaration the platform cannot read hides only that entry
+    Given an agent whose stored parameters hold one entry that no longer parses and "world"
     When the agent's declared parameters are read
-    Then it declares none, and its runs go on without them
+    Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
   Scenario: An agent's config cannot declare a secret parameter
@@ -524,3 +524,10 @@ Feature: Scenario run parameters
     When the HTTP target carries a value for "world"
     Then the run is refused with the code "scenario_parameter_unknown", naming the HTTP agent
     And nothing is queued
+
+  @unit
+  Scenario: A suite plan keeps an override equal to another agent's default
+    Given a run against two agents declaring "world", one defaulting to "x" and one to "y"
+    When the agent defaulting to "y" carries "world" set to "x"
+    Then the stored target keeps the override "world" = "x"
+    And that target runs with "world" set to "x"

@@ -414,21 +414,25 @@ export class SuiteRunService {
     activeTargets: SuiteTarget[];
     targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
   }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    // A value equal to a declared default is no override: the scenarios' defaults,
-    // then the agents'.
-    const defaults = declaredDefaults([
-      ...scenarioConfigs.flatMap((scenario) =>
-        parseScenarioParameterDefinitions(scenario.parameters),
-      ),
-      ...activeTargets.flatMap(
-        (target) => targetDeclarations.get(target.referenceId)?.targetDefinitions ?? [],
-      ),
-    ]);
+    // A value equal to the target's own default is no override. The scenarios' defaults win
+    // over its agent's, as in resolveRunParameters; another agent's defaults never count.
+    const scenarioDefinitions = scenarioConfigs.flatMap((scenario) =>
+      parseScenarioParameterDefinitions(scenario.parameters),
+    );
+    const canonical = (targets: readonly SuiteTarget[]) =>
+      sortSuiteTargets(
+        targets.flatMap((target) =>
+          withCanonicalOverrides({
+            targets: [target],
+            defaults: declaredDefaults([
+              ...scenarioDefinitions,
+              ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
+            ]),
+          }),
+        ),
+      );
 
-    return {
-      targets: sortSuiteTargets(withCanonicalOverrides({ targets: namedTargets, defaults })),
-      activeTargets: sortSuiteTargets(withCanonicalOverrides({ targets: activeTargets, defaults })),
-    };
+    return { targets: canonical(namedTargets), activeTargets: canonical(activeTargets) };
   }
 
   async runAll(input: SuiteRunAllInput): Promise<SuiteRunAllResult> {
