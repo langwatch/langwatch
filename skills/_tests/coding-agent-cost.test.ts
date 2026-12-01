@@ -128,6 +128,7 @@ describe("the coding-agent-cost skill", () => {
       const [saving] = savingParagraphs(check);
       expect(saving).toContain("https://langwatch.ai/benchmarks/claude-code-token-tools");
       expect(saving).toContain("3 to 4 sessions each");
+      expect(saving).toContain("quote this instead of USD or a share of spend");
       expect(saving).toContain("25% lower cost with Code Mode and 21% with rtk");
     });
 

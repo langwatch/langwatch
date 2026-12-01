@@ -3765,7 +3765,7 @@ Code Mode lets Claude script several tool calls in one step. rtk shortens shell 
 
 **Pick one:** Code Mode only when its [requirements](https://code.claude.com/docs/en/code-mode#requirements) hold: terminal `claude` session, supported model, no gateway (LangWatch's included), no `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`, and v2.1.333 with tracing on, as in LangWatch's setup. If one fails, recommend an update or rtk, not turning tracing off: that loses session cost, peak context and the tool call tree. Other agents get rtk.
 
-**Saving:** measured on [one task](https://langwatch.ai/benchmarks/claude-code-token-tools), 3 to 4 sessions each: 25% lower cost with Code Mode and 21% with rtk, same judged quality. Quote it without USD. rtk was not measured on other agents.
+**Saving:** measured on [one task](https://langwatch.ai/benchmarks/claude-code-token-tools), 3 to 4 sessions each: 25% lower cost with Code Mode and 21% with rtk, same judged quality. In the report, quote this instead of USD or a share of spend, and for rtk give the command as the setting. rtk was not measured on other agents.
 
 **Setting:** in `~/.claude/settings.json` only:
 
@@ -3773,7 +3773,7 @@ Code Mode lets Claude script several tool calls in one step. rtk shortens shell 
 { "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" } }
 ```
 
-Or `brew install rtk` (`winget install rtk-ai.rtk`), then `rtk init -g`, with `--codex`, `--gemini`, `--opencode`, `--copilot` or `--agent cursor` for those.
+Or `brew install rtk` (`winget install rtk-ai.rtk`), then `rtk init -g`, with `--codex`, `--gemini`, `--opencode`, `--copilot` or `--agent cursor`.
 
 ## Step 5: Report
 

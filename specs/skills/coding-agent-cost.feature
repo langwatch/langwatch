@@ -47,7 +47,7 @@ Feature: Coding agent cost and context skill
     Given the rendered skill
     Then the skill names the CLAUDE_CODE_EXPERIMENTAL_CODE_MODE variable in the user settings.json env block
     And it lists the session, version, model and connection to check first
-    And it gives the measured cost saving with its sample size and a link to the benchmark
+    And it gives the measured cost saving with its sample size and a link to the benchmark, in place of USD and a share of spend
 
   @unit
   Scenario: rtk is recommended when Claude Code cannot use Code Mode
