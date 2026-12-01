@@ -66,7 +66,11 @@ function harness() {
   };
   const answers = MemoryApiKeyAnswerCacheRepository.create();
   const resolver = ApiKeyTokenResolutionService.create({ ...dependencies, answers });
-  const lifecycle = ApiKeyLegacySuspensionService.create({ projects, answers });
+  const lifecycle = ApiKeyLegacySuspensionService.create({
+    projects,
+    answers,
+    resolution: resolver,
+  });
 
   return { lifecycle, resolver, columns };
 }

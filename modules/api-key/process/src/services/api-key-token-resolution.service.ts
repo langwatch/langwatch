@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   apiKeyTokenResolutionInputSchema,
   apiKeyVerificationSchema,
@@ -25,7 +27,7 @@ import {
   type ApiKeyAnswerCacheRepository,
 } from "../repositories/api-key-answer-cache.repository.ts";
 import type { ApiKeyRepository, KeyLiveness } from "../repositories/api-key.repository.ts";
-import { legacyAnswerKey, tokenHash } from "../rules/api-key-answer-keys.rules.ts";
+import { legacyAnswerKey } from "../rules/api-key-answer-keys.rules.ts";
 import { bindingsReachProject, findGrantedProjectIds } from "../rules/api-key-grant-reach.rules.ts";
 import {
   isDocsSessionAllowed,
@@ -160,7 +162,7 @@ export class ApiKeyTokenResolutionService {
     const lookupId = this.findTokenParts(input.token)?.lookupId;
     if (!lookupId) return null;
 
-    const hash = tokenHash({ token: input.token });
+    const hash = this.tokenHash({ token: input.token });
     for (const raw of await this.findHeld(verifiedKey(lookupId))) {
       if (raw === REVOKED) return null;
       const held = heldVerificationSchema.safeParse(parseHeld({ raw }));
@@ -416,7 +418,7 @@ export class ApiKeyTokenResolutionService {
   private async findLegacyProject(token: string): Promise<ProjectIdentity | null> {
     if (token.startsWith(REVOKED_LEGACY_KEY_PREFIX)) return null;
 
-    const key = legacyAnswerKey({ token });
+    const key = legacyAnswerKey({ tokenHash: this.tokenHash({ token }) });
     for (const raw of await this.findHeld(key)) {
       const held = heldLegacySchema.safeParse(parseHeld({ raw }));
       if (held.success) return held.data.project;
@@ -489,5 +491,9 @@ export class ApiKeyTokenResolutionService {
 
   private nowMs(): number {
     return this.now().epochMilliseconds;
+  }
+
+  tokenHash({ token }: { token: string }): string {
+    return createHash("sha256").update(token).digest("hex");
   }
 }

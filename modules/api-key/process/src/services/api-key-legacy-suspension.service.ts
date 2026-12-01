@@ -11,6 +11,7 @@ import {
   type ApiKeyAnswerCacheRepository,
 } from "../repositories/api-key-answer-cache.repository.ts";
 import { legacyAnswerKey } from "../rules/api-key-answer-keys.rules.ts";
+import type { ApiKeyTokenResolutionService } from "./api-key-token-resolution.service.ts";
 
 const logger = createLogger("langwatch:api-key:legacy-suspension");
 
@@ -18,6 +19,7 @@ export class ApiKeyLegacySuspensionService {
   static create(deps: {
     projects: Pick<ProjectApi, "revokeLegacyApiKeysForSuspension">;
     answers: Pick<ApiKeyAnswerCacheRepository, "set">;
+    resolution: Pick<ApiKeyTokenResolutionService, "tokenHash">;
   }): ApiKeyLegacySuspensionService {
     return new ApiKeyLegacySuspensionService(deps);
   }
@@ -26,6 +28,7 @@ export class ApiKeyLegacySuspensionService {
     private readonly deps: {
       projects: Pick<ProjectApi, "revokeLegacyApiKeysForSuspension">;
       answers: Pick<ApiKeyAnswerCacheRepository, "set">;
+      resolution: Pick<ApiKeyTokenResolutionService, "tokenHash">;
     },
   ) {}
 
@@ -45,7 +48,7 @@ export class ApiKeyLegacySuspensionService {
   private async forget({ token }: { token: string }): Promise<void> {
     try {
       await this.deps.answers.set({
-        key: legacyAnswerKey({ token }),
+        key: legacyAnswerKey({ tokenHash: this.deps.resolution.tokenHash({ token }) }),
         value: JSON.stringify({ project: null }),
         ttlMs: API_KEY_ANSWER_TTL_MS,
       });

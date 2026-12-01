@@ -95,7 +95,10 @@ export class ApiKeyService {
     this.catalog = ApiKeyCatalogService.create(dependencies);
     this.tokens = ApiKeyTokenResolutionService.create(dependencies);
     this.lifecycle = ApiKeyLifecycleService.create(dependencies, this.policy, this.tokens);
-    this.legacySuspension = ApiKeyLegacySuspensionService.create(options);
+    this.legacySuspension = ApiKeyLegacySuspensionService.create({
+      ...options,
+      resolution: this.tokens,
+    });
     this.rotation = ApiKeyRotationService.create({
       repository,
       authz: options.authz,
