@@ -75,7 +75,7 @@ describe("runParameterRowsFrom", () => {
         stored: [{ name: "mix", options: ["a", { x: 1 }, 2, null, true] }],
       });
 
-      expect(rows[0]?.loadedOptions.values).toEqual(["a", 2, true]);
+      expect(rows[0]?.loadedOptions?.values).toEqual(["a", 2, true]);
       expect(rows[0]?.options).toBe("a, 2, true");
     });
   });
