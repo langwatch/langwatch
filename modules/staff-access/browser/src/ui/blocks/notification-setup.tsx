@@ -1,7 +1,7 @@
 /** Turning on, in this browser, the notification that an agent asks for access. */
 
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
-import { Button, Text } from "@langwatch/design-system/primitives";
+import { Button, HStack, Text } from "@langwatch/design-system/primitives";
 import { Bell, BellOff } from "lucide-react";
 
 import type { StaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
@@ -14,7 +14,7 @@ export function NotificationSetup({
   /** On a page about something else, a browser that is set up takes no space. */
   hideWhenOn?: boolean;
 }) {
-  const { state, isBusy, turnOn, turnOff } = notifications;
+  const { state, isChosen, isBusy, turnOn, turnOff } = notifications;
   switch (state) {
     case "reading":
       return null;
@@ -47,9 +47,16 @@ export function NotificationSetup({
           title="Notifications couldn't be turned on in this browser"
           data-testid="staff-access-notifications-failed"
           action={
-            <BannerAction loading={isBusy} onClick={() => void turnOn()}>
-              Try again
-            </BannerAction>
+            <HStack gap={2}>
+              <BannerAction loading={isBusy} onClick={() => void turnOn()}>
+                Try again
+              </BannerAction>
+              {isChosen ? (
+                <BannerAction loading={isBusy} onClick={() => void turnOff()}>
+                  Turn off
+                </BannerAction>
+              ) : null}
+            </HStack>
           }
         >
           The browser didn't register with its notification service. You still get an email for each

@@ -18,29 +18,23 @@ const TOPIC = STAFF_ACCESS_NOTIFICATION_TOPIC;
 
 export interface StaffAccessNotifications {
   state: NotificationState;
+  /** The person turned them on, whether or not they reach this browser. */
+  isChosen: boolean;
   isBusy: boolean;
   /** Asks the browser, so only ever from a click, then stores this browser and the choice. */
   turnOn: () => Promise<void>;
   turnOff: () => Promise<void>;
 }
 
-export function useStaffAccessNotifications(): StaffAccessNotifications {
+/** This browser's permission and subscription, stored on the server while the person wants it. */
+function useThisBrowser({ choice }: { choice: "enabled" | "declined" | null }) {
   const utils = staffAccessApi.useUtils();
   const { permission, request } = useBrowserNotificationPermission();
-  const preference = staffAccessApi.user.getNotificationPreference.useQuery(
-    { topic: TOPIC },
-    { retry: false },
-  );
-  const saveChoice = staffAccessApi.user.setNotificationPreference.useMutation();
   const saveDevice = staffAccessApi.notification.subscribeWebPush.useMutation();
-  const dropDevice = staffAccessApi.notification.unsubscribeWebPush.useMutation();
   // Whether the server took this browser since the page opened; null while that is not known.
   const [isStored, setIsStored] = useState<boolean | null>(null);
   // Counts withdrawn permissions: a save begun under an earlier one proves nothing about this one.
   const withdrawals = useRef(0);
-  const [isBusy, setIsBusy] = useState(false);
-
-  const choice = preference.data?.choice ?? null;
   const isWanted = choice === "enabled" && permission === "granted" && isWebPushSupported();
 
   /** Stores this browser; false too when the permission it began under was withdrawn meanwhile. */
@@ -69,8 +63,25 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
     setIsStored(null);
   }, [permission]);
 
+  return { permission, request, isStored, store, forget: () => setIsStored(null) };
+}
+
+export function useStaffAccessNotifications(): StaffAccessNotifications {
+  const utils = staffAccessApi.useUtils();
+  const preference = staffAccessApi.user.getNotificationPreference.useQuery(
+    { topic: TOPIC },
+    { retry: false },
+  );
+  const choice = preference.data?.choice ?? null;
+  const browser = useThisBrowser({ choice });
+  const saveChoice = staffAccessApi.user.setNotificationPreference.useMutation();
+  const dropDevice = staffAccessApi.notification.unsubscribeWebPush.useMutation();
+  const [isBusy, setIsBusy] = useState(false);
+
   const save = async (next: "enabled" | "declined") => {
     const saved = await saveChoice.mutateAsync({ topic: TOPIC, choice: next });
+    // A read already on its way would put the earlier choice back.
+    await utils.user.getNotificationPreference.cancel({ topic: TOPIC });
     utils.user.getNotificationPreference.setData(
       { topic: TOPIC },
       { topic: TOPIC, choice: saved.choice },
@@ -91,10 +102,10 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
 
   const turnOn = async () => {
     // First, and before any other await: browsers only prompt from inside the click.
-    const answer = await request();
+    const answer = await browser.request();
     if (answer !== "granted") return;
     await run(async () => {
-      if (await store()) await save("enabled");
+      if (await browser.store()) await save("enabled");
     });
   };
 
@@ -105,17 +116,18 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
         isAnyTopicEnabled,
         forget: (input) => dropDevice.mutateAsync(input),
       });
-      setIsStored(null);
+      browser.forget();
     });
 
   return {
     state: notificationStateOf({
       isSupported: isWebPushSupported(),
-      permission,
+      permission: browser.permission,
       choice,
       isReading: preference.isLoading,
-      isStored,
+      isStored: browser.isStored,
     }),
+    isChosen: choice === "enabled",
     isBusy,
     turnOn,
     turnOff,

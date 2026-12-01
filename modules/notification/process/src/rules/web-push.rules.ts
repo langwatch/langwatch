@@ -71,6 +71,9 @@ export function isWebPushExpired({
   return expiresAtMs !== undefined && expiresAtMs <= nowMs;
 }
 
+/** The push service counts a TTL from receipt, so the way there comes off it. */
+const WEB_PUSH_TRANSIT_MS = 10_000;
+
 /** How long the push service may keep a push: its own TTL, cut to what is left of its life. */
 export function webPushTtlSeconds({
   ttlSeconds,
@@ -82,7 +85,10 @@ export function webPushTtlSeconds({
   nowMs: number;
 }): number {
   if (expiresAtMs === undefined) return ttlSeconds;
-  return Math.max(0, Math.min(ttlSeconds, Math.floor((expiresAtMs - nowMs) / 1000)));
+  return Math.max(
+    0,
+    Math.min(ttlSeconds, Math.floor((expiresAtMs - nowMs - WEB_PUSH_TRANSIT_MS) / 1000)),
+  );
 }
 
 /** What a push service's answer means for one send. */

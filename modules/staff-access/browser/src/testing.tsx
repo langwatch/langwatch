@@ -124,6 +124,8 @@ class FakeStaffAccessBackend {
   otherTopicOn = false;
   /** Answers an overview read still on its way; none once it was cancelled. */
   landOverviewRead: (() => void) | undefined;
+  /** Answers a choice read still on its way; none once it was cancelled. */
+  landChoiceRead: (() => void) | undefined;
   /** How many times a screen asked to read the overview again. */
   refetches = 0;
   readonly calls: { procedure: Mutation; input: unknown }[] = [];
@@ -144,6 +146,7 @@ class FakeStaffAccessBackend {
     this.choice = null;
     this.otherTopicOn = false;
     this.landOverviewRead = undefined;
+    this.landChoiceRead = undefined;
     this.calls.length = 0;
     this.refetches = 0;
     this.handlers = {};
@@ -256,7 +259,14 @@ function mutation(procedure: Mutation) {
 /** Stands in for `staffAccessApi`: `vi.mock` the binding module to answer with it. */
 export const fakeStaffAccessApi = {
   useUtils: () => ({
-    user: { getNotificationPreference: { setData: () => backend.changed() } },
+    user: {
+      getNotificationPreference: {
+        cancel: async () => {
+          backend.landChoiceRead = undefined;
+        },
+        setData: () => backend.changed(),
+      },
+    },
     notification: { webPushPublicKey: { fetch: async () => ({ publicKey: "vapid-key" }) } },
     staffAccess: {
       overview: {

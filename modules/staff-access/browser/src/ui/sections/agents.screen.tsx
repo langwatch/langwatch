@@ -162,7 +162,7 @@ function AgentsBody({
           ) : null
         }
       >
-        {(data.hasPasskey || notifications.state === "on") && (
+        {(data.hasPasskey || notifications.isChosen) && (
           <NotificationSetup notifications={notifications} />
         )}
         {data.hasPasskey ? (

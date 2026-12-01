@@ -461,7 +461,7 @@ describe("given a push that expires", () => {
   it("asks the push service to keep it only until then", async () => {
     const [request] = await send(expiring(90_000));
 
-    expect(request?.headers.TTL).toBe("90");
+    expect(request?.headers.TTL).toBe("80");
   });
 
   /** @scenario "A push that expired while it waited is not sent" */
@@ -471,7 +471,7 @@ describe("given a push that expires", () => {
 
   /** @scenario "The lookups before a push count against its expiry" */
   it.each([
-    { lookupMs: 60_000, ttls: ["30"] },
+    { lookupMs: 60_000, ttls: ["20"] },
     { lookupMs: 90_000, ttls: [] },
   ])("counts $lookupMs ms spent on lookups", async ({ lookupMs, ttls }) => {
     let at = now;

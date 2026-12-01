@@ -301,6 +301,32 @@ describe("given a browser that is set up", () => {
       expect(push.endpoint).toBeNull();
     });
 
+    /** @scenario "A choice read from before turning off never turns them back on" */
+    it("stays off when a read from before it answers late", async () => {
+      browserAnswers("granted");
+      backend.landChoiceRead = () => void (backend.choice = "enabled");
+      renderStaffAccess(<AgentsContent />);
+
+      await press("Turn off");
+      await waitFor(() => expect(turnOnButton()).toBeVisible());
+      backend.landChoiceRead?.();
+
+      expect(backend.choice).toBe("declined");
+    });
+
+    /** @scenario "Notifications that fail in this browser can be turned off" */
+    it("can be turned off when this browser cannot be stored", async () => {
+      browserAnswers("granted");
+      push.canSubscribe = false;
+      renderStaffAccess(<AgentsContent />);
+      await screen.findByTestId("staff-access-notifications-failed");
+
+      await press("Turn off");
+
+      await waitFor(() => expect(turnOnButton()).toBeVisible());
+      expect(backend.choice).toBe("declined");
+    });
+
     /** @scenario "Turning staff access off keeps another feature's notifications" */
     it("keeps this browser subscribed for another feature", async () => {
       browserAnswers("granted");

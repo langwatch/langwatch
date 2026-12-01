@@ -91,7 +91,7 @@ Feature: Web Push delivery
     Scenario: A push is never kept past its expiry
       Given a push that expires in 90 seconds and is worth a day otherwise
       When it is sent
-      Then the push service is asked to keep it 90 seconds
+      Then the push service is asked to keep it 80 seconds, leaving 10 for the way there
 
     @unit
     Scenario: A push that expired while it waited is not sent
@@ -103,7 +103,7 @@ Feature: Web Push delivery
     Scenario: The lookups before a push count against its expiry
       Given a push that expires in 90 seconds
       When looking up its browser and the key takes 60 seconds
-      Then the push service is asked to keep it 30 seconds
+      Then the push service is asked to keep it 20 seconds
       And nothing is sent when the lookups take it past its expiry
 
     @unit

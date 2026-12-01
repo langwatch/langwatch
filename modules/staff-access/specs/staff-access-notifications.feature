@@ -155,6 +155,18 @@ Feature: Ops agent access notifications
       Then her staff access choice reads declined and this browser's subscription is removed
 
     @integration
+    Scenario: A choice read from before turning off never turns them back on
+      Given Olivia's choice was being read when she pressed "Turn off"
+      When that read answers after her choice was saved
+      Then her choice still reads declined
+
+    @integration
+    Scenario: Notifications that fail in this browser can be turned off
+      Given Olivia's choice is on and this browser cannot subscribe
+      When she presses "Turn off"
+      Then her staff access choice reads declined
+
+    @integration
     Scenario: Turning staff access off keeps another feature's notifications
       Given Langy notifications are on in this browser too
       When Olivia turns staff access notifications off
