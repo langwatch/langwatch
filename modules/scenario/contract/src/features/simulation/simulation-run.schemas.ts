@@ -4,6 +4,7 @@ import { z } from "zod";
 import { scenarioCriterionResultSchema } from "../../scenario-criterion-result.ts";
 import { scenarioEvaluationResultSchema } from "../../scenario-evaluation-result.ts";
 import { scenarioLegacyErrorBodySchema } from "../../scenario-rest.schemas.ts";
+import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
 
 export { scenarioLegacyErrorBodySchema };
 
@@ -74,6 +75,11 @@ const scenarioRunRestResponseSchemaDefinition = z.object({
     .optional()
     .describe(
       "The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed.",
+    ),
+  hooks: scenarioRunHooksSchema
+    .optional()
+    .describe(
+      "What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks.",
     ),
 });
 export interface ScenarioRunRestResponseSchema extends Named<

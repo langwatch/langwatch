@@ -218,6 +218,48 @@ describe("the simulation-runs REST declaration", () => {
     });
   });
 
+  describe("when a run recorded its setup and teardown hooks", () => {
+    const listWith = async (listed: SimulationRunData) => {
+      const family = await buildSimulationRunsFamily({
+        getRunDataForBatchRun: async () => ({
+          changed: true as const,
+          lastUpdatedAt: 2,
+          runs: [listed],
+        }),
+      });
+      const response = await family.request("/api/simulation-runs?batchRunId=batch-a");
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { runs: Record<string, unknown>[] }).runs[0]!;
+    };
+
+    /** @scenario "The simulation runs API returns the setup and teardown hook results" */
+    it("returns setup's state and teardown's returned object and error", async () => {
+      const hooks = {
+        setup: {
+          status: "ok" as const,
+          durationMs: 12,
+          traceId: "trace-a",
+          state: { userId: "u1" },
+        },
+        teardown: {
+          status: "failed" as const,
+          durationMs: 30,
+          returned: { deleted: 3 },
+          error: "could not delete the order",
+        },
+      };
+      const hooked = run("run-a", "batch-a");
+      hooked.metadata = { ...hooked.metadata, langwatch: { ...hooked.metadata?.langwatch, hooks } };
+
+      expect((await listWith(hooked)).hooks).toEqual(hooks);
+    });
+
+    /** @scenario "A simulation run of an agent without hooks has no hooks field" */
+    it("leaves hooks out of a run that has none", async () => {
+      expect(await listWith(run("run-a", "batch-a"))).not.toHaveProperty("hooks");
+    });
+  });
+
   describe("when the project reads Agent Testing", () => {
     /** @scenario "A simulation run links to its run drawer in the interface the project reads" */
     it("links every listed run under /agent-testing, reading the flag once", async () => {
