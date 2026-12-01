@@ -593,14 +593,15 @@ document. Most changed nothing a rule reads from another project, so two inputs 
   with the reader `rest-route` itself uses. A failing reader prints random bytes: a miss.
 
 Replayed over those commits, 42 of the 56 no longer change a global. By the project graph,
-10 of them now re-lint 70 of the 273 projects or fewer and 7 re-lint 138 to 190; the other
+10 of them now move the keys of 70 of the 273 projects or fewer and 7 move 138 to 190; the other
 25 also edit the SDK or `handled-error`, which 258 projects depend on.
 `dev/nx/__tests__/lint-inputs.unit.test.mjs` lints one project of each kind with file reads
 traced, and fails when a rule reads an excluded field of another project or a file no
 input names. A rule that needs one takes it off the list or adds an input.
 
 `nx show projects --affected` sees neither JSON nor runtime inputs, so `lint:changed` (with
-or without `--types`) still counts both files whole, and `lint:types:affected` is gone:
+or without `--types`) still counts both files whole and selects every project for either; the counts above are
+cache keys. `lint:types:affected` is gone:
 `pnpm lint:types` replays what did not change.
 
 The CI `affected` job reads the same list, so a pull request that edits a manifest now runs
