@@ -37,11 +37,12 @@ function readText(value: string): { nested: unknown } | { addresses: string[] } 
   const text = value.trim();
   const nested = parsedJson(text);
   if (nested !== undefined) return { nested };
-  const found = Array.from(text.matchAll(OUTSIDE_ADDRESS), ([address]) => address);
-  // A whole address goes first, and its own cut-off start never takes a slot under the cap.
-  const named = WHOLE_ADDRESS.test(text)
-    ? [text, ...found.filter((address) => !text.startsWith(address))]
-    : found;
+  const isWhole = WHOLE_ADDRESS.test(text);
+  // A whole address goes first, and its own cut-off start (the match at 0) never takes a slot.
+  const found = Array.from(text.matchAll(OUTSIDE_ADDRESS))
+    .filter((match) => !isWhole || match.index !== 0)
+    .map(([address]) => address);
+  const named = isWhole ? [text, ...found] : found;
   return {
     addresses: named.filter((address) => encoder.encode(address).byteLength <= MAX_ADDRESS_BYTES),
   };

@@ -41,9 +41,20 @@ describe("sharedTraceImageAddresses", () => {
     it("still finds a picture named inside a value that starts with an address and holds no space", () => {
       const glued = "https://docs.test/![cat](https://pics.test/cat.png)";
 
-      expect(sharedTraceImageAddresses({ input: glued })).toEqual(
-        expect.arrayContaining([glued, "https://pics.test/cat.png"]),
-      );
+      expect(sharedTraceImageAddresses({ input: glued })).toEqual([
+        glued,
+        "https://pics.test/cat.png",
+      ]);
+    });
+
+    /** @scenario "A message's picture whose address holds brackets keeps its signed address" */
+    it("keeps a picture named inside the value even when it reads like the value's cut-off start", () => {
+      const glued = "https://pics.test/Cat_(![cat](https://pics.test/Cat_))";
+
+      expect(sharedTraceImageAddresses({ input: glued })).toEqual([
+        glued,
+        "https://pics.test/Cat_",
+      ]);
     });
 
     /** @scenario "A message's picture whose address holds brackets keeps its signed address" */
