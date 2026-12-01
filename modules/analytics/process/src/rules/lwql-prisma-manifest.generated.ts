@@ -2172,6 +2172,7 @@ export interface LwqlPrismaRows {
     readonly meter: "String";
     readonly lastReportedTotal: "Int";
     readonly pendingReportedTotal: "Int?";
+    readonly pendingSince: "DateTime?";
     readonly consecutiveFailures: "Int";
     readonly lastCountedEventId: "String?";
     readonly updatedAt: "DateTime";
