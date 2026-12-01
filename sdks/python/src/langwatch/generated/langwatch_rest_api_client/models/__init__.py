@@ -89,6 +89,8 @@ from .create_agent_body_type_0_config_parameters_item_json_schema import (
     CreateAgentBodyType0ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_0_config_parameters_item_type import CreateAgentBodyType0ConfigParametersItemType
+from .create_agent_body_type_0_config_run_parameters_item import CreateAgentBodyType0ConfigRunParametersItem
+from .create_agent_body_type_0_config_run_parameters_item_type import CreateAgentBodyType0ConfigRunParametersItemType
 from .create_agent_body_type_0_config_version_metadata import CreateAgentBodyType0ConfigVersionMetadata
 from .create_agent_body_type_1 import CreateAgentBodyType1
 from .create_agent_body_type_1_config import CreateAgentBodyType1Config
@@ -106,6 +108,8 @@ from .create_agent_body_type_1_config_parameters_item_type_1_json_schema import 
 from .create_agent_body_type_1_config_parameters_item_type_1_type import (
     CreateAgentBodyType1ConfigParametersItemType1Type,
 )
+from .create_agent_body_type_1_config_run_parameters_item import CreateAgentBodyType1ConfigRunParametersItem
+from .create_agent_body_type_1_config_run_parameters_item_type import CreateAgentBodyType1ConfigRunParametersItemType
 from .create_agent_body_type_1_config_scenario_mappings import CreateAgentBodyType1ConfigScenarioMappings
 from .create_agent_body_type_1_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0,
@@ -126,6 +130,8 @@ from .create_agent_body_type_2_config_parameters_item_json_schema import (
     CreateAgentBodyType2ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_2_config_parameters_item_type import CreateAgentBodyType2ConfigParametersItemType
+from .create_agent_body_type_2_config_run_parameters_item import CreateAgentBodyType2ConfigRunParametersItem
+from .create_agent_body_type_2_config_run_parameters_item_type import CreateAgentBodyType2ConfigRunParametersItemType
 from .create_agent_body_type_2_config_scenario_mappings import CreateAgentBodyType2ConfigScenarioMappings
 from .create_agent_body_type_2_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0,
@@ -173,6 +179,8 @@ from .create_agent_body_type_3_config_parameters_item_json_schema import (
     CreateAgentBodyType3ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_3_config_parameters_item_type import CreateAgentBodyType3ConfigParametersItemType
+from .create_agent_body_type_3_config_run_parameters_item import CreateAgentBodyType3ConfigRunParametersItem
+from .create_agent_body_type_3_config_run_parameters_item_type import CreateAgentBodyType3ConfigRunParametersItemType
 from .create_agent_body_type_3_config_scenario_mappings import CreateAgentBodyType3ConfigScenarioMappings
 from .create_agent_body_type_3_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0,
@@ -201,6 +209,8 @@ from .create_agent_body_type_6_config_parameters_item_json_schema import (
     CreateAgentBodyType6ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_6_config_parameters_item_type import CreateAgentBodyType6ConfigParametersItemType
+from .create_agent_body_type_6_config_run_parameters_item import CreateAgentBodyType6ConfigRunParametersItem
+from .create_agent_body_type_6_config_run_parameters_item_type import CreateAgentBodyType6ConfigRunParametersItemType
 from .create_agent_body_type_6_config_setup import CreateAgentBodyType6ConfigSetup
 from .create_agent_body_type_6_config_setup_language import CreateAgentBodyType6ConfigSetupLanguage
 from .create_agent_body_type_6_config_teardown import CreateAgentBodyType6ConfigTeardown
@@ -11394,6 +11404,8 @@ __all__ = (
     "CreateAgentBodyType0ConfigParametersItem",
     "CreateAgentBodyType0ConfigParametersItemJsonSchema",
     "CreateAgentBodyType0ConfigParametersItemType",
+    "CreateAgentBodyType0ConfigRunParametersItem",
+    "CreateAgentBodyType0ConfigRunParametersItemType",
     "CreateAgentBodyType0ConfigVersionMetadata",
     "CreateAgentBodyType1",
     "CreateAgentBodyType1Config",
@@ -11407,6 +11419,8 @@ __all__ = (
     "CreateAgentBodyType1ConfigParametersItemType1",
     "CreateAgentBodyType1ConfigParametersItemType1JsonSchema",
     "CreateAgentBodyType1ConfigParametersItemType1Type",
+    "CreateAgentBodyType1ConfigRunParametersItem",
+    "CreateAgentBodyType1ConfigRunParametersItemType",
     "CreateAgentBodyType1ConfigScenarioMappings",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11421,6 +11435,8 @@ __all__ = (
     "CreateAgentBodyType2ConfigParametersItem",
     "CreateAgentBodyType2ConfigParametersItemJsonSchema",
     "CreateAgentBodyType2ConfigParametersItemType",
+    "CreateAgentBodyType2ConfigRunParametersItem",
+    "CreateAgentBodyType2ConfigRunParametersItemType",
     "CreateAgentBodyType2ConfigScenarioMappings",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11450,6 +11466,8 @@ __all__ = (
     "CreateAgentBodyType3ConfigParametersItem",
     "CreateAgentBodyType3ConfigParametersItemJsonSchema",
     "CreateAgentBodyType3ConfigParametersItemType",
+    "CreateAgentBodyType3ConfigRunParametersItem",
+    "CreateAgentBodyType3ConfigRunParametersItemType",
     "CreateAgentBodyType3ConfigScenarioMappings",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11472,6 +11490,8 @@ __all__ = (
     "CreateAgentBodyType6ConfigParametersItem",
     "CreateAgentBodyType6ConfigParametersItemJsonSchema",
     "CreateAgentBodyType6ConfigParametersItemType",
+    "CreateAgentBodyType6ConfigRunParametersItem",
+    "CreateAgentBodyType6ConfigRunParametersItemType",
     "CreateAgentBodyType6ConfigSetup",
     "CreateAgentBodyType6ConfigSetupLanguage",
     "CreateAgentBodyType6ConfigTeardown",

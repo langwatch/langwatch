@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:257`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:264`; nothing else in this package is public.
 
 #### `generateScenario`
 
@@ -135,7 +135,7 @@ resolveRunParameters(input: ResolveScenarioRunParametersInput): Promise<Resolved
 #### `resolveRunParametersForScenarios`
 
 ```typescript
-resolveRunParametersForScenarios(input: { scenarios: ScenarioRunConfig[]; values?: RunParameterValues; }): Promise<ResolvedScenarioRunParametersForScenario[]>;
+resolveRunParametersForScenarios(input: { scenarios: ScenarioRunConfig[]; values?: RunParameterValues; } & RunTargetDeclarations): Promise<ResolvedScenarioRunParametersForScenario[]>;
 ```
 
 #### `getNamesByIds`
@@ -1441,7 +1441,7 @@ interface Input {
   message: string;
   params?: Record<string, string | number | boolean>;
 }
-// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:246
+// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:250
 interface Output {
   output: unknown;
   durationMs: number;
@@ -1457,7 +1457,7 @@ interface Input {
   projectId: string;
   agentId: string;
 }
-// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:258
+// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:262
 interface Output {
   scenarioRunId: string;
   batchRunId: string;
@@ -1466,7 +1466,7 @@ interface Output {
 
 // scenarios.testHttpAgent
 type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:33
-type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:280
+type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:284
 ```
 
 ## Sockets
@@ -1518,9 +1518,9 @@ Declared at `src/eventing/simulation-processing.pipeline.ts:118`. Events: `Simul
 
 | Kind   | Leaf                                                  | Environment variable                      | Declared at                              |
 | ------ | ----------------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:288`            |
-| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:289`            |
-| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:291`            |
+| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:291`            |
+| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:292`            |
+| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:294`            |
 | config | `langwatchEndpoint`                                   | `LANGWATCH_ENDPOINT`                      | `../contract/src/scenario.config.ts:96`  |
 | config | `voicePublicBaseUrl`                                  | `VOICE_PUBLIC_BASE_URL`                   | `../contract/src/scenario.config.ts:98`  |
 | config | `voiceTunnel`                                         | `VOICE_TUNNEL`                            | `../contract/src/scenario.config.ts:100` |

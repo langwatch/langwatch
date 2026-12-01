@@ -62,8 +62,8 @@ function assertEveryNameIsDeclared({
   });
 }
 
-/** Refuses run when supplied value violates closed option list; checks only
- * supplied values, not defaults.
+/** Refuses run when a value violates a closed option list; the first declaration
+ * listing options for a name is the one read.
  */
 function assertEveryValueIsAnOption({
   definitions,
@@ -83,6 +83,37 @@ function assertEveryValueIsAnOption({
     const options = optionsByName.get(name);
     if (!options || options.includes(value)) continue;
     throw new ScenarioParameterOptionInvalidError({ name, value, options });
+  }
+}
+
+/**
+ * Refuses a default one source declares (the scenario or the agent) that is outside the options
+ * the other source lists for the name. A default outside its own source's options runs, as on main.
+ */
+function assertDefaultsFitTheOtherSource({
+  own,
+  target,
+  parameters,
+  supplied,
+}: {
+  own: readonly ScenarioParameterDefinition[];
+  target: readonly ScenarioParameterDefinition[];
+  parameters: RunParameterValues;
+  supplied?: RunParameterValues;
+}): void {
+  for (const [name, value] of Object.entries(parameters)) {
+    if (supplied?.[name] !== undefined) continue;
+    const scenarioDeclared = own.filter((definition) => definition.name === name);
+    const agentDeclared = target.filter((definition) => definition.name === name);
+    if (scenarioDeclared.length === 0 || agentDeclared.length === 0) continue;
+    // The scenario's default wins the merge, so the agent's default only reaches a run without one.
+    const scenarioDefaults = scenarioDeclared.some(
+      ({ defaultValue }) => defaultValue !== undefined,
+    );
+    assertEveryValueIsAnOption({
+      definitions: scenarioDefaults ? agentDeclared : scenarioDeclared,
+      values: { [name]: value },
+    });
   }
 }
 
@@ -269,14 +300,22 @@ export async function resolveRunParameters({
 
   const resolved = new Map<string, ResolvedScenarioParameters>();
   for (const scenario of scenarios) {
-    const { plain, secret, situation } = definitionsByScenarioId.get(scenario.id) ?? {
+    const { plain, secret, own, situation } = definitionsByScenarioId.get(scenario.id) ?? {
       plain: [],
       secret: [],
+      own: [],
       situation: scenario.situation,
     };
     const parameters = mergeRunParameters({
       definitions: plain,
       values: plainValues,
+    });
+
+    assertDefaultsFitTheOtherSource({
+      own,
+      target: targetPlain,
+      parameters,
+      supplied: plainValues,
     });
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
