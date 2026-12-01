@@ -568,6 +568,14 @@ Feature: Scenario run parameters
     Then the stored target keeps the override
 
   @unit
+  Scenario: A suite plan keeps an override one of its scenarios would not resolve alike
+    Given a run against an agent declaring "world" with the default "c"
+    And two scenarios whose situations declare "world" inline with the defaults "a" and "b"
+    When the target carries "world" set to "a"
+    Then the stored target keeps the override
+    And both scenarios run with "world" set to "a"
+
+  @unit
   Scenario: A suite plan whose canonical target will not hold up stores nothing
     Given a scenario declaring "world" with the option "empty" and the default "empty"
     And the run's agent declaring "world" with the option "busy"

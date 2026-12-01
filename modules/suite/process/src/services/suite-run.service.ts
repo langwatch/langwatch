@@ -421,24 +421,28 @@ export class SuiteRunService {
     /** The run's own values, which a target override would otherwise replace. */
     parameters: SuiteRunPlanInput["parameters"];
   }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    // An override is dropped only when the run resolves the same value without it: the run's
-    // own value, else the scenarios' default (stored or inline), else the target's agent's.
-    const scenarioDefinitions = scenarioConfigs.flatMap(
+    // An override is dropped only when every scenario resolves the same value without it: the
+    // run's own value, else that scenario's default (stored or inline), else the agent's.
+    const perScenario = scenarioConfigs.map(
       (scenario) => declaredScenarioParameters(scenario).definitions,
     );
-    const canonical = (targets: readonly SuiteTarget[]) =>
-      sortSuiteTargets(
-        targets.flatMap((target) =>
-          withCanonicalOverrides({
-            targets: [target],
-            defaults: new Map([
+    const resolvedWithout = (target: SuiteTarget) =>
+      valuesEveryScenarioAgreesOn(
+        (perScenario.length > 0 ? perScenario : [[]]).map(
+          (scenarioDefinitions) =>
+            new Map([
               ...declaredDefaults([
                 ...scenarioDefinitions,
                 ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
               ]),
               ...Object.entries(parameters ?? {}),
             ]),
-          }),
+        ),
+      );
+    const canonical = (targets: readonly SuiteTarget[]) =>
+      sortSuiteTargets(
+        targets.flatMap((target) =>
+          withCanonicalOverrides({ targets: [target], defaults: resolvedWithout(target) }),
         ),
       );
 
@@ -478,6 +482,16 @@ export class SuiteRunService {
 
     return { ...result, suiteId: suite.id };
   }
+}
+
+/** The values every scenario resolves alike; a name they resolve differently is left out. */
+function valuesEveryScenarioAgreesOn<Value>(
+  resolved: readonly ReadonlyMap<string, Value>[],
+): Map<string, Value> {
+  const [first, ...rest] = resolved;
+  return new Map(
+    [...(first ?? [])].filter(([name, value]) => rest.every((other) => other.get(name) === value)),
+  );
 }
 
 /** One target per target key, so two spellings of one target are checked once. */

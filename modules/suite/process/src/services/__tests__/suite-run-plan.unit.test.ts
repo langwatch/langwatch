@@ -457,20 +457,22 @@ function agentDeclaringWorld(world: Record<string, unknown>): Partial<AgentApi> 
 }
 
 /** Scenarios read back with the given situation and stored declarations. */
+type RunConfig = Awaited<ReturnType<ScenarioApi["getRunConfigs"]>>[number];
+
 function scenariosDeclaring({
   situation,
   parameters,
 }: {
-  situation: string;
-  parameters: unknown;
+  situation: string | ((id: string) => string);
+  parameters: RunConfig["parameters"];
 }): Partial<ScenarioApi> {
   return {
     getRunConfigs: async ({ ids }: { ids: string[] }) =>
-      ids.map((id): Awaited<ReturnType<ScenarioApi["getRunConfigs"]>>[number] => ({
+      ids.map((id): RunConfig => ({
         id,
         name: id,
         version: 1,
-        situation,
+        situation: typeof situation === "string" ? situation : situation(id),
         criteria: [],
         parameters,
       })),
@@ -536,6 +538,39 @@ describe("given a scenario default outside its agent's options", () => {
         }),
       ).rejects.toMatchObject({ code: "scenario_parameter_option_invalid" });
       expect(findOrCreatePlanByName).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given two scenarios whose situations default a parameter differently", () => {
+  describe("when the target overrides it with the first scenario's default", () => {
+    /** @scenario "A suite plan keeps an override one of its scenarios would not resolve alike" */
+    it("keeps the override, since the second scenario would resolve another value", async () => {
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ defaultValue: "c" }),
+        scenarios: scenariosDeclaring({
+          situation: (id) =>
+            id === "scenario-1" ? "A { world: a } project" : "A { world: b } project",
+          parameters: [],
+        }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-c",
+        runParameters: { world: "a" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, scenarioIds: ["scenario-1", "scenario-2"], targets: [overridden] },
+        idempotencyKey: "idem-world-5",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: [overridden] }),
+      );
     });
   });
 });
