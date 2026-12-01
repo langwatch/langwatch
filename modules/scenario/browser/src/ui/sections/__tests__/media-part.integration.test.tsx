@@ -427,6 +427,30 @@ describe("<MediaPart/>", () => {
     });
   });
 
+  describe("when a stored image's URL mints as an absolute storage address", () => {
+    it("draws it from that address as minted, not through the image proxy", () => {
+      mint.mockReturnValue({ status: "ready", url: "https://bucket.example/obj?sig=x" });
+      renderWithDesignSystem(
+        <MediaPart
+          projectId={TEST_PROJECT_ID}
+          part={{
+            type: "image",
+            source: {
+              type: "url",
+              value: "/api/files/proj_test/stored-image-id",
+              mimeType: "image/png",
+            },
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("media-part-image")).toHaveAttribute(
+        "src",
+        "https://bucket.example/obj?sig=x",
+      );
+    });
+  });
+
   describe("when an image part's url is an outside address", () => {
     const PHOTO = "https://cdn.example/photo.png";
     const outsideImage: MediaPartData = {

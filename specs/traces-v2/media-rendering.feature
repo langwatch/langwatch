@@ -305,3 +305,10 @@ Feature: Media rendering across trace surfaces
     When a signed-in viewer reads the message in the conversation or transcript view
     Then the picture is requested from /api/image-proxy?url= with that address
     And the viewer's browser never asks the outside host itself
+
+  @integration
+  Scenario: A protocol-relative picture address never loads from the outside host
+    Given a message part whose picture address starts with // or with /\, or splits that with a tab or newline
+    When a viewer reads the message in the conversation view
+    Then the picture is requested from /api/image-proxy?url= with that address, which the proxy refuses
+    And the browser never resolves it against the outside host

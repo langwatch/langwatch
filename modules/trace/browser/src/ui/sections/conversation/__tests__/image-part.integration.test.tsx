@@ -82,4 +82,33 @@ describe("ImagePart", () => {
       );
     });
   });
+
+  describe("given a stored picture whose URL mints as an absolute storage address", () => {
+    it("loads it from that address as minted, not through the image proxy", () => {
+      mint.mockReturnValue({ status: "ready", url: "https://bucket.example/obj?sig=x" });
+      renderPart();
+
+      expect(screen.getByAltText("Image from user")).toHaveAttribute(
+        "src",
+        "https://bucket.example/obj?sig=x",
+      );
+    });
+  });
+
+  describe("given a protocol-relative picture address", () => {
+    /** @scenario "A protocol-relative picture address never loads from the outside host" */
+    it.each([
+      "//attacker.example/p.png",
+      "/\\attacker.example/p.png",
+      "/\t/attacker.example/p.png",
+    ])("sends %j to the image proxy rather than letting the browser resolve it", (src) => {
+      mint.mockReturnValue({ status: "ready", url: src });
+      renderWithDesignSystem(<ImagePart part={{ ...part, src }} />);
+
+      expect(screen.getByAltText("Image from user")).toHaveAttribute(
+        "src",
+        `/api/image-proxy?url=${encodeURIComponent(src)}`,
+      );
+    });
+  });
 });
