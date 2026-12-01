@@ -100,6 +100,7 @@ export const reads = {
     "plugins/langwatch/**/*",
     "modules/agent/contract/src/connected-agent.protocol.ts",
     "infra/docker/Dockerfile.langyagent",
+    "docs/api-reference/openapiLangWatch.json",
   ],
   "@langwatch/evaluation-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
   "@langwatch/auth-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
@@ -149,7 +150,11 @@ export const reads = {
   "@langwatch/automation-contract": ["modules/automation/**/*"],
   "@langwatch/config": ["packages/browser/src/wire/public-config.ts"],
   "@langwatch/mail": ["skills/tracing/SKILL.mdx"],
-  "@langwatch/mcp-server": ["feature-map.json", "docs/features/querying-your-data.mdx"],
+  "@langwatch/mcp-server": [
+    "feature-map.json",
+    "docs/features/querying-your-data.mdx",
+    "docs/api-reference/openapiLangWatch.json",
+  ],
   "@langwatch/plans": ["packages/prisma-client/prisma/schema.prisma"],
   "@langwatch/langy-process": [
     "specs/langy/langy-frame-auth.vectors.json",
@@ -159,6 +164,9 @@ export const reads = {
   "@langwatch/ui": [
     "modules/auth/browser/src/ui/elements/auth-front-door.css",
     "packages/design-system/src/components/brand/langy-theme.css",
+    // The installed-list test looks for every browser half, installed or not.
+    "modules/*/browser/package.json",
+    "enterprise/modules/*/browser/package.json",
   ],
   "@langwatch/analytics-browser": [
     "apps/ui/public/images/dashboards/templates/**/*",
