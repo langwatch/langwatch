@@ -37,6 +37,9 @@ import (
 // service's own configuration resolved", which is what every deployment uses.
 type Options struct {
 	Addr string
+	// WithoutInternalSecret serves /go/* with no shared secret, the posture of a
+	// per-project studio function, whose environment never carries one (lambdasim).
+	WithoutInternalSecret bool
 }
 
 // Root is the service entrypoint called by cmd/service.
@@ -52,6 +55,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.Addr != "" {
 		cfg.Server.Addr = opts.Addr
+	}
+	if opts.WithoutInternalSecret {
+		cfg.InternalSecret = ""
 	}
 
 	ctx = withPublicServiceName(ctx, &cfg)

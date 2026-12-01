@@ -640,7 +640,10 @@ export const INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE: InstantEvalJudgeRouteTable 
     ),
   });
 
-/** USD per million tokens; above `longContext.aboveInputTokens` the long rate applies. */
+/**
+ * USD per million tokens; above `longContext.aboveInputTokens` the long rate applies. A long tier
+ * that names no output rate keeps the base one, so its output tokens are never billed at zero.
+ */
 const backendPriceSchema = z
   .object({
     usdPerMillionInputTokens: z.number().nonnegative(),
@@ -649,10 +652,20 @@ const backendPriceSchema = z
       .object({
         aboveInputTokens: z.number().int().positive(),
         usdPerMillionInputTokens: z.number().nonnegative(),
-        usdPerMillionOutputTokens: z.number().nonnegative().default(0),
+        usdPerMillionOutputTokens: z.number().nonnegative().optional(),
       })
       .optional(),
   })
+  .transform(({ longContext, ...base }) => ({
+    ...base,
+    ...(longContext && {
+      longContext: {
+        ...longContext,
+        usdPerMillionOutputTokens:
+          longContext.usdPerMillionOutputTokens ?? base.usdPerMillionOutputTokens,
+      },
+    }),
+  }))
   .readonly();
 
 const instantEvalJudgeRoutePricingSchemaDefinition = z.object({

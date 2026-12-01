@@ -1574,7 +1574,7 @@ Contract `../contract/src/traces.trpc.ts:667`, router `src/transport/shared-trac
 interface Input {
   token: string;
 }
-type Output = z.infer<typeof sharedTraceDtoSchema>; // ../contract/src/trace-share.schemas.ts:218
+type Output = z.infer<typeof sharedTraceDtoSchema>; // ../contract/src/trace-share.schemas.ts:221
 ```
 
 ### `spans`

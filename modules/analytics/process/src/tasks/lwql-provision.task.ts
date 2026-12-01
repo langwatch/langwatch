@@ -74,6 +74,7 @@ import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-
 import {
   assertRenderedPrivateServer,
   type LwqlPrivateEndpoint,
+  LwqlPrivateReplicasUnreachableError,
   provisionLwqlPrivateTargets,
 } from "./lwql-private-targets.task.ts";
 
@@ -1006,6 +1007,41 @@ export async function convergeLwqlPrivateClickHouse({
   });
 }
 
+/**
+ * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
+ * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
+ * Refuses replicas its widest cluster misses; a failed read throws the absent error caused by it.
+ */
+async function proveRenderedCollectionUsable({
+  repository,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  // Each replica mounts its own collection; the cluster name is infra's, not the database's.
+  const query = (sql: string) => repository.queryRows(sql);
+  const own = await clusterGuard.widestOwnCluster(query);
+  // system.replicas can see replicas system.clusters does not;
+  // a read through fewer hosts would skip them.
+  const replicaCount = await clusterGuard.maxReplicaHostCount(query);
+  const reached = own.cluster === undefined ? 1 : own.hosts;
+  if (replicaCount > reached) {
+    throw new LwqlPrivateReplicasUnreachableError({ replicaCount, reached });
+  }
+  try {
+    await repository.probePostgresCollection({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      relation: LWQL_PROJECT_KEYS_VIEW,
+      schema: LWQL_SCOPED_SCHEMA,
+      cluster: own.cluster,
+    });
+  } catch (error) {
+    throw new LwqlPrivateCollectionAbsentError({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      cause: error,
+    });
+  }
+}
+
 export async function convergeLwqlPrivateRepository({
   repository,
   plan,
@@ -1019,7 +1055,7 @@ export async function convergeLwqlPrivateRepository({
     candidates: [LWQL_RENDERED_NAMED_COLLECTION],
   });
   if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
-    throw new LwqlPrivateCollectionAbsentError({ collection: LWQL_RENDERED_NAMED_COLLECTION });
+    await proveRenderedCollectionUsable({ repository });
   }
   const configStoreEntities = await repository.inventoryConfigStore({ names });
   const includeAppFunctions = await appFunctionsProvisionable(repository);

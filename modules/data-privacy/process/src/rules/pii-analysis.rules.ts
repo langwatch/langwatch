@@ -12,6 +12,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import type { GoogleDlpFinding } from "../channels/google-dlp.channel.ts";
+import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** One text through an analysis service: its redacted form, or left as it was. */
 export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchanged" };
@@ -121,8 +122,8 @@ type SparedRedaction =
 
 /**
  * `text` redacted from Presidio's findings, leaving name and place findings out. Findings index
- * the text Presidio analysed (trimmed, JSON escapes unfolded, codepoints), so a text either step
- * would change is unplaceable and the caller keeps Presidio's own full redaction.
+ * the text Presidio analysed (Python-stripped, JSON escapes unfolded, codepoints), so a text
+ * either step would change is unplaceable and the caller keeps Presidio's own full redaction.
  */
 export function redactSparingNamesAndPlaces({
   text,
@@ -133,7 +134,9 @@ export function redactSparingNamesAndPlaces({
 }): SparedRedaction {
   const parsed = presidioFindingsSchema.safeParse(findings);
   if (!parsed.success) return { kind: "unplaceable" };
-  if (text !== text.trim() || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
+  const strippedByEither =
+    text !== text.trim() || isPythonSpace(text[0]) || isPythonSpace(text.at(-1));
+  if (strippedByEither || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
   const kept = parsed.data
     .filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type))
     .filter(

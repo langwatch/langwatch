@@ -9024,6 +9024,27 @@ func (e CreateAgentJSONBody0ConfigParametersType) Valid() bool {
 	}
 }
 
+// Defines values for CreateAgentJSONBody0ConfigRunParametersType.
+const (
+	CreateAgentJSONBody0ConfigRunParametersTypeBoolean CreateAgentJSONBody0ConfigRunParametersType = "boolean"
+	CreateAgentJSONBody0ConfigRunParametersTypeNumber  CreateAgentJSONBody0ConfigRunParametersType = "number"
+	CreateAgentJSONBody0ConfigRunParametersTypeString  CreateAgentJSONBody0ConfigRunParametersType = "string"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody0ConfigRunParametersType enum.
+func (e CreateAgentJSONBody0ConfigRunParametersType) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody0ConfigRunParametersTypeBoolean:
+		return true
+	case CreateAgentJSONBody0ConfigRunParametersTypeNumber:
+		return true
+	case CreateAgentJSONBody0ConfigRunParametersTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAgentJSONBody0Type.
 const (
 	CreateAgentJSONBody0TypeSignature CreateAgentJSONBody0Type = "signature"
@@ -9291,6 +9312,27 @@ func (e CreateAgentJSONBody1ConfigParameters1Type) Valid() bool {
 	}
 }
 
+// Defines values for CreateAgentJSONBody1ConfigRunParametersType.
+const (
+	CreateAgentJSONBody1ConfigRunParametersTypeBoolean CreateAgentJSONBody1ConfigRunParametersType = "boolean"
+	CreateAgentJSONBody1ConfigRunParametersTypeNumber  CreateAgentJSONBody1ConfigRunParametersType = "number"
+	CreateAgentJSONBody1ConfigRunParametersTypeString  CreateAgentJSONBody1ConfigRunParametersType = "string"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody1ConfigRunParametersType enum.
+func (e CreateAgentJSONBody1ConfigRunParametersType) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody1ConfigRunParametersTypeBoolean:
+		return true
+	case CreateAgentJSONBody1ConfigRunParametersTypeNumber:
+		return true
+	case CreateAgentJSONBody1ConfigRunParametersTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAgentJSONBody1ConfigScenarioMappings0Type.
 const (
 	CreateAgentJSONBody1ConfigScenarioMappings0TypeSource CreateAgentJSONBody1ConfigScenarioMappings0Type = "source"
@@ -9552,6 +9594,27 @@ func (e CreateAgentJSONBody2ConfigParametersType) Valid() bool {
 	case CreateAgentJSONBody2ConfigParametersTypeSignature:
 		return true
 	case CreateAgentJSONBody2ConfigParametersTypeStr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateAgentJSONBody2ConfigRunParametersType.
+const (
+	CreateAgentJSONBody2ConfigRunParametersTypeBoolean CreateAgentJSONBody2ConfigRunParametersType = "boolean"
+	CreateAgentJSONBody2ConfigRunParametersTypeNumber  CreateAgentJSONBody2ConfigRunParametersType = "number"
+	CreateAgentJSONBody2ConfigRunParametersTypeString  CreateAgentJSONBody2ConfigRunParametersType = "string"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody2ConfigRunParametersType enum.
+func (e CreateAgentJSONBody2ConfigRunParametersType) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody2ConfigRunParametersTypeBoolean:
+		return true
+	case CreateAgentJSONBody2ConfigRunParametersTypeNumber:
+		return true
+	case CreateAgentJSONBody2ConfigRunParametersTypeString:
 		return true
 	default:
 		return false
@@ -10050,6 +10113,27 @@ func (e CreateAgentJSONBody3ConfigParametersType) Valid() bool {
 	}
 }
 
+// Defines values for CreateAgentJSONBody3ConfigRunParametersType.
+const (
+	CreateAgentJSONBody3ConfigRunParametersTypeBoolean CreateAgentJSONBody3ConfigRunParametersType = "boolean"
+	CreateAgentJSONBody3ConfigRunParametersTypeNumber  CreateAgentJSONBody3ConfigRunParametersType = "number"
+	CreateAgentJSONBody3ConfigRunParametersTypeString  CreateAgentJSONBody3ConfigRunParametersType = "string"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody3ConfigRunParametersType enum.
+func (e CreateAgentJSONBody3ConfigRunParametersType) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody3ConfigRunParametersTypeBoolean:
+		return true
+	case CreateAgentJSONBody3ConfigRunParametersTypeNumber:
+		return true
+	case CreateAgentJSONBody3ConfigRunParametersTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAgentJSONBody3ConfigScenarioMappings0Type.
 const (
 	CreateAgentJSONBody3ConfigScenarioMappings0TypeSource CreateAgentJSONBody3ConfigScenarioMappings0Type = "source"
@@ -10404,6 +10488,27 @@ func (e CreateAgentJSONBody6ConfigParametersType) Valid() bool {
 	case CreateAgentJSONBody6ConfigParametersTypeSignature:
 		return true
 	case CreateAgentJSONBody6ConfigParametersTypeStr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateAgentJSONBody6ConfigRunParametersType.
+const (
+	CreateAgentJSONBody6ConfigRunParametersTypeBoolean CreateAgentJSONBody6ConfigRunParametersType = "boolean"
+	CreateAgentJSONBody6ConfigRunParametersTypeNumber  CreateAgentJSONBody6ConfigRunParametersType = "number"
+	CreateAgentJSONBody6ConfigRunParametersTypeString  CreateAgentJSONBody6ConfigRunParametersType = "string"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody6ConfigRunParametersType enum.
+func (e CreateAgentJSONBody6ConfigRunParametersType) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody6ConfigRunParametersTypeBoolean:
+		return true
+	case CreateAgentJSONBody6ConfigRunParametersTypeNumber:
+		return true
+	case CreateAgentJSONBody6ConfigRunParametersTypeString:
 		return true
 	default:
 		return false
@@ -35789,13 +35894,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -36342,6 +36447,60 @@ func (e GetApiSimulationRunsParamsInclude) Valid() bool {
 	}
 }
 
+// Defines values for GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus.
+const (
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusFailed   GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "failed"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusNotRun   GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "not_run"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusOk       GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "ok"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusSkipped  GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "skipped"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusTimedOut GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus enum.
+func (e GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusFailed:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusNotRun:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusOk:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusSkipped:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus.
+const (
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusFailed   GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "failed"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusNotRun   GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "not_run"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusOk       GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "ok"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusSkipped  GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "skipped"
+	GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusTimedOut GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus enum.
+func (e GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusFailed:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusNotRun:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusOk:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusSkipped:
+		return true
+	case GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus.
 const (
 	GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatusFailed       GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus = "failed"
@@ -36384,6 +36543,60 @@ func (e GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatus) Val
 	case GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatusScored:
 		return true
 	case GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus.
+const (
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusFailed   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "failed"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusNotRun   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "not_run"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusOk       GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "ok"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusSkipped  GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "skipped"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusTimedOut GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus enum.
+func (e GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusFailed:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusNotRun:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusOk:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusSkipped:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatusTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus.
+const (
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusFailed   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "failed"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusNotRun   GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "not_run"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusOk       GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "ok"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusSkipped  GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "skipped"
+	GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusTimedOut GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus enum.
+func (e GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus) Valid() bool {
+	switch e {
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusFailed:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusNotRun:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusOk:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusSkipped:
+		return true
+	case GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatusTimedOut:
 		return true
 	default:
 		return false
@@ -48805,8 +49018,18 @@ type CreateAgentJSONBody0 struct {
 			Type       CreateAgentJSONBody0ConfigParametersType `json:"type"`
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
-		Prompt          *string `json:"prompt,omitempty"`
-		PromptDraft     *bool   `json:"promptDraft,omitempty"`
+		Prompt      *string `json:"prompt,omitempty"`
+		PromptDraft *bool   `json:"promptDraft,omitempty"`
+
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		RunParameters *[]struct {
+			DefaultValue *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
+			Description  *string                                                    `json:"description,omitempty"`
+			Name         string                                                     `json:"name"`
+			Options      *[]CreateAgentJSONBody_0_Config_RunParameters_Options_Item `json:"options,omitempty"`
+			Required     *bool                                                      `json:"required,omitempty"`
+			Type         *CreateAgentJSONBody0ConfigRunParametersType               `json:"type,omitempty"`
+		} `json:"runParameters,omitempty"`
 		VersionMetadata *struct {
 			VersionCreatedAt string  `json:"versionCreatedAt"`
 			VersionId        string  `json:"versionId"`
@@ -48833,6 +49056,37 @@ type CreateAgentJSONBody0ConfigOutputsType string
 
 // CreateAgentJSONBody0ConfigParametersType defines parameters for CreateAgent.
 type CreateAgentJSONBody0ConfigParametersType string
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue0 = string
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue1 = float32
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue2 = bool
+
+// CreateAgentJSONBody_0_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
+type CreateAgentJSONBody_0_Config_RunParameters_DefaultValue struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody0ConfigRunParametersOptions0 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersOptions0 = string
+
+// CreateAgentJSONBody0ConfigRunParametersOptions1 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersOptions1 = float32
+
+// CreateAgentJSONBody0ConfigRunParametersOptions2 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersOptions2 = bool
+
+// CreateAgentJSONBody_0_Config_RunParameters_Options_Item defines parameters for CreateAgent.
+type CreateAgentJSONBody_0_Config_RunParameters_Options_Item struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody0ConfigRunParametersType defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersType string
 
 // CreateAgentJSONBody0Type defines parameters for CreateAgent.
 type CreateAgentJSONBody0Type string
@@ -48868,7 +49122,17 @@ type CreateAgentJSONBody1 struct {
 			Type       CreateAgentJSONBody1ConfigOutputsType `json:"type"`
 			Value      interface{}                           `json:"value,omitempty"`
 		} `json:"outputs,omitempty"`
-		Parameters          []CreateAgentJSONBody_1_Config_Parameters_Item                                 `json:"parameters"`
+		Parameters []CreateAgentJSONBody_1_Config_Parameters_Item `json:"parameters"`
+
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		RunParameters *[]struct {
+			DefaultValue *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
+			Description  *string                                                    `json:"description,omitempty"`
+			Name         string                                                     `json:"name"`
+			Options      *[]CreateAgentJSONBody_1_Config_RunParameters_Options_Item `json:"options,omitempty"`
+			Required     *bool                                                      `json:"required,omitempty"`
+			Type         *CreateAgentJSONBody1ConfigRunParametersType               `json:"type,omitempty"`
+		} `json:"runParameters,omitempty"`
 		ScenarioMappings    *map[string]CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties `json:"scenarioMappings,omitempty"`
 		ScenarioOutputField *string                                                                        `json:"scenarioOutputField,omitempty"`
 		TimeoutMs           *int                                                                           `json:"timeoutMs,omitempty"`
@@ -48924,6 +49188,37 @@ type CreateAgentJSONBody1ConfigParameters1Type string
 type CreateAgentJSONBody_1_Config_Parameters_Item struct {
 	union json.RawMessage
 }
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue0 = string
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue1 = float32
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue2 = bool
+
+// CreateAgentJSONBody_1_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
+type CreateAgentJSONBody_1_Config_RunParameters_DefaultValue struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody1ConfigRunParametersOptions0 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersOptions0 = string
+
+// CreateAgentJSONBody1ConfigRunParametersOptions1 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersOptions1 = float32
+
+// CreateAgentJSONBody1ConfigRunParametersOptions2 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersOptions2 = bool
+
+// CreateAgentJSONBody_1_Config_RunParameters_Options_Item defines parameters for CreateAgent.
+type CreateAgentJSONBody_1_Config_RunParameters_Options_Item struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody1ConfigRunParametersType defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersType string
 
 // CreateAgentJSONBody1ConfigScenarioMappings0 defines parameters for CreateAgent.
 type CreateAgentJSONBody1ConfigScenarioMappings0 struct {
@@ -48993,7 +49288,17 @@ type CreateAgentJSONBody2 struct {
 			Type       CreateAgentJSONBody2ConfigParametersType `json:"type"`
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
-		PublishedId         *string                                                                        `json:"publishedId,omitempty"`
+		PublishedId *string `json:"publishedId,omitempty"`
+
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		RunParameters *[]struct {
+			DefaultValue *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
+			Description  *string                                                    `json:"description,omitempty"`
+			Name         string                                                     `json:"name"`
+			Options      *[]CreateAgentJSONBody_2_Config_RunParameters_Options_Item `json:"options,omitempty"`
+			Required     *bool                                                      `json:"required,omitempty"`
+			Type         *CreateAgentJSONBody2ConfigRunParametersType               `json:"type,omitempty"`
+		} `json:"runParameters,omitempty"`
 		ScenarioMappings    *map[string]CreateAgentJSONBody_2_Config_ScenarioMappings_AdditionalProperties `json:"scenarioMappings,omitempty"`
 		ScenarioOutputField *string                                                                        `json:"scenarioOutputField,omitempty"`
 		VersionId           *string                                                                        `json:"version_id,omitempty"`
@@ -49041,6 +49346,37 @@ type CreateAgentJSONBody2ConfigOutputsType string
 
 // CreateAgentJSONBody2ConfigParametersType defines parameters for CreateAgent.
 type CreateAgentJSONBody2ConfigParametersType string
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue0 = string
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue1 = float32
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue2 = bool
+
+// CreateAgentJSONBody_2_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
+type CreateAgentJSONBody_2_Config_RunParameters_DefaultValue struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody2ConfigRunParametersOptions0 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersOptions0 = string
+
+// CreateAgentJSONBody2ConfigRunParametersOptions1 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersOptions1 = float32
+
+// CreateAgentJSONBody2ConfigRunParametersOptions2 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersOptions2 = bool
+
+// CreateAgentJSONBody_2_Config_RunParameters_Options_Item defines parameters for CreateAgent.
+type CreateAgentJSONBody_2_Config_RunParameters_Options_Item struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody2ConfigRunParametersType defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersType string
 
 // CreateAgentJSONBody2ConfigScenarioMappings0 defines parameters for CreateAgent.
 type CreateAgentJSONBody2ConfigScenarioMappings0 struct {
@@ -49129,6 +49465,16 @@ type CreateAgentJSONBody3 struct {
 			Type       CreateAgentJSONBody3ConfigParametersType `json:"type"`
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
+
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		RunParameters *[]struct {
+			DefaultValue *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
+			Description  *string                                                    `json:"description,omitempty"`
+			Name         string                                                     `json:"name"`
+			Options      *[]CreateAgentJSONBody_3_Config_RunParameters_Options_Item `json:"options,omitempty"`
+			Required     *bool                                                      `json:"required,omitempty"`
+			Type         *CreateAgentJSONBody3ConfigRunParametersType               `json:"type,omitempty"`
+		} `json:"runParameters,omitempty"`
 		ScenarioMappings *map[string]CreateAgentJSONBody_3_Config_ScenarioMappings_AdditionalProperties `json:"scenarioMappings,omitempty"`
 		SessionPath      *string                                                                        `json:"sessionPath,omitempty"`
 		TimeoutMs        *float32                                                                       `json:"timeoutMs,omitempty"`
@@ -49196,6 +49542,37 @@ type CreateAgentJSONBody3ConfigOutputsType string
 
 // CreateAgentJSONBody3ConfigParametersType defines parameters for CreateAgent.
 type CreateAgentJSONBody3ConfigParametersType string
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue0 = string
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue1 = float32
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue2 = bool
+
+// CreateAgentJSONBody_3_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
+type CreateAgentJSONBody_3_Config_RunParameters_DefaultValue struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody3ConfigRunParametersOptions0 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersOptions0 = string
+
+// CreateAgentJSONBody3ConfigRunParametersOptions1 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersOptions1 = float32
+
+// CreateAgentJSONBody3ConfigRunParametersOptions2 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersOptions2 = bool
+
+// CreateAgentJSONBody_3_Config_RunParameters_Options_Item defines parameters for CreateAgent.
+type CreateAgentJSONBody_3_Config_RunParameters_Options_Item struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody3ConfigRunParametersType defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersType string
 
 // CreateAgentJSONBody3ConfigScenarioMappings0 defines parameters for CreateAgent.
 type CreateAgentJSONBody3ConfigScenarioMappings0 struct {
@@ -49325,6 +49702,16 @@ type CreateAgentJSONBody6 struct {
 			Type       CreateAgentJSONBody6ConfigParametersType `json:"type"`
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
+
+		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
+		RunParameters *[]struct {
+			DefaultValue *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
+			Description  *string                                                    `json:"description,omitempty"`
+			Name         string                                                     `json:"name"`
+			Options      *[]CreateAgentJSONBody_6_Config_RunParameters_Options_Item `json:"options,omitempty"`
+			Required     *bool                                                      `json:"required,omitempty"`
+			Type         *CreateAgentJSONBody6ConfigRunParametersType               `json:"type,omitempty"`
+		} `json:"runParameters,omitempty"`
 		SecretNames *[]string `json:"secretNames,omitempty"`
 		Setup       *struct {
 			Code     string                                  `json:"code"`
@@ -49356,6 +49743,37 @@ type CreateAgentJSONBody6ConfigOutputsType string
 
 // CreateAgentJSONBody6ConfigParametersType defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigParametersType string
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue0 = string
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue1 = float32
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue2 = bool
+
+// CreateAgentJSONBody_6_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
+type CreateAgentJSONBody_6_Config_RunParameters_DefaultValue struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody6ConfigRunParametersOptions0 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersOptions0 = string
+
+// CreateAgentJSONBody6ConfigRunParametersOptions1 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersOptions1 = float32
+
+// CreateAgentJSONBody6ConfigRunParametersOptions2 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersOptions2 = bool
+
+// CreateAgentJSONBody_6_Config_RunParameters_Options_Item defines parameters for CreateAgent.
+type CreateAgentJSONBody_6_Config_RunParameters_Options_Item struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody6ConfigRunParametersType defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersType string
 
 // CreateAgentJSONBody6ConfigSetupLanguage defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigSetupLanguage string
@@ -61034,6 +61452,12 @@ type GetApiSimulationRunsParams struct {
 // GetApiSimulationRunsParamsInclude defines parameters for GetApiSimulationRuns.
 type GetApiSimulationRunsParamsInclude string
 
+// GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus defines parameters for GetApiSimulationRuns.
+type GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus string
+
+// GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus defines parameters for GetApiSimulationRuns.
+type GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus string
+
 // GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus defines parameters for GetApiSimulationRuns.
 type GetApiSimulationRuns200JSONResponseBodyRunsResultsCriteriaStatus string
 
@@ -61054,6 +61478,12 @@ type GetApiSimulationRunsBatchesListParams struct {
 	Limit         *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor        *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
+type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus string
+
+// GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
+type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus string
 
 // GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsCriteriaStatus defines parameters for GetApiSimulationRunsByScenarioRunId.
 type GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsCriteriaStatus string
@@ -95390,6 +95820,182 @@ func (t *CreateAgentJSONBody) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as a CreateAgentJSONBody0ConfigRunParametersDefaultValue0
+func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue0() (CreateAgentJSONBody0ConfigRunParametersDefaultValue0, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue0(v CreateAgentJSONBody0ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue0(v CreateAgentJSONBody0ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as a CreateAgentJSONBody0ConfigRunParametersDefaultValue1
+func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue1() (CreateAgentJSONBody0ConfigRunParametersDefaultValue1, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue1(v CreateAgentJSONBody0ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue1(v CreateAgentJSONBody0ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as a CreateAgentJSONBody0ConfigRunParametersDefaultValue2
+func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue2() (CreateAgentJSONBody0ConfigRunParametersDefaultValue2, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue2(v CreateAgentJSONBody0ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue2(v CreateAgentJSONBody0ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as a CreateAgentJSONBody0ConfigRunParametersOptions0
+func (t CreateAgentJSONBody_0_Config_RunParameters_Options_Item) AsCreateAgentJSONBody0ConfigRunParametersOptions0() (CreateAgentJSONBody0ConfigRunParametersOptions0, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersOptions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody0ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) FromCreateAgentJSONBody0ConfigRunParametersOptions0(v CreateAgentJSONBody0ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody0ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody0ConfigRunParametersOptions0(v CreateAgentJSONBody0ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as a CreateAgentJSONBody0ConfigRunParametersOptions1
+func (t CreateAgentJSONBody_0_Config_RunParameters_Options_Item) AsCreateAgentJSONBody0ConfigRunParametersOptions1() (CreateAgentJSONBody0ConfigRunParametersOptions1, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersOptions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody0ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) FromCreateAgentJSONBody0ConfigRunParametersOptions1(v CreateAgentJSONBody0ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody0ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody0ConfigRunParametersOptions1(v CreateAgentJSONBody0ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as a CreateAgentJSONBody0ConfigRunParametersOptions2
+func (t CreateAgentJSONBody_0_Config_RunParameters_Options_Item) AsCreateAgentJSONBody0ConfigRunParametersOptions2() (CreateAgentJSONBody0ConfigRunParametersOptions2, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersOptions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody0ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) FromCreateAgentJSONBody0ConfigRunParametersOptions2(v CreateAgentJSONBody0ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody0ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody0ConfigRunParametersOptions2(v CreateAgentJSONBody0ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_0_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_0_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody1ConfigParameters0 returns the union data inside the CreateAgentJSONBody_1_Config_Parameters_Item as a CreateAgentJSONBody1ConfigParameters0
 func (t CreateAgentJSONBody_1_Config_Parameters_Item) AsCreateAgentJSONBody1ConfigParameters0() (CreateAgentJSONBody1ConfigParameters0, error) {
 	var body CreateAgentJSONBody1ConfigParameters0
@@ -95452,6 +96058,182 @@ func (t *CreateAgentJSONBody_1_Config_Parameters_Item) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as a CreateAgentJSONBody1ConfigRunParametersDefaultValue0
+func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue0() (CreateAgentJSONBody1ConfigRunParametersDefaultValue0, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue0(v CreateAgentJSONBody1ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue0(v CreateAgentJSONBody1ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as a CreateAgentJSONBody1ConfigRunParametersDefaultValue1
+func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue1() (CreateAgentJSONBody1ConfigRunParametersDefaultValue1, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue1(v CreateAgentJSONBody1ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue1(v CreateAgentJSONBody1ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as a CreateAgentJSONBody1ConfigRunParametersDefaultValue2
+func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue2() (CreateAgentJSONBody1ConfigRunParametersDefaultValue2, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue2(v CreateAgentJSONBody1ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue2(v CreateAgentJSONBody1ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as a CreateAgentJSONBody1ConfigRunParametersOptions0
+func (t CreateAgentJSONBody_1_Config_RunParameters_Options_Item) AsCreateAgentJSONBody1ConfigRunParametersOptions0() (CreateAgentJSONBody1ConfigRunParametersOptions0, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersOptions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody1ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) FromCreateAgentJSONBody1ConfigRunParametersOptions0(v CreateAgentJSONBody1ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody1ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody1ConfigRunParametersOptions0(v CreateAgentJSONBody1ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as a CreateAgentJSONBody1ConfigRunParametersOptions1
+func (t CreateAgentJSONBody_1_Config_RunParameters_Options_Item) AsCreateAgentJSONBody1ConfigRunParametersOptions1() (CreateAgentJSONBody1ConfigRunParametersOptions1, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersOptions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody1ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) FromCreateAgentJSONBody1ConfigRunParametersOptions1(v CreateAgentJSONBody1ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody1ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody1ConfigRunParametersOptions1(v CreateAgentJSONBody1ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as a CreateAgentJSONBody1ConfigRunParametersOptions2
+func (t CreateAgentJSONBody_1_Config_RunParameters_Options_Item) AsCreateAgentJSONBody1ConfigRunParametersOptions2() (CreateAgentJSONBody1ConfigRunParametersOptions2, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersOptions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody1ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) FromCreateAgentJSONBody1ConfigRunParametersOptions2(v CreateAgentJSONBody1ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody1ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody1ConfigRunParametersOptions2(v CreateAgentJSONBody1ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_1_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_1_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody1ConfigScenarioMappings0 returns the union data inside the CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties as a CreateAgentJSONBody1ConfigScenarioMappings0
 func (t CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties) AsCreateAgentJSONBody1ConfigScenarioMappings0() (CreateAgentJSONBody1ConfigScenarioMappings0, error) {
 	var body CreateAgentJSONBody1ConfigScenarioMappings0
@@ -95510,6 +96292,182 @@ func (t CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties) Mars
 }
 
 func (t *CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as a CreateAgentJSONBody2ConfigRunParametersDefaultValue0
+func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue0() (CreateAgentJSONBody2ConfigRunParametersDefaultValue0, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue0(v CreateAgentJSONBody2ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue0(v CreateAgentJSONBody2ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as a CreateAgentJSONBody2ConfigRunParametersDefaultValue1
+func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue1() (CreateAgentJSONBody2ConfigRunParametersDefaultValue1, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue1(v CreateAgentJSONBody2ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue1(v CreateAgentJSONBody2ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as a CreateAgentJSONBody2ConfigRunParametersDefaultValue2
+func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue2() (CreateAgentJSONBody2ConfigRunParametersDefaultValue2, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue2(v CreateAgentJSONBody2ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue2(v CreateAgentJSONBody2ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as a CreateAgentJSONBody2ConfigRunParametersOptions0
+func (t CreateAgentJSONBody_2_Config_RunParameters_Options_Item) AsCreateAgentJSONBody2ConfigRunParametersOptions0() (CreateAgentJSONBody2ConfigRunParametersOptions0, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersOptions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody2ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) FromCreateAgentJSONBody2ConfigRunParametersOptions0(v CreateAgentJSONBody2ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody2ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody2ConfigRunParametersOptions0(v CreateAgentJSONBody2ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as a CreateAgentJSONBody2ConfigRunParametersOptions1
+func (t CreateAgentJSONBody_2_Config_RunParameters_Options_Item) AsCreateAgentJSONBody2ConfigRunParametersOptions1() (CreateAgentJSONBody2ConfigRunParametersOptions1, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersOptions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody2ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) FromCreateAgentJSONBody2ConfigRunParametersOptions1(v CreateAgentJSONBody2ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody2ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody2ConfigRunParametersOptions1(v CreateAgentJSONBody2ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as a CreateAgentJSONBody2ConfigRunParametersOptions2
+func (t CreateAgentJSONBody_2_Config_RunParameters_Options_Item) AsCreateAgentJSONBody2ConfigRunParametersOptions2() (CreateAgentJSONBody2ConfigRunParametersOptions2, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersOptions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody2ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) FromCreateAgentJSONBody2ConfigRunParametersOptions2(v CreateAgentJSONBody2ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody2ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody2ConfigRunParametersOptions2(v CreateAgentJSONBody2ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_2_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_2_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -95690,6 +96648,182 @@ func (t *CreateAgentJSONBody_3_Config_Auth) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as a CreateAgentJSONBody3ConfigRunParametersDefaultValue0
+func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue0() (CreateAgentJSONBody3ConfigRunParametersDefaultValue0, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue0(v CreateAgentJSONBody3ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue0(v CreateAgentJSONBody3ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as a CreateAgentJSONBody3ConfigRunParametersDefaultValue1
+func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue1() (CreateAgentJSONBody3ConfigRunParametersDefaultValue1, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue1(v CreateAgentJSONBody3ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue1(v CreateAgentJSONBody3ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as a CreateAgentJSONBody3ConfigRunParametersDefaultValue2
+func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue2() (CreateAgentJSONBody3ConfigRunParametersDefaultValue2, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue2(v CreateAgentJSONBody3ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue2(v CreateAgentJSONBody3ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as a CreateAgentJSONBody3ConfigRunParametersOptions0
+func (t CreateAgentJSONBody_3_Config_RunParameters_Options_Item) AsCreateAgentJSONBody3ConfigRunParametersOptions0() (CreateAgentJSONBody3ConfigRunParametersOptions0, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersOptions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody3ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) FromCreateAgentJSONBody3ConfigRunParametersOptions0(v CreateAgentJSONBody3ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody3ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody3ConfigRunParametersOptions0(v CreateAgentJSONBody3ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as a CreateAgentJSONBody3ConfigRunParametersOptions1
+func (t CreateAgentJSONBody_3_Config_RunParameters_Options_Item) AsCreateAgentJSONBody3ConfigRunParametersOptions1() (CreateAgentJSONBody3ConfigRunParametersOptions1, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersOptions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody3ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) FromCreateAgentJSONBody3ConfigRunParametersOptions1(v CreateAgentJSONBody3ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody3ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody3ConfigRunParametersOptions1(v CreateAgentJSONBody3ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as a CreateAgentJSONBody3ConfigRunParametersOptions2
+func (t CreateAgentJSONBody_3_Config_RunParameters_Options_Item) AsCreateAgentJSONBody3ConfigRunParametersOptions2() (CreateAgentJSONBody3ConfigRunParametersOptions2, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersOptions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody3ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) FromCreateAgentJSONBody3ConfigRunParametersOptions2(v CreateAgentJSONBody3ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody3ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody3ConfigRunParametersOptions2(v CreateAgentJSONBody3ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_3_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_3_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody3ConfigScenarioMappings0 returns the union data inside the CreateAgentJSONBody_3_Config_ScenarioMappings_AdditionalProperties as a CreateAgentJSONBody3ConfigScenarioMappings0
 func (t CreateAgentJSONBody_3_Config_ScenarioMappings_AdditionalProperties) AsCreateAgentJSONBody3ConfigScenarioMappings0() (CreateAgentJSONBody3ConfigScenarioMappings0, error) {
 	var body CreateAgentJSONBody3ConfigScenarioMappings0
@@ -95810,6 +96944,182 @@ func (t CreateAgentJSONBody_5_Config) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CreateAgentJSONBody_5_Config) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue0
+func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0() (CreateAgentJSONBody6ConfigRunParametersDefaultValue0, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue0(v CreateAgentJSONBody6ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue0
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue0(v CreateAgentJSONBody6ConfigRunParametersDefaultValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue1
+func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue1() (CreateAgentJSONBody6ConfigRunParametersDefaultValue1, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue1(v CreateAgentJSONBody6ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue1
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1(v CreateAgentJSONBody6ConfigRunParametersDefaultValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue2
+func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2() (CreateAgentJSONBody6ConfigRunParametersDefaultValue2, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions0
+func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions0() (CreateAgentJSONBody6ConfigRunParametersOptions0, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersOptions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions0(v CreateAgentJSONBody6ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions0
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions0(v CreateAgentJSONBody6ConfigRunParametersOptions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions1
+func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions1() (CreateAgentJSONBody6ConfigRunParametersOptions1, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersOptions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions1(v CreateAgentJSONBody6ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions1
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions1(v CreateAgentJSONBody6ConfigRunParametersOptions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions2
+func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions2() (CreateAgentJSONBody6ConfigRunParametersOptions2, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersOptions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions2(v CreateAgentJSONBody6ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions2
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions2(v CreateAgentJSONBody6ConfigRunParametersOptions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -176342,7 +177652,7 @@ type ListAgentsResponse struct {
 			// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 			OwnerUserId *string `json:"ownerUserId"`
 
-			// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+			// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 			Parameters []struct {
 				DefaultValue *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 				Description  *string                                                       `json:"description,omitempty"`
@@ -176456,7 +177766,7 @@ type CreateAgentResponse struct {
 		// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 		OwnerUserId *string `json:"ownerUserId"`
 
-		// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+		// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 		Parameters []struct {
 			DefaultValue *CreateAgent201JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                   `json:"description,omitempty"`
@@ -176817,7 +178127,7 @@ type GetAgentResponse struct {
 		// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 		OwnerUserId *string `json:"ownerUserId"`
 
-		// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+		// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 		Parameters []struct {
 			DefaultValue *GetAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                `json:"description,omitempty"`
@@ -176924,7 +178234,7 @@ type UpdateAgentResponse struct {
 		// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 		OwnerUserId *string `json:"ownerUserId"`
 
-		// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+		// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 		Parameters []struct {
 			DefaultValue *UpdateAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                   `json:"description,omitempty"`
@@ -177031,7 +178341,7 @@ type ReplaceAgentResponse struct {
 		// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 		OwnerUserId *string `json:"ownerUserId"`
 
-		// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+		// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 		Parameters []struct {
 			DefaultValue *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 			Description  *string                                                    `json:"description,omitempty"`
@@ -198156,7 +199466,33 @@ type GetApiSimulationRunsResponse struct {
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
-			Messages     []struct {
+
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			Hooks *struct {
+				Setup *struct {
+					DurationMs       float32                                                     `json:"durationMs"`
+					Error            *string                                                     `json:"error,omitempty"`
+					Refused          *bool                                                       `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                       `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                     `json:"state,omitempty"`
+					StateTooLarge    *bool                                                       `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus `json:"status"`
+					TraceId          *string                                                     `json:"traceId,omitempty"`
+				} `json:"setup,omitempty"`
+				Teardown *struct {
+					DurationMs       float32                                                        `json:"durationMs"`
+					Error            *string                                                        `json:"error,omitempty"`
+					Refused          *bool                                                          `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                          `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                        `json:"state,omitempty"`
+					StateTooLarge    *bool                                                          `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
+					TraceId          *string                                                        `json:"traceId,omitempty"`
+				} `json:"teardown,omitempty"`
+			} `json:"hooks,omitempty"`
+			Messages []struct {
 				Content string `json:"content"`
 				Role    string `json:"role"`
 			} `json:"messages"`
@@ -198356,7 +199692,33 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		BatchRunId   string  `json:"batchRunId"`
 		Description  *string `json:"description"`
 		DurationInMs float32 `json:"durationInMs"`
-		Messages     []struct {
+
+		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+		Hooks *struct {
+			Setup *struct {
+				DurationMs       float32                                                                `json:"durationMs"`
+				Error            *string                                                                `json:"error,omitempty"`
+				Refused          *bool                                                                  `json:"refused,omitempty"`
+				Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
+				ReturnedTooLarge *bool                                                                  `json:"returnedTooLarge,omitempty"`
+				State            *map[string]interface{}                                                `json:"state,omitempty"`
+				StateTooLarge    *bool                                                                  `json:"stateTooLarge,omitempty"`
+				Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus `json:"status"`
+				TraceId          *string                                                                `json:"traceId,omitempty"`
+			} `json:"setup,omitempty"`
+			Teardown *struct {
+				DurationMs       float32                                                                   `json:"durationMs"`
+				Error            *string                                                                   `json:"error,omitempty"`
+				Refused          *bool                                                                     `json:"refused,omitempty"`
+				Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
+				ReturnedTooLarge *bool                                                                     `json:"returnedTooLarge,omitempty"`
+				State            *map[string]interface{}                                                   `json:"state,omitempty"`
+				StateTooLarge    *bool                                                                     `json:"stateTooLarge,omitempty"`
+				Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
+				TraceId          *string                                                                   `json:"traceId,omitempty"`
+			} `json:"teardown,omitempty"`
+		} `json:"hooks,omitempty"`
+		Messages []struct {
 			Content string `json:"content"`
 			Role    string `json:"role"`
 		} `json:"messages"`
@@ -214301,7 +215663,7 @@ func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
 				// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 				OwnerUserId *string `json:"ownerUserId"`
 
-				// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+				// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 				Parameters []struct {
 					DefaultValue *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 					Description  *string                                                       `json:"description,omitempty"`
@@ -214411,7 +215773,7 @@ func ParseCreateAgentResponse(rsp *http.Response) (*CreateAgentResponse, error) 
 			// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 			OwnerUserId *string `json:"ownerUserId"`
 
-			// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+			// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 			Parameters []struct {
 				DefaultValue *CreateAgent201JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 				Description  *string                                                   `json:"description,omitempty"`
@@ -214740,7 +216102,7 @@ func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
 			// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 			OwnerUserId *string `json:"ownerUserId"`
 
-			// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+			// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 			Parameters []struct {
 				DefaultValue *GetAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 				Description  *string                                                `json:"description,omitempty"`
@@ -214843,7 +216205,7 @@ func ParseUpdateAgentResponse(rsp *http.Response) (*UpdateAgentResponse, error) 
 			// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 			OwnerUserId *string `json:"ownerUserId"`
 
-			// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+			// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 			Parameters []struct {
 				DefaultValue *UpdateAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 				Description  *string                                                   `json:"description,omitempty"`
@@ -214946,7 +216308,7 @@ func ParseReplaceAgentResponse(rsp *http.Response) (*ReplaceAgentResponse, error
 			// OwnerUserId The user a personal development agent belongs to. Only that user can run simulations against it. Null when the agent is shared.
 			OwnerUserId *string `json:"ownerUserId"`
 
-			// Parameters The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.
+			// Parameters The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.
 			Parameters []struct {
 				DefaultValue *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
 				Description  *string                                                    `json:"description,omitempty"`
@@ -238292,7 +239654,33 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				BatchRunId   string  `json:"batchRunId"`
 				Description  *string `json:"description"`
 				DurationInMs float32 `json:"durationInMs"`
-				Messages     []struct {
+
+				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+				Hooks *struct {
+					Setup *struct {
+						DurationMs       float32                                                     `json:"durationMs"`
+						Error            *string                                                     `json:"error,omitempty"`
+						Refused          *bool                                                       `json:"refused,omitempty"`
+						Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
+						ReturnedTooLarge *bool                                                       `json:"returnedTooLarge,omitempty"`
+						State            *map[string]interface{}                                     `json:"state,omitempty"`
+						StateTooLarge    *bool                                                       `json:"stateTooLarge,omitempty"`
+						Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksSetupStatus `json:"status"`
+						TraceId          *string                                                     `json:"traceId,omitempty"`
+					} `json:"setup,omitempty"`
+					Teardown *struct {
+						DurationMs       float32                                                        `json:"durationMs"`
+						Error            *string                                                        `json:"error,omitempty"`
+						Refused          *bool                                                          `json:"refused,omitempty"`
+						Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
+						ReturnedTooLarge *bool                                                          `json:"returnedTooLarge,omitempty"`
+						State            *map[string]interface{}                                        `json:"state,omitempty"`
+						StateTooLarge    *bool                                                          `json:"stateTooLarge,omitempty"`
+						Status           GetApiSimulationRuns200JSONResponseBodyRunsHooksTeardownStatus `json:"status"`
+						TraceId          *string                                                        `json:"traceId,omitempty"`
+					} `json:"teardown,omitempty"`
+				} `json:"hooks,omitempty"`
+				Messages []struct {
 					Content string `json:"content"`
 					Role    string `json:"role"`
 				} `json:"messages"`
@@ -238486,7 +239874,33 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
-			Messages     []struct {
+
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
+			Hooks *struct {
+				Setup *struct {
+					DurationMs       float32                                                                `json:"durationMs"`
+					Error            *string                                                                `json:"error,omitempty"`
+					Refused          *bool                                                                  `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                                  `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                                `json:"state,omitempty"`
+					StateTooLarge    *bool                                                                  `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksSetupStatus `json:"status"`
+					TraceId          *string                                                                `json:"traceId,omitempty"`
+				} `json:"setup,omitempty"`
+				Teardown *struct {
+					DurationMs       float32                                                                   `json:"durationMs"`
+					Error            *string                                                                   `json:"error,omitempty"`
+					Refused          *bool                                                                     `json:"refused,omitempty"`
+					Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
+					ReturnedTooLarge *bool                                                                     `json:"returnedTooLarge,omitempty"`
+					State            *map[string]interface{}                                                   `json:"state,omitempty"`
+					StateTooLarge    *bool                                                                     `json:"stateTooLarge,omitempty"`
+					Status           GetApiSimulationRunsByScenarioRunId200JSONResponseBodyHooksTeardownStatus `json:"status"`
+					TraceId          *string                                                                   `json:"traceId,omitempty"`
+				} `json:"teardown,omitempty"`
+			} `json:"hooks,omitempty"`
+			Messages []struct {
 				Content string `json:"content"`
 				Role    string `json:"role"`
 			} `json:"messages"`

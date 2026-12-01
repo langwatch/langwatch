@@ -155,6 +155,13 @@ type AuthCacheConfig struct {
 	// older than this. 0 (default) keeps serving through an outage; a
 	// negative value is refused at startup.
 	FailClosedAfterSeconds int64 `env:"FAIL_CLOSED_AFTER_SECONDS"`
+	// KeyRecheckAfterSeconds re-checks a cached key with the control plane once
+	// its last confirmation and its org's change feed are both older than this.
+	// 0 selects the 60 second default; a negative value turns the re-check off.
+	KeyRecheckAfterSeconds int64 `env:"KEY_RECHECK_AFTER_SECONDS"`
+	// KeyRecheckWaitSeconds bounds how long the request that starts a key
+	// re-check waits on it. 0 selects the 2 second default; negative is refused.
+	KeyRecheckWaitSeconds int64 `env:"KEY_RECHECK_WAIT_SECONDS"`
 }
 
 // CircuitConfig tunes the per-credential circuit breaker that preempts
@@ -350,6 +357,8 @@ func validateSecondsFields(cfg Config) error {
 		{env: "LW_GATEWAY_AUTH_CACHE_HARD_GRACE_SECONDS", value: cfg.AuthCache.HardGraceSeconds},
 		{env: "LW_GATEWAY_AUTH_CACHE_CONFIG_TTL_SECONDS", value: cfg.AuthCache.ConfigTTLSeconds},
 		{env: "LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS", value: cfg.AuthCache.FailClosedAfterSeconds},
+		{env: "LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_AFTER_SECONDS", value: cfg.AuthCache.KeyRecheckAfterSeconds},
+		{env: "LW_GATEWAY_AUTH_CACHE_KEY_RECHECK_WAIT_SECONDS", value: cfg.AuthCache.KeyRecheckWaitSeconds, rejectNegative: true},
 		{env: "LW_GATEWAY_CIRCUIT_WINDOW_S", value: cfg.Circuit.WindowS},
 		{env: "LW_GATEWAY_CIRCUIT_COOLDOWN_S", value: cfg.Circuit.CooldownS},
 		{env: "LW_GATEWAY_SPEND_FLUSH_INTERVAL_SECONDS", value: cfg.SpendEmitter.FlushIntervalSeconds},

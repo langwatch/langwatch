@@ -94,7 +94,7 @@ export const createNodes = [
       };
       // `pnpm lint` over a resolved scope (dev/nx/lint.mjs passes it as arguments, which
       // Nx hashes); the plugin rules read files beyond the linted ones, so it hashes the
-      // tree. The type-aware lint is per project (`lint:types`, after its `typecheck`).
+      // tree. The type-aware lint is per project (`lint:types`).
       const lintTree = {
         executor: "nx:run-commands",
         options: { cwd: "{workspaceRoot}", command: "node dev/nx/lint.mjs" },

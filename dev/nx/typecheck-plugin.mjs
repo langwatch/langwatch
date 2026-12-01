@@ -113,27 +113,54 @@ const workspaceDeps = (manifest, { dev }) =>
     ...manifest.optionalDependencies,
   });
 
-// A dependency with no declaration build is read from source, so its dependants hash
-// its production files. Past the project itself only runtime dependencies count: a
-// dependency's devDependencies never reach its dependants.
-export const sourceOnlyDependencies = (root, dir, dirsByName) => {
-  const found = new Set();
-  const seen = new Set([dir]);
+// Every workspace dependency a project's tsc can reach. Past the project itself only
+// runtime dependencies count: a dependency's devDependencies never reach its dependants.
+const dependencyNames = (root, dir, dirsByName) => {
+  const seen = new Map();
   const visit = (at) => {
     for (const name of workspaceDeps(manifestOf(root, at), { dev: at === dir })) {
       const depDir = dirsByName.get(name);
-      if (depDir === undefined || seen.has(depDir)) continue;
-      seen.add(depDir);
-      const manifest = manifestOf(root, depDir);
-      const typesFromBuild =
-        manifest.scripts?.build !== undefined && typeof manifest.types === "string";
-      if (!existsSync(join(root, depDir, "tsconfig.build.json")) && !typesFromBuild)
-        found.add(name);
+      if (depDir === undefined || depDir === dir || seen.has(name)) continue;
+      seen.set(name, depDir);
       visit(depDir);
     }
   };
   visit(dir);
-  return [...found].toSorted((a, b) => a.localeCompare(b));
+  return [...seen.keys()].toSorted((a, b) => a.localeCompare(b));
+};
+
+// A dependency with no declaration build is read from source, so its dependants hash
+// its production files.
+export const sourceOnlyDependencies = (root, dir, dirsByName) =>
+  dependencyNames(root, dir, dirsByName).filter((name) => {
+    const depDir = dirsByName.get(name);
+    const manifest = manifestOf(root, depDir);
+    const typesFromBuild =
+      manifest.scripts?.build !== undefined && typeof manifest.types === "string";
+    return !existsSync(join(root, depDir, "tsconfig.build.json")) && !typesFromBuild;
+  });
+
+// Committed declaration files of every dependency: tsc never copies an input `.d.ts` to
+// dist, so a dependant reads it in place (mcp-server's exported src/config.d.ts, the
+// analytics contract's vega-lite validator). Nx hashes tracked files only, so dist is out.
+export const committedDeclarations = (root, dir, dirsByName) => {
+  const dirs = dependencyNames(root, dir, dirsByName).map((name) => dirsByName.get(name));
+  if (dirs.length === 0) return [];
+  const roots = dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
+  return [`{workspaceRoot}/${roots}/**/*.d.{ts,mts,cts}`];
+};
+
+// What tsc reads of the files its dependency tasks wrote: every declaration a dependency
+// emits under dist, and the generated sources of the project itself and of the
+// dependencies it reads from source. A declaration-built dependency's generated sources
+// (the SDK's CLI bundle of skills and feature map) reach no dependant's tsc.
+export const emittedReads = (dir, sourceOnlyDirs) => {
+  const dirs = [dir, ...sourceOnlyDirs].toSorted((a, b) => a.localeCompare(b));
+  const roots = dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
+  return [
+    { dependentTasksOutputFiles: "**/dist/**/*.{ts,mts,cts,json}", transitive: true },
+    { dependentTasksOutputFiles: `${roots}/**/*.{ts,tsx,mts,cts,json}`, transitive: true },
+  ];
 };
 
 /** One project's typecheck: its own files, and what its dependencies' tasks emitted. */
@@ -163,8 +190,12 @@ export function typecheckTarget(root, dir, dirsByName = new Map()) {
       { externalDependencies: ["typescript"] },
       ...inheritedConfigs(root, own, dir).map((file) => `{workspaceRoot}/${file}`),
       "tsconfigReads",
-      { dependentTasksOutputFiles: "**/*.{ts,tsx,mts,cts,json}", transitive: true },
+      ...emittedReads(
+        dir,
+        sourceOnly.flatMap((name) => dirsByName.get(name) ?? []),
+      ),
       ...(sourceOnly.length > 0 ? [{ input: "production", projects: sourceOnly }] : []),
+      ...committedDeclarations(root, dir, dirsByName),
     ],
     outputs: [...declarations, ...buildInfoOutsideDist(root, own)],
     syncGenerators: ["@nx/js:typescript-sync"],

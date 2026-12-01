@@ -211,6 +211,17 @@ export abstract class ModelProviderCatalog {
     const value = input.customKeys?.[input.key];
     return typeof value === "string" && value.length > 0 ? value : null;
   }
+  /**
+   * What a switched-on row would really authenticate with: by default, its execution value. A
+   * row switched on from deployment settings alone is served in-app; the AI gateway reads only
+   * stored keys and gives it none.
+   */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.pickExecutionValue(input);
+  }
   pickExecutionDefinition(input: {
     provider: string;
   }): { apiKey: string; endpointKey: string | null } | null {
@@ -358,6 +369,19 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
     }
 
     return this.options.systemProviderEnvironment[input.key] ?? null;
+  }
+
+  /**
+   * With `isSaas`, only what the row stores. The module wires `isSaas: false` today, so the
+   * hosted deployment rests on `providerFallbacks` (the environment) holding no API key.
+   */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.options.isSaas
+      ? this.pickStoredExecutionValue(input)
+      : this.pickExecutionValue(input);
   }
 
   isManagedProvider(input: { organizationId: string; provider: string }): boolean {

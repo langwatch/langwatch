@@ -64,8 +64,22 @@ const criterionAnswerSchema = z.union([
   z.boolean().transform((value) => (value ? ("true" as const) : ("false" as const))),
 ]);
 
+/**
+ * Criteria written as a JSON string are parsed, as scenario SDK 1.8.1's `normalizeCriteriaArgs`
+ * does; a string that is not a JSON object reads as no criteria.
+ */
+function criteriaObjectOf(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 const verdictCallSchema = z.object({
-  criteria: z.record(z.string(), z.unknown()),
+  criteria: z.preprocess(criteriaObjectOf, z.record(z.string(), z.unknown())),
   reasoning: z.string().optional(),
 });
 

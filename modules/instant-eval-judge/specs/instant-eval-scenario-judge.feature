@@ -53,6 +53,14 @@ Feature: A scenario judgement answered by the judge router
     And a bare status, or the older true, false or inconclusive string or boolean, is still read
 
   @unit @regression
+  Scenario: Criteria the LLM writes as a JSON string are read as the scenario SDK reads them
+    Given an unsure criterion escalated to the judge's own verdict call
+    When the LLM answers finish_test with its criteria object written as a JSON string
+    Then each criterion is read from that string by its key, as scenario SDK 1.8.1 reads it
+    And the verdict follows what the LLM answered, never the unsure decision answer
+    And a string that is not a JSON object reads no criteria
+
+  @unit @regression
   Scenario: The verdict carries the shared call's reasoning only when that call settled every criterion
     Given an unsure criterion read from the judge's own verdict call
     When a sure decision answer settles another criterion of the same verdict

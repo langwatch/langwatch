@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { RestIdentity } from "@langwatch/api/hosting";
+import { BearerIdentity } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   DigestApi,
@@ -27,6 +29,7 @@ import { buildDigestPipeline, type DigestPipeline } from "../eventing/digest.pip
 import type { DigestRepositories } from "../repositories/digest.repositories.ts";
 import { DigestCommandsService } from "../services/digest-commands.service.ts";
 import { DigestOperatorsService } from "../services/digest-operators.service.ts";
+import { DigestOwnerTestsService } from "../services/digest-owner-tests.service.ts";
 import { DigestSendService } from "../services/digest-send.service.ts";
 import { DigestSettingsService } from "../services/digest-settings.service.ts";
 import { DigestSourceService } from "../services/digest-source.service.ts";
@@ -79,6 +82,8 @@ export class DigestModule implements DigestApiContract {
   readonly #sends: DigestSendService;
   readonly #tests: DigestTestSendService;
   readonly #unsubscribes: DigestUnsubscribeService;
+  readonly #ownerTests: DigestOwnerTestsService;
+  readonly #operatorDoor: RestIdentity;
   readonly #pipeline: DigestPipeline;
   readonly #sendPipeline: DigestSendPipeline;
 
@@ -89,6 +94,8 @@ export class DigestModule implements DigestApiContract {
     sends: DigestSendService;
     tests: DigestTestSendService;
     unsubscribes: DigestUnsubscribeService;
+    ownerTests: DigestOwnerTestsService;
+    operatorDoor: RestIdentity;
     pipeline: DigestPipeline;
     sendPipeline: DigestSendPipeline;
   }) {
@@ -98,6 +105,8 @@ export class DigestModule implements DigestApiContract {
     this.#sends = parts.sends;
     this.#tests = parts.tests;
     this.#unsubscribes = parts.unsubscribes;
+    this.#ownerTests = parts.ownerTests;
+    this.#operatorDoor = parts.operatorDoor;
     this.#pipeline = parts.pipeline;
     this.#sendPipeline = parts.sendPipeline;
   }
@@ -150,17 +159,28 @@ export class DigestModule implements DigestApiContract {
       requestOrganizationPlan: (request) => commands.requestOrganizationPlan(request),
       now: nowEpochMs,
     });
+    const tests = DigestTestSendService.create({
+      sends,
+      users: dependencies.users,
+      organizations: dependencies.organizations,
+    });
     return new DigestModule({
       operators: DigestOperatorsService.create({ ops: dependencies.ops }),
       commands,
       settings: DigestSettingsService.create({ audience: repositories.audience, now: nowEpochMs }),
       sends,
-      tests: DigestTestSendService.create({
-        sends,
-        users: dependencies.users,
-        organizations: dependencies.organizations,
-      }),
+      tests,
       unsubscribes,
+      ownerTests: DigestOwnerTestsService.create({
+        ownerEmail: config.ownerEmail,
+        limits: repositories.callCounter,
+        users: dependencies.users,
+        tests,
+      }),
+      operatorDoor: BearerIdentity.create({
+        name: "digest-ops-operator",
+        token: config.opsApiKey,
+      }),
       pipeline: buildDigestPipeline({
         projectWeeks: repositories.projectWeeks,
         userWeeks: repositories.userWeeks,
@@ -173,6 +193,11 @@ export class DigestModule implements DigestApiContract {
       }),
       sendPipeline: buildDigestSendPipeline({ runner: sends, weeks }),
     });
+  }
+
+  /** The door over ops's operator key, `LANGWATCH_OPS_API_KEY`, that owner-tests answers behind. */
+  get operatorDoor(): RestIdentity {
+    return this.#operatorDoor;
   }
 
   /** The fold pipeline `digest` registers, built once by {@link create}. */
@@ -221,6 +246,9 @@ export class DigestModule implements DigestApiContract {
       deliverTo,
       operatorId: await this.#operators.admitManager(operator),
     });
+
+  // No admitManager: the recipient is fixed by config, so the operator key is the whole gate.
+  sendOwnerTests: DigestApiContract["sendOwnerTests"] = () => this.#ownerTests.send();
 
   getPreference: DigestApiContract["getPreference"] = (input) => this.#settings.preference(input);
 

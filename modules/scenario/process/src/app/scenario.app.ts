@@ -46,6 +46,7 @@ import {
   type ResolveScenarioRunParametersInput,
   type ResolvedScenarioRunParameters,
   type ResolvedScenarioRunParametersForScenario,
+  type RunTargetDeclarations,
   type ScenarioReferenceState,
   type ResultAtom,
   type ResultsFilter,
@@ -233,6 +234,8 @@ interface ScenarioAppDependencies {
   runExportDownloads: ScenarioRunExportDownloadService;
   events: ScenarioEventService;
   connectedTargets: ConnectedTargetService;
+  /** What a run's target agent declares, read before its parameters resolve. */
+  targetAgents: Pick<AgentApi, "getReferenceStates">;
   /** The platform's own links, in the interface the project's release flag names. */
   platformLinks: ScenarioPlatformLinkService;
   /** The runs and batches a simulation produced, as the run drawer and the public API read them. */
@@ -392,6 +395,7 @@ export class ScenarioModule implements ScenarioApi {
         maxCallTimeoutMs: MAX_CALL_TIMEOUT_MS,
       }),
       connectedTargets: ConnectedTargetService.create(setup.dependencies.agents),
+      targetAgents: setup.dependencies.agents,
       httpAgentTesting: HttpAgentTestService.create({
         workflows: peers.workflows,
         traces: peers.traces,
@@ -548,7 +552,7 @@ export class ScenarioModule implements ScenarioApi {
     this.#simulationCommands = simulationCommands;
     this.#simulationProcessing = simulationProcessing;
     this.#dependencies = rest;
-    this.#runLaunch = ScenarioRunLaunchService.create(this);
+    this.#runLaunch = ScenarioRunLaunchService.create({ steps: this, agents: rest.targetAgents });
   }
 
   testAgentTurn(input: TestAgentTurnInput): Promise<AgentTestTurnResult> {
@@ -672,10 +676,12 @@ export class ScenarioModule implements ScenarioApi {
     return this.#dependencies.scenarios.getModelChoices(input);
   }
 
-  resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: RunParameterValues;
-  }): Promise<ResolvedScenarioRunParametersForScenario[]> {
+  resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: RunParameterValues;
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]> {
     return this.#dependencies.scenarios.resolveRunParametersForScenarios(input);
   }
 

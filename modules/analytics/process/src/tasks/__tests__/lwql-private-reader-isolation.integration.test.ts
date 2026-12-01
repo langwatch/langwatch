@@ -1,13 +1,16 @@
 /**
- * The private reader on a real ClickHouse (ADR-200): the render task's own definition over the
- * private upgrade's views, its key map one organisation's scoped project keys over lwql_postgres.
+ * The private reader on a real ClickHouse (ADR-200), loaded from the users.d file the render task
+ * writes, over the private upgrade's views and one organisation's scoped keys over lwql_postgres.
  * @see specs/lwql/isolation.feature
  * @vitest-environment node
  */
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   LWQL_PROJECT_KEYS_VIEW,
@@ -52,6 +55,7 @@ import { convergeLwqlPrivateRepository, type LwqlConvergencePlan } from "../lwql
 import {
   LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256,
   lwqlPrivateAccessModelDefinitionFromSource,
+  writeLwqlAccessConfig,
 } from "../lwql-render-access-config.task.ts";
 
 const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
@@ -80,6 +84,75 @@ const OWN_SERVER_CONFIG = {
 };
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
+
+/** Where the server's config lives; the render task's paths are relative to it. */
+const CLICKHOUSE_CONFIG_DIRECTORY = "/etc/clickhouse-server";
+/** How long a reload may take to show in the system tables before the suite gives up. */
+const RELOAD_TIMEOUT_MS = 30_000;
+
+/** The render task's own output for `source`: the one file it writes, as written to disk. */
+async function renderedUsersFile(
+  source: Record<string, string | undefined>,
+): Promise<{ target: string; contents: string }> {
+  const outDir = await mkdtemp(join(tmpdir(), "lwql-private-reader-render-"));
+  try {
+    const { files } = await writeLwqlAccessConfig({ outDir, source });
+    const [file] = files;
+    if (files.length !== 1 || !file) {
+      throw new Error(`the private render wrote ${files.length} files, not users.d alone`);
+    }
+    return {
+      target: `${CLICKHOUSE_CONFIG_DIRECTORY}/${file.relativePath}`,
+      contents: await readFile(join(outDir, file.relativePath), "utf8"),
+    };
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Puts `contents` at `target` and reloads, as infra mounting users.d and the server picking it up.
+ * World-readable here: the server runs as its own user, not the test's.
+ */
+async function mountConfigFile({
+  harness,
+  target,
+  contents,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  target: string;
+  contents: string;
+}): Promise<void> {
+  await harness.container.copyContentToContainer([{ content: contents, target, mode: 0o644 }]);
+  await harness.applyAsAdmin(["SYSTEM RELOAD CONFIG", "SYSTEM RELOAD USERS"]);
+}
+
+async function unmountConfigFile({
+  harness,
+  target,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  target: string;
+}): Promise<void> {
+  await harness.container.exec(["rm", "-f", target]);
+  await harness.applyAsAdmin(["SYSTEM RELOAD CONFIG", "SYSTEM RELOAD USERS"]);
+}
+
+/** Polls until `loaded` holds, naming `what` the server has not picked up when it times out. */
+async function waitForReload({
+  loaded,
+  what,
+}: {
+  loaded: () => Promise<boolean>;
+  what: string;
+}): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      if (!(await loaded())) throw new Error(`ClickHouse has not loaded ${what} yet`);
+    },
+    { timeout: RELOAD_TIMEOUT_MS, interval: 250 },
+  );
+}
 
 /** The shared run's plan, re-aimed by `privatePlanOf`; the shared server is never converged. */
 function sharedPlan(): LwqlConvergencePlan {
@@ -141,6 +214,8 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   let scope: ScopeHarness;
   let database: string;
   let definition: LwqlAccessModelDefinition;
+  /** The users.d file the render task wrote, and where the server reads it. */
+  let usersFile: { target: string; contents: string };
   /** Each project's key hash, from its own lwqlKey as the app computes it. */
   let capabilityA: string;
   let capabilityB: string;
@@ -189,6 +264,24 @@ describe("given one organisation's private reader on a ClickHouse holding two or
       tenantColumn: "TenantId",
       database,
     });
+  }
+
+  async function storagesOf(table: "users" | "settings_profiles", name: string): Promise<string[]> {
+    const rows = await selectRows<{ storage: string }>(
+      clickHouse.admin,
+      `SELECT storage FROM system.${table} WHERE name = '${name}' ORDER BY storage`,
+    );
+    return rows.map((row) => row.storage);
+  }
+
+  /** Each `database.table` a row policy applying to the reader polices, from any store. */
+  async function policedObjects(): Promise<string[]> {
+    const rows = await selectRows<{ object: string }>(
+      clickHouse.admin,
+      `SELECT DISTINCT concat(database, '.', table) AS object FROM system.row_policies ` +
+        `WHERE has(apply_to_list, '${definition.user.name}') ORDER BY object`,
+    );
+    return rows.map((row) => row.object);
   }
 
   async function capabilityOf(projectId: string): Promise<string> {
@@ -248,17 +341,25 @@ describe("given one organisation's private reader on a ClickHouse holding two or
     // The private server's one database holds the migrated facts and, once converged, the views.
     database = clickHouse.factDatabase;
     await scope.applyAll(provisioning.postgresProjectKeysStatements({ schema: SCHEMA }));
+    const renderSource = {
+      LWQL_RENDER_PRIVATE_ORGANIZATION_ID: ORG_A,
+      LWQL_RENDER_PRIVATE_DATABASE: database,
+      [LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256]: sha256Hex(READER_PASSWORD),
+    };
     definition = lwqlPrivateAccessModelDefinitionFromSource({
       organizationId: ORG_A,
-      source: {
-        LWQL_RENDER_PRIVATE_DATABASE: database,
-        [LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256]: sha256Hex(READER_PASSWORD),
-      },
+      source: renderSource,
     });
-    // A reused server keeps the last run's SQL-created reader, which rendered mode refuses.
+    usersFile = await renderedUsersFile(renderSource);
+    // A reused server keeps the last run's file, or an earlier run's SQL-created reader.
+    await unmountConfigFile({ harness: clickHouse, target: usersFile.target });
     await clickHouse.applyAsAdmin([
       `DROP USER IF EXISTS ${definition.user.name}`,
       `DROP SETTINGS PROFILE IF EXISTS ${definition.profile.name}`,
+      ...definition.rowPolicies.map(
+        (policy) =>
+          `DROP ROW POLICY IF EXISTS ${policy.name} ON ${policy.database}.${policy.table}`,
+      ),
     ]);
     // As infra mounts it: a config.d file holding the organisation's own PostgreSQL login.
     await writeNamedCollectionFile({
@@ -272,9 +373,13 @@ describe("given one organisation's private reader on a ClickHouse holding two or
         password: LOGIN_PASSWORD,
       },
     });
+    // Production order: users.d is mounted at boot, then the upgrade converges the views.
+    await mountConfigFile({ harness: clickHouse, ...usersFile });
+    await waitForReload({
+      loaded: async () => (await storagesOf("users", definition.user.name)).includes("users_xml"),
+      what: `the reader ${definition.user.name} from ${usersFile.target}`,
+    });
     await convergePrivateServer();
-    // Production loads this definition as users.d; a SQL access store takes it as statements.
-    await clickHouse.applyAsAdmin(accessModelDefinition.renderDdl(definition));
     [capabilityA, capabilityB] = await Promise.all([
       capabilityOf(PROJECT_A),
       capabilityOf(PROJECT_B),
@@ -282,20 +387,17 @@ describe("given one organisation's private reader on a ClickHouse holding two or
   }, 600_000);
 
   afterAll(async () => {
-    const converged = clickHouse && definition;
+    const converged = clickHouse && usersFile;
     await runEvery({
       failure: "Cleaning up the private reader suite failed",
       steps: [
         () => Promise.all(opened.map((client) => client.close())),
-        // A reused server reloads engine tables at restart; one without its collection never loads.
         ...(converged
           ? [
-              () =>
-                clickHouse.applyAsAdmin([
-                  `DROP DATABASE IF EXISTS ${database}`,
-                  `DROP USER IF EXISTS ${definition.user.name}`,
-                  `DROP SETTINGS PROFILE IF EXISTS ${definition.profile.name}`,
-                ]),
+              () => unmountConfigFile({ harness: clickHouse, target: usersFile.target }),
+              // A reused server reloads engine tables at restart; one without its collection
+              // never loads.
+              () => clickHouse.applyAsAdmin([`DROP DATABASE IF EXISTS ${database}`]),
               () =>
                 removeNamedCollectionFile({
                   harness: clickHouse,
@@ -326,17 +428,33 @@ describe("given one organisation's private reader on a ClickHouse holding two or
         `SELECT DISTINCT concat(database, '.', table) AS object FROM system.grants ` +
           `WHERE user_name = '${definition.user.name}' ORDER BY object`,
       );
-      const policed = await selectRows<{ object: string }>(
-        clickHouse.admin,
-        `SELECT DISTINCT concat(database, '.', table) AS object FROM system.row_policies ` +
-          `WHERE has(apply_to_list, '${definition.user.name}') ORDER BY object`,
-      );
+      const policed = await policedObjects();
       const objects = (targets: readonly { database: string; table: string }[]) =>
         [...new Set(targets.map((target) => `${target.database}.${target.table}`))].toSorted();
 
       expect(granted.map((row) => row.object)).toEqual(objects(definition.grants));
-      expect(policed.map((row) => row.object)).toEqual(objects(definition.rowPolicies));
-      expect(policed.map((row) => row.object)).toContain(`${database}.${LWQL_PROJECT_KEYS_VIEW}`);
+      expect(policed).toEqual(objects(definition.rowPolicies));
+      expect(policed).toContain(`${database}.${LWQL_PROJECT_KEYS_VIEW}`);
+    });
+  });
+
+  describe("when the server loads the reader from the rendered users.d file", () => {
+    /** @scenario "The private reader is loaded from the users.d file the render task writes" */
+    it("holds the reader, its profile and every policy in the users_xml store, none by statement", async () => {
+      const mounted = await clickHouse.container.exec(["cat", usersFile.target]);
+      const policyStorages = await selectRows<{ storage: string }>(
+        clickHouse.admin,
+        `SELECT DISTINCT storage FROM system.row_policies ` +
+          `WHERE has(apply_to_list, '${definition.user.name}')`,
+      );
+
+      expect(mounted.exitCode).toBe(0);
+      expect(mounted.stdout, "the server must read the render task's own bytes").toBe(
+        usersFile.contents,
+      );
+      expect(await storagesOf("users", definition.user.name)).toEqual(["users_xml"]);
+      expect(await storagesOf("settings_profiles", definition.profile.name)).toEqual(["users_xml"]);
+      expect(policyStorages.map((row) => row.storage)).toEqual(["users_xml"]);
     });
   });
 
@@ -479,23 +597,38 @@ describe("given one organisation's private reader on a ClickHouse holding two or
 
   describe("when a row policy of the reader is detached", () => {
     /** @scenario "Detaching a private reader's row policy makes the other tenant's rows visible" */
-    it("exposes the other tenant's rows, and hides them again once the definition is applied", async () => {
+    it("exposes the other tenant's rows, and hides them again once the rendered file is back", async () => {
       const policy = definition.rowPolicies.find(
         (candidate) => candidate.database === database && candidate.table === SOURCE_TABLE,
       );
-      // Before the try: the finally restores the definition, so a missing policy fails first.
+      // Before the try: the finally restores the file, so a missing policy fails first.
       if (!policy) throw new Error(`the definition polices no ${database}.${SOURCE_TABLE}`);
+      const policed = `${policy.database}.${policy.table}`;
       await seedControl();
       const reader = await privateReader(capabilityA);
 
+      // A file-defined policy cannot be dropped by statement: the file is rewritten without it.
       let exposed: TenantCount[] = [];
       try {
-        await clickHouse.applyAsAdmin([
-          `DROP ROW POLICY IF EXISTS ${policy.name} ON ${policy.database}.${policy.table}`,
-        ]);
+        await mountConfigFile({
+          harness: clickHouse,
+          target: usersFile.target,
+          contents: accessModelDefinition.renderUsersD({
+            ...definition,
+            rowPolicies: definition.rowPolicies.filter((candidate) => candidate !== policy),
+          }),
+        });
+        await waitForReload({
+          loaded: async () => !(await policedObjects()).includes(policed),
+          what: `the users.d file without the ${policed} policy`,
+        });
         exposed = await tenantCounts(reader);
       } finally {
-        await clickHouse.applyAsAdmin(accessModelDefinition.renderDdl(definition));
+        await mountConfigFile({ harness: clickHouse, ...usersFile });
+        await waitForReload({
+          loaded: async () => (await policedObjects()).includes(policed),
+          what: "the rendered users.d file again",
+        });
       }
 
       expect(

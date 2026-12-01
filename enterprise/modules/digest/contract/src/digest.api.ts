@@ -36,6 +36,12 @@ export interface DigestApi {
    * with `digest_person_not_found`.
    */
   sendTestFor(input: DigestSendTestForInput & Operated): Promise<DigestTestsFor>;
+  /**
+   * Mails the configured owner their own tests, as `sendMyTests` does, for the agent endpoint
+   * (ADR-005). No recipient is named: no owner, or no account with its address, refuses with
+   * `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
+   */
+  sendOwnerTests(): Promise<DigestMyTests>;
 
   /** The signed-in person's own choice; the caller names themselves, never anyone else. */
   getPreference(input: Readonly<{ userId: string }>): Promise<DigestPreference>;

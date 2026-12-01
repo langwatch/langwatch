@@ -9,6 +9,8 @@ import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
+import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
+
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
 /** Mirrors evaluations-legacy.rest.ts, so guardrail costs share the ledger's id prefix. */
@@ -85,7 +87,9 @@ export class EvaluationGuardrailCheckService {
     input: GuardrailCheckInput;
     result: SingleEvaluationResult;
   }): Promise<void> {
-    if (result.status === "error" || !result.cost) return;
+    const billed = billedCostOf(result);
+    if (billed.kind === "unbilled") return;
+    const { cost } = billed;
 
     try {
       await this.ledger.recordCost({
@@ -95,11 +99,11 @@ export class EvaluationGuardrailCheckService {
         costName: input.guardrail.name,
         referenceType: "CHECK",
         referenceId: input.guardrail.monitorId,
-        amount: result.cost.amount,
-        currency: result.cost.currency,
+        amount: cost.amount,
+        currency: cost.currency,
         extraInfo: {
           guardrail_id: input.guardrail.id,
-          decision: result.status === "processed" && result.passed === false ? "block" : "allow",
+          decision: guardrailDecisionOf(result),
         },
       });
     } catch (error) {
@@ -109,6 +113,15 @@ export class EvaluationGuardrailCheckService {
       );
     }
   }
+}
+
+/**
+ * What the check said, as the cost row records it. An error is neither: whether the gateway let
+ * the request through depends on its fail-open or fail-closed setting, which is not visible here.
+ */
+function guardrailDecisionOf(result: SingleEvaluationResult): "block" | "allow" | "error" {
+  if (result.status === "error") return "error";
+  return result.status === "processed" && result.passed === false ? "block" : "allow";
 }
 
 /** Settles with the work, or rejects as soon as the signal aborts even if the work ignores it. */
