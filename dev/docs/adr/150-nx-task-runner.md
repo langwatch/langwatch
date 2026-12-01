@@ -602,3 +602,10 @@ input names. A rule that needs one takes it off the list or adds an input.
 `nx show projects --affected` sees neither JSON nor runtime inputs, so `lint:changed` (with
 or without `--types`) still counts both files whole, and `lint:types:affected` is gone:
 `pnpm lint:types` replays what did not change.
+
+The CI `affected` job reads the same list, so a pull request that edits a manifest now runs
+the application tests and package suites of that package and its dependants, not all of them
+(main and the merge queue still run all). A suite that reads such a file without depending on
+its package needs a `testReads` row: `@langwatch/ui` has one for the browser manifests, the
+SDK and `@langwatch/mcp-server` one for the OpenAPI document. An edit to that document still
+reaches 263 projects, through the `@langwatch/handled-error` row.

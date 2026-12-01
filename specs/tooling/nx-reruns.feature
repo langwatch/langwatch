@@ -117,6 +117,11 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     And an added or removed route changes every lint key
     And a document that cannot be read never gives the same key twice
 
+  Scenario: A suite that reads a narrowed lint input declares it
+    Given a manifest and an OpenAPI document no longer mark every project affected
+    Then the suite that looks for every browser half reads their manifests as a test input
+    And the suites that read the OpenAPI document take it as a test input
+
   Scenario: A nightly run checks the cache keys against an uncached run for a month
     Given the nightly workflow on the default branch
     Then it runs every typecheck and type-aware lint with no local or remote Nx cache

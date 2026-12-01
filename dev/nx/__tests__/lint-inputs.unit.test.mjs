@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +20,7 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { changesLintGlobal, lintGlobals } from "../lint.mjs";
+import { reads } from "../test-reads-plugin.mjs";
 import { memberRoots } from "../workspace-members.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url)).replace(/\/$/, "");
@@ -61,17 +63,38 @@ function closureOf(project) {
   return [...seen];
 }
 
-function trace({ project, index }) {
+/** One traced oxlint run; a run killed from outside (memory pressure) gets a second try. */
+async function trace({ project, index }) {
+  const run = await tracedRun({ project, index });
+  const { trace: traced, failure } = run.killed ? await tracedRun({ project, index }) : run;
+  assert.ok(traced, `oxlint left no trace for ${project}: ${failure}`);
+
+  return traced;
+}
+
+function tracedRun({ project, index }) {
   const out = join(scratch, `${index}.json`);
   const preload = new URL("./fs-trace.mjs", import.meta.url).href;
   const bin = join(root, "node_modules/oxlint/bin/oxlint");
   const args = ["--import", preload, bin, "--quiet", "-c", ".oxlintrc.plugin.jsonc", project];
   const env = { ...process.env, LINT_TRACE_OUT: out };
-  const child = spawn(process.execPath, args, { cwd: root, env, stdio: "ignore" });
+  const child = spawn(process.execPath, args, {
+    cwd: root,
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let err = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => (err += chunk));
 
-  return new Promise((resolve) =>
-    child.on("close", () => resolve(JSON.parse(readFileSync(out, "utf8")))),
-  );
+  return new Promise((resolve) => {
+    child.on("error", (error) => resolve({ killed: false, failure: String(error) }));
+    child.on("close", (status, signal) => {
+      const failure = `exit ${status}, signal ${signal}\n${err}`;
+      const trace = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : undefined;
+      resolve({ trace, killed: trace === undefined, failure });
+    });
+  });
 }
 
 const isInside = (path, dir) => path === dir || path.startsWith(`${dir}/`);
@@ -131,6 +154,20 @@ void describe("lint inputs", () => {
     assert.notEqual(run(JSON.stringify({ paths: { "/api/a": { put: {} } } })), base);
     // A reader that fails never hashes alike twice, so nothing replays from it.
     assert.notEqual(run("{"), run("{"));
+  });
+
+  /** @scenario "A suite that reads a narrowed lint input declares it" */
+  void it("keeps the suites that read a manifest or the OpenAPI document affected by it", () => {
+    const hashes = ({ name, path }) => reads[name].some((glob) => matchesGlob(path, glob));
+    for (const path of [
+      "modules/annotation/browser/package.json",
+      "enterprise/modules/billing/browser/package.json",
+    ]) {
+      assert.ok(hashes({ name: "@langwatch/ui", path }), path);
+    }
+    for (const name of ["langwatch", "@langwatch/mcp-server", "@langwatch/handled-error"]) {
+      assert.ok(hashes({ name, path: "docs/api-reference/openapiLangWatch.json" }), name);
+    }
   });
 
   /** @scenario "A changed lint global relints the whole tree" */
