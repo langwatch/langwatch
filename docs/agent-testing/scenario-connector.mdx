@@ -15,7 +15,14 @@ A Scenario Connector is an agent type made of up to three code blocks that LangW
 
 A run goes in this order: setup, then the turns, then teardown. Only the call block is required.
 
-Use it when you have no code of your own to host. If your agent already runs in your process, the [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) of the SDK are the better fit, because they run next to your database and secrets.
+| Step | Block | What it gets | What it returns |
+|---|---|---|---|
+| 1 | Setup | `params`, `rows`, run ids | `state`, run-only `secrets` |
+| 2 | Call, once per turn | the message, the history, `state` | `reply`, optionally a new `state` |
+| 3 | Judge | the conversation and the current state | the verdict |
+| 4 | Teardown, always | the latest `state` | anything to show |
+
+New to the idea? Read [Test worlds](/agent-testing/test-worlds) first. Use the connector when you have no code of your own to host. If your agent already runs in your process, the [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) of the SDK are the better fit, because they run next to your database and secrets.
 
 <Note>
   Blocks are written in Python. Each block's code is at most 64 KiB.
@@ -29,6 +36,20 @@ Scenario Connector is behind a release flag, `release_scenario_connector_steps`.
 - Turn it on for a whole install with the environment variable `RELEASE_SCENARIO_CONNECTOR_STEPS`.
 
 With the flag on, the **Scenario Connector** card shows in the new-agent list. With it off, the card is hidden. A run of a connector agent then records that connector steps are not released for the project, ends as an error and is not scored. No block runs.
+
+## What you configure
+
+| Setting | Required | What it is |
+|---|---|---|
+| Call block | Yes | Python code that runs once per turn. |
+| Setup block | No | Python code that makes the test data. |
+| Teardown block | No | Python code that removes it. |
+| `secretNames` | No | The project secrets the blocks may read, up to 50. No other secret reaches a block. |
+| `fixturesDatasetId` | No | A dataset whose rows every block receives as `rows`, up to 64 KiB. |
+| `timeoutMs` | No | The call block's budget per turn: 6 to 300 seconds. Default 120 seconds. |
+| `runParameters` | No | The [run parameters](/agent-testing/run-parameters) the agent declares, up to 20. Blocks read them as `params`. |
+
+Each block is a Python block with at most 64 KiB of code. Every connector also has the usual agent name and description.
 
 ## The three blocks
 
@@ -68,7 +89,9 @@ A secret the agent names reads as `secrets.NAME`. Only the secrets the agent nam
 
 Setup's `secrets` are secrets that exist for this run only, for example an API key for the project setup just made. Each name is capital letters, digits and underscores, starting with a letter, and may not be the name of a project secret. All values together are at most 64 KiB. Call and teardown read them as `secrets.NAME`.
 
-LangWatch removes every secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder.
+Run-only secrets are never recorded and never shown to the simulated user or the judge.
+
+LangWatch removes every secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder. Values shorter than 8 characters are not removed, so use real keys.
 
 ## How state moves through a run
 
@@ -226,5 +249,6 @@ A timeout reads `The <block> block did not finish within <n> s.` An error messag
 
 ## Related
 
+- [Test worlds](/agent-testing/test-worlds): the theory and strategy behind setup, state and teardown.
 - [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host yourself.
 - [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.

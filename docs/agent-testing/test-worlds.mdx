@@ -1,0 +1,141 @@
+---
+title: "Test worlds: setup, state and teardown"
+sidebarTitle: Test worlds
+keywords: langwatch, agent simulations, test world, test data, setup, teardown, state, fixtures, run parameters, judge criteria, scenario connector, hooks
+description: Why an agent test needs a known world, how setup, state and teardown build and clean one, how to write judge criteria against it, and which way to connect to get it.
+---
+
+An agent's right answer depends on the data it can see. Ask an assistant "any traces in the last 2 hours?" and the right answer is "none" only if the newest trace is older than that. If you do not control the data, a pass or a fail tells you nothing.
+
+A **test world** is the data a scenario runs against, built on purpose and known exactly. This page explains the idea, the lifecycle LangWatch gives you to build one, and how to choose between the ways to connect. It uses one example throughout: an assistant that answers questions about traces.
+
+## The lifecycle at a glance
+
+Every run follows the same steps, whichever way you connect.
+
+| Step | What happens | Who sees the result |
+|---|---|---|
+| 1. Setup | Builds the world and returns **state**: a short JSON object describing it. | The run page, the simulated user, the judge |
+| 2. Turns | The simulated user talks to your agent. Each call receives the state. | Your agent |
+| 3. Judge | Scores the conversation against your criteria, with the state in view. | The run page |
+| 4. Teardown | Removes the world. Runs after a pass, a failure and a failed setup. | The run page |
+
+
+Two rules protect your pass rate:
+
+- If setup fails, the run is **not scored** and does not count towards the pass rate, because a fault in your test data is not the agent failing.
+- Teardown never changes the score, because the score is about the conversation.
+
+## Why a throwaway world per run
+
+Build a fresh world for each run when you can.
+
+- **Isolation.** Runs of a suite can overlap. One run must not see another run's data.
+- **Repeatability.** The same setup gives the same world, so a changed result points at the agent, not the data.
+- **No residue.** Teardown removes what setup made, so tests do not pile data into a real project.
+
+For the assistant example, setup creates a new project and seeds traces. Teardown archives the project.
+
+## Make the state readable
+
+Setup returns state. The state is shown on the run page, passed to every call and shown to the simulated user and the judge.
+
+- Put a plain one-line summary first, for example `about: "World no-recent-traces: seeded 5 traces, newest 7 h old"`. The run page lists keys in the order you returned them, so a reader sees the world before the ids.
+- Keep ids and counts in it. Keep credentials out. The state goes into model prompts and is stored on the run.
+- State is capped at 64 KiB.
+
+
+## Write judge criteria against the state
+
+The judge sees the state. Name the exact facts of the world in your criteria.
+
+| Weak | Strong |
+|---|---|
+| "The agent reports recent traces correctly." | "The agent says there are no traces in the last 2 hours, and that the newest is about 7 hours old." |
+| "The agent counts traces." | "The agent says there are 200 traces." |
+
+Avoid boundaries. If traces are an hour apart, do not ask about the last 90 minutes: the answer depends on where the boundary falls and the test becomes flaky. Pick a window with a clear gap on both sides, such as "2 hours" when the newest trace is 7 hours old.
+
+This is design guidance, not a product rule.
+
+## Field lessons
+
+Practical guidance from teams that built a world for their agent. These are design advice, not product rules.
+
+1. **A pass without a world can be luck.** A test passed only because the newest data happened to be 7 hours old. Build the world, so the pass is earned.
+2. **Prefer named worlds.** Criteria can only state the truth for a world they know. When you rename or reshape a world, keep the old preset name as an alias to the same world instead of changing what the name means, or old scenarios silently test something else.
+3. **Ask the same question in two worlds with opposite answers.** An agent that always says "none" passes the empty world and fails the busy one.
+4. **Write facts into the state at setup time.** Ages drift during a run, so record "newest trace 7 h old" when you build the world, with the one-line summary first.
+5. **Seed the way production sends data.** Sending traces over OpenTelemetry also tests that ingestion works, not only the agent.
+6. **Checks after setup must undo the world on failure.** If a step after the world exists can fail, such as a check that the data arrived, it must remove what was made. Teardown must also cope with partial state, as it runs after a failed setup too.
+7. **A call's returned state replaces the whole state.** Return the old state with your change merged in, or the keys you leave out are gone.
+8. **Use `threadId` as your agent's conversation id.** Every block of one run gets the same `threadId`, so the turns share one conversation.
+9. **Fit the criteria to the form of the answer.** A bare "yes" gives no age. If the criteria demand an age, a good short answer fails.
+10. **An empty model reply is a run error, not a failed test.** If the model that plays the simulated user or the judge answers with no text, the run ends with the error `scenario_model_empty_response`, and the message names the model. Try another model or a clearer end condition, and rerun before you debug the agent.
+
+## Seed data the way production data arrives
+
+Put data into the world through the same door your production data uses. For traces, that is OpenTelemetry, as the SDKs send them. The agent is then tested on real shapes, not on rows written straight into a database that no real trace would produce.
+
+[Scenario Connector](/agent-testing/scenario-connector#example-a-throwaway-project) shows this: setup creates a project, then posts spans to the OpenTelemetry endpoint with the project's key.
+
+## Vary the world
+
+One agent often needs several worlds. There are two tools.
+
+**One scenario, a `world` run parameter.** Declare a parameter with a closed list of options, for example `no-recent-traces` and `busy-project`. Setup reads it and builds that world. The scenario text can read the same value. See [Run parameters](/agent-testing/run-parameters).
+
+**One scenario per world.** When the right answer differs between worlds, give each world its own scenario with its own criteria. The criteria for `no-recent-traces` and for `busy-project` are different sentences, so they belong in different scenarios.
+
+### Named worlds or open specs
+
+There are two ways to say which world a run wants.
+
+| | Named worlds (presets) | Open spec |
+|---|---|---|
+| The run passes | A name from a list, such as `busy-project` | A hand-written description of the world |
+| Safe | Yes: only worlds you built can be asked for | No: a run can ask for anything |
+| Reviewable | Yes: each name is a world someone read and agreed | Harder: every spec is new |
+| Repeatable | Yes: the same name gives the same world | Only as far as setup reads the spec the same way |
+| Flexible | No: a new world needs a new preset | Yes |
+
+Today, a parameter declared with a closed list of `options` refuses any value outside the list, with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). So a `world` parameter with options takes preset names only, and a run cannot pass a hand-written spec through it. A parameter declared with no `options` accepts free text, so setup could read a spec from it. That choice is yours to make, with the trade-off in the table.
+
+Start with presets. Add an open spec only when you have more worlds than you can name and you trust whoever starts the runs.
+
+## Choose how to connect
+
+Three ways give an agent a world. They differ in who hosts the code and where setup runs.
+
+| | SDK hooks | Scenario Connector | HTTP agent |
+|---|---|---|---|
+| Who hosts the code | You. Your process runs the agent and the hooks. | LangWatch. You write Python blocks, LangWatch stores and runs them. | You host an endpoint. LangWatch hosts nothing for you. |
+| Where setup runs | In your process, next to your database and secrets. | In LangWatch's code runner. It calls your API over the network. | Nowhere. An HTTP agent has no setup. |
+| Your agent must be | Online and connected with the SDK. | Reachable from the code runner (public HTTPS on cloud). | Reachable by LangWatch. |
+| Choose it when | The agent already runs in your process, or the test data lives in a private network. | You have no code to host and your API is reachable. | You only need to test an endpoint and need no test data. |
+
+
+### Why the Scenario Connector is its own agent type
+
+This is the design reasoning, not a promise about the future.
+
+- It is a separate agent type so that code and HTTP agents cannot break by accident.
+- It makes the call a code block too, so the whole thing is one thing the user edits, and the HTTP agent's template engine stays as it is.
+- Code blocks, not a declarative request builder: real setup chains calls, reads ids out of answers and branches.
+- Run-scoped secrets sit beside the state, so credentials stay out of prompts and records.
+- Cost: one more agent type to carry, and a customer's API must be reachable from the code runner. Test data that exists only inside a private network still needs a connected agent.
+
+## What is not built or still open
+
+These are what you hit today.
+
+- **Scenario Connector is behind a flag**, `release_scenario_connector_steps`, off by default on cloud and self-hosted. Turn it on per project or organisation, or for an install with `RELEASE_SCENARIO_CONNECTOR_STEPS`.
+- **No teardown for a killed run.** If the process running the scenario is killed, or you cancel the run during its turns, teardown does not run. Name test data with the run id so leftovers can be found ([Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks#limits)).
+- **Python only.** Connector blocks are written in Python today.
+
+## Related
+
+- [Scenario Connector](/agent-testing/scenario-connector): the full reference for blocks, state and limits.
+- [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host.
+- [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.
+- [Scenarios](/agent-testing/scenarios): write the criteria.
