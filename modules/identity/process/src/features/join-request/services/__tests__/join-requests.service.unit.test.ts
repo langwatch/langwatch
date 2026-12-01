@@ -223,6 +223,21 @@ describe("given somebody who already belongs to one of the matches", () => {
       expect(decision).toEqual({ outcome: "none" });
     });
 
+    /** @scenario A member of the organization whose identity provider owns the domain is offered nothing on it */
+    it("offers nothing else on the domain to a member of its single sign-on owner", async () => {
+      const { service } = harness({
+        candidates: [{ ...acme, connectionAdmitsDomain: true }, acmeLabs],
+        memberOf: ["org_acme"],
+      });
+
+      const decision = await service.lookup({
+        userId: "user_sam",
+        verifiedEmail: "sam@acme.com",
+      });
+
+      expect(decision).toEqual({ outcome: "none" });
+    });
+
     /** @scenario Two organizations on one domain are both offered to ask */
     it("asks about membership once for every candidate, not once per organization", async () => {
       const many = Array.from({ length: 120 }, (_, index) => ({

@@ -151,6 +151,14 @@ Feature: Which organization takes my address - matching rules and what they reve
     And even an automatic door on "acme labs" does not walk "sam" in
 
   @unit
+  Scenario: A member of the organization whose identity provider owns the domain is offered nothing on it
+    Given "acme" has an ACTIVE SSO connection for "acme.com" and "sam" is a member of "acme"
+    And "acme labs" was made by colleagues on their own and allows joining
+    When the organizations open to "sam@acme.com" are looked up
+    Then nothing is offered and nothing is named
+    And signing in through "acme"'s identity provider lands "sam" in "acme", not on a list of workspaces
+
+  @unit
   Scenario: A domain two identity providers claim names neither
     Given "acme" and "acme labs" each have an ACTIVE SSO connection for "acme.com"
     When the organizations open to "sam@acme.com" are looked up
