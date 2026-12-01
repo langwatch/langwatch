@@ -195,8 +195,14 @@ function staffRequestOf({
 export async function recordStaffRefusal({
   gate,
   error,
+  sentStatus,
   ...input
-}: StaffRequestInput & { gate: RestStaffAccessGate | undefined; error: unknown }): Promise<void> {
+}: StaffRequestInput & {
+  gate: RestStaffAccessGate | undefined;
+  error: unknown;
+  /** The status the caller was answered with, when the error handler already answered. */
+  sentStatus?: number | undefined;
+}): Promise<void> {
   if (!gate || !isKeyDoor(input.credential) || GATE_ASKED in input.request) return;
   const recorded = recordedKeyCredentialOf({ door: input.credential, request: input.request });
   if (!recorded) return;
@@ -207,7 +213,7 @@ export async function recordStaffRefusal({
   await gate
     .refused({
       ...staffRequestOf({ apiKeyId: key.apiKeyId, ...input }),
-      status: handled?.httpStatus ?? 500,
+      status: sentStatus ?? handled?.httpStatus ?? 500,
       errorCode: handled?.code ?? null,
     })
     .catch((failure: unknown) => {
@@ -223,20 +229,22 @@ export async function reportRefusal({
   door,
   gate,
   error,
+  sentStatus,
   ...input
 }: StaffRequestInput & {
   door: RestIdentity;
   gate: RestStaffAccessGate | undefined;
   error: unknown;
+  sentStatus: number | undefined;
 }): Promise<void> {
-  if (isKeyDoor(input.credential)) return recordStaffRefusal({ gate, error, ...input });
+  if (isKeyDoor(input.credential)) return recordStaffRefusal({ gate, error, sentStatus, ...input });
   if (!door.refused) return;
   const handled = HandledError.isHandled(error) ? error : null;
   await door
     .refused({
       request: input.request,
       error,
-      status: handled?.httpStatus ?? 500,
+      status: sentStatus ?? handled?.httpStatus ?? 500,
       errorCode: handled?.code ?? null,
       operation: input.operation,
       permissions: input.permissions,

@@ -1715,7 +1715,8 @@ function refusalReporter({
         door: doorOf({ credential, ports }),
         gate: ports.staffAccess,
         error,
-        // Reported whatever refused it, so the body it carried is never read here.
+        // The error handler's answer when it gave one, so the row says what the caller got.
+        sentStatus: thrown === undefined ? context.res.status : undefined,
         ...staffRequestInput({ route, credential, request, family, input: undefined }),
         scope: null,
       });
