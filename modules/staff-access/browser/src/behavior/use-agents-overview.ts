@@ -18,7 +18,11 @@ import { staffAccessApi } from "./staff-access-api.ts";
 
 export function useAgentsOverview() {
   const utils = staffAccessApi.useUtils();
-  const overview = staffAccessApi.staffAccess.overview.useQuery();
+  const overview = staffAccessApi.staffAccess.overview.useQuery(undefined, {
+    // A request's steps reach its owner as a read hint; one missed while hidden is caught here.
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  });
   const enrolOptions = staffAccessApi.staffAccess.enrolOptions.useMutation();
   const enrol = staffAccessApi.staffAccess.enrol.useMutation();
   const revokeRequester = staffAccessApi.staffAccess.revokeRequester.useMutation();

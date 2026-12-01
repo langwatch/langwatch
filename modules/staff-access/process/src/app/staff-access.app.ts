@@ -80,6 +80,10 @@ import { StaffAccessNoticeService } from "../services/staff-access-notice.servic
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import {
+  StaffAccessRequestFactsService,
+  type StaffAccessRequestSenders,
+} from "../services/staff-access-request-facts.service.ts";
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
@@ -106,7 +110,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     featureFlags: FeatureFlagApi,
     /** The operator's passkey ceremonies, and members holding a live browser session. */
     auth: AuthApi,
-    /** The approver's name and email, for the audit row and the console. */
+    /** The approver's name and email, and whether an owner turned request pushes on. */
     users: UserApi,
     /** Resolves an organization by id or slug, and its members. */
     organizations: OrganizationApi,
@@ -116,7 +120,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     apiKeys: ApiKeyApi,
     /** The customer's audit log: approved, write, revoked and expired rows. */
     auditLog: AuditLogApi,
-    /** Tells the other operators about an enrolment or an approval. */
+    /** Emails the operators; pushes to an agent's owner that a request waits. */
     notifications: NotificationService,
     codingAgents: CodingAgentApi,
     gateway: GatewayApi,
@@ -151,6 +155,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #availability: StaffAccessAvailabilityService;
   readonly #requesters: StaffAccessRequesterService;
   readonly #requests: StaffAccessRequestService;
+  readonly #facts: StaffAccessRequestFactsService;
   readonly #sessions: StaffAccessSessionService;
   readonly #opsRead: StaffAccessOpsReadService;
   readonly #functions: StaffAccessFunctionService;
@@ -167,8 +172,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
     const notices = StaffAccessNoticeService.create({
       ops: dependencies.ops,
       notifications: dependencies.notifications,
+      users: dependencies.users,
+      requesters: repositories.requesters,
       renderer: ReactEmailMailRenderer.create(),
     });
+    this.#facts = StaffAccessRequestFactsService.create({ ops: dependencies.ops, now });
     this.#availability = StaffAccessAvailabilityService.create({
       ops: dependencies.ops,
       featureFlags: dependencies.featureFlags,
@@ -189,6 +197,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       auditLog: dependencies.auditLog,
       users: dependencies.users,
       notices,
+      facts: this.#facts,
       now,
     });
     this.#requests = StaffAccessRequestService.create({
@@ -202,6 +211,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       users: dependencies.users,
       accountSuspensions: dependencies.accountSuspensions,
       notices,
+      facts: this.#facts,
       sessions: this.#sessions,
       publicBaseUrl: config.publicBaseUrl ?? null,
       now,
@@ -323,12 +333,17 @@ export class StaffAccessModule implements StaffAccessApiContract {
     });
   }
 
+  /** Binds the request pipeline's own senders. */
+  connectRequestFacts(senders: StaffAccessRequestSenders): void {
+    this.#facts.connect(senders);
+  }
+
   async overview({ actor }: StaffAccessOperator): Promise<StaffAccessOverview> {
     const { userId } = await this.#availability.operatorOf({ actor });
     const [hasPasskey, requesters, sessions, awaitingYou] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
       this.#requesters.findForOwner({ userId }),
-      this.#sessions.findRecentSessions(),
+      this.#sessions.findRecentSessions({ viewerUserId: userId }),
       this.#sessions.findAwaitingApproval({ userId }),
     ]);
     return { hasPasskey, requesters, sessions, awaitingYou };

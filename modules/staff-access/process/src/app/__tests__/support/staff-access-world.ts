@@ -31,7 +31,11 @@ import {
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
+import type {
+  NotificationService,
+  RequestWebPushDeliveryCommand,
+  SendEmailCommand,
+} from "@langwatch/notification-contract";
 import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -47,7 +51,9 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { TempoTarget } from "../../../channels/staff-access.channels.ts";
+import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
+import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
@@ -157,6 +163,14 @@ export function staffAccessWorld({
     usersRefused: false,
     keyRevokeRefused: new Set<string>(),
     mail: [] as SendEmailCommand[],
+    pushes: [] as RequestWebPushDeliveryCommand[],
+    pushRefused: false,
+    /** Every step of a request recorded for its owner's open page. */
+    steps: [] as RecordStaffAccessRequestChangedCommandData[],
+    stepsRefused: false,
+    /** Each person's staff access notification choice; absent means they never chose. */
+    notificationChoices: new Map<string, "enabled" | "declined">(),
+    notificationChoicesRefused: false,
     minted: [] as { apiKeyId: string; organizationId: string; kind: string; expiresAt: Date }[],
     revokedKeys: [] as string[],
     activityAsks: [] as ActivityAsk[],
@@ -401,6 +415,7 @@ export function staffAccessWorld({
     sendEmail: async (command) => {
       state.mail.push(command);
     },
+    requestWebPushDelivery: pushRecorder(state),
   });
 
   const app = StaffAccessModule.create({
@@ -421,6 +436,7 @@ export function staffAccessWorld({
       users: createApiFixture<UserApi>({
         findSignInAccounts: async ({ email }) => peopleSignInAccounts({ email }),
         getProfiles: async ({ userIds }) => peopleProfiles({ userIds }) as never,
+        getNotificationPreference: notificationChoiceReader(state),
         findById: async ({ id }) => {
           if (state.usersRefused) throw new Error("user store unavailable");
           return {
@@ -538,6 +554,8 @@ export function staffAccessWorld({
     ipAddress: AGENT_IP,
     userAgent: "langwatch-cli",
   });
+
+  app.connectRequestFacts({ recordRequestChanged: { send: stepRecorder(state) } });
 
   /** Olivia enrols an agent through the passkey ceremony; answers its key and session. */
   async function enrol({ userId = OLIVIA, name = "laptop agent" } = {}) {
@@ -926,5 +944,39 @@ function suspensionResultOf(input: {
       liftReason: null,
     },
     changed: counts,
+  };
+}
+
+/** The choices the world holds, refused while its user store is down. */
+function notificationChoiceReader(state: {
+  notificationChoicesRefused: boolean;
+  notificationChoices: ReadonlyMap<string, "enabled" | "declined">;
+}): UserApi["getNotificationPreference"] {
+  return async ({ id, topic }) => {
+    if (state.notificationChoicesRefused) throw new Error("user store unavailable");
+    return { topic, choice: state.notificationChoices.get(id) ?? null };
+  };
+}
+
+/** Records what would be pushed, refused while its push queue is down. */
+function pushRecorder(state: {
+  pushRefused: boolean;
+  pushes: RequestWebPushDeliveryCommand[];
+}): NotificationService["requestWebPushDelivery"] {
+  return async (command) => {
+    if (state.pushRefused) throw new Error("push queue unavailable");
+    state.pushes.push(command);
+    return { queued: 1 };
+  };
+}
+
+/** Records each step of a request, refused while its command queue is down. */
+function stepRecorder(state: {
+  stepsRefused: boolean;
+  steps: RecordStaffAccessRequestChangedCommandData[];
+}): StaffAccessRequestSenders["recordRequestChanged"]["send"] {
+  return async (command) => {
+    if (state.stepsRefused) throw new Error("command queue unavailable");
+    state.steps.push(command);
   };
 }

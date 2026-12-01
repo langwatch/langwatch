@@ -1,17 +1,22 @@
 /** The operator's own requests waiting for their passkey, each linking to its approval page. */
 
 import { Link } from "@langwatch/browser-host/link";
-import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Button, Text } from "@langwatch/design-system/primitives";
-import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
+import {
+  type StaffAccessSessionView,
+  staffAccessApprovalPath,
+} from "@langwatch/staff-access-contract";
 
 import { ScopeBadges } from "../elements/scope-list.tsx";
+import { SessionDeadline } from "../elements/session-deadline.tsx";
 
 export function AwaitingApprovalList({
   requests,
+  nowMs,
 }: {
   requests: readonly StaffAccessSessionView[];
+  nowMs: number;
 }) {
   return (
     <ListTable density="compact" scroll="x" scrollLabel="Requests waiting for your approval">
@@ -43,11 +48,11 @@ export function AwaitingApprovalList({
               </Text>
             </ListTable.Cell>
             <ListTable.Cell>
-              <FormattedDate value={request.expiresAt} display="relative" />
+              <SessionDeadline session={request} nowMs={nowMs} />
             </ListTable.Cell>
             <ListTable.Cell>
               <Button asChild size="sm" colorPalette="accent">
-                <Link href={`/ops/agents/approve/${request.requestId}`}>Review</Link>
+                <Link href={staffAccessApprovalPath({ requestId: request.requestId })}>Review</Link>
               </Button>
             </ListTable.Cell>
           </ListTable.Row>

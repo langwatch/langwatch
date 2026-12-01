@@ -73,6 +73,11 @@ vi.mock("../../../behavior/onboarding-experiment-registration.ts", () => ({
   registerOnboardingExperiment: registerExperiment,
 }));
 
+const { recordSignUp } = vi.hoisted(() => ({ recordSignUp: vi.fn() }));
+vi.mock("../../../behavior/sign-up-completed.ts", () => ({
+  recordSignUpCompleted: recordSignUp,
+}));
+
 type MutateOptions = {
   onSuccess?: (data: { organizationId: string; projectSlug: string | null }) => void;
   onError?: (error: Error) => void;
@@ -277,6 +282,7 @@ describe("WelcomeScreen in the guided variant", () => {
     initializeOrganization.mockReset();
     invalidateOrganizations.mockReset();
     registerExperiment.mockReset();
+    recordSignUp.mockReset();
   });
 
   describe("when the tailor step opens", () => {
@@ -338,6 +344,10 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(registerExperiment).toHaveBeenCalledWith(
         expect.objectContaining({ variant: "guided" }),
       );
+      expect(recordSignUp).toHaveBeenCalledTimes(1);
+      expect(recordSignUp).toHaveBeenCalledWith(
+        expect.objectContaining({ isFirstOrganization: true }),
+      );
       expect(invalidateOrganizations).toHaveBeenCalledTimes(1);
 
       const takeover = await screen.findByTestId("guided-takeover");
@@ -368,6 +378,25 @@ describe("WelcomeScreen in the guided variant", () => {
       );
     });
 
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records a member's extra organization as not their first", async () => {
+      routerState.query = { new_organization: "1" };
+      organizations = [guidedOrganization({ paths: [], donePaths: [] })];
+      initializeOrganization.mockImplementation((_input, options) =>
+        options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
+      );
+      await reachTailorStep();
+      await userEvent.click(screen.getByText("Company"));
+      await userEvent.click(await screen.findByRole("radio", { name: "11-50" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Cloud" }));
+      fireEvent.click(next());
+
+      expect(initializeOrganization).toHaveBeenCalledTimes(1);
+      expect(recordSignUp).toHaveBeenCalledWith(
+        expect.objectContaining({ isFirstOrganization: false }),
+      );
+    });
+
     /** @scenario "A failed organization creation keeps the user on the tailor step" */
     it("reports the named failure and stays on the tailor step with the answers", async () => {
       initializeOrganization.mockImplementation((_input, options) =>
@@ -384,6 +413,7 @@ describe("WelcomeScreen in the guided variant", () => {
       ]);
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
       expect(usageRadio("Company")).toBeChecked();
+      expect(recordSignUp).not.toHaveBeenCalled();
     });
   });
 
@@ -529,6 +559,7 @@ describe("WelcomeScreen in the classic variant", () => {
     routerState.query = {};
     hardRedirects.length = 0;
     lentJoinInstead = null;
+    recordSignUp.mockReset();
     initializeOrganization.mockReset();
     initializeOrganization.mockImplementation((_input, options) =>
       options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
@@ -574,6 +605,16 @@ describe("WelcomeScreen in the classic variant", () => {
   });
 
   describe("when the last screen is finished", () => {
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records the sign-up of a person creating their first organization", async () => {
+      await finishClassicFlow();
+
+      expect(recordSignUp).toHaveBeenCalledTimes(1);
+      expect(recordSignUp).toHaveBeenCalledWith(
+        expect.objectContaining({ isFirstOrganization: true }),
+      );
+    });
+
     it("creates the organization with the full sign-up answers and lands on the product step", async () => {
       await finishClassicFlow();
 

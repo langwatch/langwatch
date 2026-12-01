@@ -29,6 +29,7 @@ import {
   STAFF_ACCESS_REQUEST_TTL_MS,
 } from "../rules/staff-access.rules.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 
 const logger = createLogger("langwatch:staff-access:session");
@@ -45,6 +46,7 @@ type SessionDeps = Readonly<{
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
 }>;
 
@@ -174,17 +176,25 @@ export class StaffAccessSessionService {
       since: later({ at, ms: -STAFF_ACCESS_REQUEST_TTL_MS }),
       limit: AWAITING_SCAN_LIMIT,
     });
-    return awaitingApproval({ sessions: await this.viewsOf({ rows }), userId, at });
+    return awaitingApproval({
+      sessions: await this.viewsOf({ rows, viewerUserId: userId }),
+      userId,
+      at,
+    });
   }
 
   /** Live and recent sessions across every operator, newest first. */
-  async findRecentSessions(): Promise<StaffAccessSessionView[]> {
+  async findRecentSessions({
+    viewerUserId,
+  }: {
+    viewerUserId: string;
+  }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const rows = await this.deps.requests.findRecent({
       since: later({ at, ms: -STAFF_ACCESS_RECENT_WINDOW_MS }),
       limit: RECENT_SESSIONS_LIMIT,
     });
-    return this.viewsOf({ rows });
+    return this.viewsOf({ rows, viewerUserId });
   }
 
   /**
@@ -234,6 +244,7 @@ export class StaffAccessSessionService {
   }): Promise<boolean> {
     const at = this.deps.now();
     if (!(await this.deps.requests.revoke({ id: row.id, at, byUserId, cause }))) return false;
+    await this.deps.facts.changed({ row, change: "ended" });
     const [current] = await this.deps.requests.findById({ id: row.id });
     const ended = current ?? {
       ...row,
@@ -334,8 +345,10 @@ export class StaffAccessSessionService {
 
   async viewsOf({
     rows,
+    viewerUserId,
   }: {
     rows: readonly StaffAccessRequestRow[];
+    viewerUserId: string;
   }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const requesters = await this.deps.requesters.findByIds({
@@ -365,6 +378,7 @@ export class StaffAccessSessionService {
       requesterName: nameOf.get(row.requesterId) ?? "",
       ownerUserId: row.ownerUserId,
       ownerEmail: emailOf.get(row.ownerUserId) ?? null,
+      isOwnedByViewer: row.ownerUserId === viewerUserId,
       spendApproved: row.spendApproved,
       createdAt: isoText(row.createdAt),
       expiresAt: isoText(row.expiresAt),

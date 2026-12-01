@@ -44,6 +44,7 @@ import type {
   UserTourPreference,
   UserCodeAccessPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
@@ -388,7 +389,7 @@ export class UserModule implements UserApi {
   /** Records the person's answer about one topic's browser notifications. */
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference> {
+  ): Promise<UserNotificationPreferenceSaved> {
     return this.#users.setNotificationPreference(input);
   }
 

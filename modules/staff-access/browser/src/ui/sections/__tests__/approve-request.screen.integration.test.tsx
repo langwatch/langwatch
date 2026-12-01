@@ -13,6 +13,7 @@ import {
   handledError,
   PASSKEY_ASSERTION,
   renderStaffAccess,
+  session,
 } from "../../../testing.tsx";
 import { ApproveRequestContent } from "../approve-request.screen.tsx";
 
@@ -78,7 +79,14 @@ describe("given a pending request", () => {
   });
 
   describe("when the operator approves a metadata request", () => {
+    /** @scenario "A decided request leaves the waiting list at once" */
     it("signs the server's options and approves with the assertion", async () => {
+      backend.overview = {
+        hasPasskey: true,
+        requesters: [],
+        sessions: [session({ status: "pending" })],
+        awaitingYou: [],
+      };
       renderPage();
       await userEvent.click(screen.getByTestId("staff-access-approve-button"));
 
@@ -90,16 +98,62 @@ describe("given a pending request", () => {
         { requestId: "sar_1", spendApproved: false, assertion: PASSKEY_ASSERTION },
       ]);
       expect(screen.queryByTestId("staff-access-approve-button")).toBeNull();
+      expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["approved"]);
     });
   });
 
+  /** @scenario "A late answer to an approval never puts a session back" */
+  it("keeps a session that started before the approval answered", async () => {
+    backend.overview = {
+      hasPasskey: true,
+      requesters: [],
+      sessions: [session({ status: "redeemed" })],
+      awaitingYou: [],
+    };
+    renderPage();
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+
+    await screen.findByTestId("staff-access-phase-approved");
+    expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["redeemed"]);
+  });
+
   describe("when the operator denies it", () => {
+    /** @scenario "A decided request leaves the waiting list at once" */
     it("shows it denied", async () => {
+      const waiting = session({ status: "pending" });
+      backend.overview = {
+        hasPasskey: true,
+        requesters: [],
+        sessions: [waiting],
+        awaitingYou: [waiting],
+      };
       renderPage();
       await userEvent.click(screen.getByTestId("staff-access-deny-button"));
 
       await screen.findByTestId("staff-access-phase-denied");
       expect(backend.callsTo("deny")).toEqual([{ requestId: "sar_1" }]);
+      expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["denied"]);
+      expect(backend.overview?.awaitingYou).toEqual([]);
+    });
+
+    /** @scenario "A decided request leaves the waiting list at once" */
+    it("keeps it denied when a list read from before the decision answers late", async () => {
+      const waiting = session({ status: "pending" });
+      const before = {
+        hasPasskey: true,
+        requesters: [],
+        sessions: [waiting],
+        awaitingYou: [waiting],
+      };
+      backend.overview = before;
+      backend.landOverviewRead = () => void (backend.overview = before);
+      renderPage();
+      await userEvent.click(screen.getByTestId("staff-access-deny-button"));
+
+      await screen.findByTestId("staff-access-phase-denied");
+      await waitFor(() => expect(backend.overview?.awaitingYou).toEqual([]));
+      backend.landOverviewRead?.();
+      expect(backend.overview.awaitingYou).toEqual([]);
     });
   });
 });

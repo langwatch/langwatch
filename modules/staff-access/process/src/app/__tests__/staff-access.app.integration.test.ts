@@ -137,6 +137,22 @@ function scenarios(backend: Backend): void {
       });
     });
 
+    describe("when two operators read the overview", () => {
+      /** @scenario "The server says which sessions are the reader's own" */
+      it("marks only each reader's own agent's request as theirs", async () => {
+        const w = world();
+        w.state.passkeys.add(PEDRO);
+        const { requestId } = await pending(w, ["org:metadata"]);
+        const ownership = async (userId: string) =>
+          (await w.app.overview(w.operator(userId))).sessions.find(
+            (session) => session.requestId === requestId,
+          )?.isOwnedByViewer;
+
+        await expect(ownership(OLIVIA)).resolves.toBe(true);
+        await expect(ownership(PEDRO)).resolves.toBe(false);
+      });
+    });
+
     describe("when an operator enrols an agent", () => {
       /** @scenario "An operator without a passkey cannot enrol an agent" */
       it("refuses an operator with no passkey and mints nothing", async () => {
