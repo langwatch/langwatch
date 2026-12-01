@@ -103,9 +103,14 @@ export const platformHealthProbeRest = defineRestRouter(PlatformHealthProbeApi)
   .withHeaders(healthProbeHeadersSchema)
   .withResponse("forwarded", FORWARDED)
   .withDocs({ hide: true })
-  .handle(async ({ app, input, response }, headers) =>
+  .handle(async ({ app, input, response, signal }, headers) =>
     response.pass(
-      await app.probeWithProjectKey({ check: "scenarios", headers, runPlanId: input.runPlanId }),
+      await app.probeWithProjectKey({
+        check: "scenarios",
+        headers,
+        runPlanId: input.runPlanId,
+        signal,
+      }),
     ),
   )
   .build();

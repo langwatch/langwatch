@@ -61,9 +61,11 @@ function fakeClock(): CanaryClock {
 function canary({
   suites = [runPlan()],
   reads,
+  onRead = () => undefined,
 }: {
   suites?: Suite[];
   reads: ReturnType<typeof runData>[];
+  onRead?: (count: number) => void;
 }) {
   let launched = 0;
   const launchRun = vi.fn(async (input: { setId?: string }) => ({
@@ -72,7 +74,11 @@ function canary({
     batchRunId: "batch-1",
     scenarioRunId: `run-${++launched}`,
   }));
-  const findScenarioRunData = vi.fn(async () => reads.shift() ?? null);
+  let readCount = 0;
+  const findScenarioRunData = vi.fn(async () => {
+    onRead(++readCount);
+    return reads.shift() ?? null;
+  });
   const scenarios = createApiFixture<ScenarioApi>({ launchRun, findScenarioRunData });
   const suiteApi = createApiFixture<SuiteApi>({
     listByIds: async ({ ids }) => suites.filter((suite) => ids.includes(suite.id)),
@@ -82,10 +88,58 @@ function canary({
     peers: { scenarios, suites: suiteApi },
     clock: fakeClock(),
   });
-  return { service, launchRun };
+  return { service, launchRun, findScenarioRunData };
 }
 
 describe("ScenarioCanaryService", () => {
+  describe("given a canary run is being polled", () => {
+    describe("when its request's signal aborts", () => {
+      /** @scenario "A canary whose request ends stops polling and is not reported as a failure" */
+      it("stops polling, launches no retry and reports interrupted", async () => {
+        const request = new AbortController();
+        const { service, launchRun, findScenarioRunData } = canary({
+          reads: [runData(ScenarioRunStatus.RUNNING), runData(ScenarioRunStatus.RUNNING)],
+          onRead: () => request.abort(),
+        });
+
+        const result = await service.run({
+          projectId: PROJECT,
+          runPlanId: "plan-1",
+          actor: undefined,
+          signal: request.signal,
+        });
+
+        expect(result).toMatchObject({ healthy: false, reason: "interrupted" });
+        expect(launchRun).toHaveBeenCalledTimes(1);
+        expect(findScenarioRunData).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario "A canary whose request ends stops polling and is not reported as a failure" */
+      it("reports interrupted, not run_failed, when the peer it polls has closed", async () => {
+        const request = new AbortController();
+        const { service, launchRun } = canary({
+          reads: [],
+          onRead: () => {
+            request.abort();
+            throw new Error(
+              'Feature API "scenario" cannot be accessed while the process is closed.',
+            );
+          },
+        });
+
+        const result = await service.run({
+          projectId: PROJECT,
+          runPlanId: "plan-1",
+          actor: undefined,
+          signal: request.signal,
+        });
+
+        expect(result).toMatchObject({ healthy: false, reason: "interrupted" });
+        expect(launchRun).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
   /** @scenario "The scenario canary reports healthy when the judged run succeeds" */
   it("reports healthy once the run is terminal and judged a success", async () => {
     const { service, launchRun } = canary({
