@@ -180,11 +180,17 @@ export class JoinRequestsService {
     origin?: JoinRequestOrigin;
   }): Promise<{ joinRequestId: string; state: "PENDING" | "APPROVED" }> {
     const domain = this.guards.provenDomainOrRefuse({ verifiedEmail });
-    const candidate = await this.deps.candidates.getCandidateOrganization({
-      organizationId,
-      domain,
-    });
-    if (!organizationAdmitsDomain({ organization: candidate, domain })) {
+    const candidates = await this.deps.candidates.findCandidateOrganizations({ domain });
+    const candidate = candidates.find(
+      (organization) => organization.organizationId === organizationId,
+    );
+    // Nothing is offered beside the domain's single sign-on owner, so nothing is asked (#10158).
+    const ownedBySso = candidates.some((organization) => organization.connectionAdmitsDomain);
+    if (
+      !candidate ||
+      ownedBySso ||
+      !organizationAdmitsDomain({ organization: candidate, domain })
+    ) {
       // The same refusal an organization that does not exist produces.
       throw new JoinNotAvailableError(`organization ${organizationId} is not open to ${domain}`);
     }

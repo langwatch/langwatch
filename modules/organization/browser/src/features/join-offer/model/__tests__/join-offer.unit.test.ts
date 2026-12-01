@@ -60,6 +60,18 @@ describe("joinOfferView", () => {
       ).toEqual({ kind: "company", organizationName: "ACME Corp" });
     });
 
+    /** @scenario The invitation can be set aside without accepting it */
+    it("steps aside when an invitation was set aside, so the screen beneath is reachable", () => {
+      expect(
+        joinOfferView({
+          decision: company,
+          waitingOn: [],
+          currentOrganizationId: null,
+          askHeldDown: true,
+        }),
+      ).toEqual({ kind: "nothing" });
+    });
+
     /** @scenario The welcome screen names the single sign-on organization instead of offering workspaces */
     it("never shows it on an organization's own pages", () => {
       expect(

@@ -64,7 +64,7 @@ export function joinOfferView({
 
   // Never on an organization's own pages: a member of a workspace beside the company is working.
   if (decision?.outcome === "sso") {
-    return currentOrganizationId === null
+    return currentOrganizationId === null && !askHeldDown
       ? { kind: "company", organizationName: decision.organization.name }
       : { kind: "nothing" };
   }

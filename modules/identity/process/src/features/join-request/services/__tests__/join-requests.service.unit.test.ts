@@ -273,6 +273,21 @@ describe("given an organization that was never offered", () => {
       ).rejects.toMatchObject({ code: "join_not_available" });
     });
 
+    /** @scenario A domain an identity provider owns names that organization and offers no other */
+    it("refuses a workspace beside the domain's single sign-on owner identically", async () => {
+      const { service } = harness({
+        candidates: [{ ...acme, organizationId: "org_owner", connectionAdmitsDomain: true }, acme],
+      });
+
+      await expect(
+        service.request({
+          userId: "user_sam",
+          verifiedEmail: "sam@acme.com",
+          organizationId: "org_acme",
+        }),
+      ).rejects.toMatchObject({ code: "join_not_available" });
+    });
+
     it("refuses an organization that turned joining off identically", async () => {
       const { service } = harness({
         candidates: [{ ...acme, domainJoin: "off" }],
