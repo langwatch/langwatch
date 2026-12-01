@@ -159,9 +159,11 @@ describe("findHiddenOriginConditions", () => {
 
       expect(where.sql.startsWith(`(${compiled?.sql}) AND `)).toBe(true);
       expect(where.sql).toContain(`IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`);
-      expect(where.params).toMatchObject({
+      expect(where.params).toEqual({
         ...compiled?.params,
         [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN],
+        [HIDDEN_ORIGINS_FROM_PARAM]: timeRange.from - HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+        [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
       });
     });
 
