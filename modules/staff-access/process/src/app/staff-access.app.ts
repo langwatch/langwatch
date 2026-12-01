@@ -61,6 +61,8 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 
+import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -84,7 +86,8 @@ import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-acce
 type StaffAccessSetup = FeatureSetup<
   typeof StaffAccessModule.dependencies,
   StaffAccessServerConfig,
-  StaffAccessRepositories
+  StaffAccessRepositories,
+  StaffAccessChannels
 >;
 
 type StaffAccessRequesterSession = Extract<StaffAccessDoorSession, { kind: "requester" }>;
@@ -155,7 +158,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly staffAccessGate: RestStaffAccessGate;
 
   private constructor(setup: StaffAccessSetup & { now: () => Instant }) {
-    const { repositories, dependencies, config, now } = setup;
+    const { repositories, channels, dependencies, config, now } = setup;
     const notices = StaffAccessNoticeService.create({
       ops: dependencies.ops,
       notifications: dependencies.notifications,
@@ -255,6 +258,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
           evaluations: dependencies.evaluations,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
+        platformTraces: StaffAccessTraceFunctionReadsService.create({
+          tempo: channels.tempo,
+          projects: dependencies.projects,
+        }),
       }),
       now,
     });

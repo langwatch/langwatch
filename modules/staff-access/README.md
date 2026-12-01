@@ -16,15 +16,16 @@ Staff access lets a platform operator's coding agent reach production for one ho
 
 ## What staff-access owns
 
-| Kind            | Name                        | Declared at                                                                        |
-| --------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| Postgres table  | `StaffAccessChallenge`      | `process/src/repositories/prisma/prisma.staff-access-challenge.repository.ts:17`   |
-| Postgres table  | `StaffAccessCopyLedger`     | `process/src/repositories/prisma/prisma.staff-access-copy-ledger.repository.ts:14` |
-| Postgres table  | `StaffAccessEvent`          | `process/src/repositories/prisma/prisma.staff-access-event.repository.ts:14`       |
-| Postgres table  | `StaffAccessRequest`        | `process/src/repositories/prisma/prisma.staff-access-request.repository.ts:19`     |
-| Postgres table  | `StaffAccessRequester`      | `process/src/repositories/prisma/prisma.staff-access-requester.repository.ts:17`   |
-| Stores required | prisma                      | `process/src/repositories/prisma/prisma.staff-access.repositories.ts:15`           |
-| Config          | `publicBaseUrl` (BASE_HOST) | `contract/src/staff-access.config.ts:5`                                            |
+| Kind            | Name                                                                     | Declared at                                                                        |
+| --------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Postgres table  | `StaffAccessChallenge`                                                   | `process/src/repositories/prisma/prisma.staff-access-challenge.repository.ts:17`   |
+| Postgres table  | `StaffAccessCopyLedger`                                                  | `process/src/repositories/prisma/prisma.staff-access-copy-ledger.repository.ts:14` |
+| Postgres table  | `StaffAccessEvent`                                                       | `process/src/repositories/prisma/prisma.staff-access-event.repository.ts:14`       |
+| Postgres table  | `StaffAccessRequest`                                                     | `process/src/repositories/prisma/prisma.staff-access-request.repository.ts:19`     |
+| Postgres table  | `StaffAccessRequester`                                                   | `process/src/repositories/prisma/prisma.staff-access-requester.repository.ts:17`   |
+| Stores required | prisma                                                                   | `process/src/repositories/prisma/prisma.staff-access.repositories.ts:15`           |
+| Stores required |                                                                          | `process/src/channels/http/http.staff-access.channels.ts:7`                        |
+| Config          | `publicBaseUrl` (BASE_HOST), `tempoQueryEndpoint` (TEMPO_QUERY_ENDPOINT) | `contract/src/staff-access.config.ts:5`                                            |
 
 Anything else staff-access needs belongs to another module and is reached through its `*Api`.
 

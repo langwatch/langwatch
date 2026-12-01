@@ -3234,6 +3234,19 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed, took too long, or answered too much to read.",
+  },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",
     describe: () =>

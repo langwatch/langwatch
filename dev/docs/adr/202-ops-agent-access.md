@@ -178,3 +178,58 @@ A route that can point a delivery at a URL the caller names declares `.sendsToUr
 the gate refuses a staff key whose request matches with `staff_webhook_not_allowed`, trailed like
 every refusal: trigger create and update to a webhook are refused, email and Slack stay allowed. A
 `.withConfirmation({ when })` route is refused only when its `when` holds for the request.
+
+## Amendment 2026-12-01: trace functions over Tempo
+
+**Status:** Accepted
+
+### Context
+
+The platform's own traces answer most "why is this slow" and "where did this request go"
+questions, and reading them took a cloud key and a tunnel. Tempo takes no credentials inside the
+cluster, so every guard is ours. Operators' agents know TraceQL, so a fixed set of filters would
+lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose.
+
+### Decision
+
+- **`org.traces` and `platform.traces`** take TraceQL, a window of at most 24 hours, a trace limit
+  and spans per trace, or one trace id. `platform.traces` also takes a TraceQL metrics query and
+  reads tag names. The query is recorded in the trail like every function input.
+- **The channel is staff access's own.** Only these functions read Tempo, and the organization
+  boundary comes from the approved session. On another module's `*Api` it would offer every peer
+  a platform-wide trace read. `TEMPO_QUERY_ENDPOINT` names the store; unset, the functions answer
+  `staff_traces_not_configured`. No input reaches the address and no redirect is followed.
+- **The query is read, then written again.** A strict tokenizer and parser refuse anything they do
+  not know, with the position: unknown stages, hints, escapes, comments that do not end. Tempo
+  receives the query as we write it, never the caller's characters.
+- **One allowlist for fields** covers conditions, `select()`, `by()` and metrics, unscoped and
+  quoted names included. Status messages, events, `url.path` and everything that describes another
+  span of the trace (root name, trace duration, parent attributes) are not on it.
+- **No regular expression or ordering over stored text.** Both let a caller read a value the answer
+  withholds, one character at a time. Regular expressions are taken on `resource.service.name`
+  only, which is a deployment fact. Literals for `name` and `http.route` must be a route pattern or
+  a known operation.
+- **Two guards for an organization, each enough alone.** The server adds the organization's
+  condition inside every selector: its own id and its project ids on server spans, and its project
+  slugs as a whole first path segment on browser spans. Then it drops every returned span it cannot
+  tie to the organization, where one id of another tenant is enough to drop it. Ids a browser wrote
+  are never trusted. Metrics and tag names are refused in organization scope, since their answers
+  cannot be checked span by span.
+- **Answers are an allowlist of fields.** An unknown path segment reads `*`, an unknown span name
+  is withheld, an error type is a registered code, an exception class or an HTTP status.
+- **Limits.** 8 MiB and 10 seconds per read, 100 traces, 100 spans each, 1,000 spans of one trace,
+  200 rows a page. An empty answer past Tempo's 72 hours says so in `coverage.state`.
+
+### Consequences
+
+- A span that carries no organization or project id is never answered to an organization, even when
+  it did that organization's work. This covers most framework spans and browser boot spans.
+- Traces are sampled at 10% in production, so a missing trace proves nothing.
+- A browser writes its own spans, so a person can make spans that appear under a slug they know.
+  Nothing decides on them.
+- An archived project's browser spans are not answered, since its slug may be taken again.
+- An organization with more than 100 projects, or whose condition makes the query exceed 100,000
+  characters, names one `projectId` per call.
+- Reads of one trace hold the whole trace in memory, up to the byte cap, before spans are dropped.
+- A change to Tempo's TraceQL reaches callers only when the parser learns it.
+- The tests run against an HTTP fake that evaluates the sent TraceQL. No real Tempo has been read.

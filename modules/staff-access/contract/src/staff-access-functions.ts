@@ -20,8 +20,10 @@ import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts"
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
+import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   STAFF_ACCESS_TELEMETRY_FUNCTIONS,
   STAFF_ACCESS_LANGY_FUNCTIONS,
   STAFF_ACCESS_PEOPLE_FUNCTIONS,
@@ -29,6 +31,7 @@ export {
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
   STAFF_ACCESS_BILLING_FUNCTIONS,
 };
+export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
 export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
@@ -205,6 +208,7 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
 export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_CORE_FUNCTIONS,
   ...STAFF_ACCESS_TELEMETRY_FUNCTIONS,
+  ...STAFF_ACCESS_TRACE_FUNCTIONS,
   ...STAFF_ACCESS_LANGY_FUNCTIONS,
   ...STAFF_ACCESS_PEOPLE_FUNCTIONS,
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,

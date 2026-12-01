@@ -46,6 +46,7 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
@@ -127,11 +128,17 @@ export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  tempo = { configured: false },
+  pageProjects,
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** The trace store the deployment names; none by default. */
+  tempo?: TempoTarget;
+  /** Each organization's projects and their page slugs; one per organization by default. */
+  pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -305,10 +312,15 @@ export function staffAccessWorld({
   });
 
   const projects = createApiFixture<ProjectApi>({
-    listByOrganization: copy.projects.listByOrganization as never,
+    listByOrganization: pageProjects
+      ? pageOfProjects(pageProjects)
+      : (copy.projects.listByOrganization as never),
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
-    listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    listIdsByOrganization: async ({ organizationId }) =>
+      pageProjects?.get(organizationId)?.map((project) => project.id) ?? [
+        `${organizationId}_project`,
+      ],
   });
 
   let keyCounter = 0;
@@ -392,9 +404,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
+    channels: { tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: { publicBaseUrl, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -783,6 +796,18 @@ function peopleSignInAccounts({ email }: { email: string }) {
       deactivated: false,
     },
   ];
+}
+
+/** The live projects asked for, as the project owner answers a page of them. */
+function pageOfProjects(
+  pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
+): ProjectApi["listByOrganization"] {
+  return async ({ organizationId, projectIds, page, limit }) => {
+    const data = (pageProjects.get(organizationId) ?? []).filter(
+      (project) => projectIds?.includes(project.id) ?? true,
+    );
+    return { data, pagination: { page, limit, total: data.length } } as never;
+  };
 }
 
 function peopleProfiles({ userIds }: { userIds: readonly string[] }) {

@@ -1,0 +1,138 @@
+/** @see modules/staff-access/specs/staff-access-functions-traces.feature */
+import { describe, expect, it } from "vitest";
+
+import { matchesTraceQl } from "../../../../app/__tests__/support/fake-tempo.ts";
+import { belongsToTenant, tenantConditionOf } from "../trace-tenancy.rules.ts";
+
+const ACME = {
+  organizationId: "org_acme",
+  projectIds: ["project_acme"],
+  projectSlugs: ["acme"],
+  isWholeOrganization: true,
+};
+const BROWSER = "langwatch-app-browser";
+const SERVER = "langwatch-app";
+
+type Attributes = Readonly<Record<string, string>>;
+
+/** The same span through the check on the result and through the condition Tempo evaluates. */
+function decisionsOf({
+  service,
+  attributes,
+  tenant = ACME,
+}: {
+  service: string;
+  attributes: Attributes;
+  tenant?: typeof ACME;
+}) {
+  const span = {
+    service,
+    attributes: new Map(Object.entries(attributes).map(([key, value]) => [key, [value]])),
+  };
+  const stored = { traceId: "1", spanId: "1", name: "boot", service, startMs: 0, attributes };
+  return {
+    check: belongsToTenant({ span, tenant }),
+    condition: matchesTraceQl({ query: `{ ${tenantConditionOf(tenant)} }`, span: stored }),
+  };
+}
+const both = { check: true, condition: true };
+const neither = { check: false, condition: false };
+
+describe("which spans belong to an organization", () => {
+  it.each([
+    [{ "organization.id": "org_acme" }],
+    [{ "tenant.id": "project_acme" }],
+    [{ "tenant.id": "org_acme" }],
+    [{ "langwatch.tenant_id": "project_acme" }],
+    [{ "langwatch.project.id": "project_acme", "organization.id": "org_acme" }],
+  ])("keeps a server span with %j", (attributes) => {
+    expect(decisionsOf({ service: SERVER, attributes })).toEqual(both);
+  });
+
+  it.each([
+    [{}],
+    [{ "organization.id": "org_globex" }],
+    [{ "organization.id": "project_acme" }],
+    [{ "tenant.id": "project_acme_two" }],
+    [{ "payload.organization.id": "org_acme" }],
+    [{ "url.path": "/acme/traces" }],
+  ])("drops a server span with %j", (attributes: Attributes) => {
+    expect(decisionsOf({ service: SERVER, attributes })).toEqual(neither);
+  });
+
+  it.each(["/acme", "/acme/", "/acme/traces/123"])("keeps a browser span on %j", (path) => {
+    expect(decisionsOf({ service: BROWSER, attributes: { "url.path": path } })).toEqual(both);
+  });
+
+  /** @scenario "A project slug that is a prefix of another does not match it" */
+  it.each([
+    "/acme-two/traces",
+    "/acmee",
+    "/Acme/traces",
+    "/globex/acme/traces",
+    "acme/traces",
+    "//acme",
+    "/",
+    "",
+    "/acme%2Ftwo/traces",
+    "/settings/acme",
+  ])("drops a browser span on %j", (path) => {
+    expect(decisionsOf({ service: BROWSER, attributes: { "url.path": path } })).toEqual(neither);
+  });
+
+  it("reads a slug that holds expression characters as plain text", () => {
+    const tenant = { ...ACME, projectSlugs: ['a.c"|.*'] };
+    const on = (path: string) =>
+      decisionsOf({ service: BROWSER, attributes: { "url.path": path }, tenant });
+
+    expect(on('/a.c"|.*/traces')).toEqual(both);
+    expect(on("/abc/traces")).toEqual(neither);
+    expect(on("/globex/traces")).toEqual(neither);
+  });
+
+  it("never trusts ids a browser wrote", () => {
+    const attributes = { "organization.id": "org_acme", "url.path": "/globex/traces" };
+
+    expect(decisionsOf({ service: BROWSER, attributes })).toEqual(neither);
+  });
+
+  /** @scenario "A span with ids of two organizations belongs to neither" */
+  it.each([
+    [{ "organization.id": "org_acme", "tenant.id": "project_globex" }],
+    [{ "organization.id": "org_globex", "tenant.id": "project_acme" }],
+    [{ "tenant.id": "project_acme", "langwatch.tenant_id": "project_globex" }],
+  ])("drops a span with %j on the check", (attributes) => {
+    expect(decisionsOf({ service: SERVER, attributes }).check).toBe(false);
+  });
+
+  it("drops a span whose path or id was found twice with another value", () => {
+    const span = (service: string, key: string, values: string[]) => ({
+      span: { service, attributes: new Map([[key, values]]) },
+      tenant: ACME,
+    });
+
+    expect(belongsToTenant(span(BROWSER, "url.path", ["/acme", "/globex"]))).toBe(false);
+    expect(belongsToTenant(span(SERVER, "tenant.id", ["project_acme", "other"]))).toBe(false);
+    expect(
+      belongsToTenant({
+        span: { service: null, attributes: new Map([["tenant.id", ["project_acme"]]]) },
+        tenant: ACME,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps only one project's spans when one was asked for", () => {
+    const tenant = { ...ACME, isWholeOrganization: false };
+    const on = (attributes: Attributes) => decisionsOf({ service: SERVER, attributes, tenant });
+
+    expect(on({ "tenant.id": "project_acme", "organization.id": "org_acme" })).toEqual(both);
+    expect(on({ "organization.id": "org_acme" })).toEqual(neither);
+    expect(on({ "tenant.id": "project_other" })).toEqual(neither);
+  });
+
+  it("matches nothing for a project asked for that has neither id nor page", () => {
+    const tenant = { ...ACME, projectIds: [], projectSlugs: [], isWholeOrganization: false };
+
+    expect(tenantConditionOf(tenant)).toBe("false");
+  });
+});

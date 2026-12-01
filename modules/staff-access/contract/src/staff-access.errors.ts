@@ -232,6 +232,59 @@ export class StaffFunctionBadInputError extends HandledError {
   }
 }
 
+/** The TraceQL could not be read, or asks for what trace functions do not answer. */
+export class StaffTraceQueryRefusedError extends HandledError {
+  declare readonly code: "staff_trace_query_refused";
+
+  constructor({ reason, position }: { reason: string; position?: number | undefined }) {
+    const at = position === undefined ? "" : ` at character ${position + 1}`;
+    super("staff_trace_query_refused", `The TraceQL query is refused${at}: ${reason}.`, {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { reason, ...(position === undefined ? {} : { position: position + 1 }) },
+      ...remediation("staff_trace_query_refused"),
+    });
+    this.name = "StaffTraceQueryRefusedError";
+  }
+}
+
+export class StaffTracesNotConfiguredError extends HandledError {
+  declare readonly code: "staff_traces_not_configured";
+
+  constructor() {
+    super("staff_traces_not_configured", "Traces are not configured on this deployment.", {
+      httpStatus: 503,
+      fault: "platform",
+      ...remediation("staff_traces_not_configured"),
+    });
+    this.name = "StaffTracesNotConfiguredError";
+  }
+}
+
+/** What kept the trace store from answering; its own words are never passed on. */
+export type StaffTraceStoreFailure =
+  | "timeout"
+  | "unreachable"
+  | "redirected"
+  | "too_large"
+  | "unreadable"
+  | "refused"
+  | "failed";
+
+export class StaffTraceStoreUnavailableError extends HandledError {
+  declare readonly code: "staff_trace_store_unavailable";
+
+  constructor({ reason }: { reason: StaffTraceStoreFailure }) {
+    super("staff_trace_store_unavailable", "The trace store did not answer the read.", {
+      httpStatus: 502,
+      fault: "platform",
+      meta: { reason },
+      ...remediation("staff_trace_store_unavailable"),
+    });
+    this.name = "StaffTraceStoreUnavailableError";
+  }
+}
+
 export class StaffFunctionBadCursorError extends HandledError {
   declare readonly code: "staff_function_bad_cursor";
 

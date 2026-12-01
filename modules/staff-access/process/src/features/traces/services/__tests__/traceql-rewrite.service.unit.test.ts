@@ -1,0 +1,192 @@
+/**
+ * Generated queries through the rewriter, checked by a reader that shares none of its code.
+ * @see modules/staff-access/specs/staff-access-functions-traces.feature
+ */
+import { StaffTraceQueryRefusedError } from "@langwatch/staff-access-contract";
+import { describe, expect, it } from "vitest";
+
+import { tenantConditionOf } from "../../rules/trace-tenancy.rules.ts";
+import { traceQlOf } from "../../rules/traceql-query.rules.ts";
+import { TraceQlParserService } from "../traceql-parser.service.ts";
+
+const CONDITION = tenantConditionOf({
+  organizationId: "org_acme",
+  projectIds: ["project_acme"],
+  projectSlugs: ["acme"],
+  isWholeOrganization: true,
+});
+
+/** A small seeded generator (mulberry32), so a failure names the seed that made it. */
+function randomOf(seed: number) {
+  let state = seed;
+  const next = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (most: number) => Math.floor(next() * most);
+  const pick = <Item>(items: readonly Item[]) => items[below(items.length)] as Item;
+  return { below, pick };
+}
+type Random = ReturnType<typeof randomOf>;
+
+const HOSTILE = [
+  "{",
+  "}",
+  "{}",
+  "}{",
+  '"',
+  "\\",
+  "`",
+  "//",
+  "/*",
+  "*/",
+  "(",
+  ")",
+  "||",
+  "&&",
+  "|",
+  "\n",
+  "\t",
+  "é",
+  "日本",
+  "🦥",
+  "\u2028",
+  "\u00a0",
+  "\ufeff",
+  "\u0000",
+  "\ud800",
+  " ",
+  "a",
+  "=",
+  "!",
+  "~",
+  '" } || { "',
+  "} | {",
+  "`}",
+  '\\"',
+  "org_globex",
+  "with(",
+  "true",
+];
+const FIELD = ["span.error.type", ".tenant.id", 'span."project.id"', "span.langwatch.error.code"];
+
+function stringOf(random: Random): string {
+  const body = Array.from({ length: random.below(6) }, () => random.pick(HOSTILE)).join("");
+  const style = random.below(4);
+  if (style === 0) return `\`${body}\``;
+  if (style === 1) return `"${body}"`;
+  return JSON.stringify(body);
+}
+
+function conditionOf(random: Random, depth: number): string {
+  const kind = random.below(depth > 5 ? 4 : 8);
+  if (kind === 0) return `${random.pick(FIELD)} ${random.pick(["=", "!="])} ${stringOf(random)}`;
+  if (kind === 1) return `resource.service.name =~ ${stringOf(random)}`;
+  if (kind === 2) return random.pick(["true", "status = error", "duration > 5ms", "name != nil"]);
+  if (kind === 3)
+    return `${random.pick(FIELD)} = ${stringOf(random)} /* ${random.pick(HOSTILE)} */`;
+  const inner = conditionOf(random, depth + 1);
+  if (kind === 4) return `(${inner})`;
+  if (kind === 5) return `!(${inner})`;
+  return `${inner} ${random.pick(["&&", "||"])} ${conditionOf(random, depth + 1)}`;
+}
+
+function spansetOf(random: Random, depth: number): string {
+  if (depth < 3 && random.below(4) === 0) return `(${spansetsOf(random, depth + 1)})`;
+  return random.below(5) === 0 ? "{}" : `{ ${conditionOf(random, 0)} }`;
+}
+
+function spansetsOf(random: Random, depth: number): string {
+  const operators = ["&&", "||", ">>", "<<", ">", "<", "~", "!>>", "!~", "&>>", "&~"];
+  const first = spansetOf(random, depth);
+  return random.below(2) === 0
+    ? first
+    : `${first} ${random.pick(operators)} ${spansetOf(random, depth)}`;
+}
+
+function queryOf(random: Random): string {
+  const stages = [
+    "| count() > 1",
+    "| by(name)",
+    "| select(status)",
+    "| {}",
+    "// {}\n",
+    "| coalesce()",
+  ];
+  const tail = Array.from({ length: random.below(3) }, () => random.pick(stages)).join(" ");
+  return mutated(`${spansetsOf(random, 0)} ${tail}`, random);
+}
+
+/** Half the queries are broken at random, so the reader meets text no grammar would write. */
+function mutated(query: string, random: Random): string {
+  if (random.below(2) === 0) return query;
+  const at = random.below(query.length);
+  const text = random.pick(HOSTILE);
+  return random.below(2) === 0
+    ? query.slice(0, at) + text + query.slice(at)
+    : query.slice(0, at) + text + query.slice(at + 1 + random.below(3));
+}
+
+/** Each selector of sent TraceQL, by braces outside double-quoted strings; nothing else is read. */
+function sentSelectorsOf(query: string): string[] {
+  const withoutStrings = query.replaceAll(/"(?:\\.|[^"\\])*"/gs, (text) => "s".repeat(text.length));
+  expect(withoutStrings).not.toMatch(/["`]|\/\/|\/\*/);
+  return [...withoutStrings.matchAll(/\{[^{}]*\}/g)].map((found) =>
+    query.slice(found.index, found.index + found[0].length),
+  );
+}
+
+/** Whether the selector is a closed group beside exactly the condition. */
+function carriesCondition(selector: string): boolean {
+  const end = `(${CONDITION}) }`;
+  if (!selector.endsWith(end)) return false;
+  const own = selector.slice(1, -end.length).trim();
+  if (own === "") return true;
+  if (!own.startsWith("(") || !own.endsWith(") &&")) return false;
+  const group = own.slice(0, -3).replaceAll(/"(?:\\.|[^"\\])*"/gs, "s");
+  let depth = 0;
+  return group.split("").every((char, at) => {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    return depth > 0 || at === group.length - 1;
+  });
+}
+
+describe("rewriting generated queries", () => {
+  /** @scenario "No generated query yields a selector without the organization's condition" */
+  it("refuses each, or sends every selector with the condition and reads it back the same", () => {
+    let rewritten = 0;
+    let refused = 0;
+    for (let seed = 1; seed <= 20_000; seed += 1) {
+      const query = queryOf(randomOf(seed));
+      let sent: string;
+      try {
+        sent = traceQlOf({
+          query: TraceQlParserService.create({ query }).parse(),
+          condition: CONDITION,
+        });
+      } catch (error) {
+        if (!(error instanceof StaffTraceQueryRefusedError)) throw error;
+        refused += 1;
+        continue;
+      }
+      rewritten += 1;
+      const selectors = sentSelectorsOf(sent);
+      const bare = selectors.filter((selector) => !carriesCondition(selector));
+      if (selectors.length === 0 || bare.length > 0) {
+        throw new Error(`seed ${seed}: ${JSON.stringify(query)} was sent as ${sent}`);
+      }
+    }
+    expect(rewritten).toBeGreaterThan(2_000);
+    expect(refused).toBeGreaterThan(2_000);
+  });
+
+  it("finds a selector that lacks the condition", () => {
+    expect(carriesCondition("{ (true) }")).toBe(false);
+    expect(carriesCondition(`{ (true) || (${CONDITION}) }`)).toBe(false);
+    expect(carriesCondition(`{ (true) || (false) && (${CONDITION}) }`)).toBe(false);
+    expect(carriesCondition(`{ (true) && (${CONDITION}) }`)).toBe(true);
+  });
+});

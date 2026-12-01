@@ -16,6 +16,7 @@ import {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
   pageOf,
   rangeOf,
@@ -49,6 +50,7 @@ type ReadsDeps = Readonly<{
   activity: Pick<StaffAccessActivityFunctionReadsService, "reads">;
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
+  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads">;
 }>;
 
 type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
@@ -77,6 +79,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.activity.reads,
       ...deps.platform.reads,
       ...deps.billing.reads,
+      ...deps.platformTraces.reads,
     };
   }
 
