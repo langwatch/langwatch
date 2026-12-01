@@ -6,8 +6,14 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
-import { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+  skipTenantCheck,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { Temporal } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -19,14 +25,22 @@ import { PrismaAccountSuspensionRepository } from "../prisma/prisma.account-susp
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const AT = Temporal.Instant.from("2026-11-28T10:00:00Z");
 const ACTOR = { kind: "operator", operatorUserId: "user_olivia" } as const;
-const prisma = DB_URL
-  ? new PrismaClient({ adapter: PrismaDriverAdapterService.create().create(DB_URL).adapter })
+// The production connection, tenancy guard included, so a statement it refuses fails here.
+const connection = DB_URL
+  ? PrismaConnectionService.create({
+      guard: PrismaTenancyGuardService.create(),
+      logger: createLogger("langwatch:account-suspension:test"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL, log: ["error"] }))
   : null;
+const prisma = connection?.client ?? null;
 const written: string[] = [];
 
 afterAll(async () => {
-  await prisma?.accountSuspension.deleteMany({ where: { userId: { in: written } } });
-  await prisma?.$disconnect();
+  try {
+    await prisma?.accountSuspension.deleteMany({ where: { userId: { in: written } } });
+  } finally {
+    await connection?.closeOnce();
+  }
 });
 
 function contract({ name, make }: { name: string; make: () => AccountSuspensionRepository }): void {
@@ -263,7 +277,12 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
       let waiting: Promise<boolean> | undefined;
 
       await prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`account-suspension:${userId}`}, 0))`;
+        await tx.$executeRaw`
+          ${skipTenantCheck({
+            // The repository's per-person lock, held here to make the write wait.
+            SKIP_TENANT_CHECK: true,
+          })}
+          SELECT pg_advisory_xact_lock(hashtextextended(${`account-suspension:${userId}`}, 0))`;
         waiting = repository.createOpen(
           {
             id: `suspension_signed_${userId}`,
@@ -278,6 +297,10 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
         );
         await new Promise((resolve) => setTimeout(resolve, 300));
         await tx.$executeRaw`
+          ${skipTenantCheck({
+            // One person's suspension, written behind the waiting one.
+            SKIP_TENANT_CHECK: true,
+          })}
           INSERT INTO "AccountSuspension" ("id", "userId", "status", "reason", "actor", "counts",
             "wasDeactivated", "suspendedAt", "liftedAt", "updatedAt")
           VALUES (${`suspension_between_${userId}`}, ${userId}, 'lifted', 'abuse report',

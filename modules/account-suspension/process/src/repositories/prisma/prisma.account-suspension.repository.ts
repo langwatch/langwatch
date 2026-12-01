@@ -76,6 +76,10 @@ export class PrismaAccountSuspensionRepository
   ): Promise<boolean> {
     // One person's writes queue on this lock, so the guard below sees every row written before.
     const lock = this.database.$executeRaw`
+      ${skipTenantCheck({
+        // One person's lock, platform-wide (ADR-209).
+        SKIP_TENANT_CHECK: true,
+      })}
       SELECT pg_advisory_xact_lock(hashtextextended(${`account-suspension:${row.userId}`}, 0))`;
     const insert = this.database.$executeRaw`
       ${skipTenantCheck({
