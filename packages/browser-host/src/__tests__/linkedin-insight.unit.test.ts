@@ -275,6 +275,15 @@ describe("the LinkedIn sign-up conversion", () => {
         expect(secondEventId).not.toBe(firstEventId);
       });
 
+      it("resumes a bare count a previous build stored, with a fresh event id", () => {
+        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(queuedEventIds()).toEqual([expect.any(String)]);
+        expect(pendingAttempts()).toBe(2);
+      });
+
       it("does not resume a stored value it cannot read", () => {
         window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "not json");
 

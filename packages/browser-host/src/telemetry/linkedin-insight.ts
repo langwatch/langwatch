@@ -43,13 +43,19 @@ function newEventId({ win }: { win: Window }): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function isAttemptCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 function readPending({ win }: { win: Window }): PendingSignUp | undefined {
   try {
     const raw = win.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY);
     const stored: unknown = raw === null ? null : JSON.parse(raw);
+    // A bare count is what builds without the event id stored; it gets one now.
+    if (isAttemptCount(stored)) return { attempts: stored, eventId: newEventId({ win }) };
     if (typeof stored !== "object" || stored === null) return void 0;
     const { attempts, eventId } = stored as Partial<PendingSignUp>;
-    if (typeof attempts !== "number" || !Number.isInteger(attempts) || attempts < 1) return void 0;
+    if (!isAttemptCount(attempts)) return void 0;
     if (typeof eventId !== "string" || eventId === "") return void 0;
     return { attempts, eventId };
   } catch {
