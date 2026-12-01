@@ -7,6 +7,7 @@ import {
   REPLAY_ALL_TENANTS,
   type ReplayEvent,
   type ReplayEventSource,
+  maxEventPosition,
 } from "../../../replay/replayEventSource.ts";
 import { isAnyMemoryLimitExceeded } from "../../../services/errorHandling.ts";
 import type { EventingClickHouseReplayClient } from "../../clickhouse-client-resolver.ts";
@@ -399,7 +400,7 @@ const logger = createLogger("langwatch:event-sourcing:replay-event-source");
 /**
  * Stream every event a replay batch must apply for a set of aggregates, invoking `onEvent` per row
  * in per-aggregate `(EventTimestamp, EventId)` order: in reads sized to `budget` by each
- * aggregate's event count and payload bytes, an aggregate always whole within one read.
+ * aggregate's event count and payload bytes; an aggregate over it alone is read in pages within it.
  */
 export async function streamEventsForAggregatesBulk({
   client,
@@ -430,9 +431,65 @@ export async function streamEventsForAggregatesBulk({
   const sizes = await readAggregateSizes({ ...read, aggregateIds: distinctIds });
   let eventsApplied = 0;
   for (const slice of sliceByBudget({ aggregateIds: distinctIds, sizes, budget })) {
-    eventsApplied += await streamSliceOrHalves({ ...read, aggregateIds: slice });
+    const size = slice.length === 1 ? sizes.get(slice[0]!) : undefined;
+    eventsApplied +=
+      size && isOverBudget({ size, budget }) && cutoffs.size > 0
+        ? await streamAggregateInPages({ ...read, aggregateIds: slice, size, budget })
+        : await streamSliceOrHalves({ ...read, aggregateIds: slice });
   }
   return { eventsApplied };
+}
+
+function isOverBudget({ size, budget }: { size: AggregateSize; budget: ReplayReadBudget }) {
+  return size.events > budget.maxEvents || size.payloadBytes > budget.maxPayloadBytes;
+}
+
+/**
+ * One aggregate over the read budget alone, read in pages within it behind an `(EventTimestamp,
+ * EventId)` cursor: one read would sort it whole, and a map lane that wrote rows can neither split
+ * nor page its batch. Spec: specs/upgrade/projection-replay-step.feature.
+ */
+async function streamAggregateInPages({
+  size,
+  budget,
+  client,
+  tenantId,
+  aggregateIds,
+  eventTypes,
+  cutoffs,
+  occurredAtBounds,
+  lean,
+  onEvent,
+}: SliceRead & { size: AggregateSize; budget: ReplayReadBudget }): Promise<number> {
+  logger.info({ tenantId, ...size }, "Replay reads an aggregate over the read budget in pages");
+  const maxCutoff = maxEventPosition(cutoffs.values());
+  let cursor: CutoffInfo | undefined;
+  let applied = 0;
+  for (;;) {
+    const events = await batchLoadAggregateEvents({
+      client,
+      lean,
+      tenantId,
+      aggregateIds,
+      eventTypes,
+      ...(occurredAtBounds === undefined ? {} : { occurredAtBounds }),
+      ...(cursor === undefined ? {} : { cursor }),
+      maxCutoff,
+      batchSize: budget.maxEvents,
+      maxPayloadBytes: budget.maxPayloadBytes,
+    });
+    const last = events.at(-1);
+    if (!last) return applied;
+    for (const event of events) {
+      const position = { timestamp: event.timestamp, eventId: event.id };
+      const cutoff = cutoffs.get(`${tenantId}:${event.aggregateType}:${event.aggregateId}`);
+      if (isBeyondCutoff({ position, cutoff })) continue;
+      const maybePromise = onEvent(event);
+      if (maybePromise instanceof Promise) await maybePromise;
+      applied++;
+    }
+    cursor = { timestamp: last.timestamp, eventId: last.id };
+  }
 }
 
 interface AggregateSize {
@@ -612,11 +669,21 @@ async function streamSlice({
 
 /** Whether a row falls past its aggregate's cutoff (skip it, live owns it). */
 function isRowBeyondCutoff(row: ClickHouseEventRow, cutoff: CutoffInfo | undefined): boolean {
-  if (!cutoff) return false;
-  const eventTimestamp =
+  const timestamp =
     typeof row.EventTimestamp === "string" ? parseInt(row.EventTimestamp, 10) : row.EventTimestamp;
-  if (eventTimestamp > cutoff.timestamp) return true;
-  return eventTimestamp === cutoff.timestamp && row.EventId > cutoff.eventId;
+  return isBeyondCutoff({ position: { timestamp, eventId: row.EventId }, cutoff });
+}
+
+function isBeyondCutoff({
+  position,
+  cutoff,
+}: {
+  position: CutoffInfo;
+  cutoff: CutoffInfo | undefined;
+}): boolean {
+  if (!cutoff) return false;
+  if (position.timestamp > cutoff.timestamp) return true;
+  return position.timestamp === cutoff.timestamp && position.eventId > cutoff.eventId;
 }
 
 interface EventPage {
@@ -694,6 +761,15 @@ const PAGE_LIMIT = "LIMIT {batchSize:UInt32}";
  */
 const PAGE_READ_SETTINGS = { max_threads: 1 } as const;
 
+/**
+ * The planner runs functions after a sort by default, so a part with no String size stream would
+ * sort every payload whole to measure it; the sizing read measures each before its sort instead.
+ */
+const SIZING_READ_SETTINGS = {
+  ...PAGE_READ_SETTINGS,
+  query_plan_execute_functions_after_sorting: 0,
+} as const;
+
 /** One sized row of a page: its `(EventTimestamp, EventId)` position and its payload bytes. */
 export interface SizedRow {
   timestamp: number;
@@ -767,7 +843,7 @@ async function payloadBoundedEnd({
     sql: `SELECT EventTimestamp, EventId, length(EventPayload) AS payloadBytes ${where.sql}
     ${PAGE_LIMIT}`,
     params: where.params,
-    settings: PAGE_READ_SETTINGS,
+    settings: SIZING_READ_SETTINGS,
   });
   const fit = rowsWithinPayload({
     rows: rows.map((row) => ({

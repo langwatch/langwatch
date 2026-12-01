@@ -40,12 +40,14 @@ interface StoredCopy {
 const isAfter = (row: StoredCopy, at: { timestamp: number; eventId: string }) =>
   row.timestamp > at.timestamp || (row.timestamp === at.timestamp && row.eventId > at.eventId);
 
+/** A position from a statement's bound params. */
+const at = (timestamp: unknown, eventId: unknown) => ({
+  timestamp: Number(timestamp),
+  eventId: String(eventId),
+});
+
 /** event_log as ClickHouse answers the page's two reads: the WHERE's range, then any LIMIT. */
 function eventLogOf(copies: readonly StoredCopy[]): EventingClickHouseReplayClient {
-  const at = (timestamp: unknown, eventId: unknown) => ({
-    timestamp: Number(timestamp),
-    eventId: String(eventId),
-  });
   const inRange = (params: Record<string, unknown>) => {
     const upTo = at(params.maxCutoffTimestamp, params.maxCutoffEventId);
     const cursor = at(params.cursorTimestamp, params.cursorEventId);
@@ -220,6 +222,7 @@ describe("EventingClickHouseReplayEventSource", () => {
       expect(events.map((event) => event.id)).toEqual(["event_1"]);
       const [sizes, read] = client.query.mock.calls.map(([request]) => request);
       expect(sizes.sql).not.toContain("EventPayload,");
+      expect(sizes.settings).toMatchObject({ query_plan_execute_functions_after_sorting: 0 });
       expect(read.params).toMatchObject({ maxCutoffTimestamp: 1, maxCutoffEventId: "event_1" });
       expect(read.sql).not.toContain("LIMIT");
     });
@@ -274,6 +277,113 @@ describe("EventingClickHouseReplayEventSource", () => {
         expect.objectContaining({ tenantId: "project_a", params: { table: "stored_spans" } }),
       );
     });
+  });
+});
+
+describe("given a batch holding an aggregate over the read budget alone", () => {
+  const budget = { maxEvents: 10, maxPayloadBytes: 1_000 };
+  /** Two light events, then four heavy ones whose payloads together pass the budget. */
+  const stored = [
+    { aggregateId: "trace_light", eventId: "event_1", timestamp: 1, payloadBytes: 100 },
+    { aggregateId: "trace_light", eventId: "event_2", timestamp: 2, payloadBytes: 100 },
+    ...[1, 2, 3, 4].map((n) => ({
+      aggregateId: "trace_heavy",
+      eventId: `event_${n}`,
+      timestamp: 10 + n,
+      payloadBytes: 400,
+    })),
+  ];
+  const cutoffs = new Map([
+    ["project_a:trace:trace_light", { timestamp: 2, eventId: "event_2" }],
+    ["project_a:trace:trace_heavy", { timestamp: 14, eventId: "event_4" }],
+  ]);
+
+  /** event_log as ClickHouse answers each read; one read of the heavy aggregate is over memory. */
+  function heavyEventLog() {
+    const reads: { kind: "stream" | "sizes" | "page"; aggregateIds: string[] }[] = [];
+    const ofIds = (params: Record<string, unknown> = {}) => params.aggregateIds as string[];
+    const toRow = (each: (typeof stored)[number]): ClickHouseEventRow => ({
+      ...row(each.eventId, each.timestamp),
+      AggregateId: each.aggregateId,
+    });
+    const client = clickHouseQueryClientDouble({
+      query: async ({ sql, params = {} }: QueryRequest) => {
+        const ids = ofIds(params);
+        const mine = stored.filter((each) => ids.includes(each.aggregateId));
+        if (sql.includes("GROUP BY AggregateId")) {
+          reads.push({ kind: "sizes", aggregateIds: ids });
+          return {
+            rows: [...new Set(mine.map((each) => each.aggregateId))].map((aggregateId) => {
+              const events = mine.filter((each) => each.aggregateId === aggregateId);
+              return {
+                aggregateId,
+                events: events.length,
+                payloadBytes: events.reduce((sum, each) => sum + each.payloadBytes, 0),
+              };
+            }),
+          };
+        }
+        reads.push({ kind: "page", aggregateIds: ids });
+        const upTo = at(params.maxCutoffTimestamp, params.maxCutoffEventId);
+        const cursor =
+          params.cursorEventId === undefined
+            ? undefined
+            : at(params.cursorTimestamp, params.cursorEventId);
+        const inRange = mine.filter(
+          (each) =>
+            !isAfter({ ...each, copy: "" }, upTo) &&
+            (cursor === undefined || isAfter({ ...each, copy: "" }, cursor)),
+        );
+        const read = sql.includes("LIMIT") ? inRange.slice(0, Number(params.batchSize)) : inRange;
+        if (sql.includes("AS payloadBytes")) {
+          return {
+            rows: read.map((each) => ({
+              EventTimestamp: each.timestamp,
+              EventId: each.eventId,
+              payloadBytes: each.payloadBytes,
+            })),
+          };
+        }
+        return { rows: read.map(toRow) };
+      },
+      stream: async function* ({ params }: QueryRequest) {
+        const ids = ofIds(params);
+        reads.push({ kind: "stream", aggregateIds: ids });
+        if (ids.includes("trace_heavy")) {
+          throw Object.assign(new Error("Query memory limit exceeded: would use 3.9 GiB"), {
+            code: "241",
+          });
+        }
+        yield stored.filter((each) => ids.includes(each.aggregateId)).map(toRow);
+      },
+    });
+    return { client, reads };
+  }
+
+  /** @scenario "An aggregate over the read budget alone is read in pages within it" */
+  it("reads that aggregate in pages within the budget after the others, every event once", async () => {
+    const { client, reads } = heavyEventLog();
+    const source = new EventingClickHouseReplayEventSource({
+      clickhouse: client,
+      lean: (event) => event,
+      readBudget: budget,
+    });
+    const applied: string[] = [];
+
+    await source.streamEventsForAggregates({
+      tenantId: "project_a",
+      aggregateIds: ["trace_light", "trace_heavy"],
+      eventTypes: ["lw.span.received"],
+      cutoffs,
+      onEvent: (event) => {
+        applied.push(`${event.aggregateId}:${event.id}`);
+      },
+    });
+
+    expect(applied).toEqual(stored.map((each) => `${each.aggregateId}:${each.eventId}`));
+    const streamed = reads.filter((read) => read.kind === "stream");
+    expect(streamed).toEqual([{ kind: "stream", aggregateIds: ["trace_light"] }]);
+    expect(reads.filter((read) => read.kind === "page").length).toBeGreaterThan(2);
   });
 });
 
