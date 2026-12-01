@@ -22,7 +22,7 @@ const CALLER_TEXTS = [
   "sk-lw-Zx81kQ",
   "sk_live_abc123",
   "sk-lw-Zx81kQpW_2kd8s",
-  "sk_live_abc123def4567",
+  ["sk", "live", "a1b2c3d4e5f6g"].join("_"),
   '{"customer":"acme"}',
   "acme secret plan",
   "../../etc/passwd",

@@ -517,8 +517,9 @@ Declared at `src/eventing/staff-access-expiry.pipeline.ts:31`.
 
 ## Configuration
 
-| Kind   | Leaf            | Environment variable | Declared at                                |
-| ------ | --------------- | -------------------- | ------------------------------------------ |
-| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/staff-access.config.ts:5` |
+| Kind   | Leaf                 | Environment variable   | Declared at                                |
+| ------ | -------------------- | ---------------------- | ------------------------------------------ |
+| config | `publicBaseUrl`      | `BASE_HOST`            | `../contract/src/staff-access.config.ts:7` |
+| config | `tempoQueryEndpoint` | `TEMPO_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:9` |
 
 <!-- readme:generated:end -->

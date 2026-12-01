@@ -104,3 +104,8 @@ f483fe302e7c3dfb100e1d6fa9c99b6d9a049c20:specs/server/feature-configuration.feat
 # tree is clean and only this pull request's history still carries the literal.
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:20
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:21
+
+# The trace functions' leak test fed a made-up `sk_live_` string as a span attribute to prove it is
+# withheld. It was never a credential; the fixture is now joined from parts, so the tree is clean
+# and only this pull request's history still carries the literal.
+678a8fcad16f9910e86bc76ee4d416a8c7f8ef36:modules/staff-access/process/src/features/traces/rules/__tests__/trace-span-answer.rules.unit.test.ts:stripe-access-token:25
