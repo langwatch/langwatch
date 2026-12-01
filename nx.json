@@ -384,7 +384,8 @@
       "inputs": [
         "go",
         "{workspaceRoot}/**/*.go",
-        "{workspaceRoot}/packages/handled-error/src/**/*"
+        "{workspaceRoot}/packages/handled-error/src/**/*",
+        "!{workspaceRoot}/packages/handled-error/src/codes.generated.ts"
       ],
       "outputs": ["{workspaceRoot}/packages/handled-error/src/codes.generated.ts"]
     }
