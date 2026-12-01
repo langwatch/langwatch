@@ -328,7 +328,7 @@ def execute(input):
     }
 ```
 
-**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the throwaway project, from the state, so the agent queries only what setup seeded. It returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the throwaway project, from the state, so the agent queries only what setup seeded. It returns the reply, and the state with its own change merged in, because a returned state replaces the whole state. The request gives up after 100 seconds, under the 120-second turn budget.
 
 ```python title="Call"
 import json
@@ -352,11 +352,11 @@ def execute(input):
         },
         method="POST",
     )
-    answer = json.load(urllib.request.urlopen(request))
+    answer = json.load(urllib.request.urlopen(request, timeout=100))
     return {"reply": answer["reply"], "state": {**state, "turns": state.get("turns", 0) + 1}}
 ```
 
-**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it.
+**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. Each step runs on its own, so one failure does not stop the next. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it.
 
 ```python title="Teardown"
 import json
@@ -378,13 +378,23 @@ def call_api(method, path, key):
 def execute(input):
     state = input["state"]
     done = {}
+    left = []
     if state.get("service_key_id"):
-        call_api("DELETE", f"/api/v1/api-keys/{state['service_key_id']}", secrets.ADMIN_API_KEY)
-        done["revokedKey"] = state["service_key_id"]
+        key_id = state["service_key_id"]
+        try:
+            call_api("DELETE", f"/api/v1/api-keys/{key_id}", secrets.ADMIN_API_KEY)
+            done["revokedKey"] = key_id
+        except Exception as error:
+            left.append(f"key {key_id} not revoked ({error})")
     if state.get("project_id"):
-        call_api("DELETE", f"/api/v1/projects/{state['project_id']}", secrets.ADMIN_API_KEY)
-        done["archivedProject"] = state["project_id"]
-        done["leftBehind"] = "the archived project, which LangWatch keeps"
+        project_id = state["project_id"]
+        try:
+            call_api("DELETE", f"/api/v1/projects/{project_id}", secrets.ADMIN_API_KEY)
+            done["archivedProject"] = project_id
+            left.append("the archived project, which LangWatch keeps")
+        except Exception as error:
+            left.append(f"project {project_id} not archived ({error})")
+    done["leftBehind"] = "; ".join(left)
     return done
 ```
 
