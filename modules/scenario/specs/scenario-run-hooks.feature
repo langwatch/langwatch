@@ -362,6 +362,68 @@ Feature: Scenario run hooks: setup and teardown
       Then the first call's key ends in ":call:0" and the second's in ":call:1"
 
     @unit
+    Scenario: Every connector block gets the scenario's conversation id
+      Given a connector run whose scenario plays its turns under the conversation id "thread_1"
+      When the setup, call and teardown blocks are called
+      Then each receives the threadId "thread_1"
+
+    @integration
+    Scenario: Every connector block gets the child's conversation id, not the turn's
+      Given a connector agent built for a run under the conversation id "thread_child"
+      When the scenario plays its turns on the conversation "thread_lib"
+      Then setup, the call block and teardown each receive the threadId "thread_child"
+
+    @unit
+    Scenario: Only a connector run gets its conversation id from the child
+      Given a scenario run against a connector agent, and one against any other target
+      When the child picks each run's conversation id
+      Then the connector run gets a conversation id of its own
+      And the other run gets none, so the scenario library mints it as before
+
+    @integration
+    Scenario: A connector call block's state replaces the run state for later calls, teardown and the judge
+      Given a setup block that returns the state accountId "acc_1"
+      And a call block whose first turn returns a reply and the state accountId "acc_2"
+      When a scenario runs with two turns
+      Then the second call and the teardown receive the state accountId "acc_2"
+      And the run state the simulated user and the judge read is accountId "acc_2"
+
+    @integration
+    Scenario: A call-only connector's state reaches the simulated user and the judge
+      Given a connector agent with a call block and no setup or teardown
+      And its call block returns a reply and the state accountId "acc_2"
+      When the turn is played
+      Then the simulated user and the judge each read the state accountId "acc_2"
+
+    @unit
+    Scenario: A connector call block that returns only a reply keeps the run state
+      Given a setup block that returns the state accountId "acc_1"
+      And a call block that returns only a reply
+      When two turns are played
+      Then the second call and the teardown receive the state accountId "acc_1"
+
+    @unit
+    Scenario: A connector call block's state that is not an object or over 64 KiB fails the turn
+      Given a setup block that returns the state accountId "acc_1"
+      And a call block that returns a reply with a state that is not an object, or over 64 KiB
+      When the turn is played
+      Then the turn fails naming the state's shape or the cap
+      And the run state stays accountId "acc_1"
+
+    @unit
+    Scenario: A connector call block's state is scrubbed of secrets before it is kept
+      Given a call block that returns a state holding a secret the connector names
+      When the turn is played
+      Then the run state holds "[redacted]" in its place
+
+    @unit
+    Scenario: A number in a connector call block's state that equals a secret is scrubbed
+      Given a connector that names the secret value "123456789"
+      And a call block that returns the state token 123456789
+      When the turn is played
+      Then the run state holds "[redacted]" for token
+
+    @unit
     Scenario: Agent testing never runs a connector agent's call block
       Given a connector agent
       When it is picked for a one-turn agent test
