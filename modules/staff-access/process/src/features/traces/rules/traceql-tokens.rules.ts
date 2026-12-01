@@ -202,6 +202,14 @@ export function traceQlString(value: string): string {
     .replaceAll('"', '\\"')
     .replaceAll("\n", "\\n")
     .replaceAll("\t", "\\t")
-    .replaceAll("\r", "\\r");
+    .replaceAll("\r", "\\r")
+    .replaceAll(/[^\u0020-\u007e]/gu, escapedChar);
   return `"${escaped}"`;
+}
+
+/** Half of a surrogate pair is no character, and reads as the replacement one. */
+function escapedChar(char: string): string {
+  const code = char.codePointAt(0) ?? 0xfffd;
+  const hex = (code >= 0xd800 && code <= 0xdfff ? 0xfffd : code).toString(16);
+  return hex.length > 4 ? `\\U${hex.padStart(8, "0")}` : `\\u${hex.padStart(4, "0")}`;
 }

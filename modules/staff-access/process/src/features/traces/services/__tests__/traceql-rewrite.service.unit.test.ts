@@ -74,7 +74,7 @@ const HOSTILE = [
 const TAKEN = [
   'span.error.type = "TypeError"',
   '.tenant.id = "project_acme"',
-  "span.\"langwatch.error.code\" != `staff_function_bad_input` /* } || { */",
+  'span."langwatch.error.code" != `staff_function_bad_input` /* } || { */',
   'name = "boot" // " } || {\n',
   'resource.service.name =~ "langwatch-.*|acme"',
 ];
@@ -92,7 +92,8 @@ function conditionOf(random: Random, depth: number): string {
   const kind = random.below(depth > 5 ? 12 : 16);
   if (kind === 0) return `${random.pick(FIELD)} ${random.pick(["=", "!="])} ${stringOf(random)}`;
   if (kind === 1) return `resource.service.name =~ ${stringOf(random)}`;
-  if (kind === 2) return random.pick(["true", "status = error", "duration > 5ms", ".error.type != nil"]);
+  if (kind === 2)
+    return random.pick(["true", "status = error", "duration > 5ms", ".error.type != nil"]);
   if (kind === 3)
     return `${random.pick(FIELD)} = ${stringOf(random)} /* ${random.pick(HOSTILE)} */`;
   if (kind < 12) return random.pick(TAKEN);
@@ -193,6 +194,26 @@ describe("rewriting generated queries", () => {
     expect(rewritten).toBeGreaterThan(2_000);
     expect(refused).toBeGreaterThan(2_000);
   }, 60_000);
+
+  it("keeps every word but a string off the edges of the chunks Tempo reads", () => {
+    const query = TraceQlParserService.create({
+      query: '{ span.error.type != "TypeError" && duration > 100ms } >> {} | count() > 1',
+    }).parse();
+    const condition = `(span.tenant.id =~ ${JSON.stringify("project_acme|".repeat(40))})`;
+    let onEdge = 0;
+    for (let length = 1; length <= 2_200; length += 1) {
+      const stage = `${"select(span.error.type, span.url.path) | ".repeat(40).slice(0, length)}x`;
+      const sent = traceQlOf({ query, condition, stage });
+      for (let edge = 1_024; edge < sent.length; edge += 1_024) {
+        const isInString = (sent.slice(0, edge).match(/"/g) ?? []).length % 2 === 1;
+        const around = sent.slice(edge - 4, edge + 4);
+        if (!isInString && around.trim() !== "" && !/[")]/.test(around)) onEdge += 1;
+      }
+      const unpadded = `${traceQlOf({ query, condition })} | ${stage}`;
+      expect(sent.replaceAll(/ +/g, " ")).toBe(unpadded.replaceAll(/ +/g, " "));
+    }
+    expect(onEdge).toBe(0);
+  });
 
   it("finds a selector that lacks the condition", () => {
     expect(carriesCondition("{ (true) }")).toBe(false);

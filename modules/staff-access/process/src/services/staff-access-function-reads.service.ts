@@ -24,8 +24,8 @@ import {
   isoOfMs,
   pageInputOf,
   type StaffAccessFunctionCall,
-  type StaffAccessFunctionRun,
-  type StaffAccessFunctionRuns,
+  type StaffAccessCalledFunctionRun,
+  type StaffAccessCalledFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
@@ -55,14 +55,14 @@ type ReadsDeps = Readonly<{
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
 }>;
 
-type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
+type Run<Name extends StaffAccessFunctionName> = StaffAccessCalledFunctionRun<Name>;
 
 /**
  * Each ops function's read, through the owning module's `*Api` (ARCHITECTURE.md §3): staff
  * access reads no other module's tables. An `org` function reads only the approved organization.
  */
 export class StaffAccessFunctionReadsService {
-  private readonly reads: StaffAccessFunctionRuns<StaffAccessFunctionName>;
+  private readonly reads: StaffAccessCalledFunctionRuns<StaffAccessFunctionName>;
 
   private constructor(private readonly deps: ReadsDeps) {
     this.reads = {
@@ -103,7 +103,7 @@ export class StaffAccessFunctionReadsService {
     at: Instant;
     call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<Name>> {
-    const read = this.reads[name] as StaffAccessFunctionRun<Name>;
+    const read = this.reads[name] as StaffAccessCalledFunctionRun<Name>;
     return read({
       input: input as StaffAccessFunctionInput<Name>,
       organizationId: organizationId ?? "",

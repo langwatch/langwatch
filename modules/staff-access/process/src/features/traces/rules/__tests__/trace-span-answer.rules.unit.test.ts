@@ -1,6 +1,7 @@
 /** @see modules/staff-access/specs/staff-access-functions-traces.feature */
 import { describe, expect, it } from "vitest";
 
+import type { TempoSpan } from "../../../../channels/tempo.channel.ts";
 import { seriesAnswerOf, spanAnswerOf, tagsAnswerOf } from "../trace-span-answer.rules.ts";
 import { asKnownErrorType, asKnownRoute, asKnownSpanName } from "../trace-vocabulary.rules.ts";
 
@@ -15,7 +16,7 @@ const span = {
   durationNanos: 1_500_000n,
   attributes: new Map<string, readonly string[]>(),
   tenancy: { values: new Map<string, readonly string[]>(), notText: new Set<string>() },
-  exceptionTypes: [],
+  exceptionTypes: [] as string[],
   isReadable: true,
 };
 const KNOWN = {
@@ -23,7 +24,7 @@ const KNOWN = {
   projectIds: new Set(["project_acme"]),
 };
 /** The answer to a span, as the service asks for it. */
-const answerOf = (over: Partial<typeof span>) =>
+const answerOf = (over: Partial<TempoSpan>) =>
   spanAnswerOf({ span: { ...span, ...over }, known: KNOWN });
 const CALLER_TEXTS = [
   "olivia@acme.test",

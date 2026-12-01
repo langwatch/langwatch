@@ -31,12 +31,22 @@ export type StaffAccessFunctionCall = Readonly<{
 }>;
 
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
-export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (input: {
+type RunInput<Name extends StaffAccessFunctionName> = Readonly<{
   input: StaffAccessFunctionInput<Name>;
   organizationId: string;
   at: Instant;
-  call: StaffAccessFunctionCall;
-}) => Promise<StaffAccessFunctionOutput<Name>>;
+}>;
+type RunOutput<Name extends StaffAccessFunctionName> = Promise<StaffAccessFunctionOutput<Name>>;
+export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name>,
+) => RunOutput<Name>;
+/** A read that also takes the call it runs for. */
+export type StaffAccessCalledFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name> & Readonly<{ call: StaffAccessFunctionCall }>,
+) => RunOutput<Name>;
+export type StaffAccessCalledFunctionRuns<Names extends StaffAccessFunctionName> = {
+  [Name in Names]: StaffAccessCalledFunctionRun<Name>;
+};
 export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
   [Name in Names]: StaffAccessFunctionRun<Name>;
 };

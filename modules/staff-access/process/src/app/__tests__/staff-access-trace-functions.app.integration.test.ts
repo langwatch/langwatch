@@ -6,16 +6,18 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpStaffAccessChannels } from "../../channels/http/http.staff-access.channels.ts";
 import { HttpTempoChannel } from "../../channels/http/http.tempo.channel.ts";
 import { MemoryStaffAccessChannels } from "../../channels/memory/memory.staff-access.channels.ts";
 import {
   belongsToTenant,
+  type BrowserMark,
   tenantConditionOf,
 } from "../../features/traces/rules/trace-tenancy.rules.ts";
 import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
@@ -103,44 +105,56 @@ type Page = Readonly<{
   total: number;
   truncated: boolean;
   nextCursor: string | null;
-  coverage: { state: string; capped: boolean; retentionHours: number };
+  coverage: { state: string; capped: boolean; retentionHours: number; unreadableSpans: number };
   series: { items: { labels: object; values: number[] }[]; total: number } | null;
   tags: { known: string[]; withheldCount: number } | null;
 }>;
 
-function world({ configured = true }: { configured?: boolean } = {}) {
+type Projects = ReadonlyMap<string, readonly { id: string; slug: string }[]>;
+
+/** A module over the fake Tempo; worlds over the same repositories are processes of one app. */
+function world({
+  configured = true,
+  projects = PROJECTS,
+  repositories = MemoryStaffAccessRepositories.create(),
+  timeoutMs = 10_000,
+}: {
+  configured?: boolean;
+  projects?: Projects;
+  repositories?: MemoryStaffAccessRepositories;
+  timeoutMs?: number;
+} = {}) {
+  const channel = HttpTempoChannel.create({
+    endpoint: `${tempo.endpoint}/`,
+    timeoutMs,
+    maxBytes: 200_000,
+  });
   return staffAccessWorld({
-    repositories: MemoryStaffAccessRepositories.create(),
-    pageProjects: PROJECTS,
-    ...(configured
-      ? {
-          tempo: {
-            configured: true,
-            channel: HttpTempoChannel.create({
-              endpoint: `${tempo.endpoint}/`,
-              timeoutMs: 400,
-              maxBytes: 200_000,
-            }),
-          },
-        }
-      : {}),
+    repositories,
+    pageProjects: projects,
+    ...(configured ? { tempo: { configured: true, channel } } : {}),
   });
 }
+
+type FunctionName = "org.traces" | "platform.traces";
+
+const sessionOf = (w: ReturnType<typeof world>, name: FunctionName) =>
+  redeemedSession({
+    world: w,
+    scopes: name === "org.traces" ? ["org:metadata"] : ["ops:read"],
+    functions: [name],
+  });
 
 async function called({
   name,
   input = {},
   w = world(),
 }: {
-  name: "org.traces" | "platform.traces";
+  name: FunctionName;
   input?: object;
   w?: ReturnType<typeof world>;
 }): Promise<Page> {
-  const session = await redeemedSession({
-    world: w,
-    scopes: name === "org.traces" ? ["org:metadata"] : ["ops:read"],
-    functions: [name],
-  });
+  const session = await sessionOf(w, name);
   const answer = await w.app.callFunction({ session, name, input });
   return answer.output as Page;
 }
@@ -153,7 +167,9 @@ const platformTraces = (input?: object) =>
 function readsWith(tenancy: {
   conditionOf?: typeof tenantConditionOf;
   belongs?: typeof belongsToTenant;
+  mark?: BrowserMark;
 }) {
+  const { mark, ...guards } = tenancy;
   const service = StaffAccessTraceFunctionReadsService.create({
     slots: { run: ({ read }) => read() },
     tempo: {
@@ -166,7 +182,9 @@ function readsWith(tenancy: {
       listByOrganization: async ({ organizationId }) =>
         ({ data: PROJECTS.get(organizationId) ?? [] }) as never,
     }),
-    tenancy: { conditionOf: tenantConditionOf, belongs: belongsToTenant, ...tenancy },
+    organizations: createApiFixture<OrganizationApi>({}),
+    browserMark: mark,
+    tenancy: { conditionOf: tenantConditionOf, belongs: belongsToTenant, ...guards },
   });
   return (input: { q?: string; traceId?: string }) =>
     service.reads["org.traces"]({
@@ -342,7 +360,7 @@ describe("platform.traces", () => {
     const answer = await w.app.callFunction({
       session,
       name: "platform.traces",
-      input: { q: "{ duration > 1ms }", limit: 50 },
+      input: { q: "{ duration > 1ms /* olivia@acme.test */ }", limit: 50 },
     });
 
     const page = answer.output as Page;
@@ -350,7 +368,7 @@ describe("platform.traces", () => {
     expect(page.items.map((item) => item.organizationId)).toContain(GLOBEX.id);
     const trail = await repositories.events.findByRequest({ requestId: session.requestId });
     expect(trail.find((row) => row.functionName === "platform.traces")).toMatchObject({
-      functionInput: JSON.stringify({ q: "{ duration > 1ms }", limit: 50 }),
+      functionInput: JSON.stringify({ limit: 50, q: "{ (duration > 1ms) }" }),
       organizationId: null,
       status: 200,
       rowCount: 9,
@@ -481,7 +499,10 @@ describe("what a caller or customer wrote", () => {
     const hostile = { traceId: SHARED, statusMessage: text, status: "error" as const, events };
     stored({ ...hostile, name: text, attributes: everywhere });
     stored({ ...hostile, name: `GET /api/trace/${text}`, attributes: everywhere });
-    onPage(`/acme/${text}`, { ...hostile, name: text, attributes: everywhere });
+    const onPageOnly = Object.fromEntries(
+      Object.entries(everywhere).filter(([key]) => key !== "project.id"),
+    );
+    onPage(`/acme/${text}`, { ...hostile, name: text, attributes: onPageOnly });
     stored({ ...hostile, name: text, service: text, attributes: everywhere });
     tempo.series = [
       {
@@ -519,7 +540,7 @@ describe("the limits of a trace read", () => {
     expect(expired).toMatchObject({ items: [], coverage: { state: "expired" } });
     for (const read of ["metrics", "tags"]) {
       const q = read === "metrics" ? "{} | rate()" : "{}";
-      const window = { start: NOW - 80 * HOUR, end: NOW - 73 * HOUR };
+      const window = { start: NOW - 79 * HOUR, end: NOW - 73 * HOUR };
       const answer = await platformTraces({ read, q, ...window });
       expect(answer.coverage.state).toBe("expired");
     }
@@ -531,14 +552,6 @@ describe("the limits of a trace read", () => {
     expect(partly.coverage.state).toBe("partly_expired");
     expect((await platformTraces({ traceId: SHARED })).coverage.state).toBe("unknown");
     expect((await orgTraces({ traceId: SHARED })).coverage.state).toBe("unknown");
-  });
-
-  it("answers the same for a trace of another organization as for none", async () => {
-    stored({ traceId: SHARED, attributes: { "organization.id": GLOBEX.id } });
-
-    expect(await orgTraces({ traceId: SHARED })).toEqual(
-      await orgTraces({ traceId: "f".repeat(32) }),
-    );
   });
 
   /** @scenario "A window over 24 hours is refused" */
@@ -634,12 +647,15 @@ describe("the limits of a trace read", () => {
     const location = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/`;
     tempo.answering = (response) => response.writeHead(302, { location }).end();
 
-    await expect(platformTraces()).rejects.toMatchObject({ meta: { reason: "redirected" } });
-    expect(reached).toBe(0);
-    await new Promise((stopped) => elsewhere.close(stopped));
+    try {
+      await expect(platformTraces()).rejects.toMatchObject({ meta: { reason: "redirected" } });
+      expect(reached).toBe(0);
+    } finally {
+      await new Promise((stopped) => elsewhere.close(stopped));
+    }
   });
 
-  it.each(["[1, 2", '{"traces":[{"traceID":5}]}', '{"traces":"olivia@acme.test"}'])(
+  it.each(["[1, 2", "[]", '"olivia@acme.test"', '{"traces":"olivia@acme.test"}'])(
     "reports an answer it cannot read: %j",
     async (body) => {
       tempo.answering = (response) => response.end(body);
@@ -651,15 +667,19 @@ describe("the limits of a trace read", () => {
   it("stops reading an answer past the byte cap", async () => {
     tempo.answering = (response) => response.end(`{"traces":"${"x".repeat(300_000)}"}`);
 
-    await expect(platformTraces()).rejects.toMatchObject({ meta: { reason: "too_large" } });
+    expect(await codeOf(platformTraces())).toBe("staff_trace_too_large");
   });
 
   it("stops waiting at the timeout, before and during the answer", async () => {
+    const w = world({ timeoutMs: 400 });
+    const read = () => called({ name: "platform.traces", w });
     tempo.answering = () => undefined;
-    await expect(platformTraces()).rejects.toMatchObject({ meta: { reason: "timeout" } });
+    await expect(read()).rejects.toMatchObject({ meta: { reason: "timeout" } });
+    await vi.waitFor(() => expect(tempo.dropped).toBe(1));
 
     tempo.answering = (response) => void response.writeHead(200).write('{"traces":');
-    await expect(platformTraces()).rejects.toMatchObject({ meta: { reason: "timeout" } });
+    await expect(read()).rejects.toMatchObject({ meta: { reason: "timeout" } });
+    await vi.waitFor(() => expect(tempo.dropped).toBe(2));
   });
 
   it("reports a trace store that cannot be reached", async () => {
@@ -668,5 +688,472 @@ describe("the limits of a trace read", () => {
     await expect(channel.findTrace({ traceId: SHARED })).rejects.toMatchObject({
       meta: { reason: "unreachable" },
     });
+  });
+});
+
+describe("a trace an organization names", () => {
+  const globex = { traceId: SHARED, attributes: { "organization.id": GLOBEX.id } };
+  const own = { traceId: SHARED, attributes: { "organization.id": ACME.id } };
+  const absent = () => orgTraces({ traceId: "f".repeat(32) });
+  const isById = (url: URL) => url.pathname.startsWith("/api/v2/traces/");
+
+  /** @scenario "A trace without a span of the organization answers as one that does not exist" */
+  it.each([
+    ["whole", () => void stored(globex)],
+    ["cut short", () => void (stored(globex), (tempo.isPartial = true))],
+    ["too large", () => Array.from({ length: 1_500 }, () => stored(globex))],
+    ["unreadable", () => void stored({ ...globex, over: { startTimeUnixNano: "NaN" } })],
+    ["of many spans", () => Array.from({ length: 150 }, () => stored(globex))],
+  ])("answers Globex's trace, %s, as none", async (_, seed) => {
+    const none = await absent();
+    seed();
+
+    expect(await orgTraces({ traceId: SHARED })).toEqual(none);
+    expect(none).toMatchObject({ items: [], coverage: { state: "unknown", capped: false } });
+    expect(tempo.asked.filter(isById)).toEqual([]);
+  });
+
+  it.each([
+    ["the search fails", "/api/search", 500],
+    ["the search is refused", "/api/search", 400],
+    ["the search is too large", "/api/search", 422],
+    ["the trace fails", "/api/v2/traces/", 500],
+    ["the trace is too large", "/api/v2/traces/", 422],
+  ])("answers the same when %s", async (_, path, status) => {
+    const none = await absent();
+    const found = { spanID: "a", startTimeUnixNano: "1", attributes: [] as object[] };
+    const value = (text: string) => ({ value: { stringValue: text } });
+    found.attributes.push(
+      { key: "organization.id", ...value(ACME.id) },
+      { key: "service.name", ...value("langwatch-app") },
+    );
+    tempo.answering = (response, url) => {
+      if (url.pathname.startsWith(path)) return void response.writeHead(status).end();
+      response.end(JSON.stringify({ traces: [{ traceID: "1", spanSets: [{ spans: [found] }] }] }));
+    };
+
+    expect(await orgTraces({ traceId: SHARED })).toEqual(none);
+  });
+
+  it("is read by its id once a span of its own was found", async () => {
+    const span = stored(own);
+    stored(globex);
+
+    const page = await orgTraces({ traceId: SHARED });
+
+    expect(idsOf(page.items)).toEqual([span.spanId]);
+    expect(tempo.asked.map(isById)).toEqual([false, true]);
+    expect(tempo.asked[0]?.searchParams.get("q")).toContain(`trace:id = "${SHARED}"`);
+    expect(tempo.asked[0]?.searchParams.get("limit")).toBe("1");
+  });
+
+  it("is not read by its id when the search's only span is not its own", async () => {
+    stored(globex);
+
+    await readsWith({ conditionOf: () => "true" })({ traceId: SHARED });
+
+    expect(tempo.asked.map(isById)).toEqual([false]);
+  });
+
+  /** @scenario "A cap is said only for the organization's own traces" */
+  it("says it was cut short only when it holds a span of its own", async () => {
+    stored(own);
+    tempo.isPartial = true;
+
+    expect((await orgTraces({ traceId: SHARED })).coverage.capped).toBe(true);
+  });
+});
+
+describe("what a search says it left out", () => {
+  const globex = { traceId: SHARED, attributes: { "organization.id": GLOBEX.id } };
+
+  it("says nothing of a Globex trace Tempo cut", async () => {
+    const withoutCondition = readsWith({ conditionOf: () => "true" });
+    for (let at = 0; at < 5; at += 1) stored(globex);
+
+    expect((await withoutCondition({ q: "{}" })).coverage.capped).toBe(false);
+    for (let at = 0; at < 5; at += 1) {
+      stored({ traceId: "a".repeat(32), attributes: { "organization.id": ACME.id } });
+    }
+    expect((await withoutCondition({ q: "{}" })).coverage.capped).toBe(true);
+  });
+
+  /** @scenario "A span that cannot be read is left out and counted" */
+  it.each([
+    ["a start that is not a number", { startTimeUnixNano: "NaN" }],
+    ["no start", { startTimeUnixNano: undefined }],
+    ["an id that is not one", { spanID: "acme secret", spanId: "acme secret" }],
+  ])("answers the others beside a span with %s", async (_, over) => {
+    const attributes = { "organization.id": ACME.id };
+    const fine = stored({ traceId: SHARED, attributes });
+    stored({ traceId: SHARED, attributes, over });
+
+    for (const input of [{ q: "{}", spss: 10 }, { traceId: SHARED }]) {
+      const page = await orgTraces(input);
+      expect(idsOf(page.items)).toEqual([fine.spanId]);
+      expect(page.coverage).toMatchObject({ capped: true, unreadableSpans: 1 });
+      expect(JSON.stringify(page)).not.toContain("secret");
+    }
+  });
+
+  it.each([
+    ["no end", { endTimeUnixNano: undefined, durationNanos: undefined }],
+    ["an end that is not a number", { endTimeUnixNano: "Infinity", durationNanos: -1 }],
+    ["a status of another shape", { status: "olivia@acme.test" }],
+    ["a name that is not text", { name: 5 }],
+  ])("answers a span with %s, with that field empty", async (_, over) => {
+    const span = stored({ traceId: SHARED, attributes: { "organization.id": ACME.id }, over });
+
+    for (const input of [{ q: "{}" }, { traceId: SHARED }]) {
+      const page = await orgTraces(input);
+      expect(idsOf(page.items)).toEqual([span.spanId]);
+      expect(page.coverage).toMatchObject({ capped: false, unreadableSpans: 0 });
+    }
+  });
+
+  it("answers a span with an attribute that is not a number", async () => {
+    const odd = { key: "http.response.status_code", value: { doubleValue: "NaN" } };
+    const id = { key: "organization.id", value: { stringValue: ACME.id } };
+    const service = { key: "service.name", value: { stringValue: "langwatch-app" } };
+    stored({
+      attributes: { "organization.id": ACME.id },
+      over: { attributes: [odd, id, service] },
+    });
+
+    const page = await orgTraces({ q: "{}" });
+
+    expect(page.items).toMatchObject([{ httpStatus: null, organizationId: ACME.id }]);
+  });
+
+  it("counts no unreadable span of Globex", async () => {
+    stored({ attributes: { "organization.id": ACME.id } });
+    stored({ ...globex, over: { startTimeUnixNano: "NaN" } });
+
+    const page = await readsWith({ conditionOf: () => "true" })({ q: "{}" });
+
+    expect(page.coverage).toMatchObject({ capped: false, unreadableSpans: 0 });
+  });
+
+  /** @scenario "A metric sample that is not a number is missing" */
+  it("leaves out samples that are not numbers", async () => {
+    const timestampMs = String(NOW_MS);
+    tempo.series = [
+      {
+        labels: [],
+        samples: [
+          { timestampMs, value: "NaN" },
+          { timestampMs, value: "Infinity" },
+          { timestampMs: "soon", value: 1 },
+          { timestampMs, value: 2 },
+        ],
+      },
+    ];
+
+    const page = await platformTraces({ read: "metrics", q: "{} | rate()" });
+
+    expect(page.series?.items).toMatchObject([{ values: [2] }]);
+  });
+});
+
+describe("a span's tenant ids", () => {
+  const bare = () => readsWith({ conditionOf: () => "true" });
+  const own = { "organization.id": ACME.id };
+
+  /** @scenario "A tenant id that is not exactly one text belongs to no organization" */
+  it.each([
+    ["a list", { attributes: { ...own, "tenant.id": ["project_acme", "project_globex"] } }],
+    ["a number", { attributes: { ...own, "tenant.id": 5 } }],
+    ["Globex's on its resource", { attributes: own, resource: { "organization.id": GLOBEX.id } }],
+    [
+      "its own again on its resource",
+      { attributes: own, resource: { "organization.id": ACME.id } },
+    ],
+    [
+      "Globex's project on its resource",
+      { attributes: own, resource: { "langwatch.project.id": "project_globex" } },
+    ],
+  ])("are not %s", async (_, span) => {
+    stored({ traceId: SHARED, ...span });
+    const fine = stored({ traceId: SHARED, attributes: own });
+
+    for (const input of [{ q: "{}" }, { traceId: SHARED }]) {
+      expect(idsOf((await bare()(input)).items)).toEqual([fine.spanId]);
+    }
+  });
+
+  it("are not a list of one where Tempo says it is a list, which a search does not", async () => {
+    const listed = stored({
+      traceId: SHARED,
+      attributes: { ...own, "tenant.id": ["project_acme"] },
+    });
+    const fine = stored({ traceId: SHARED, attributes: own });
+
+    expect(idsOf((await bare()({ q: "{}" })).items)).toEqual(idsOf([listed, fine]));
+    expect(idsOf((await bare()({ traceId: SHARED })).items)).toEqual([fine.spanId]);
+  });
+
+  /** @scenario "Two spans under one id are told apart by whose they are" */
+  it.each([true, false])("decide before two spans of one id are, Globex's first: %s", async (f) => {
+    const id = { traceId: SHARED, spanId: "00000000000000aa" };
+    const globex = { ...id, attributes: { "organization.id": GLOBEX.id } };
+    if (f) stored(globex);
+    stored({ ...id, attributes: own });
+    if (!f) stored(globex);
+
+    for (const input of [{ q: "{}" }, { traceId: SHARED }]) {
+      const page = await bare()(input);
+      expect(page.items).toMatchObject([{ spanId: id.spanId, organizationId: ACME.id }]);
+      expect(page.total).toBe(1);
+    }
+  });
+
+  it("answer one span that came back twice once", async () => {
+    const id = { traceId: SHARED, spanId: "00000000000000aa", attributes: own };
+    stored(id);
+    stored(id);
+
+    expect((await orgTraces({ traceId: SHARED })).total).toBe(1);
+  });
+
+  /** @scenario "A span is a browser's when any of its attributes says so" */
+  it("are not read from a span the deployment marked as a page's", async () => {
+    const mark = { key: "langwatch.receiver", value: "rum" };
+    const marked = { ...own, "langwatch.receiver": "rum" };
+    stored({ traceId: SHARED, attributes: marked });
+    const onOwnPage = stored({
+      traceId: SHARED,
+      attributes: { ...marked, "url.path": "/acme/traces" },
+    });
+
+    for (const input of [{ q: "{}" }, { traceId: SHARED }]) {
+      const page = await readsWith({ mark, conditionOf: () => "true" })(input);
+      expect(page.items).toMatchObject([
+        { spanId: onOwnPage.spanId, source: "browser", isVerified: false },
+      ]);
+    }
+  });
+
+  /** @scenario "A browser span is answered as not verified" */
+  it("say whether a server wrote them", async () => {
+    twoOrganizations();
+
+    const page = (await orgTraces({ q: "{}" })) as unknown as {
+      items: { source: string; isVerified: boolean }[];
+    };
+
+    expect(
+      page.items.map(({ source, isVerified }) => `${source} ${isVerified}`).toSorted(),
+    ).toEqual(["browser false", "server true", "server true"]);
+  });
+
+  /** @scenario "A project whose slug is a page of its own names no page path" */
+  it.each(["settings", "Settings", "auth", ""])("are not a page %j every org has", async (slug) => {
+    const projects = new Map([[ACME.id, [{ id: "project_acme", slug }]]]);
+    onPage(`/${slug}/members`);
+    onPage("/");
+
+    const page = await called({ name: "org.traces", w: world({ projects }) });
+
+    expect(page.items).toEqual([]);
+    expect(tempo.asked[0]?.searchParams.get("q")).not.toContain("url.path =~");
+  });
+});
+
+describe("the ids a query names", () => {
+  /** @scenario "A query names only ids it may read" */
+  it.each(['{ .tenant.id = "project_globex" }', '{} >> { .organization.id != "org_globex" }'])(
+    "are refused to ACME in %s",
+    async (q) => {
+      expect(await codeOf(orgTraces({ q }))).toBe("staff_trace_query_refused");
+      expect(tempo.asked).toEqual([]);
+    },
+  );
+
+  it("are ACME's own, or any that exist for the platform", async () => {
+    twoOrganizations();
+
+    expect((await orgTraces({ q: '{ .tenant.id = "project_acme" }' })).items).toHaveLength(1);
+    const platform = await platformTraces({ q: '{ .tenant.id = "project_globex" }' });
+    expect(platform.items.length).toBeGreaterThan(0);
+    const missing = { q: '{ .organization.id = "org_acmesecretplan" }' };
+    expect(await codeOf(platformTraces(missing))).toBe("staff_trace_query_refused");
+    const metrics = { read: "metrics", q: `${missing.q} | rate()` };
+    expect(await codeOf(platformTraces(metrics))).toBe("staff_trace_query_refused");
+  });
+
+  it("come out of metric labels only when they exist", async () => {
+    const key = "span.organization.id";
+    tempo.series = ["org_globex", "org_acmesecretplan"].map((stringValue) => ({
+      labels: [{ key, value: { stringValue } }],
+      samples: [],
+    }));
+
+    const page = await platformTraces({ read: "metrics", q: `{} | rate() by (${key})` });
+
+    expect(page.series?.items.map(({ labels }) => labels)).toEqual([
+      { [key]: "org_globex" },
+      { [key]: null },
+    ]);
+  });
+});
+
+describe("the trail of a trace read", () => {
+  async function trailOf(input: unknown) {
+    const w = world();
+    const session = await sessionOf(w, "platform.traces");
+    const code = await codeOf(w.app.callFunction({ session, name: "platform.traces", input }));
+    const trail = await w.repositories.events.findByRequest({ requestId: session.requestId });
+    return { code, row: trail.find((row) => row.functionName === "platform.traces") };
+  }
+
+  /** @scenario "The trail keeps the query as it was read" */
+  it("keeps no query that could not be read", async () => {
+    const { code, row } = await trailOf({ q: "{ olivia@acme.test", limit: 5 });
+
+    expect(code).toBe("staff_trace_query_refused");
+    expect(row).toMatchObject({ functionInput: JSON.stringify({ limit: 5, q: null }) });
+  });
+
+  /** @scenario "A call its schema refuses still leaves a trail row" */
+  it.each([{ limit: "olivia@acme.test" }, { start: 99_999_999_999 }, "olivia@acme.test"])(
+    "keeps a row without the input of %j",
+    async (input) => {
+      const { code, row } = await trailOf(input);
+
+      expect(code).toBe("staff_function_bad_input");
+      expect(row).toMatchObject({ functionInput: null, status: 422, errorCode: code });
+    },
+  );
+});
+
+describe("protecting the trace store", () => {
+  /** Holds every answer until it is let go. */
+  function held() {
+    const waiting: (() => void)[] = [];
+    tempo.answering = (response) => waiting.push(() => response.end('{"traces":[]}'));
+    return {
+      waits: (count: number) => vi.waitFor(() => expect(waiting).toHaveLength(count), 5_000),
+      letGo: () => waiting.splice(0).forEach((answer) => answer()),
+    };
+  }
+  const name = "platform.traces" as const;
+
+  /** @scenario "One trace query runs at a time for a session, in any process" */
+  it("refuses a session's second query, from another process too", async () => {
+    const repositories = MemoryStaffAccessRepositories.create();
+    const [one, two] = [world({ repositories }), world({ repositories })];
+    const session = await sessionOf(one, name);
+    const { waits, letGo } = held();
+    const first = one.app.callFunction({ session, name, input: {} });
+    await waits(1);
+
+    await expect(two.app.callFunction({ session, name, input: {} })).rejects.toMatchObject({
+      code: "staff_trace_busy",
+      meta: { limit: "session" },
+    });
+
+    letGo();
+    await first;
+    tempo.answering = undefined;
+    await two.app.callFunction({ session, name, input: {} });
+  });
+
+  /** @scenario "Two trace queries run at a time in a process" */
+  it("refuses a process's third query, and takes one after a failure", async () => {
+    const w = world();
+    const sessions = [];
+    for (let at = 0; at < 3; at += 1) sessions.push(await sessionOf(w, name));
+    const call = (at: number) =>
+      w.app.callFunction({ session: sessions[at] as (typeof sessions)[0], name, input: {} });
+    const { waits, letGo } = held();
+    const running = [call(0), call(1)];
+    await waits(2);
+
+    await expect(call(2)).rejects.toMatchObject({
+      code: "staff_trace_busy",
+      meta: { limit: "process" },
+    });
+
+    letGo();
+    await Promise.all(running);
+    for (let at = 0; at < 3; at += 1) {
+      tempo.answering = (response) => response.writeHead(500).end();
+      expect(await codeOf(call(0))).toBe("staff_trace_store_unavailable");
+    }
+    tempo.answering = undefined;
+    await call(2);
+  });
+
+  /** @scenario "A trace query stops when its caller goes away" */
+  it("drops the query when the caller goes away", async () => {
+    const w = world();
+    const session = await sessionOf(w, name);
+    const { waits } = held();
+    const caller = new AbortController();
+    const call = w.app.callFunction({ session, name, input: {}, signal: caller.signal });
+    const failed = expect(call).rejects.toMatchObject({ meta: { reason: "cancelled" } });
+    await waits(1);
+
+    caller.abort();
+
+    await failed;
+    await vi.waitFor(() => expect(tempo.dropped).toBe(1));
+  });
+
+  /** @scenario "A trace over the byte cap is refused by name" */
+  it("refuses a trace over the byte cap", async () => {
+    for (let at = 0; at < 1_500; at += 1) stored({ traceId: SHARED });
+
+    expect(await codeOf(platformTraces({ traceId: SHARED }))).toBe("staff_trace_too_large");
+    tempo.answering = (response) => response.writeHead(422).end("olivia@acme.test");
+    expect(await codeOf(platformTraces({ traceId: SHARED }))).toBe("staff_trace_too_large");
+  });
+
+  /** @scenario "A metrics read is bounded by window and step" */
+  it("bounds a metrics window and its step", async () => {
+    const metrics = (input: object) =>
+      platformTraces({ read: "metrics", q: "{} | rate()", ...input });
+
+    expect(await codeOf(metrics({ start: NOW - 7 * HOUR, end: NOW }))).toBe(
+      "staff_function_bad_input",
+    );
+    expect(await codeOf(metrics({ step: 59 }))).toBe("staff_function_bad_input");
+    expect(tempo.asked).toEqual([]);
+    await metrics({ start: NOW - 6 * HOUR, end: NOW });
+    expect(tempo.asked[0]?.searchParams.get("step")).toBe("360s");
+  });
+
+  /** @scenario "Metrics Tempo cut short say so" */
+  it("says when Tempo or the answer cut a metric short", async () => {
+    const metrics = async () =>
+      (await platformTraces({ read: "metrics", q: "{} | rate()" })).coverage.capped;
+
+    expect(await metrics()).toBe(false);
+    tempo.isPartial = true;
+    expect(await metrics()).toBe(true);
+    tempo.isPartial = false;
+    const samples = Array.from({ length: 400 }, (_, at) => ({ timestampMs: at, value: 1 }));
+    tempo.series = [{ labels: [], samples }];
+    expect(await metrics()).toBe(true);
+  });
+
+  /** @scenario "A query too long to send is refused" */
+  it("refuses a query whose address would be too long", async () => {
+    const clause = 'span.error.type != "TypeError"';
+    const q = `{ ${Array.from({ length: 115 }, () => clause).join(" && ")} }`;
+
+    expect(q.length).toBeLessThan(4_000);
+    expect(await codeOf(platformTraces({ q }))).toBe("staff_trace_query_refused");
+    expect(tempo.asked).toEqual([]);
+  });
+
+  /** @scenario "An address Tempo does not serve is an error, not an empty answer" */
+  it("takes only a trace by id as absent on a 404", async () => {
+    tempo.answering = (response) => response.writeHead(404).end();
+
+    for (const input of [{}, { read: "tags" }, { read: "metrics", q: "{} | rate()" }]) {
+      await expect(platformTraces(input)).rejects.toMatchObject({ meta: { reason: "refused" } });
+    }
+    expect((await platformTraces({ traceId: SHARED })).coverage.state).toBe("unknown");
   });
 });

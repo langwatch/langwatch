@@ -20,7 +20,7 @@ import {
   isoOfMs,
   pageOf,
   type StaffAccessFunctionCall,
-  type StaffAccessFunctionRuns,
+  type StaffAccessCalledFunctionRuns,
 } from "../../../rules/staff-access-function.rules.ts";
 import { TRACE_SELECTED_FIELDS } from "../rules/trace-field.rules.ts";
 import {
@@ -80,7 +80,7 @@ type TraceReadsDeps = Readonly<{
 
 /** The trace ops functions' reads of the deployment's own Tempo (ADR-202). */
 export class StaffAccessTraceFunctionReadsService {
-  readonly reads: StaffAccessFunctionRuns<keyof typeof STAFF_ACCESS_TRACE_FUNCTIONS>;
+  readonly reads: StaffAccessCalledFunctionRuns<keyof typeof STAFF_ACCESS_TRACE_FUNCTIONS>;
   private readonly tenancy: NonNullable<TraceReadsDeps["tenancy"]>;
 
   private constructor(private readonly deps: TraceReadsDeps) {

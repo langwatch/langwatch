@@ -1,8 +1,9 @@
 Feature: Trace ops functions
   A staff session reads the platform's own traces from Tempo with TraceQL it writes. "org.traces"
   answers only spans tied to the approved organization, and "platform.traces" answers any span
-  under "ops:read". Both answer an allowlist of fields: ids, route patterns, known operation
-  names, states, codes and times, never an error message, a raw path or an attribute as stored.
+  under "ops:read". Both answer an allowlist of fields, and text only from closed lists: ids that
+  exist, route patterns, operation names, states, codes and times, never an error message, a raw
+  path or an attribute as stored.
   ADR-202, amendment 2026-12-01.
 
   Background:
@@ -40,7 +41,20 @@ Feature: Trace ops functions
     Scenario: A regular expression or an ordering over stored text is refused
       Given a query that matches "name" with a regular expression or orders it against text
       When it is read
-      Then it is refused, and only "resource.service.name" takes a regular expression
+      Then it is refused
+
+    @unit
+    Scenario: A pattern over the service name is sent as the services it names
+      Given a query that matches "resource.service.name" with a pattern
+      When it is read
+      Then Tempo is sent equalities over the known services it matches and no pattern
+      And a pattern with other expression characters is refused
+
+    @unit
+    Scenario: A text in a query must be one its field can answer
+      Given a query that compares an error, service, id, navigation or boot field with free text
+      When it is read
+      Then it is refused
 
     @unit
     Scenario: A span name in a query must be a route pattern or a known operation
@@ -67,6 +81,30 @@ Feature: Trace ops functions
       Given thousands of generated queries with braces, quotes, comment markers and unicode in strings
       When each is rewritten for ACME
       Then each is refused or every selector it sends carries ACME's condition
+
+    @unit
+    Scenario: A tenant id that is not exactly one text belongs to no organization
+      Given a span whose tenant key is a list, a number, or present on the span and its resource
+      When it is checked against ACME
+      Then it does not belong to ACME
+
+    @unit
+    Scenario: A browser span that names another organization is not answered
+      Given a browser span on one of ACME's pages that carries an id of Globex
+      When it is checked against ACME
+      Then it does not belong to ACME
+
+    @unit
+    Scenario: A page path that moves to another place is not answered
+      Given a browser span whose path has dot segments, encoded ones included
+      When it is checked against ACME
+      Then it does not belong to ACME
+
+    @unit
+    Scenario: A span is a browser's when any of its attributes says so
+      Given a span of a server's service with a page's attributes, or with the deployment's mark
+      When it is checked against ACME
+      Then it belongs to ACME only by its page path
 
     @unit
     Scenario: A project slug that is a prefix of another does not match it
@@ -100,13 +138,52 @@ Feature: Trace ops functions
     Scenario: org.traces with the result check switched off still reads no other organization's span
       Given the check on the result keeps every span
       When the agent calls "org.traces"
-      Then Tempo was asked only for ACME's spans and answered only those
+      Then Tempo was asked only for spans that carry an id or a page path of ACME
+      And a span that also carries a conflicting id of Globex is answered
 
     @integration
     Scenario: org.traces answers only the organization's spans of a trace it names
       Given one trace holds spans of ACME, spans of Globex and spans tied to no organization
       When the agent calls "org.traces" with that trace id
       Then only ACME's spans are answered
+
+    @integration
+    Scenario: A trace without a span of the organization answers as one that does not exist
+      Given a trace of Globex that is whole, cut short, too large or unreadable
+      When the agent calls "org.traces" with its id
+      Then the answer equals the one for a trace that does not exist
+      And the trace was not read by its id
+
+    @integration
+    Scenario: A cap is said only for the organization's own traces
+      Given Tempo cut a trace short
+      When the agent calls "org.traces" with its id
+      Then it is said only when the trace holds a span of ACME
+
+    @integration
+    Scenario: Two spans under one id are told apart by whose they are
+      Given a span of ACME and a span of Globex with the same trace and span id
+      When the agent calls "org.traces"
+      Then ACME's span is answered once
+
+    @integration
+    Scenario: A browser span is answered as not verified
+      Given server and browser spans of ACME
+      When the agent calls "org.traces"
+      Then the browser's rows say they are not verified and the server's that they are
+
+    @integration
+    Scenario: A project whose slug is a page of its own names no page path
+      Given ACME has a project whose slug is empty or the first segment of a page outside projects
+      When the agent calls "org.traces"
+      Then no browser span on that page is answered
+
+    @integration
+    Scenario: A query names only ids it may read
+      Given a query that names a project or organization id
+      When the agent calls "org.traces" with an id that is not ACME's
+      Then it is refused and Tempo is not asked
+      And "platform.traces" takes any id that exists
 
     @integration
     Scenario: org.traces refuses metrics, tag names and other organizations' projects
@@ -165,7 +242,7 @@ Feature: Trace ops functions
     Scenario: A span name that is not a route pattern or a known operation is withheld
       Given span names that hold caller text
       When each name is answered
-      Then free text is withheld and an unknown path segment reads as "*"
+      Then free text is withheld and a path reads as the route template it fits
 
     @unit
     Scenario: A stored value that does not have its field's shape is withheld
@@ -173,7 +250,80 @@ Feature: Trace ops functions
       When the span is answered
       Then each of those fields is empty
 
+    @integration
+    Scenario: The trail keeps the query as it was read
+      Given a query with comments
+      When the agent calls "platform.traces"
+      Then the trail row holds its canonical form, or no query when it could not be read
+
+    @integration
+    Scenario: A call its schema refuses still leaves a trail row
+      Given an input the function's schema refuses
+      When the agent calls the function
+      Then it is refused and the trail row holds the function's name, the refusal and no input
+
   Rule: The read is bounded and says what it could not see
+
+    @integration
+    Scenario: A span that cannot be read is left out and counted
+      Given one of ACME's spans has an id or a start that cannot be read
+      When the agent reads it by query or by trace id
+      Then the other spans are answered, the span is counted and the answer is capped
+
+    @integration
+    Scenario: A metric sample that is not a number is missing
+      Given a series with samples that are not numbers
+      When the agent calls "platform.traces" for metrics
+      Then those samples are missing and the others are answered
+
+    @integration
+    Scenario: One trace query runs at a time for a session, in any process
+      Given a session with a trace query in flight
+      When it sends another one to a different process
+      Then it is refused with "staff_trace_busy" and not queued
+
+    @integration
+    Scenario: Two trace queries run at a time in a process
+      Given two sessions with a trace query in flight in one process
+      When a third session sends one
+      Then it is refused with "staff_trace_busy", and taken once another ended, failed or not
+
+    @integration
+    Scenario: A trace query stops when its caller goes away
+      Given a trace query in flight
+      When its caller goes away
+      Then the request to Tempo is dropped
+
+    @integration
+    Scenario: A trace over the byte cap is refused by name
+      Given a trace larger than the byte cap
+      When the agent calls "platform.traces" with its id
+      Then it is refused with "staff_trace_too_large"
+
+    @integration
+    Scenario: A metrics read is bounded by window and step
+      Given a redeemed "ops:read" session naming "platform.traces"
+      When the agent asks metrics for over 6 hours or a step under 60 seconds
+      Then it is refused 422 with "staff_function_bad_input"
+
+    @integration
+    Scenario: Metrics Tempo cut short say so
+      Given Tempo answers part of a metrics query, or more points than one answer holds
+      When the agent calls "platform.traces" for metrics
+      Then the answer is capped
+
+    @integration
+    Scenario: A query too long to send is refused
+      Given a query whose written form is longer than one address may be
+      When the agent calls "platform.traces"
+      Then it is refused and Tempo is not asked
+
+    @integration
+    Scenario: An address Tempo does not serve is an error, not an empty answer
+      Given the address answers 404
+      When the agent searches, asks metrics or reads tag names
+      Then it is refused with "staff_trace_store_unavailable"
+      And only a trace read by its id answers as absent
 
     @integration
     Scenario: A window past the retention says so instead of reading as no traces

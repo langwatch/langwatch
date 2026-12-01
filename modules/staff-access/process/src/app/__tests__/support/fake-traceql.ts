@@ -35,9 +35,7 @@ export type TraceQlProgram = Readonly<{
 
 const TOKENS =
   /"(?:\\.|[^"\\])*"|&>>|&<<|!>>|!<<|&&|\|\||>>|<<|=~|!~|!=|>=|<=|&>|&<|&~|!>|!<|[={}(),|<>~]|[\w.:µ]+/g;
-const STRUCTURAL = new Set(
-  ">> << > < ~ !>> !<< !> !< !~ &>> &<< &> &< &~".split(" "),
-);
+const STRUCTURAL = new Set(">> << > < ~ !>> !<< !> !< !~ &>> &<< &> &< &~".split(" "));
 
 /** Each selector's text, read by braces outside strings. */
 export function selectorsOf(query: string): string[] {
@@ -83,7 +81,7 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
     if (token === "true" || token === "false") return () => token === "true";
     const operator = take();
     const literal = take();
-    return (span) => compares({ stored: valueOf({ span, field: token }), operator, literal });
+    return (span) => isCompared({ span, field: token, operator, literal });
   };
   const primary = (): Spanset => {
     if (tokens[at] === "(") {
@@ -150,8 +148,7 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
     groupsOf: (trace) =>
       stages
         .reduce<readonly Group[]>(
-          (groups, stage) =>
-            stage({ trace, groups }).filter((spans) => spans.length > 0),
+          (groups, stage) => stage({ trace, groups }).filter((spans) => spans.length > 0),
           [first({ trace, spans: trace })].filter((spans) => spans.length > 0),
         )
         .map((spans) => [...spans]),
@@ -162,8 +159,7 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
 }
 
 function splitBy(field: string) {
-  return (spans: Group): Group[] =>
-    groupedBy(spans, (span) => String(valueOf({ span, field })));
+  return (spans: Group): Group[] => groupedBy(spans, (span) => String(valueOf({ span, field })));
 }
 
 export function groupedBy<Item>(items: readonly Item[], keyOf: (item: Item) => string): Item[][] {
@@ -218,10 +214,41 @@ export function valueOf({ span, field }: { span: TraceQlSpan; field: string }): 
 }
 
 /** An attribute as it was written, a list included. */
-export function storedOf({ span, field }: { span: TraceQlSpan; field: string }): Stored | undefined {
+export function storedOf({
+  span,
+  field,
+}: {
+  span: TraceQlSpan;
+  field: string;
+}): Stored | undefined {
   if (field.startsWith("resource.")) return span.resource?.[field.slice("resource.".length)];
   const key = field.replace(/^(?:span)?\./, "");
   return span.attributes?.[key];
+}
+
+/** A list is compared value by value, and any of them decides, `!=` included. */
+function isCompared({
+  span,
+  field,
+  operator,
+  literal,
+}: {
+  span: TraceQlSpan;
+  field: string;
+  operator: string;
+  literal: string;
+}): boolean {
+  const list = storedOf({ span, field });
+  if (typeof list === "object") {
+    const isNil = literal === "nil";
+    return isNil
+      ? operator === "!="
+      : list.some((stored) => compares({ stored, operator, literal }));
+  }
+  // A span without a single attribute of its own holds no nil either.
+  const isBare = Object.keys(span.attributes ?? {}).length === 0;
+  if (literal === "nil" && operator === "=" && field.startsWith("span.") && isBare) return false;
+  return compares({ stored: valueOf({ span, field }), operator, literal });
 }
 
 function compares({
@@ -373,7 +400,10 @@ const bucketOf = (seconds: number): number => 2 ** Math.ceil(Math.log2(seconds *
 
 function quantileOf({ p, values }: { p: number; values: readonly number[] }): number {
   const wanted = Math.max(1, Math.ceil(p * values.length));
-  const buckets = groupedBy(values.toSorted((a, b) => a - b), (value) => String(bucketOf(value)));
+  const buckets = groupedBy(
+    values.toSorted((a, b) => a - b),
+    (value) => String(bucketOf(value)),
+  );
   let before = 0;
   for (const bucket of buckets) {
     if (before + bucket.length >= wanted) {

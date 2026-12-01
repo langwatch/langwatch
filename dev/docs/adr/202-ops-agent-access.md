@@ -193,43 +193,74 @@ lose most of what Tempo can answer. Logs are out: Loki refuses the application's
 ### Decision
 
 - **`org.traces` and `platform.traces`** take TraceQL, a window of at most 24 hours, a trace limit
-  and spans per trace, or one trace id. `platform.traces` also takes a TraceQL metrics query and
-  reads tag names. The query is recorded in the trail like every function input.
+  and spans per trace, or one trace id. `platform.traces` also takes a TraceQL metrics query over at
+  most 6 hours and reads tag names. The trail keeps the query as it was read and written again, cut
+  at 4,000 characters, or none when it could not be read. An input its schema refuses leaves a trail
+  row with the function's name and no input, for every ops function.
 - **The channel is staff access's own.** Only these functions read Tempo, and the organization
   boundary comes from the approved session. On another module's `*Api` it would offer every peer
   a platform-wide trace read. `TEMPO_QUERY_ENDPOINT` names the store; unset, the functions answer
-  `staff_traces_not_configured`. No input reaches the address and no redirect is followed.
+  `staff_traces_not_configured`. It is a scheme, a host and a port only. No input reaches the
+  address and no redirect is followed.
 - **The query is read, then written again.** A strict tokenizer and parser refuse anything they do
   not know, with the position: unknown stages, hints, escapes, comments that do not end. Tempo
   receives the query as we write it, never the caller's characters.
 - **One allowlist for fields** covers conditions, `select()`, `by()` and metrics, unscoped and
   quoted names included. Status messages, events, `url.path` and everything that describes another
   span of the trace (root name, trace duration, parent attributes) are not on it.
-- **No regular expression or ordering over stored text.** Both let a caller read a value the answer
-  withholds, one character at a time. Regular expressions are taken on `resource.service.name`
-  only, which is a deployment fact. Literals for `name` and `http.route` must be a route pattern or
-  a known operation.
+- **A query compares only with what could be answered.** Text takes equality, and a literal must be
+  a value its field can answer. A pattern is taken on `resource.service.name` only; it is matched
+  against the closed list of services and sent as equalities. An organization or project id in a
+  query must be the approved organization's, or on the platform one that exists.
+- **Answers come from closed lists.** Span names, routes and error types are answered when our own
+  code can write them: tRPC paths, REST and page routes, span names, error classes and error codes,
+  generated from the installed declarations and the source into
+  `trace-vocabulary.generated.json`. A test in the api fails when the list is out of date. A path is
+  answered as the route template it fits. Anything else is withheld. A browser's spans are answered
+  only with its own operation names, page routes, application error codes and HTTP statuses, and
+  are marked `isVerified: false`. Metric labels go through the same lists, and an id in a label or a
+  row must exist.
 - **Two guards for an organization, each enough alone.** The server adds the organization's
   condition inside every selector: its own id and its project ids on server spans, and its project
   slugs as a whole first path segment on browser spans. Then it drops every returned span it cannot
-  tie to the organization, where one id of another tenant is enough to drop it. Ids a browser wrote
-  are never trusted. Metrics and tag names are refused in organization scope, since their answers
-  cannot be checked span by span.
-- **Answers are an allowlist of fields.** An unknown path segment reads `*`, an unknown span name
-  is withheld, an error type is a registered code, an exception class or an HTTP status.
+  tie to the organization. Each tenant key, on the span and on its resource together, must hold
+  exactly one text, and one id of another tenant drops the span. A browser span also needs a page
+  path under one of the organization's slugs, without dot segments. A slug that is empty or the
+  first segment of a page outside every project names no path. Spans are de-duplicated only after
+  this check. Metrics and tag names are refused in organization scope, since their answers cannot
+  be checked span by span.
+- **Which spans are a browser's** is read from every attribute, not from the service name alone:
+  the service, the SDK's language and the attributes only our pages write. A deployment whose
+  collector marks its browser receiver's spans can name that mark.
+- **A trace by id in organization scope** is searched for first with the organization's condition,
+  and read by id only when that search returned a span of its own. Every other case, a failing store
+  included, answers the same as a trace that does not exist.
+- **One odd span costs itself.** Each span and metric sample is read alone. One that cannot be read
+  is left out and counted in `coverage.unreadableSpans`, for the organization's own spans only, and
+  `coverage.capped` is taken from its own traces only.
 - **Limits.** 8 MiB and 10 seconds per read, 100 traces, 100 spans each, 1,000 spans of one trace,
-  200 rows a page. An empty answer past Tempo's 72 hours says so in `coverage.state`.
+  200 rows a page, metric steps of at least 60 seconds, 6,000 characters of sent address. One query
+  runs at a time for a session, whichever process takes it (read from the trail), and two in one
+  api process; a query past either is refused with `staff_trace_busy`, not queued. A read stops when
+  its caller goes away. A trace past the byte cap answers `staff_trace_too_large`. Only a trace read
+  by id takes a 404 as absent. An empty answer past Tempo's 72 hours says so in `coverage.state`.
 
 ### Consequences
 
 - A span that carries no organization or project id is never answered to an organization, even when
   it did that organization's work. This covers most framework spans and browser boot spans.
 - Traces are sampled at 10% in production, so a missing trace proves nothing.
-- A browser writes its own spans, so a person can make spans that appear under a slug they know.
-  Nothing decides on them.
-- An archived project's browser spans are not answered, since its slug may be taken again.
-- An organization with more than 100 projects, or whose condition makes the query exceed 100,000
-  characters, names one `projectId` per call.
+- A browser writes its own spans, and until a collector marks them, whether a span is a browser's is
+  read from what it carries. Rows from a browser say `isVerified: false`, and nothing decides on
+  them.
+- An archived project's browser spans are not answered. A project that changed its slug leaves the
+  old one free to be taken, and spans written under it before are then answered to the new holder
+  until Tempo's 72 hours pass.
+- A span name, route or error class our own code stops writing is withheld from the next release on,
+  also on spans stored before.
+- An organization with more than 100 projects, or whose condition makes the address too long, names
+  one `projectId` per call.
 - Reads of one trace hold the whole trace in memory, up to the byte cap, before spans are dropped.
 - A change to Tempo's TraceQL reaches callers only when the parser learns it.
-- The tests run against an HTTP fake that evaluates the sent TraceQL. No real Tempo has been read.
+- The tests run against an HTTP fake that evaluates the sent TraceQL. The parity test holds that fake
+  to a real Tempo; it needs one, so it does not run in CI. It was last run against Tempo 2.10.10.

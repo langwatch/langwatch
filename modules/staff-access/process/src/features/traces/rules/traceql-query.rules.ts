@@ -26,7 +26,30 @@ export function traceQlOf({
   const written = query.parts.map((part) =>
     "text" in part ? part.text : selectorOf({ own: part.selector, condition }),
   );
-  return [...written, ...(stage === undefined ? [] : ["|", stage])].join(" ");
+  return laidOut([...written, ...(stage === undefined ? [] : ["|", stage])].join(" "));
+}
+
+/** The bytes Tempo's lexer takes at a time, and the room kept on either side of their edge. */
+const CHUNK = 1_024;
+const ROOM = 4;
+const WORD = /(?:"(?:\\.|[^"\\])*"|[^\s"])+/g;
+
+/**
+ * Tempo 2.10 loses the rest of a chunk where it looks ahead across its edge, so only a string or
+ * spaces lie on one. A query cut there could still parse, without its condition.
+ */
+function laidOut(query: string): string {
+  let written = "";
+  for (const [word] of query.matchAll(WORD)) {
+    const start = written === "" ? 0 : written.length + 1;
+    const quote = word.indexOf('"');
+    const end = start + (quote === -1 ? word.length : quote);
+    const edge = Math.ceil((end + ROOM) / CHUNK - 1) * CHUNK;
+    const isOnEdge = quote !== 0 && edge > 0 && edge > start - ROOM;
+    written = isOnEdge ? written.padEnd(edge + ROOM) : written.padEnd(start);
+    written += word;
+  }
+  return written;
 }
 
 function selectorOf({ own, condition }: { own: string | null; condition?: string | undefined }) {
