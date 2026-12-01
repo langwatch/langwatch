@@ -327,6 +327,25 @@ describe("given a browser that is set up", () => {
       expect(backend.choice).toBe("declined");
     });
 
+    /** @scenario "A choice that is on can be turned off in any browser" */
+    it.each([
+      { permission: "default" as const, isSupported: true },
+      { permission: "denied" as const, isSupported: true },
+      { permission: "default" as const, isSupported: false },
+    ])(
+      "can be turned off without a passkey ($permission, push $isSupported)",
+      async ({ permission, isSupported }) => {
+        browserAnswers(permission);
+        push.isSupported = isSupported;
+        backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+        renderStaffAccess(<AgentsContent />);
+
+        await userEvent.click(await screen.findByTestId("staff-access-notifications-turn-off"));
+
+        await waitFor(() => expect(backend.choice).toBe("declined"));
+      },
+    );
+
     /** @scenario "Turning staff access off keeps another feature's notifications" */
     it("keeps this browser subscribed for another feature", async () => {
       browserAnswers("granted");

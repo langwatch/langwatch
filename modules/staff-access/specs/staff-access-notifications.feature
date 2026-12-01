@@ -167,6 +167,12 @@ Feature: Ops agent access notifications
       Then her staff access choice reads declined
 
     @integration
+    Scenario: A choice that is on can be turned off in any browser
+      Given Olivia's choice is on, she has no passkey, and this browser was never asked, blocks notifications or cannot push
+      When she opens "/ops/agents"
+      Then she can turn notifications off
+
+    @integration
     Scenario: Turning staff access off keeps another feature's notifications
       Given Langy notifications are on in this browser too
       When Olivia turns staff access notifications off
