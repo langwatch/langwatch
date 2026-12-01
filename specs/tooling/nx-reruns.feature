@@ -106,3 +106,14 @@ Feature: test:affected and lint:changed rerun only what an edit can change
   Scenario: Build info written outside dist is a typecheck output
     Given a TypeScript config whose build info lives outside its dist directory
     Then the typecheck target declares that build info file as an output
+
+  Scenario: A change to a committed file the SDK build reads rebuilds the SDK
+    Given the SDK's committed REST client types, next to the generated files its build writes
+    When the REST client types change
+    Then the SDK build's cache key changes
+    And it stays the same when only a file the build itself writes changes, so a build never misses its own entry
+
+  Scenario: A cache replay never writes over a committed file
+    Given every cached target
+    Then none of its outputs is a file git tracks, so a replay leaves the checkout's own files alone
+    But a generator whose committed output is computed only from files in its cache key may declare that file
