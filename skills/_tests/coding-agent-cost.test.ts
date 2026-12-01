@@ -158,6 +158,15 @@ describe("the coding-agent-cost skill", () => {
       expect(check).toContain("rtk was not measured on agents other than Claude Code");
     });
 
+    /** @scenario "rtk is not recommended to an agent that already uses it" */
+    it("checks whether rtk is connected before recommending it", () => {
+      const check = codeModeCheck();
+      expect(check).toContain("`rtk init --show` gives the hook status");
+      expect(check).toContain(
+        "If rtk is already connected to that agent, do not recommend it again",
+      );
+    });
+
     /** @scenario "Tracing decides the version Code Mode needs" */
     it("asks for the version that allows tracing and says what turning it off loses", () => {
       const check = codeModeCheck();
@@ -167,6 +176,8 @@ describe("the coding-agent-cost skill", () => {
       const tracing = check.split("\n\n").find((p) => p.startsWith("**Tracing on an older"));
       expect(tracing).toContain("run `claude update`");
       expect(tracing).toContain("`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`");
+      expect(tracing).toContain("From v2.1.329, unsetting");
+      expect(tracing).toContain("Below v2.1.329 it does not help");
       expect(tracing).toContain("the traces lose their tool call tree");
       expect(tracing).toContain("the session list loses cost and peak context");
       expect(tracing).toContain("recommend rtk and keep capture as it is");

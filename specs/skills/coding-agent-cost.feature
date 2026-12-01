@@ -64,9 +64,16 @@ Feature: Coding agent cost and context skill
     And it says rtk was not measured on agents other than Claude Code
 
   @unit
+  Scenario: rtk is not recommended to an agent that already uses it
+    Given the rendered skill
+    Then it checks whether rtk is connected to the agent before recommending it
+    And it reports rtk as already in use instead of as a new saving
+
+  @unit
   Scenario: Tracing decides the version Code Mode needs
     Given the rendered skill
     Then it says sessions captured by LangWatch need the version that allows tracing
+    And it limits turning tracing off to versions that allow events and metrics
     And it recommends an update or rtk before turning tracing off
     And it names what LangWatch stops receiving when tracing is off
 
