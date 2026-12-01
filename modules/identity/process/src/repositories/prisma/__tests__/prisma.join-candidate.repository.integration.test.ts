@@ -30,6 +30,10 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
   const userIds: string[] = [];
   const connectionIds: string[] = [];
   let ssoOwnerId = "";
+  const legacyDomain = `legacy-${domain}`;
+  const lapsedDomain = `lapsed-${domain}`;
+  let legacyOwnerId = "";
+  let lapsedOwnerId = "";
 
   beforeAll(async () => {
     for (const name of ["first", "second"]) {
@@ -106,9 +110,49 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
     });
   });
 
+  beforeAll(async () => {
+    // A legacy single sign-on company: the operator-set `ssoDomain`, no member on the domain.
+    const legacy = await prisma.organization.create({
+      data: { name: "legacy org", slug: `--test-${namespace}-legacy`, ssoDomain: legacyDomain },
+    });
+    legacyOwnerId = legacy.id;
+
+    // An ACTIVE connection on the domain whose proof never qualified.
+    const lapsed = await prisma.organization.create({
+      data: { name: "lapsed org", slug: `--test-${namespace}-lapsed` },
+    });
+    lapsedOwnerId = lapsed.id;
+    const connectionId = `ssoc_${nanoid(12)}`;
+    connectionIds.push(connectionId);
+    const now = new Date();
+    await prisma.ssoConnection.create({
+      data: {
+        id: connectionId,
+        organizationId: lapsed.id,
+        type: "oidc",
+        state: "ACTIVE",
+        claimedDomains: [lapsedDomain],
+        approvedDomains: [lapsedDomain],
+        verifiedDomains: [lapsedDomain],
+        lapsedDomains: [],
+        domainVerifications: [],
+        idpMetadata: {},
+        arrivalPolicy: "request",
+        source: "self-serve",
+        occurredAt: now,
+        lastEventId: `evt_${nanoid(8)}`,
+        acceptedAt: now,
+        projectionVersion: "test",
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+  });
+
   afterAll(async () => {
     await prisma.ssoConnection.deleteMany({ where: { id: { in: connectionIds } } });
-    if (ssoOwnerId) await prisma.organization.deleteMany({ where: { id: ssoOwnerId } });
+    const owners = [ssoOwnerId, legacyOwnerId, lapsedOwnerId].filter(Boolean);
+    await prisma.organization.deleteMany({ where: { id: { in: owners } } });
     await prisma.identifier.deleteMany({ where: { userId: { in: userIds } } });
     for (const organizationId of organizationIds) {
       await prisma.organizationUser.deleteMany({ where: { organizationId } });
@@ -140,6 +184,36 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
         connectionAdmitsDomain: true,
         verifiedMembersOnDomain: 0,
       });
+    });
+  });
+
+  describe("given a legacy single sign-on organization on the domain", () => {
+    /** @scenario The organization owning the domain's identity provider is found without colleagues on the domain */
+    it("reads it with no colleague on the domain, marked as admitted by its connection", async () => {
+      const candidates = await repository.findCandidateOrganizations({ domain: legacyDomain });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          organizationId: legacyOwnerId,
+          connectionAdmitsDomain: true,
+          verifiedMembersOnDomain: 0,
+        }),
+      ]);
+    });
+  });
+
+  describe("given an ACTIVE connection whose proof on the domain is not qualified", () => {
+    /** @scenario An identity provider whose proof on the domain has not qualified owns nothing */
+    it("reads the organization but does not mark it as admitted, so it is never named", async () => {
+      const candidates = await repository.findCandidateOrganizations({ domain: lapsedDomain });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          organizationId: lapsedOwnerId,
+          connectionAdmitsDomain: false,
+          verifiedMembersOnDomain: 0,
+        }),
+      ]);
     });
   });
 });

@@ -177,6 +177,13 @@ Feature: Which organization takes my address - matching rules and what they reve
     And none of "acme"'s members holds a verified "acme.com" address
     When the candidate organizations for "acme.com" are read
     Then "acme" is among them, marked as admitted by its connection
+    And the same holds for an organization holding "acme.com" as its legacy single sign-on domain
+
+  @integration
+  Scenario: An identity provider whose proof on the domain has not qualified owns nothing
+    Given "acme" has an ACTIVE SSO connection for "acme.com" whose proof never qualified
+    When the candidate organizations for "acme.com" are read
+    Then "acme" is among them, not marked as admitted by its connection
 
   @unit
   Scenario: An organization that turned joining off is invisible, not refused
