@@ -71,10 +71,16 @@ export const getImageUrl = (str: unknown): string | null => {
   }
 };
 
+/**
+ * A path on this origin: one slash, not two. A browser drops tabs and newlines and reads a
+ * backslash as a slash, so `/\t/host` and `/\\host` leave the origin too.
+ */
+const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
+
 export const getProxiedImageUrl = (url: string): string => {
   if (!url) return url;
   if (url.startsWith("data:")) return url;
-  if (url.startsWith("/")) return url;
+  if (SAME_ORIGIN_PATH.test(url.replace(/[\t\n\r]/g, ""))) return url;
 
   return `/api/image-proxy?url=${encodeURIComponent(url)}`;
 };
