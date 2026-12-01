@@ -164,7 +164,8 @@
     written only while the person's newest suspension is still the one signed over, in the same
     insert. Each lift attempt stamps
     its id on the row; an attempt overtaken by a newer one stops at its next step and cannot mark
-    the row `lifted`. A lift and the passkey basis read the person's unlifted row before the
+    the row `lifted`; reopening a lift clears the attempt, so only the lift that takes it over can
+    finish it. A lift and the passkey basis read the person's unlifted row before the
     newest, so equal timestamps cannot hide it. An Ops suspension runs only over the basis it was
     signed for (`account_suspension_decision_changed` otherwise). A suspension stamps keys that
     waited for activation up to twice the activation window, and both windows are read on the

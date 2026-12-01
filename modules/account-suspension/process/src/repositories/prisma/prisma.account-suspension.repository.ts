@@ -228,7 +228,7 @@ export class PrismaAccountSuspensionRepository
           SKIP_TENANT_CHECK: true,
         })}
         UPDATE "AccountSuspension" AS s
-        SET "status" = 'lifting', "updatedAt" = now()
+        SET "status" = 'lifting', "liftAttemptId" = NULL, "updatedAt" = now()
         WHERE s."id" = ${id} AND s."liftedAt" IS NOT NULL
           AND NOT EXISTS (
             SELECT 1 FROM "AccountSuspension" AS o

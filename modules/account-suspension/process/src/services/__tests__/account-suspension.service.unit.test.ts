@@ -890,6 +890,38 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given Sam's lift is reopened and finished around Olivia's new suspension", () => {
+    /** @scenario "A suspension refused by a lift that finished meanwhile asks for a fresh look" */
+    it("refuses it as a changed decision, not as an unfinished lift", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      const earlier = (await suspendOne({ service })).suspension.id;
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      const repository = world.repository;
+      const createOpen = repository.createOpen.bind(repository);
+      repository.createOpen = async (row, guard) => {
+        await repository.reopenLift({ id: earlier });
+        const created = await createOpen(row, guard);
+        await repository.beginLiftAttempt({ id: earlier, attemptId: "attempt_reopened" });
+        await repository.finishLift({ id: earlier, attemptId: "attempt_reopened" });
+        return created;
+      };
+
+      const { outcomes } = await service.suspend({
+        userIds: [SAM],
+        reason: "again",
+        actor: AS_OLIVIA,
+      });
+
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          outcome: "refused",
+          code: "account_suspension_decision_changed",
+        }),
+      ]);
+    });
+  });
+
   describe("given the open suspension is no longer the one Olivia signed the lift for", () => {
     /** @scenario "A lift signed for one suspension never lifts a newer one" */
     it("refuses the lift and leaves the newer suspension open", async () => {

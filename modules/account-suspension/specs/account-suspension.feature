@@ -116,6 +116,12 @@ Feature: Suspending an abusive account
     Then Olivia can suspend Sam again
 
   @unit
+  Scenario: A suspension refused by a lift that finished meanwhile asks for a fresh look
+    Given Sam's lift was reopened just before Olivia suspends Sam again
+    When the reopened lift finishes before the refusal is reported
+    Then it is refused with "account_suspension_decision_changed", not as an unfinished lift
+
+  @unit
   Scenario: A lift signed for one suspension never lifts a newer one
     Given Olivia signed the lift of Sam's suspension
     When that suspension is lifted and Sam is suspended again before her lift runs
@@ -297,6 +303,13 @@ Feature: Suspending an abusive account
     Given a suspension of Sam in Postgres whose lift is still restoring
     When a new open suspension for Sam is written
     Then the write is refused
+
+  @integration
+  Scenario: A reopened lift is finished only by the attempt that takes it over
+    Given a lift of Sam's suspension that a run reopened after the lift's restore
+    When the earlier lift attempt finishes before the reopened lift starts
+    Then the suspension is still lifting
+    And only the attempt that took the reopened lift over marks it lifted
 
   @unit
   Scenario: Every Ops suspension procedure asks the platform-operator permission

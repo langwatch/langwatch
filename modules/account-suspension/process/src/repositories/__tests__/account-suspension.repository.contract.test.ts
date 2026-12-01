@@ -126,6 +126,7 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
     });
 
     /** @scenario "Postgres refuses a new suspension while a lift is still restoring" */
+    /** @scenario "A reopened lift is finished only by the attempt that takes it over" */
     it("refuses a new open row while the person's lift is still restoring", async () => {
       const liftingUser = `user_lifting_${run}`;
       written.push(liftingUser);
@@ -158,6 +159,9 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await expect(repository.reopenLift({ id: first })).resolves.toBe(true);
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
       await repository.finishLift({ id: first, attemptId: "attempt_lifting" });
+      expect((await repository.findById({ id: first }))[0]?.status).toBe("lifting");
+      await repository.beginLiftAttempt({ id: first, attemptId: "attempt_reopened" });
+      await repository.finishLift({ id: first, attemptId: "attempt_reopened" });
       await expect(repository.createOpen(next)).resolves.toBe(true);
       await expect(repository.reopenLift({ id: first })).resolves.toBe(false);
       expect((await repository.findById({ id: first }))[0]?.status).toBe("lifted");

@@ -178,7 +178,7 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
         existing.userId === row.userId && existing.id !== id && existing.status !== "lifted",
     );
     if (other) return false;
-    this.#rows.set(id, { ...row, status: "lifting" });
+    this.#rows.set(id, { ...row, status: "lifting", liftAttemptId: null });
     return true;
   }
 
