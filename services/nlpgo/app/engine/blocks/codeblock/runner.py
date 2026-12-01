@@ -180,6 +180,25 @@ def install_dspy_stub(source):
     sys.modules.setdefault("dspy", module)
 
 
+CODE_BLOCK_USER_AGENT = "langwatch-code-block/1.0"
+
+
+def name_the_code_block_in_urllib() -> None:
+    """Every opener urllib builds sends CODE_BLOCK_USER_AGENT: Cloudflare refuses
+    the default "Python-urllib/3.x" with 403 error 1010. build_opener() looks the
+    class up when it runs, so urlopen, urlopen(context=...) and the block's own
+    openers all get it, and nothing is built here: a proxy set later is still read.
+    """
+    import urllib.request
+
+    class OpenerDirector(urllib.request.OpenerDirector):
+        def __init__(self):
+            super().__init__()
+            self.addheaders = [("User-agent", CODE_BLOCK_USER_AGENT)]
+
+    urllib.request.OpenerDirector = OpenerDirector
+
+
 # The runner is compiled from source nlpgo passes on the command line, so its
 # frames carry the interpreter's placeholder filename rather than a path. They
 # are dropped from what the customer is shown: they say nothing about why the
@@ -345,6 +364,7 @@ def main() -> int:
         })
         return 1
     install_dspy_stub(stub_source)
+    name_the_code_block_in_urllib()
 
     code = payload.get("code", "")
     inputs = payload.get("inputs", {}) or {}
