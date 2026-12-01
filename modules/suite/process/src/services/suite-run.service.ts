@@ -2,6 +2,7 @@ import { ValidationError } from "@langwatch/handled-error";
 import {
   parseScenarioParameterDefinitions,
   type EvaluatorAttachment,
+  type RunTargetDeclarations,
   type ScenarioTestSuite,
 } from "@langwatch/scenario-contract";
 /**
@@ -20,6 +21,7 @@ import {
   sortSuiteTargets,
   SuiteScopeEmptyError,
   SuiteTargetsRequiredError,
+  targetKeyOf,
   withCanonicalOverrides,
   type Suite,
   type SuiteIdInput,
@@ -175,12 +177,17 @@ export class SuiteRunService {
         actor: parsed.actor,
       });
 
-    const scenarioConfigs = await this.checkedPlanConfigs({ parsed, scenarioResolution });
+    const scenarioConfigs = await this.checkedPlanConfigs({
+      parsed,
+      scenarioResolution,
+      targetResolution,
+    });
 
     const { targets, activeTargets } = this.canonicalPlanTargets({
       scenarioConfigs,
       namedTargets,
       activeTargets: targetResolution.active,
+      targetDeclarations: targetResolution.targetDeclarations,
     });
 
     // Derived only once the run holds up, so a refused run reads no name it
@@ -230,19 +237,28 @@ export class SuiteRunService {
   private async checkedPlanConfigs({
     parsed,
     scenarioResolution,
+    targetResolution,
   }: {
     parsed: SuiteRunPlanInput;
     scenarioResolution: { active: string[] };
+    targetResolution: {
+      active: readonly SuiteTarget[];
+      targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
+    };
   }) {
     const { scenarios } = this.options;
     const scenarioConfigs = await scenarios.getRunConfigs({
       ids: scenarioResolution.active,
       projectId: parsed.projectId,
     });
-    await scenarios.resolveRunParametersForScenarios({
-      scenarios: scenarioConfigs,
-      values: parsed.parameters,
-    });
+    // Each target's names are checked against the scenarios plus its own agent's declarations.
+    for (const target of uniqueByTargetKey(targetResolution.active)) {
+      await scenarios.resolveRunParametersForScenarios({
+        scenarios: scenarioConfigs,
+        values: { ...parsed.parameters, ...target.runParameters },
+        ...targetResolution.targetDeclarations.get(target.referenceId),
+      });
+    }
     SuiteRunService.assertNoSecretOverrides({
       scenarios: scenarioConfigs,
       targets: parsed.config.targets,
@@ -337,7 +353,10 @@ export class SuiteRunService {
       "projectId" | "idempotencyKey" | "batchRunId" | "parameters" | "note" | "actor"
     >;
     scenarioResolution: { active: string[]; archived: string[] };
-    targetResolution: { archived: { referenceId: string }[] };
+    targetResolution: {
+      archived: { referenceId: string }[];
+      targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
+    };
     scenarioConfigs: Parameters<SuiteExecution["execute"]>[0]["scenarioConfigs"];
     activeTargets: SuiteTarget[];
   }): Promise<SuiteRunResult> {
@@ -349,6 +368,7 @@ export class SuiteRunService {
       scenarioVersions: new Map(scenarioConfigs.map((scenario) => [scenario.id, scenario.version])),
       scenarioConfigs,
       activeTargets,
+      targetDeclarations: targetResolution.targetDeclarations,
       repeatCount: suite.repeatCount,
       skippedArchived: {
         scenarios: scenarioResolution.archived,
@@ -387,14 +407,23 @@ export class SuiteRunService {
     scenarioConfigs,
     namedTargets,
     activeTargets,
+    targetDeclarations,
   }: {
     scenarioConfigs: { parameters: unknown }[];
     namedTargets: SuiteTarget[];
     activeTargets: SuiteTarget[];
+    targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
   }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    const defaults = declaredDefaults(
-      scenarioConfigs.flatMap((scenario) => parseScenarioParameterDefinitions(scenario.parameters)),
-    );
+    // A value equal to a declared default is no override: the scenarios' defaults,
+    // then the agents'.
+    const defaults = declaredDefaults([
+      ...scenarioConfigs.flatMap((scenario) =>
+        parseScenarioParameterDefinitions(scenario.parameters),
+      ),
+      ...activeTargets.flatMap(
+        (target) => targetDeclarations.get(target.referenceId)?.targetDefinitions ?? [],
+      ),
+    ]);
 
     return {
       targets: sortSuiteTargets(withCanonicalOverrides({ targets: namedTargets, defaults })),
@@ -435,4 +464,9 @@ export class SuiteRunService {
 
     return { ...result, suiteId: suite.id };
   }
+}
+
+/** One target per target key, so two spellings of one target are checked once. */
+function uniqueByTargetKey(targets: readonly SuiteTarget[]): SuiteTarget[] {
+  return [...new Map(targets.map((target) => [targetKeyOf(target), target])).values()];
 }

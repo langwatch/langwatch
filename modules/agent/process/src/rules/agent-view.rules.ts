@@ -1,22 +1,51 @@
 import {
   findLinkedWorkflowIds,
   type Agent,
+  type AgentType,
   type AgentWithFields,
-  type ConnectedAgentConfig,
   type WorkflowAgentConfig,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
-import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
+import {
+  parseScenarioParameterDefinitions,
+  type ScenarioParameterDefinition,
+} from "@langwatch/scenario-contract";
 
-/** The parameters a connected agent declares; every other type declares none. */
-export function declaredAgentParameters(
-  agent: Pick<Agent, "type" | "config">,
-): ScenarioParameterDefinition[] {
-  if (agent.type !== "connected") {
-    return [];
-  }
+/**
+ * The run parameters an agent declares: a connected agent's from its code, an authored agent's
+ * from `runParameters` in its config. Read tolerantly, as a scenario's own are: a stored list this
+ * version does not understand declares none. Voice agents declare none.
+ */
+export function declaredAgentParameters(agent: {
+  type?: AgentType | null;
+  config: unknown;
+}): ScenarioParameterDefinition[] {
+  if (agent.type === "voice" || !isRecord(agent.config)) return [];
+  const declared =
+    agent.type === "connected" ? agent.config.parameters : agent.config.runParameters;
+  return parseScenarioParameterDefinitions(declared).filter(
+    (definition) => definition.secret !== true,
+  );
+}
 
-  return (agent.config as ConnectedAgentConfig).parameters;
+/**
+ * An edited authored agent keeps the run parameters it declared when the write leaves them out,
+ * so an editor that does not show them never drops them; an empty list clears them.
+ */
+export function runParametersKeepingStored<Config extends object>({
+  stored,
+  incoming,
+}: {
+  stored: unknown;
+  incoming: Config;
+}): Config {
+  if ("runParameters" in incoming && incoming.runParameters !== undefined) return incoming;
+  if (!isRecord(stored) || stored.runParameters === undefined) return incoming;
+  return { ...incoming, runParameters: stored.runParameters };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The agent with its workflow's input and output fields folded in, where it has one. */

@@ -3369,6 +3369,31 @@ An agent declaration and a scenario declaration share the name, the description 
 
 An agent declares up to 20 parameters. A type the platform cannot map is offered as text, and the SDK logs which parameter that happened to.
 
+### Declared in the agent's config
+
+Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: a Scenario Connector, an HTTP agent, a code agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`. A secret parameter stays on the scenario, so a declaration marked `secret` is refused. When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
+
+Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
+
+```json title="PATCH /api/agents/{id}"
+{
+  "config": {
+    "call": { "language": "python", "code": "..." },
+    "setup": { "language": "python", "code": "..." },
+    "runParameters": [
+      {
+        "name": "world",
+        "description": "Which project state the run starts from",
+        "options": ["no-recent-traces", "busy-project"],
+        "defaultValue": "no-recent-traces"
+      }
+    ]
+  }
+}
+```
+
+The setup, call and teardown blocks read the value as `input["params"]["world"]`, and the scenario text reads it as `{{ params.world }}`. An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
+
 ### How the run dialog offers them
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.

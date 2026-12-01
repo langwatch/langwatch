@@ -405,3 +405,122 @@ Feature: Scenario run parameters
     Given a run queued against "prod-agent" with the override "model=gpt-5-mini"
     When the run is stored and read back
     Then its metadata carries the target key and the override under the reserved langwatch namespace
+
+  # --- Parameters declared on an authored agent ---
+  #
+  # A connected agent declares its parameters in its code. Every other agent
+  # but a voice agent (Scenario Connector, HTTP, code, workflow, signature)
+  # declares them in its own config, as "runParameters", in the same shape:
+  # name, description, default, type, options and required. Secrets stay
+  # scenario-declared. A run reads them the way it reads a connected agent's:
+  # after the scenarios' own declarations, so a scenario's default wins, and
+  # each target's names are checked against its own agent.
+
+  @unit
+  Scenario: A Scenario Connector declares run parameters in its config
+    Given a Scenario Connector whose config declares "world" with the options "no-recent-traces" and "busy-project" and the default "no-recent-traces"
+    When the agent's declared parameters are read
+    Then "world" is declared with its options and its default
+
+  @unit
+  Scenario: Every authored agent type but voice reads its declared parameters from its config
+    Given an HTTP, a code, a workflow and a signature agent whose configs each declare "world"
+    When each agent's declared parameters are read
+    Then each one declares "world"
+    And a voice agent declares none
+
+  @unit
+  Scenario: A connected agent keeps declaring its parameters from its code
+    Given a connected agent whose code declares "model" and whose config also carries "runParameters"
+    When the agent's declared parameters are read
+    Then only "model" is declared
+
+  @unit
+  Scenario: A stored declaration the platform cannot read declares nothing
+    Given an agent whose stored "runParameters" no longer parses
+    When the agent's declared parameters are read
+    Then it declares none, and its runs go on without them
+
+  @unit
+  Scenario: An agent's config cannot declare a secret parameter
+    Given an agent config declaring "api_token" as secret
+    When the config is saved
+    Then it is refused
+
+  @unit
+  Scenario: An agent's config declares at most twenty parameters
+    Given an agent config declaring twenty one parameters
+    When the config is saved
+    Then it is refused
+    And twenty are accepted
+
+  @unit
+  Scenario: An agent's config cannot declare one name twice
+    Given an agent config declaring "world" twice
+    When the config is saved
+    Then it is refused on the second declaration
+
+  @unit
+  Scenario: An agent's config refuses a parameter name outside the grammar
+    Given an agent config declaring "my-world"
+    When the config is saved
+    Then it is refused
+
+  @unit
+  Scenario: An edit that leaves the declared parameters out keeps them
+    Given a Scenario Connector declaring "world"
+    When an editor that does not show run parameters saves the agent
+    Then the agent still declares "world"
+
+  @unit
+  Scenario: An edit with an empty list clears the declared parameters
+    Given a Scenario Connector declaring "world"
+    When the agent is saved with an empty "runParameters" list
+    Then the agent declares none
+
+  @unit
+  Scenario: A run reads what its target agent declares
+    Given a Scenario Connector declaring "world"
+    When a run reads the reference state of its target
+    Then the state carries "world" beside the agent's name
+    And it carries none of the agent's config
+
+  @unit
+  Scenario: A run against an authored agent reads the agent's default
+    Given a scenario declaring nothing and a Scenario Connector target declaring "world" with the default "no-recent-traces"
+    When a run is started with no values
+    Then the queued run carries "world" as "no-recent-traces"
+
+  @unit
+  Scenario: A single run accepts a name only its target agent declares
+    Given a scenario declaring nothing and a Scenario Connector target declaring "world"
+    When a run is started with "world" as "busy-project"
+    Then the queued run carries "world" as "busy-project"
+
+  @unit
+  Scenario: A value outside an authored agent's options is refused
+    Given a Scenario Connector target declaring "world" with the options "no-recent-traces" and "busy-project"
+    When a run is started with "world" as "half-empty"
+    Then the run is refused with the code "scenario_parameter_option_invalid"
+    And nothing is queued
+
+  @unit
+  Scenario: A single run refuses a name its target agent does not declare, naming it
+    Given a scenario declaring nothing and a Scenario Connector target declaring "world"
+    When a run is started with "region" as "eu"
+    Then the run is refused with the code "scenario_parameter_unknown"
+    And the refusal names the connector
+
+  @unit
+  Scenario: A suite run fills each target with its own agent's defaults
+    Given a run against a Scenario Connector declaring "world" with a default and an HTTP agent declaring nothing
+    When the run supplies no value
+    Then the connector's runs carry the default of "world"
+    And the HTTP agent's runs carry no "world"
+
+  @unit
+  Scenario: A suite run checks each target's names against its own agent
+    Given a run against a Scenario Connector declaring "world" and an HTTP agent declaring nothing
+    When the HTTP target carries a value for "world"
+    Then the run is refused with the code "scenario_parameter_unknown", naming the HTTP agent
+    And nothing is queued
