@@ -153,7 +153,6 @@ const SEARCHES = [
   "{ span.http.status_code != 200 }",
   '{ .error.type = "TypeError" }',
   '{ .error.type != "TypeError" }',
-  "{ .error.type = nil }",
   "{ .error.type != nil }",
   '{ .service.name =~ "langwatch-.*" }',
   '{ .service.name !~ "langwatch-app|langwatch-nlp" }',
@@ -215,14 +214,14 @@ const METRICS = [
   "{} | count_over_time() by (name, status)",
   "{} | count_over_time() by (span.organization.id)",
   "{} | count_over_time() by (span.tenant.id)",
-  "{} | quantile_over_time(duration, .5, .95)",
-  "{} | quantile_over_time(duration, .9) by (resource.service.name)",
+  "{} | quantile_over_time(duration, 0.5, 0.95)",
+  "{} | quantile_over_time(duration, 0.9) by (resource.service.name)",
   "{} | histogram_over_time(duration)",
   "{} | min_over_time(duration)",
   "{} | max_over_time(duration) by (name)",
   "{} | avg_over_time(duration)",
   "{} | sum_over_time(duration)",
-  "{} | sum_over_time(span.http.response.status_code)",
+  "{} | avg_over_time(span.http.response.status_code)",
   "{} | count_over_time() by (name) | topk(1)",
   "{} | count_over_time() by (name) | bottomk(1)",
 ];
@@ -299,7 +298,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      expect(sent.status).toBe(200);
+      if (!sent.ok) throw new Error(`Tempo answered ${sent.status} to a span`);
     }
     await vi.waitFor(
       async () => {
@@ -310,7 +309,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
           limit: 100,
           spansPerTrace: 100,
         });
-        expect(found.spans).toHaveLength(spans.length);
+        if (found.spans.length !== spans.length) throw new Error("the spans are not stored yet");
       },
       { timeout: 60_000, interval: 1_000 },
     );
@@ -319,7 +318,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
 
   const search = { limit: 100, spss: 100, ...window };
 
-  describe.each(["org.traces", "platform.traces"] as const)("%s", (name) => {
+  describe.each(["org.traces", "platform.traces"] as const)("given %s", (name) => {
     it.each(SEARCHES)("finds the same spans for %s", async (q) => {
       const pages = [];
       for (const { service, answers } of stores) {
@@ -361,7 +360,7 @@ describe.skipIf(!queryUrl || !otlpUrl)("a real Tempo and the fake of it", () => 
             values[index] ? [[time, Number(values[index].toPrecision(9))]] : [],
           ),
         })),
-        ({ labels }) => JSON.stringify(labels),
+        (series) => JSON.stringify(series),
       ).filter(({ points }) => points.length > 0),
     );
 

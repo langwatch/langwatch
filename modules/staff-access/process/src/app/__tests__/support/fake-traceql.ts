@@ -44,9 +44,12 @@ export function selectorsOf(query: string): string[] {
   return opened.map((at) => tokens.slice(at + 1, tokens.indexOf("}", at)).join(" "));
 }
 
-export function traceQlProgramOf(query: string): TraceQlProgram {
+type Reader = ReturnType<typeof readerOf>;
+
+function readerOf(query: string) {
   const tokens: string[] = query.match(TOKENS) ?? [];
   let at = 0;
+  const peek = () => tokens[at];
   const take = () => tokens[at++] ?? "";
   const expect = (token: string) => {
     if (take() !== token) throw new Error(`${token} was expected in ${query}`);
@@ -54,17 +57,22 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
   const listed = (): string[] => {
     const names: string[] = [];
     expect("(");
-    while (tokens[at] !== ")") {
+    while (peek() !== ")") {
       const name = take();
       if (name !== ",") names.push(name);
     }
     expect(")");
     return names;
   };
+  return { peek, take, expect, listed };
+}
+
+/** Reads selectors and what joins them. */
+function spansetsOf({ peek, take, expect }: Reader): () => Spanset {
   /** `&&` and `||` bind equally, left to right, in conditions and between selectors alike. */
   const joined = <Item>(one: () => Item, join: (left: Item, sign: string, right: Item) => Item) => {
     let left = one();
-    while (tokens[at] === "&&" || tokens[at] === "||") left = join(left, take(), one());
+    while (peek() === "&&" || peek() === "||") left = join(left, take(), one());
     return left;
   };
   const condition = (): Test =>
@@ -84,20 +92,20 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
     return (span) => isCompared({ span, field: token, operator, literal });
   };
   const primary = (): Spanset => {
-    if (tokens[at] === "(") {
+    if (peek() === "(") {
       take();
       const inner = spansets();
       expect(")");
       return inner;
     }
     expect("{");
-    const test: Test = tokens[at] === "}" ? () => true : condition();
+    const test: Test = peek() === "}" ? () => true : condition();
     expect("}");
     return ({ spans }) => spans.filter(test);
   };
   const structural = (): Spanset => {
     let left = primary();
-    while (STRUCTURAL.has(tokens[at] ?? "")) {
+    while (STRUCTURAL.has(peek() ?? "")) {
       const operator = take();
       const [before, after] = [left, primary()];
       left = (scope) =>
@@ -111,15 +119,21 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
       const isBothNeeded = sign === "&&" && (a.length === 0 || b.length === 0);
       return isBothNeeded ? [] : [...new Set([...a, ...b])];
     });
+  return spansets;
+}
 
+export function traceQlProgramOf(query: string): TraceQlProgram {
+  const reader = readerOf(query);
+  const { peek, take, expect, listed } = reader;
+  const spansets = spansetsOf(reader);
   const first = spansets();
   const stages: Stage[] = [];
   const selected: string[] = [];
   const limits: Limit[] = [];
   let metric: Metric | undefined;
-  while (at < tokens.length) {
+  while (peek() !== undefined) {
     expect("|");
-    if (tokens[at] === "{" || tokens[at] === "(") {
+    if (peek() === "{" || peek() === "(") {
       const filter = spansets();
       stages.push(({ trace, groups }) => groups.map((spans) => filter({ trace, spans })));
       continue;
@@ -127,12 +141,13 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
     const name = take();
     const args = listed();
     const [field = ""] = args;
-    if (name === "select") selected.push(...args);
+    if (name === "select")
+      selected.push(...[...new Set(args)].filter((arg) => !selected.includes(arg)));
     else if (name === "by") stages.push(({ groups }) => groups.flatMap(splitBy(field)));
     else if (name === "coalesce") {
       stages.push(({ groups }) => [[...new Set(groups.flat())]]);
     } else if (name === "topk" || name === "bottomk") limits.push({ name, count: Number(field) });
-    else if (tokens[at] !== undefined && tokens[at] !== "|" && tokens[at] !== "by") {
+    else if (peek() !== undefined && peek() !== "|" && peek() !== "by") {
       const [operator, literal] = [take(), take()];
       stages.push(({ groups }) =>
         groups.filter((spans) =>
@@ -140,7 +155,7 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
         ),
       );
     } else {
-      const by = tokens[at] === "by" ? (take(), listed()) : [];
+      const by = peek() === "by" ? (take(), listed()) : [];
       metric = { name, field, quantiles: args.slice(1).map(Number), by };
     }
   }
@@ -245,9 +260,6 @@ function isCompared({
       ? operator === "!="
       : list.some((stored) => compares({ stored, operator, literal }));
   }
-  // A span without a single attribute of its own holds no nil either.
-  const isBare = Object.keys(span.attributes ?? {}).length === 0;
-  if (literal === "nil" && operator === "=" && field.startsWith("span.") && isBare) return false;
   return compares({ stored: valueOf({ span, field }), operator, literal });
 }
 
@@ -334,16 +346,23 @@ export function seriesOf({
   if (!metric) return [];
   const spans = traces.flatMap((trace) => program.groupsOf(trace).flat());
   const grouped = groupedBy(spans, (span) =>
-    JSON.stringify(metric.by.map((field) => valueOf({ span, field }) ?? null)),
+    JSON.stringify(metric.by.map((field) => plainOf({ span, field }) ?? null)),
   );
   const series = grouped.flatMap((group) => {
     const [span] = group;
     const labels = Object.fromEntries(
-      metric.by.map((field) => [field, span ? valueOf({ span, field }) : undefined]),
+      metric.by.map((field) => [field, span ? plainOf({ span, field }) : undefined]),
     );
     return metricSeriesOf({ metric, group, labels, stepSeconds });
   });
   return program.limits.reduce(limitedBy, series);
+}
+
+/** A value as a search or a label writes it: a list of one as plain text. */
+export function plainOf({ span, field }: { span: TraceQlSpan; field: string }): Value {
+  const stored = storedOf({ span, field });
+  if (typeof stored !== "object") return valueOf({ span, field });
+  return stored.length === 1 ? stored[0] : undefined;
 }
 
 function metricSeriesOf({
@@ -405,11 +424,15 @@ function quantileOf({ p, values }: { p: number; values: readonly number[] }): nu
     (value) => String(bucketOf(value)),
   );
   let before = 0;
+  let bottom: number | undefined;
   for (const bucket of buckets) {
+    const top = bucketOf(bucket[0] ?? 0);
     if (before + bucket.length >= wanted) {
-      const top = bucketOf(bucket[0] ?? 0);
-      return (top / 2) * 2 ** ((wanted - before) / bucket.length);
+      // From the top of the bucket below that holds any, not from half of this one.
+      const from = bottom ?? top / 2;
+      return from * (top / from) ** ((wanted - before) / bucket.length);
     }
+    bottom = top;
     before += bucket.length;
   }
   return 0;

@@ -149,9 +149,14 @@ function sentSelectorsOf(query: string): string[] {
   return found.map((one) => query.slice(one.index, one.index + one[0].length));
 }
 
+/** The text with each run of spaces outside strings as one, since the writer pads its words. */
+const unpadded = (text: string) =>
+  text.replaceAll(/("(?:\\.|[^"\\])*")|\s+/gs, (_, kept) => kept ?? " ");
+
 /** Whether the selector is a closed group beside exactly the condition. */
-function carriesCondition(selector: string): boolean {
-  const end = `(${CONDITION}) }`;
+function carriesCondition(sent: string): boolean {
+  const selector = unpadded(sent);
+  const end = `(${unpadded(CONDITION)}) }`;
   if (!selector.endsWith(end)) return false;
   const own = selector.slice(1, -end.length).trim();
   if (own === "") return true;
@@ -209,8 +214,8 @@ describe("rewriting generated queries", () => {
         const around = sent.slice(edge - 4, edge + 4);
         if (!isInString && around.trim() !== "" && !/[")]/.test(around)) onEdge += 1;
       }
-      const unpadded = `${traceQlOf({ query, condition })} | ${stage}`;
-      expect(sent.replaceAll(/ +/g, " ")).toBe(unpadded.replaceAll(/ +/g, " "));
+      const plain = `${traceQlOf({ query, condition })} | ${stage}`;
+      expect(sent.replaceAll(/ +/g, " ")).toBe(plain.replaceAll(/ +/g, " "));
     }
     expect(onEdge).toBe(0);
   });

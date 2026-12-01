@@ -147,7 +147,9 @@ export class TraceQlParserService {
     const isNil = value.kind === "word" && value.text === "nil";
     if (operator.kind !== "operator") this.refuse("a field is followed by a comparison", operator);
     if (isNil && field.isIntrinsic) this.refuse(`"${field.name}" is never nil`, value);
-    if (isNil && EQUALITY.has(operator.text)) return `${field.name} ${operator.text} nil`;
+    if (isNil && operator.text === "!=") return `${field.name} != nil`;
+    // Tempo answers only some of the spans without an attribute, so that is not asked.
+    if (isNil) this.refuse(`nil follows != only`, operator);
     if (field.canTakeRegex && REGEX.has(operator.text)) {
       return this.patternOf({ field, operator, value });
     }
@@ -249,7 +251,12 @@ export class TraceQlParserService {
     this.take("(");
     const written: string[] = [];
     if (FIELD_METRICS.has(stage.text)) {
-      written.push(this.numericField().name);
+      const { name } = this.numericField();
+      // Tempo answers no sum for a step in which one span lacks the attribute.
+      if (stage.text === "sum_over_time" && name !== "duration") {
+        this.refuse("sum_over_time takes duration", stage);
+      }
+      written.push(name);
       while (stage.text === "quantile_over_time" && this.is(",")) {
         this.take(",");
         written.push(this.numberText());

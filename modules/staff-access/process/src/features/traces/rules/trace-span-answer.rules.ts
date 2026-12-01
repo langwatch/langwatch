@@ -102,7 +102,7 @@ function pickProjectId({
   known: KnownTraceIds;
 }): string | undefined {
   const ids = PROJECT_KEYS.flatMap((key) => span.attributes.get(key) ?? []);
-  return ids.find((id) => known.projectIds.has(id));
+  return pickOnlyId({ ids, known: known.projectIds });
 }
 
 function pickOrganizationId({
@@ -112,7 +112,20 @@ function pickOrganizationId({
   span: TempoSpan;
   known: KnownTraceIds;
 }): string | undefined {
-  return (span.attributes.get("organization.id") ?? []).find((id) => known.organizationIds.has(id));
+  const ids = span.attributes.get("organization.id") ?? [];
+  return pickOnlyId({ ids, known: known.organizationIds });
+}
+
+/** A span that names two different ids names none: Tempo keeps no order between them. */
+function pickOnlyId({
+  ids,
+  known,
+}: {
+  ids: readonly string[];
+  known: ReadonlySet<string>;
+}): string | undefined {
+  const [id, ...others] = new Set(ids);
+  return id !== undefined && others.length === 0 && known.has(id) ? id : undefined;
 }
 
 /** The ids a series' labels hold, each to be looked up before one is answered. */

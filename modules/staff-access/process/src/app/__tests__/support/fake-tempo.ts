@@ -7,12 +7,12 @@ import type { AddressInfo } from "node:net";
 
 import {
   groupedBy,
+  plainOf,
   seriesOf,
   type Stored,
   storedOf,
   traceQlProgramOf,
   type TraceQlSpan,
-  valueOf,
 } from "./fake-traceql.ts";
 
 export type StoredSpan = TraceQlSpan &
@@ -83,7 +83,7 @@ export class FakeTempo {
         .filter((field) => field !== "name")
         .map((field) => ({
           key: field.replace(/^(span|resource)?\./, ""),
-          value: anyValueOf(valueOf({ span, field }) ?? oneOf(storedOf({ span, field })) ?? "nil"),
+          value: anyValueOf(plainOf({ span, field }) ?? storedOf({ span, field }) ?? "nil"),
         }));
     const found = groupedBy(this.spans, (span) => span.traceId)
       .map((trace) => program.groupsOf(trace))
@@ -148,10 +148,6 @@ export class FakeTempo {
     });
   }
 }
-
-/** A search writes a list of one value as that value. */
-const oneOf = (stored: Stored | undefined): Stored | undefined =>
-  typeof stored === "object" && stored.length === 1 ? stored[0] : stored;
 
 const overOf = (span: TraceQlSpan): Readonly<Record<string, unknown>> =>
   "over" in span ? ((span as StoredSpan).over ?? {}) : {};

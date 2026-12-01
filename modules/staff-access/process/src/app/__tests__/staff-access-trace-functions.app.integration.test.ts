@@ -1061,7 +1061,7 @@ describe("protecting the trace store", () => {
   /** @scenario "Two trace queries run at a time in a process" */
   it("refuses a process's third query, and takes one after a failure", async () => {
     const w = world();
-    const sessions = [];
+    const sessions: Awaited<ReturnType<typeof sessionOf>>[] = [];
     for (let at = 0; at < 3; at += 1) sessions.push(await sessionOf(w, name));
     const call = (at: number) =>
       w.app.callFunction({ session: sessions[at] as (typeof sessions)[0], name, input: {} });
