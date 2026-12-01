@@ -107,17 +107,19 @@ export class PrismaNurturingTraceDayRepository
         if (!countsAnything(state)) return;
         const { projectId, day } = traceDayOfKey(context.key ?? context.aggregateId);
         const applied = context.appliedEventIds ?? [];
-        // `storedAppliedEventIds` in one statement, so no write lands between a read and the
-        // upsert: a failures row of this version keeps its other ids, then this write's, capped.
+        const cap = MAX_APPLIED_EVENT_IDS;
+        // The fold's ordered lane (one group-queue group per row key) is the row's one writer, so
+        // its counts are the executor's state; one statement keeps only the id merge atomic
+        // (`storedAppliedEventIds`). A Date binds as offset-less UTC text: `::timestamp`, never
+        // `::timestamptz`, so the session zone cannot shift it.
         await database.$executeRaw`
           INSERT INTO "NurturingProjectTraceDayCount" AS known
             ("projectId", "day", "source", "traceCount", "errorCount", "lastTraceAt",
              "lastFailedTraceAt", "appliedEventIds", "projectionVersion")
           VALUES (${projectId}, ${day}, ${source}, ${state.traceCount}, ${state.errorCount},
-                  (${dateOf(state.lastTraceAt)}::timestamptz AT TIME ZONE 'UTC')::timestamp(3),
-                  (${dateOf(state.lastFailedTraceAt)}::timestamptz
-                    AT TIME ZONE 'UTC')::timestamp(3),
-                  ${storedAppliedEventIds({ source, stored: [], applied })}::text[],
+                  ${dateOf(state.lastTraceAt)}::timestamp(3),
+                  ${dateOf(state.lastFailedTraceAt)}::timestamp(3),
+                  ${storedAppliedEventIds({ source, stored: [], applied, cap })}::text[],
                   ${NURTURING_TRACE_DAY_PROJECTION_VERSION})
           ON CONFLICT ("projectId", "day", "source") DO UPDATE SET
             "traceCount" = EXCLUDED."traceCount",
@@ -128,7 +130,7 @@ export class PrismaNurturingTraceDayRepository
                 WHEN known."source" = 'failures'
                  AND known."projectionVersion" = EXCLUDED."projectionVersion"
                   THEN (SELECT merged.ids[
-                            GREATEST(cardinality(merged.ids) - ${MAX_APPLIED_EVENT_IDS} + 1, 1):]
+                            GREATEST(cardinality(merged.ids) - ${cap} + 1, 1):]
                           FROM (SELECT ARRAY(SELECT kept.id
                                                FROM unnest(known."appliedEventIds")
                                                     WITH ORDINALITY AS kept (id, ord)

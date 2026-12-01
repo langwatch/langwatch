@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import { mergeAppliedEventIds } from "@langwatch/eventing";
 
 /**
  * One project's traces on one UTC day of append time, as nurturing counts them from trace's facts:
@@ -131,18 +130,22 @@ export function traceCountsOf({
 }
 
 /**
- * A row's applied ids after a write: a spans row's last delivery, a failures row's newest
- * MAX_APPLIED_EVENT_IDS facts, so a re-sent fact among them counts once (project-usage.feature,
- * "A usage fact re-sent after it already folded is counted once").
+ * A row's applied ids after a write: a spans row's last delivery, a failures row's newest `cap`
+ * facts, so a re-sent fact among them counts once (project-usage.feature, "A usage fact re-sent
+ * after it already folded is counted once"). The Postgres twin runs the same union in SQL.
  */
 export function storedAppliedEventIds({
   source,
   stored,
   applied,
+  cap,
 }: Readonly<{
   source: NurturingTraceDaySource;
   stored: readonly string[];
   applied: readonly string[];
+  cap: number;
 }>): string[] {
-  return source === "failures" ? mergeAppliedEventIds({ previous: stored, applied }) : [...applied];
+  if (source !== "failures") return [...applied];
+  const fresh = new Set(applied);
+  return [...stored.filter((id) => !fresh.has(id)), ...applied].slice(-cap);
 }

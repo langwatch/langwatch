@@ -262,8 +262,10 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     Given a fact whose staging landed but reported failure, and later facts folded into its row
     When the hand-off outbox re-sends it
     Then the row is as if it had been delivered once: its set, its days and its failed-trace count
+    And a failed trace counts once within the row's newest 1,000 facts
     # A failures row keeps its newest 1,000 facts' ids (MAX_APPLIED_EVENT_IDS) for this; a spans
     # row keeps only its last delivery, so the spans fold does not take a re-send.
+    # Accepted risk: a failures row from before this deploy can count a re-sent fact once more, in the deploy window only.
 
   @unit @integration
   Scenario: A trace of a project with no placement copy yet is counted, and syncs once the copy lands

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * @vitest-environment node
- * A missed hand-off onto nurturing's usage lanes, on a live eventing runtime: the owner pipelines
- * as stand-ins, a queue whose send fails once (refused, or staged with its reply lost), and the
- * runtime's own hand-off outbox re-driving the lane.
+ * A missed hand-off onto nurturing's usage lanes, re-driven by a live runtime's hand-off outbox.
  * Spec: enterprise/modules/nurturing/specs/project-usage.feature
  */
 import {

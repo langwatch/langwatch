@@ -3,7 +3,6 @@
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/project-usage.feature
  */
-import { MAX_APPLIED_EVENT_IDS } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -162,23 +161,38 @@ describe("traceCountsOf()", () => {
 
 describe("storedAppliedEventIds", () => {
   it("keeps only the last delivery's ids for a spans row", () => {
-    expect(storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"] })).toEqual([
-      "b",
-      "c",
-    ]);
+    expect(
+      storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"], cap: 1 }),
+    ).toEqual(["b", "c"]);
   });
 
   it("keeps each fact's id once for a failures row", () => {
     expect(
-      storedAppliedEventIds({ source: "failures", stored: ["a", "b"], applied: ["b", "c"] }),
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b"],
+        applied: ["b", "c"],
+        cap: 5,
+      }),
     ).toEqual(["a", "b", "c"]);
   });
 
-  it("keeps only a failures row's newest MAX_APPLIED_EVENT_IDS ids", () => {
-    const stored = Array.from({ length: MAX_APPLIED_EVENT_IDS }, (_, i) => `stored-${i}`);
-
-    const kept = storedAppliedEventIds({ source: "failures", stored, applied: ["fresh"] });
-
-    expect(kept).toEqual([...stored.slice(1), "fresh"]);
+  it("keeps only a failures row's newest `cap` ids, a re-sent one moved last", () => {
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["d"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "d"]);
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["a"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "a"]);
   });
 });
