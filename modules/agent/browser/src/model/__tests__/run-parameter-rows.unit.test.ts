@@ -177,6 +177,18 @@ describe("runParametersToSave", () => {
     });
   });
 
+  describe("given a string default with stray spaces that matches an option", () => {
+    it("trims the default like the options and accepts it", () => {
+      const save = saveOf([row({ name: "region", options: "eu, us", defaultValue: "eu " })]);
+
+      expect(save.ok && save.patch).toEqual({
+        runParameters: [
+          { name: "region", type: "string", options: ["eu", "us"], defaultValue: "eu" },
+        ],
+      });
+    });
+  });
+
   describe("given more rows than the limit", () => {
     /** @scenario "An agent editor holds at most twenty run parameters" */
     it("refuses the list with the limit and accepts twenty", () => {

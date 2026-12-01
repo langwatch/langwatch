@@ -130,8 +130,8 @@ function typeOf({ declared, values }: { declared: unknown; values: unknown[] }):
 function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   const description = row.description.trim();
   const options = optionsFromRow(row);
-  const defaultValue =
-    row.defaultValue.trim() === "" ? void 0 : valueOf({ text: row.defaultValue, type: row.type });
+  const defaultText = row.defaultValue.trim();
+  const defaultValue = defaultText === "" ? void 0 : valueOf({ text: defaultText, type: row.type });
 
   return {
     name: row.name.trim(),
