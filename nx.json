@@ -115,8 +115,7 @@
         "dependsOn": ["^build"],
         "inputs": [
           "sdkBuild",
-          "!{projectRoot}/src/internal/generated/**/*",
-          "{projectRoot}/src/internal/generated/openapi/api-client.ts",
+          "!{projectRoot}/src/internal/generated/{types,cli,redaction}/**/*",
           "^production",
           "{workspaceRoot}/feature-map.json",
           "{workspaceRoot}/skills/**/*",
@@ -141,7 +140,8 @@
           "!{projectRoot}/dist/package.json",
           "!{projectRoot}/dist/tsconfig.typecheck.tsbuildinfo",
           "!{projectRoot}/dist/tsconfig.app.tsbuildinfo",
-          "{projectRoot}/src/internal/generated"
+          "{projectRoot}/src/internal/generated/types/*.ts",
+          "{projectRoot}/src/internal/generated/cli/*.ts"
         ]
       },
       {
@@ -181,7 +181,10 @@
         "cache": true,
         "dependsOn": ["^build"],
         "inputs": ["production", "^production", "jsBuild"],
-        "outputs": ["{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist"]
+        "outputs": [
+          "{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist",
+          "!{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist/.gitkeep"
+        ]
       },
       {
         "filter": {
@@ -190,7 +193,10 @@
         "cache": true,
         "dependsOn": ["^build"],
         "inputs": ["production", "^production", "jsBuild"],
-        "outputs": ["{workspaceRoot}/services/sims/simconsole/dist"]
+        "outputs": [
+          "{workspaceRoot}/services/sims/simconsole/dist",
+          "!{workspaceRoot}/services/sims/simconsole/dist/.gitkeep"
+        ]
       },
       {
         "filter": {
@@ -369,14 +375,17 @@
         "npmDeps"
       ],
       "outputs": [
-        "{projectRoot}/src/internal/generated/types",
-        "{projectRoot}/src/internal/generated/cli",
-        "{projectRoot}/src/internal/generated/redaction"
+        "{projectRoot}/src/internal/generated/types/*.ts",
+        "{projectRoot}/src/internal/generated/cli/*.ts"
       ]
     },
     "herrgen": {
       "cache": true,
-      "inputs": ["go", "^go", "{workspaceRoot}/packages/handled-error/src/**/*"],
+      "inputs": [
+        "go",
+        "{workspaceRoot}/**/*.go",
+        "{workspaceRoot}/packages/handled-error/src/**/*"
+      ],
       "outputs": ["{workspaceRoot}/packages/handled-error/src/codes.generated.ts"]
     }
   },
