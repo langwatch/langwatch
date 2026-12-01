@@ -97,7 +97,7 @@ export function JoinBeforeCreateInterstitial({
           {decision.organizationName}&apos;s administrators decide who joins it. Ask one of them to
           add you.
         </Text>
-        <Button variant="outline" width="full" onClick={onCreateWorkspace}>
+        <Button variant="outline" width="full" loading={declining} onClick={onDeclineJoin}>
           Create a new organization instead
         </Button>
       </AuthCard>

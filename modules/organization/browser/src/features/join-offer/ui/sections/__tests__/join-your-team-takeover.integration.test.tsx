@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, calls } = vi.hoisted(() => ({
   state: {
-    mine: [] as { joinRequestId: string; organizationId: string; organizationName?: string }[],
+    mine: [] as { joinRequestId: string; organizationId: string; organizationName: string }[],
     offer: { outcome: "none" } as unknown,
     lookup: undefined as unknown,
     invitations: { data: [] as unknown[], isPending: false, isSuccess: true, isError: false },
@@ -100,7 +100,9 @@ afterEach(cleanup);
 describe("given a person with a pending request to join an organization", () => {
   /** @scenario "A pending request for another organization does not take over a dashboard that is still loading" */
   it("decides nothing while the current organization has not resolved yet", () => {
-    state.mine = [{ joinRequestId: "jr_other", organizationId: "org_other" }];
+    state.mine = [
+      { joinRequestId: "jr_other", organizationId: "org_other", organizationName: "Other" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -116,7 +118,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario "A pending request for another organization does not block the current organization" */
   it("shows the waiting screen once the current organization has resolved and the request is for it", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -131,7 +135,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario A pending join request can be left by signing out */
   it("starts the sign-out flow from the waiting screen", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     const { host } = renderWithOrganizationHost(
       <JoinYourTeamTakeover currentOrganizationId="org_current" fallback={<div />} />,
@@ -143,7 +149,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario "Checking again after an approval re-reads the organizations as well as the request" */
   it("re-reads the request and the organizations when asked to check again", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover currentOrganizationId="org_current" fallback={<div />} />,
@@ -154,7 +162,9 @@ describe("given a person with a pending request to join an organization", () => 
   });
 
   it("leaves the dashboard alone once it has resolved to a different organization", () => {
-    state.mine = [{ joinRequestId: "jr_other", organizationId: "org_other" }];
+    state.mine = [
+      { joinRequestId: "jr_other", organizationId: "org_other", organizationName: "Other" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -183,7 +193,7 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
 
   /** @scenario A pending invitation leads even while a request to join is open */
   it("leads with the invitation even over a request already waiting", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme" }];
+    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme", organizationName: "Acme" }];
     state.invitations = { ...state.invitations, data: [invitation] };
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
@@ -288,8 +298,7 @@ describe("given the welcome screen after the offer was declined at sign-up", () 
 
   /** @scenario "Joining from the organization step runs the same request as the offer" */
   it("names the organization on the wait that follows a request from the form", () => {
-    state.lookup = { outcome: "ask", organizations: [acme] };
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme" }];
+    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme", organizationName: "Acme" }];
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
 

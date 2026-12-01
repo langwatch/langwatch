@@ -2,7 +2,10 @@
  * What the post-login offer shows, decided from the two answers the server
  * gives: the offer itself and the requests this person is already waiting on.
  */
-import type { JoinLookupDecision, JoinOffer } from "@langwatch/identity-contract";
+import type { JoinLookupDecision, JoinOffer, JoinRequestMine } from "@langwatch/identity-contract";
+
+/** A request the person is waiting on, as `identity.joinRequests.mine` names it. */
+type WaitedOn = Pick<JoinRequestMine[number], "organizationId" | "organizationName">;
 
 /** An invitation already waiting on one of the person's proven addresses (ADR-171 v6). */
 export type JoinOfferInvitation = Readonly<{
@@ -29,7 +32,6 @@ export type JoinOfferView =
  */
 export function joinOfferView({
   decision,
-  lookup,
   waitingOn,
   currentOrganizationId,
   invitation = null,
@@ -37,10 +39,8 @@ export function joinOfferView({
   admitting = false,
 }: {
   decision: JoinLookupDecision | undefined;
-  /** Sign-up's lookup, which a decline does not close: it still names what is waited on. */
-  lookup?: JoinLookupDecision;
   /** The person's own requests; `mine` names each, so the wait never depends on the offer. */
-  waitingOn: readonly { organizationId: string; organizationName?: string }[];
+  waitingOn: readonly WaitedOn[];
   currentOrganizationId: string | null;
   /** Only the welcome screen is handed one; it leads even over an open request. */
   invitation?: JoinOfferInvitation | null;
@@ -56,7 +56,10 @@ export function joinOfferView({
     (request) => currentOrganizationId === null || request.organizationId === currentOrganizationId,
   );
   if (waiting.length > 0) {
-    return { kind: "waiting", organizationNames: namesWaitedOn({ waiting, decision, lookup }) };
+    return {
+      kind: "waiting",
+      organizationNames: waiting.map((request) => request.organizationName),
+    };
   }
 
   // Never on an organization's own pages: a member of a workspace beside the company is working.
@@ -85,42 +88,4 @@ export function joinOfferView({
   }
 
   return { kind: "offer", organizations: decision.organizations };
-}
-
-/** Each request's own name, else the offer's; a request nothing names is left out. */
-function namesWaitedOn({
-  waiting,
-  decision,
-  lookup,
-}: {
-  waiting: readonly { organizationId: string; organizationName?: string }[];
-  decision: JoinLookupDecision | undefined;
-  lookup: JoinLookupDecision | undefined;
-}): string[] {
-  return waiting.flatMap(({ organizationId, organizationName }) => {
-    const name =
-      organizationName ??
-      organizationNameFor({ decision, organizationId }) ??
-      organizationNameFor({ decision: lookup, organizationId });
-    return name === null ? [] : [name];
-  });
-}
-
-/** The name, when the offer still carries it; no name reads better than a wrong one. */
-function organizationNameFor({
-  decision,
-  organizationId,
-}: {
-  decision: JoinLookupDecision | undefined;
-  organizationId: string;
-}): string | null {
-  if (decision?.outcome === "auto") {
-    return decision.organization.organizationId === organizationId
-      ? decision.organization.name
-      : null;
-  }
-  if (decision?.outcome !== "ask") return null;
-  return (
-    decision.organizations.find((offer) => offer.organizationId === organizationId)?.name ?? null
-  );
 }

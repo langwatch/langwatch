@@ -1,6 +1,7 @@
 import {
   isPublicEmailDomain,
   type JoinLookupDecision,
+  type JoinRequestMine,
   extractJoinDomain,
 } from "@langwatch/identity-contract";
 import { z } from "zod";
@@ -30,7 +31,10 @@ export interface JoinBeforeCreateInput {
 }
 
 /** One request the person is waiting on, as `identity.joinRequests.mine` names it. */
-export type PendingJoinRequest = Readonly<{ organizationId: string; organizationName: string }>;
+export type PendingJoinRequest = Pick<
+  JoinRequestMine[number],
+  "organizationId" | "organizationName"
+>;
 
 /** An organization the person could join instead of creating their own. */
 export interface JoinableOrganization {

@@ -9,24 +9,14 @@ const globex = { organizationId: "org_globex", name: "Globex", colleagueCount: 5
 
 describe("joinOfferView", () => {
   describe("given somebody who already asked", () => {
-    it("shows the wait, named by the offer that still carries the organization", () => {
-      expect(
-        joinOfferView({
-          decision: { outcome: "ask", organizations: [acme] },
-          waitingOn: [{ organizationId: "org_acme" }],
-          currentOrganizationId: null,
-        }),
-      ).toEqual({ kind: "waiting", organizationNames: ["Acme"] });
-    });
-
-    it("leaves the name out rather than guessing when the offer no longer carries it", () => {
+    it("shows the wait, named by the request itself", () => {
       expect(
         joinOfferView({
           decision: { outcome: "none" },
-          waitingOn: [{ organizationId: "org_acme" }],
+          waitingOn: [{ organizationId: "org_acme", organizationName: "Acme" }],
           currentOrganizationId: null,
         }),
-      ).toEqual({ kind: "waiting", organizationNames: [] });
+      ).toEqual({ kind: "waiting", organizationNames: ["Acme"] });
     });
   });
 
@@ -83,7 +73,7 @@ describe("joinOfferView", () => {
       expect(
         joinOfferView({
           decision: { outcome: "ask", organizations: [globex] },
-          waitingOn: [{ organizationId: "org_globex" }],
+          waitingOn: [{ organizationId: "org_globex", organizationName: "Globex" }],
           currentOrganizationId: "org_acme",
         }),
       ).toEqual({ kind: "nothing" });

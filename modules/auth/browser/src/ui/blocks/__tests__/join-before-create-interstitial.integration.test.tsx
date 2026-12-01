@@ -342,8 +342,10 @@ describe("given a domain whose single sign-on one organization owns", () => {
   describe("when a non-member with no request lands on the join step", () => {
     /** @scenario A domain single sign-on owns names that organization instead of offering workspaces */
     it("names the organization, offers no workspace to ask, and keeps creating explicit", async () => {
+      const onDeclineJoin = vi.fn();
       const { onCreateWorkspace, onJoinOrganization } = renderStep({
         lookup: { outcome: "sso", organization: { organizationId: "org_sso", name: "ACME Corp" } },
+        onDeclineJoin,
       });
 
       const step = await screen.findByTestId("join-before-create");
@@ -353,8 +355,9 @@ describe("given a domain whose single sign-on one organization owns", () => {
       const create = screen.getByRole("button", { name: /Create a new organization/ });
       expect(onCreateWorkspace).not.toHaveBeenCalled();
 
+      // Recorded as a decline, so the welcome screen does not name it a second time.
       await userEvent.click(create);
-      expect(onCreateWorkspace).toHaveBeenCalledTimes(1);
+      expect(onDeclineJoin).toHaveBeenCalledTimes(1);
       expect(onJoinOrganization).not.toHaveBeenCalled();
     });
   });
