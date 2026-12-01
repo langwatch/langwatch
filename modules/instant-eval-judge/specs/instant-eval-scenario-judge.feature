@@ -248,6 +248,13 @@ Feature: A scenario judgement answered by the judge router
     And JSON-schema keys the API refuses are left out of the tool parameters
     And the function call's arguments are read back, with thinking tokens billed as output
 
+  @unit @regression
+  Scenario: A criterion named like a refused schema key still reaches a Gemini backend
+    Given a scenario criterion whose property name is "strict", "additionalProperties" or "$schema"
+    When the judge's own call is sent on a Gemini backend
+    Then the refused keys are left out only where they are schema keywords
+    And every criterion the tool names stays defined, as its required list says
+
   @unit
   Scenario: A Gemini backend answers a routed question of any kind
     Given a routed yes or no, score or category question that reaches a Gemini backend
