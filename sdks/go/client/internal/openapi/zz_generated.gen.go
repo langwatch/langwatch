@@ -198277,7 +198277,7 @@ type GetApiSimulationRunsResponse struct {
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
 			Hooks *struct {
 				Setup *struct {
 					DurationMs       float32                                                     `json:"durationMs"`
@@ -198503,7 +198503,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		Description  *string `json:"description"`
 		DurationInMs float32 `json:"durationInMs"`
 
-		// Hooks What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks.
+		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
 		Hooks *struct {
 			Setup *struct {
 				DurationMs       float32                                                                `json:"durationMs"`
@@ -238465,7 +238465,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				Description  *string `json:"description"`
 				DurationInMs float32 `json:"durationInMs"`
 
-				// Hooks What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks.
+				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
 				Hooks *struct {
 					Setup *struct {
 						DurationMs       float32                                                     `json:"durationMs"`
@@ -238685,7 +238685,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did: `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are scrubbed and large values dropped. Absent on a run whose agent declared no hooks.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.
 			Hooks *struct {
 				Setup *struct {
 					DurationMs       float32                                                                `json:"durationMs"`

@@ -54,9 +54,12 @@ class GetApiSimulationRunsResponse200RunsItem:
             run started without one.
         scenario_version (int | None | Unset): The version of the scenario at the moment the run was queued. Null on
             runs recorded before versions existed.
-        hooks (GetApiSimulationRunsResponse200RunsItemHooks | Unset): What the agent's `setup` and `teardown` hooks did:
-            `status`, `durationMs`, `traceId`, `error`, setup's `state` and teardown's `returned` object. Secrets are
-            scrubbed and large values dropped. Absent on a run whose agent declared no hooks.
+        hooks (GetApiSimulationRunsResponse200RunsItemHooks | Unset): What the agent's `setup` and `teardown` hooks did.
+            Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and
+            teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge`
+            or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario
+            Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent
+            returned them. Absent on a run whose agent declared no hooks.
     """
 
     scenario_id: str
