@@ -467,12 +467,20 @@ Feature: Scenario run parameters
     Then it is refused on the default
 
   @unit
-  Scenario: A default outside a declared option list is refused before scheduling
+  Scenario: A default outside the options another source declares is refused
     Given a scenario declaring "world" with the option "no-recent-traces" and no default
     And the run's agent declaring "world" with the default "busy-project"
     When the run supplies no value for "world"
     Then the run is refused with the code "scenario_parameter_option_invalid"
     And nothing is queued
+    And a scenario's default outside its agent's options is refused the same way
+
+  @unit
+  Scenario: A scenario's own default outside its own options still runs
+    Given a scenario declaring "world" with the option "busy-project" and the default "empty"
+    And no agent declaring "world"
+    When the run supplies no value for "world"
+    Then the run resolves "world" to "empty", as before agents declared parameters
 
   @unit
   Scenario: An agent's config cannot declare one name twice

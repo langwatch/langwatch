@@ -87,6 +87,37 @@ function assertEveryValueIsAnOption({
 }
 
 /**
+ * Refuses a default one source declares (the scenario or the agent) that is outside the options
+ * the other source lists for the name. A default outside its own source's options runs, as on main.
+ */
+function assertDefaultsFitTheOtherSource({
+  own,
+  target,
+  parameters,
+  supplied,
+}: {
+  own: readonly ScenarioParameterDefinition[];
+  target: readonly ScenarioParameterDefinition[];
+  parameters: RunParameterValues;
+  supplied?: RunParameterValues;
+}): void {
+  for (const [name, value] of Object.entries(parameters)) {
+    if (supplied?.[name] !== undefined) continue;
+    const scenarioDeclared = own.filter((definition) => definition.name === name);
+    const agentDeclared = target.filter((definition) => definition.name === name);
+    if (scenarioDeclared.length === 0 || agentDeclared.length === 0) continue;
+    // The scenario's default wins the merge, so the agent's default only reaches a run without one.
+    const scenarioDefaults = scenarioDeclared.some(
+      ({ defaultValue }) => defaultValue !== undefined,
+    );
+    assertEveryValueIsAnOption({
+      definitions: scenarioDefaults ? agentDeclared : scenarioDeclared,
+      values: { [name]: value },
+    });
+  }
+}
+
+/**
  * Refuses the run when a required parameter resolved no value. A connected
  * agent requires every function parameter with no code default. Read on
  * merged values so a scenario default can answer the requirement.
@@ -280,9 +311,12 @@ export async function resolveRunParameters({
       values: plainValues,
     });
 
-    // A default reaches the run too: one outside a list declared elsewhere for its name is
-    // refused here, as a supplied value is above.
-    assertEveryValueIsAnOption({ definitions: [...own, ...targetPlain], values: parameters });
+    assertDefaultsFitTheOtherSource({
+      own,
+      target: targetPlain,
+      parameters,
+      supplied: plainValues,
+    });
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
 
