@@ -356,6 +356,11 @@ jobs:
           exit 1
 
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/helm-subchart-cache
       - name: Build chart dependencies
         run: pnpm exec nx run chart-langwatch:helm:deps --outputStyle=static
 
