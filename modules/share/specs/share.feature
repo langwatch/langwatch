@@ -104,6 +104,13 @@ Feature: Share a trace behind a secret, scoped, expiring link
 
   Rule: Links expire by time or by view count
 
+    @unit
+    Scenario: A link created with an expiry from the share dialog is minted with that expiry
+      Given I am viewing a trace in the new Trace Explorer
+      When I create a share link that expires in one hour
+      Then the link is created
+      And it expires at the instant I chose
+
     @integration
     Scenario: A timed link stops resolving after its expiry
       Given a share link that expires in the past

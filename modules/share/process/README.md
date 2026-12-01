@@ -203,7 +203,7 @@ type Output = {
 
 ### `share`
 
-Contract `../contract/src/share.trpc.ts:46`, router `src/transport/share.trpc.ts:11`.
+Contract `../contract/src/share.trpc.ts:50`, router `src/transport/share.trpc.ts:11`.
 
 | Procedure                    | Kind     | Gate                        | Input                             | Output            |
 | ---------------------------- | -------- | --------------------------- | --------------------------------- | ----------------- |
@@ -221,40 +221,40 @@ interface Input {
   resourceType: "TRACE" | "THREAD";
   resourceId: string;
 }
-// Output: shareLinkSchema.array() (inline, ../contract/src/share.trpc.ts:54)
+// Output: shareLinkSchema.array() (inline, ../contract/src/share.trpc.ts:58)
 
 // share.createShare
-// Input: shareCreateInputSchema, ../contract/src/share.trpc.ts:36
+// Input: shareCreateInputSchema, ../contract/src/share.trpc.ts:40
 interface Input {
   projectId: string;
   resourceType: "TRACE";
   resourceId: string;
   visibility?: "PUBLIC" | "ORGANIZATION" | "PROJECT";
-  expiresAt?: unknown | null;
+  expiresAt?: string | unknown | null;
   maxViews?: number | null;
 }
 type Output = z.infer<typeof shareLinkSchema>; // ../contract/src/share.ts:31
 
 // share.revoke
-// Input: shareRevokeInputSchema, ../contract/src/share.trpc.ts:40
+// Input: shareRevokeInputSchema, ../contract/src/share.trpc.ts:44
 interface Input {
   projectId: string;
   id: string;
 }
-// Output: inline, ../contract/src/share.trpc.ts:63
+// Output: inline, ../contract/src/share.trpc.ts:67
 type Output = unknown;
 
 // share.countTraceShares
-// Input: shareProjectInputSchema, ../contract/src/share.trpc.ts:44
+// Input: shareProjectInputSchema, ../contract/src/share.trpc.ts:48
 interface Input {
   projectId: string;
 }
-// Output: inline, ../contract/src/share.trpc.ts:67
+// Output: inline, ../contract/src/share.trpc.ts:71
 type Output = number;
 
 // share.revokeAllTraceShares
-type Input = z.infer<typeof shareProjectInputSchema>; // ../contract/src/share.trpc.ts:44
-// Output: inline, ../contract/src/share.trpc.ts:71
+type Input = z.infer<typeof shareProjectInputSchema>; // ../contract/src/share.trpc.ts:48
+// Output: inline, ../contract/src/share.trpc.ts:75
 type Output = unknown;
 ```
 
