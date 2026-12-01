@@ -2,7 +2,7 @@
 title: Scenario Connector
 sidebarTitle: Scenario Connector
 keywords: langwatch, agent simulations, scenario connector, setup, call, teardown, no-code, test data, run parameters, state, code runner
-description: Test an agent through your own API with three short code blocks that LangWatch stores and runs for you: setup, call and teardown. No server of your own to host.
+description: "Test an agent through your own API with three short code blocks that LangWatch stores and runs for you: setup, call and teardown. No server of your own to host."
 ---
 
 ## What is a Scenario Connector
@@ -113,7 +113,7 @@ The run ids and `threadId` are absent outside a scenario run. `threadId` is the 
 |---|---|---|
 | Setup | `{ "state": {...}, "secrets": {...} }` | Both keys are optional. Any other key fails setup. `state` must be a JSON object of at most 64 kilobytes. |
 | Call | `{ "reply": ... }`, and optionally `"state"` | `reply` is required. A text reply is used as it is; any other value is turned into JSON text. |
-| Teardown | Any dictionary | The run only shows it. Return `{}` to show nothing. |
+| Teardown | Any dictionary | The run only shows it. Return `{}` to show an empty state. |
 
 Setup's `secrets` are secrets that exist for this run only, for example an API key for the project setup just made. Each name is capital letters, digits and underscores, starting with a letter, and may not be the name of a project secret. All values together are at most 64 kilobytes. Call and teardown read them as `secrets.NAME`.
 
@@ -135,7 +135,9 @@ If setup fails, the state it did return is still kept and given to teardown, so 
 
 ## Run parameters
 
-Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say. A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A scenario that also declares one with a different type, or a value outside the agent's options, fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say.
+
+A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A scenario that also declares one with a different type, or a value outside the agent's options, fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
 
 See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
 
@@ -160,7 +162,9 @@ The example uses two secrets, both listed in the agent's `secretNames`: `ADMIN_A
 
 Every block is separate code, so a helper that two blocks use is repeated in each. The helper sends `Authorization: Bearer` and sets its own `User-Agent`, because a web firewall may refuse the default one from `urllib` with a 403.
 
-**Setup** checks the parameters before it creates anything, so a bad value leaves nothing behind. It creates the project, seeds exactly the traces the parameters ask for over OpenTelemetry, and waits until every one is searchable, because ingestion is asynchronous. If seeding fails, it undoes the project and fails the run. It never keeps the new project's key, because the state is shown to the simulated user and the judge. The state starts with a plain one-line summary, which is the first thing a reader of the run sees.
+**Setup** checks the parameters before it creates anything, so a bad value leaves no data behind. It creates the project, seeds exactly the traces the parameters ask for over OpenTelemetry, and waits until every one is searchable, because ingestion is asynchronous. If seeding fails, it undoes the project and fails the run.
+
+It never keeps the new project's key, because the state is shown to the simulated user and the judge. The state starts with a plain one-line summary, which is the first thing a reader of the run sees.
 
 ```python title="Setup"
 import base64

@@ -5,7 +5,7 @@ keywords: langwatch, agent simulations, test world, test data, setup, teardown, 
 description: Why an agent test needs a known world, how setup, state and teardown build and clean one, how to write judge criteria against it, and which way to connect to get it.
 ---
 
-An agent's right answer depends on the data it can see. Ask an assistant "any traces in the last 2 hours?" and the right answer is "none" only if the newest trace is older than that. If you do not control the data, a pass or a fail tells you nothing.
+An agent's right answer depends on the data it can see. Ask an assistant "any traces in the last 2 hours?" and the right answer is "none" only if the newest trace is older than that. If you do not control the data, a pass or a fail proves little.
 
 A **test world** is the data a scenario runs against, built on purpose and known exactly. This page explains the idea, the lifecycle LangWatch gives you to build one, and how to choose between the ways to connect. It uses one example throughout: an assistant that answers questions about traces.
 
@@ -39,12 +39,12 @@ Three ways give an agent a world. They differ in who hosts the code and where se
 
 | | SDK hooks | Scenario Connector | HTTP agent |
 |---|---|---|---|
-| Who hosts the code | You. Your process runs the agent and the hooks. | LangWatch. You write Python blocks, LangWatch stores and runs them. | You host an endpoint. LangWatch hosts nothing for you. |
+| Who hosts the code | You. Your process runs the agent and the hooks. | LangWatch. You write Python blocks, LangWatch stores and runs them. | You host an endpoint. LangWatch hosts none of your code. |
 | Where setup runs | In your process, next to your database and secrets. | In LangWatch's code runner. It calls your API over the network. | Nowhere. An HTTP agent has no setup. |
 | Your agent must be | Online and connected with the SDK. | Reachable from the code runner (public HTTPS on cloud). | Reachable by LangWatch. |
 | Choose it when | The agent already runs in your process, or the test data lives in a private network. | You have no code to host and your API is reachable. | You only need to test an endpoint and need no test data. |
 
-The Scenario Connector is its own agent type, made of code blocks rather than a request form, because real setup chains calls and reads ids out of the responses. Your existing code agents and HTTP agents are unaffected. LangWatch runs the blocks, so you host nothing. Test data that exists only inside a private network still needs a connected agent.
+The Scenario Connector is its own agent type, made of code blocks rather than a request form, because real setup chains calls and reads ids out of the responses. Your existing code agents and HTTP agents are unaffected. LangWatch runs the blocks, so you host no code. Test data that exists only inside a private network still needs a connected agent.
 
 See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) and [Scenario Connector](/agent-testing/scenario-connector).
 
@@ -72,9 +72,9 @@ Keep the window's edge well away from every trace's age. With traces at 1 hour a
 
 One agent often needs several worlds. Do not name them and look them up. State the condition directly as plain run parameters, such as `trace_count` and `newest_trace_age_hours`, both numbers. Declare them in the agent's `runParameters`, read them in setup as `input["params"]["trace_count"]`, and use them in the scenario text as `{{ params.trace_count }}`. Setup builds exactly what the parameters say, and the state records what it built.
 
-Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. There is nothing to look up and no name whose meaning can drift.
+Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. No name needs looking up, and no name's meaning can drift.
 
-Have setup check the values before it creates anything, so a bad value leaves nothing behind. Add `options` only where a closed list helps, such as a small set of allowed ages: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs between conditions, give each its own scenario with its own criteria. The [Scenario Connector example](/agent-testing/scenario-connector#the-scenarios) shows two.
+Have setup check the values before it creates anything, so a bad value leaves no data behind. Add `options` only where a closed list helps, such as a small set of allowed ages: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs between conditions, give each its own scenario with its own criteria. The [Scenario Connector example](/agent-testing/scenario-connector#the-scenarios) shows two.
 
 ## Design tips
 
