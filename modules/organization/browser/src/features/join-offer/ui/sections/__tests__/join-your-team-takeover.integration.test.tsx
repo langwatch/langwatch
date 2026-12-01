@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, calls } = vi.hoisted(() => ({
   state: {
-    mine: [] as { joinRequestId: string; organizationId: string }[],
+    mine: [] as { joinRequestId: string; organizationId: string; organizationName?: string }[],
     offer: { outcome: "none" } as unknown,
     lookup: undefined as unknown,
     invitations: { data: [] as unknown[], isPending: false, isSuccess: true, isError: false },
@@ -296,5 +296,57 @@ describe("given the welcome screen after the offer was declined at sign-up", () 
     expect(screen.getByTestId("join-team-waiting")).toHaveTextContent(
       "Your request to join Acme is with their administrators.",
     );
+  });
+});
+
+describe("given a request single sign-on raised on an organization the offer does not carry", () => {
+  /** @scenario The welcome screen names the organization a request waits on */
+  it("names it on the welcome screen's waiting state", () => {
+    state.mine = [
+      { joinRequestId: "jr_sso", organizationId: "org_sso", organizationName: "ACME Corp" },
+    ];
+    state.offer = {
+      outcome: "ask",
+      organizations: [{ organizationId: "org_stray", name: "ACME", colleagueCount: 1 }],
+    };
+
+    renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
+
+    expect(screen.getByTestId("join-team-waiting")).toHaveTextContent(
+      "Your request to join ACME Corp is with their administrators.",
+    );
+    expect(screen.queryByRole("button", { name: /Ask to join/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("given a domain whose single sign-on one organization owns", () => {
+  const company = {
+    outcome: "sso",
+    organization: { organizationId: "org_sso", name: "ACME Corp" },
+  };
+
+  /** @scenario The welcome screen names the single sign-on organization instead of offering workspaces */
+  it("names that organization on the welcome screen and offers no workspace", () => {
+    state.offer = company;
+
+    renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
+
+    expect(screen.getByTestId("join-team-company")).toHaveTextContent("ACME Corp");
+    expect(screen.queryByRole("button", { name: /Ask to join/ })).not.toBeInTheDocument();
+  });
+
+  /** @scenario The welcome screen names the single sign-on organization instead of offering workspaces */
+  it("leaves an organization's own pages alone", () => {
+    state.offer = company;
+
+    renderWithOrganizationHost(
+      <JoinYourTeamTakeover
+        currentOrganizationId="org_stray"
+        fallback={<div data-testid="current-organization" />}
+      />,
+    );
+
+    expect(screen.queryByTestId("join-team-company")).not.toBeInTheDocument();
+    expect(screen.getByTestId("current-organization")).toBeInTheDocument();
   });
 });

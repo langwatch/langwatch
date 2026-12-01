@@ -262,7 +262,7 @@ describe("given a request that is already waiting on the admins", () => {
     it("says who it is waiting on and offers creating anyway as a plain choice", async () => {
       const { onCreateWorkspace } = renderStep({
         lookup: openToAcme,
-        pendingOrganizationId: "org_acme",
+        pending: [{ organizationId: "org_acme", organizationName: "Acme" }],
       });
 
       expect(
@@ -277,6 +277,85 @@ describe("given a request that is already waiting on the admins", () => {
       expect(onCreateWorkspace).not.toHaveBeenCalled();
       // The ask is not offered a second time.
       expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
+    });
+  });
+});
+
+describe("given a request single sign-on raised on an organization the lookup never offers", () => {
+  afterEach(() => cleanup());
+
+  const strays: JoinLookupDecision = {
+    outcome: "ask",
+    organizations: [
+      { organizationId: "org_stray_1", name: "ACME", colleagueCount: 1 },
+      { organizationId: "org_stray_2", name: "ACME", colleagueCount: 1 },
+    ],
+  };
+
+  describe("when the requester lands on the join step", () => {
+    /** @scenario A request the domain lookup does not carry still shows as waiting */
+    it("says the request waits on that organization and offers no workspace", async () => {
+      const { onCreateWorkspace } = renderStep({
+        lookup: strays,
+        pending: [{ organizationId: "org_sso", organizationName: "ACME Corp" }],
+      });
+
+      expect(await screen.findByText(/ACME Corp/)).toBeInTheDocument();
+      expect(screen.getByText(/waiting for one of their administrators/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
+      expect(onCreateWorkspace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario A request the domain lookup does not carry still shows as waiting */
+    it("still waits when the lookup has nothing to offer at all", async () => {
+      const { onCreateWorkspace } = renderStep({
+        lookup: { outcome: "none" },
+        pending: [{ organizationId: "org_sso", organizationName: "ACME Corp" }],
+      });
+
+      expect(await screen.findByText(/ACME Corp/)).toBeInTheDocument();
+      expect(onCreateWorkspace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the requester waits on two organizations", () => {
+    /** @scenario Every waiting request is named */
+    it("names both", async () => {
+      renderStep({
+        lookup: strays,
+        pending: [
+          { organizationId: "org_sso", organizationName: "ACME Corp" },
+          { organizationId: "org_labs", organizationName: "Acme Labs" },
+        ],
+      });
+
+      const waiting = await screen.findByTestId("join-before-create");
+      expect(waiting).toHaveTextContent("ACME Corp");
+      expect(waiting).toHaveTextContent("Acme Labs");
+    });
+  });
+});
+
+describe("given a domain whose single sign-on one organization owns", () => {
+  afterEach(() => cleanup());
+
+  describe("when a non-member with no request lands on the join step", () => {
+    /** @scenario A domain single sign-on owns names that organization instead of offering workspaces */
+    it("names the organization, offers no workspace to ask, and keeps creating explicit", async () => {
+      const { onCreateWorkspace, onJoinOrganization } = renderStep({
+        lookup: { outcome: "sso", organization: { organizationId: "org_sso", name: "ACME Corp" } },
+      });
+
+      const step = await screen.findByTestId("join-before-create");
+      expect(step).toHaveTextContent("ACME Corp");
+      expect(step).toHaveTextContent(/administrator/i);
+      expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
+      const create = screen.getByRole("button", { name: /Create a new organization/ });
+      expect(onCreateWorkspace).not.toHaveBeenCalled();
+
+      await userEvent.click(create);
+      expect(onCreateWorkspace).toHaveBeenCalledTimes(1);
+      expect(onJoinOrganization).not.toHaveBeenCalled();
     });
   });
 });

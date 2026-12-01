@@ -15,7 +15,10 @@ export type JoinOfferInvitation = Readonly<{
 export type JoinOfferView =
   | Readonly<{ kind: "invitation"; invitation: JoinOfferInvitation }>
   | Readonly<{ kind: "admitting"; organizationName: string }>
-  | Readonly<{ kind: "waiting"; organizationName: string | null }>
+  /** Every organization waited on that has a name to give; empty says "the administrators". */
+  | Readonly<{ kind: "waiting"; organizationNames: readonly string[] }>
+  /** Onboarding only: the domain's single sign-on owner decides who joins (#10158). */
+  | Readonly<{ kind: "company"; organizationName: string }>
   | Readonly<{ kind: "offer"; organizations: readonly JoinOffer[] }>
   | Readonly<{ kind: "nothing" }>;
 
@@ -36,7 +39,8 @@ export function joinOfferView({
   decision: JoinLookupDecision | undefined;
   /** Sign-up's lookup, which a decline does not close: it still names what is waited on. */
   lookup?: JoinLookupDecision;
-  waitingOn: readonly { organizationId: string }[];
+  /** The person's own requests; `mine` names each, so the wait never depends on the offer. */
+  waitingOn: readonly { organizationId: string; organizationName?: string }[];
   currentOrganizationId: string | null;
   /** Only the welcome screen is handed one; it leads even over an open request. */
   invitation?: JoinOfferInvitation | null;
@@ -48,16 +52,18 @@ export function joinOfferView({
   // Accepting withdraws an open request, while waiting on it would land the joiner seat.
   if (invitation) return { kind: "invitation", invitation };
 
-  const waiting = waitingOn.find(
+  const waiting = waitingOn.filter(
     (request) => currentOrganizationId === null || request.organizationId === currentOrganizationId,
   );
-  if (waiting) {
-    return {
-      kind: "waiting",
-      organizationName:
-        organizationNameFor({ decision, organizationId: waiting.organizationId }) ??
-        organizationNameFor({ decision: lookup, organizationId: waiting.organizationId }),
-    };
+  if (waiting.length > 0) {
+    return { kind: "waiting", organizationNames: namesWaitedOn({ waiting, decision, lookup }) };
+  }
+
+  // Never on an organization's own pages: a member of a workspace beside the company is working.
+  if (decision?.outcome === "sso") {
+    return currentOrganizationId === null
+      ? { kind: "company", organizationName: decision.organization.name }
+      : { kind: "nothing" };
   }
 
   // An automatic match is not an offer to weigh: the arrival admits them.
@@ -79,6 +85,25 @@ export function joinOfferView({
   }
 
   return { kind: "offer", organizations: decision.organizations };
+}
+
+/** Each request's own name, else the offer's; a request nothing names is left out. */
+function namesWaitedOn({
+  waiting,
+  decision,
+  lookup,
+}: {
+  waiting: readonly { organizationId: string; organizationName?: string }[];
+  decision: JoinLookupDecision | undefined;
+  lookup: JoinLookupDecision | undefined;
+}): string[] {
+  return waiting.flatMap(({ organizationId, organizationName }) => {
+    const name =
+      organizationName ??
+      organizationNameFor({ decision, organizationId }) ??
+      organizationNameFor({ decision: lookup, organizationId });
+    return name === null ? [] : [name];
+  });
 }
 
 /** The name, when the offer still carries it; no name reads better than a wrong one. */

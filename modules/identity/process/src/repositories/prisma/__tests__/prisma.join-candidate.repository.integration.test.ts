@@ -28,6 +28,8 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
 
   const organizationIds: string[] = [];
   const userIds: string[] = [];
+  const connectionIds: string[] = [];
+  let ssoOwnerId = "";
 
   beforeAll(async () => {
     for (const name of ["first", "second"]) {
@@ -59,9 +61,54 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
         },
       });
     }
+
+    // The domain's identity-provider owner: a qualified ACTIVE connection and
+    // no member holding an address on the domain.
+    const owner = await prisma.organization.create({
+      data: { name: "owner org", slug: `--test-${namespace}-owner` },
+    });
+    ssoOwnerId = owner.id;
+    const connectionId = `ssoc_${nanoid(12)}`;
+    connectionIds.push(connectionId);
+    const now = new Date();
+    await prisma.ssoConnection.create({
+      data: {
+        id: connectionId,
+        organizationId: owner.id,
+        type: "oidc",
+        state: "ACTIVE",
+        claimedDomains: [domain],
+        approvedDomains: [domain],
+        verifiedDomains: [domain],
+        lapsedDomains: [],
+        domainVerifications: [
+          {
+            domain,
+            method: "dns-txt",
+            actorId: "test-admin",
+            tokenHash: "sha256:test",
+            proofState: "VERIFIED",
+            verifiedAtMs: now.getTime(),
+            graceEndsAtMs: null,
+            firstAbsentAtMs: null,
+          },
+        ],
+        idpMetadata: {},
+        arrivalPolicy: "request",
+        source: "self-serve",
+        occurredAt: now,
+        lastEventId: `evt_${nanoid(8)}`,
+        acceptedAt: now,
+        projectionVersion: "test",
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
   });
 
   afterAll(async () => {
+    await prisma.ssoConnection.deleteMany({ where: { id: { in: connectionIds } } });
+    if (ssoOwnerId) await prisma.organization.deleteMany({ where: { id: ssoOwnerId } });
     await prisma.identifier.deleteMany({ where: { userId: { in: userIds } } });
     for (const organizationId of organizationIds) {
       await prisma.organizationUser.deleteMany({ where: { organizationId } });
@@ -75,9 +122,24 @@ describe.skipIf(!DB_URL)("PrismaJoinCandidateRepository.findCandidateOrganizatio
     /** @scenario "A domain's candidate organizations are read across tenants through the guarded client" */
     it("finds both organizations through the org-tenancy guard", async () => {
       const candidates = await repository.findCandidateOrganizations({ domain });
-      expect(candidates.map((candidate) => candidate.organizationId).toSorted()).toEqual(
+      const colleagues = candidates.filter((candidate) => !candidate.connectionAdmitsDomain);
+      expect(colleagues.map((candidate) => candidate.organizationId).toSorted()).toEqual(
         organizationIds.toSorted(),
       );
+    });
+  });
+
+  describe("given an organization whose identity provider owns the domain", () => {
+    /** @scenario The organization owning the domain's identity provider is found without colleagues on the domain */
+    it("reads it with no colleague on the domain, marked as admitted by its connection", async () => {
+      const candidates = await repository.findCandidateOrganizations({ domain });
+      const owner = candidates.find((candidate) => candidate.organizationId === ssoOwnerId);
+
+      expect(owner).toMatchObject({
+        name: "owner org",
+        connectionAdmitsDomain: true,
+        verifiedMembersOnDomain: 0,
+      });
     });
   });
 });

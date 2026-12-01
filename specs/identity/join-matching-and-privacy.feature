@@ -130,12 +130,45 @@ Feature: Which organization takes my address - matching rules and what they reve
     And "acme" is not offered
     And being in one organization never silences the offer of another
 
+  # An identity provider that owns the domain is where the company is. It is
+  # never offered as somewhere to ask (its administrators decide who joins),
+  # but it is NAMED, and the workspaces colleagues made on their own on the
+  # same domain are not offered beside it as if they were the company (#10158).
   @unit
   Scenario: An organization whose identity provider already admits people is not offered
     Given "acme" has an ACTIVE SSO connection for "acme.com"
     When the organizations open to "sam@acme.com" are looked up
-    Then "acme" is not offered
-    And "sam" reaches "acme" by signing in through its identity provider instead
+    Then "acme" is not offered as somewhere to ask
+    And the answer names "acme" as the organization that signs "acme.com" in
+
+  @unit
+  Scenario: A domain an identity provider owns names that organization and offers no other
+    Given "acme" has an ACTIVE SSO connection for "acme.com"
+    And "acme labs" and "acme two" were made by colleagues on their own and allow joining
+    When the organizations open to "sam@acme.com" are looked up
+    Then the answer names "acme" and offers neither "acme labs" nor "acme two"
+    And no colleague count is given for "acme"
+    And even an automatic door on "acme labs" does not walk "sam" in
+
+  @unit
+  Scenario: A domain two identity providers claim names neither
+    Given "acme" and "acme labs" each have an ACTIVE SSO connection for "acme.com"
+    When the organizations open to "sam@acme.com" are looked up
+    Then nothing is offered and nothing is named
+
+  @unit
+  Scenario: An identity-provider organization that turned joining off is not named
+    Given "acme" has an ACTIVE SSO connection for "acme.com" and has turned joining off
+    And "acme labs" was made by colleagues on their own and allows joining
+    When the organizations open to "sam@acme.com" are looked up
+    Then nothing is offered and nothing is named
+
+  @integration
+  Scenario: The organization owning the domain's identity provider is found without colleagues on the domain
+    Given "acme" has an ACTIVE SSO connection with a qualified proof for "acme.com"
+    And none of "acme"'s members holds a verified "acme.com" address
+    When the candidate organizations for "acme.com" are read
+    Then "acme" is among them, marked as admitted by its connection
 
   @unit
   Scenario: An organization that turned joining off is invisible, not refused
