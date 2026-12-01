@@ -274,6 +274,35 @@ describe("given an operator with a passkey", () => {
     expect(summary).toHaveTextContent("Memberships");
   });
 
+  /** @scenario "The Ops page says when a lift took the suspension back while it ran" */
+  it("heads a result a lift took back as lifted and claims nothing switched off", async () => {
+    const takenBack = suspension({ status: "lifted", failedSteps: [] });
+    backend.handlers.decide = () => ({
+      action: "suspend",
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: { suspension: takenBack, changed: takenBack.counts },
+        },
+      ],
+    });
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    await within(dialog).findByTestId("suspension-preview-own");
+    await userEvent.type(within(dialog).getByTestId("suspension-reason-input"), "abuse report");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    expect(await screen.findByText("Suspension lifted before it finished")).toBeVisible();
+    expect(screen.queryByText("Account suspended")).toBeNull();
+    const summary = screen.getByTestId("suspension-summary");
+    expect(summary).not.toHaveTextContent("Switched off for");
+    expect(summary).toHaveTextContent("A lift of this suspension landed while it ran");
+  });
+
   /** @scenario "The Ops page shows a suspension that failed, with the step that failed" */
   it("marks a failed suspension with its failed step and retries, and still offers a lift", () => {
     backend.overview = {

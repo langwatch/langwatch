@@ -7,9 +7,17 @@ import { changedLine, STEP_LABEL } from "../../model/suspension-copy.ts";
 
 export function SuspendedSummary({ result }: { result: AccountSuspensionResult }) {
   const { suspension, changed } = result;
+  const who = suspension.userEmail ?? suspension.userId;
+  if (suspension.status === "lifted" || suspension.status === "lifting") {
+    return (
+      <Text data-testid="suspension-summary">
+        {`A lift of this suspension landed while it ran. Ops: suspensions shows where ${who} stands now.`}
+      </Text>
+    );
+  }
   return (
     <VStack align="stretch" gap={3} data-testid="suspension-summary">
-      <Text>{`Switched off for ${suspension.userEmail ?? suspension.userId}: ${changedLine(changed)}.`}</Text>
+      <Text>{`Switched off for ${who}: ${changedLine(changed)}.`}</Text>
       {suspension.needsHuman.length > 0 && (
         <Alert.Root status="warning">
           <Alert.Indicator />

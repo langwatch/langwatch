@@ -135,12 +135,13 @@ export const opsSuspendCommand = async ({
   return { data: result, table: () => printBatch(result) };
 };
 
-/** Every person suspended with no step left failed; anything less exits non-zero. */
+/** Every suspension finished (`active`); a part-way run or one a lift took back exits non-zero. */
 const isComplete = ({ outcomes }: Batch): boolean =>
   outcomes.every(
-    (outcome) =>
-      outcome.outcome === "suspended" && outcome.result.suspension.failedSteps.length === 0,
+    (outcome) => outcome.outcome === "suspended" && outcome.result.suspension.status === "active",
   );
+
+const LIFTED = new Set(["lifted", "lifting"]);
 
 const printBatch = ({ outcomes }: Batch): void => {
   for (const outcome of outcomes) {
@@ -158,6 +159,12 @@ const printBatch = ({ outcomes }: Batch): void => {
 const printResult = ({ suspension, changed }: Suspended): void => {
   const who = sanitizeTerminalText(suspension.userEmail ?? suspension.userId);
   console.log(chalk.bold(`${who}: ${suspension.status}`));
+  if (LIFTED.has(suspension.status)) {
+    console.log(
+      chalk.red("Lifted before it finished: a lift of this suspension landed while it ran."),
+    );
+    return;
+  }
   console.log(
     Object.entries(changed)
       .filter(([, value]) => typeof value === "number" && value > 0)

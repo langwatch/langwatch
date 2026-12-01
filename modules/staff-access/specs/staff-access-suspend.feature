@@ -138,3 +138,10 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     Given an approved agent suspends Sam and one step fails
     When the CLI prints the answer
     Then it exits with a non-zero status
+
+  @integration
+  Scenario: The CLI never reports a suspension a lift took back as done
+    Given an approved agent suspends Sam and a lift of that suspension lands while it runs
+    When the CLI prints the answer
+    Then it says the suspension was lifted before it finished
+    And it exits with a non-zero status

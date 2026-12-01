@@ -18,6 +18,14 @@ const done = (failedSteps: ("memberships" | "runners")[] = []): Outcome => {
     result: { suspension: row, changed: row.counts },
   };
 };
+const lifted = (status: "lifted" | "lifting" = "lifted"): Outcome => {
+  const row = suspension({ status, failedSteps: [] });
+  return {
+    userId: row.userId,
+    outcome: "suspended",
+    result: { suspension: row, changed: row.counts },
+  };
+};
 const refused: Outcome = {
   userId: "user_priya",
   outcome: "refused",
@@ -37,6 +45,20 @@ describe("suspendResultTitle", () => {
     [[refused], "Account not suspended"],
     [[refused, refused], "No accounts suspended"],
   ] as [Outcome[], string][])("heads %# as %s", (outcomes, title) => {
+    expect(suspendResultTitle({ outcomes })).toBe(title);
+  });
+
+  /** @scenario "The Ops page says when a lift took the suspension back while it ran" */
+  it.each([
+    [[lifted()], "Suspension lifted before it finished"],
+    [[lifted("lifting")], "Suspension lifted before it finished"],
+    [[done(), lifted()], "1 of 2 accounts suspended, some lifted before finishing"],
+    [
+      [done(["runners"]), lifted("lifting")],
+      "1 of 2 accounts suspended, some part way, some lifted before finishing",
+    ],
+    [[lifted(), lifted()], "No accounts suspended"],
+  ] as [Outcome[], string][])("heads lifted case %#", (outcomes, title) => {
     expect(suspendResultTitle({ outcomes })).toBe(title);
   });
 });

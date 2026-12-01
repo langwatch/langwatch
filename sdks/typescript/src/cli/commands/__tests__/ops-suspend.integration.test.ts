@@ -12,6 +12,8 @@ import * as path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { AGENT_MODE_ENV_VARS } from "../../utils/output";
+
 const CLI_PATH = path.resolve(__dirname, "../../../../dist/cli/index.js");
 const REQUESTER_KEY = "lwsr_lookup01_requestersecret";
 const OPS_TOKEN = "lwsa_suspendlookup_suspendsecret";
@@ -31,7 +33,8 @@ const run = (
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> =>
   new Promise((resolve) => {
     const baseEnv: Record<string, string | undefined> = { ...process.env };
-    for (const name of ["LANGWATCH_API_KEY", "LANGWATCH_PROJECT_ID", "LANGWATCH_OPS_SESSION"]) {
+    const unset = ["LANGWATCH_API_KEY", "LANGWATCH_PROJECT_ID", "LANGWATCH_OPS_SESSION"];
+    for (const name of [...unset, ...AGENT_MODE_ENV_VARS]) {
       delete baseEnv[name];
     }
     const child = spawn(process.execPath, [CLI_PATH, ...args], {
@@ -216,6 +219,35 @@ describe("langwatch ops suspend", () => {
     expect(JSON.parse(result.stdout)).toMatchObject({
       outcomes: [{ result: { suspension: { failedSteps: ["virtual_keys"] } } }],
     });
+  });
+
+  /** @scenario "The CLI never reports a suspension a lift took back as done" */
+  it("says a suspension a lift took back was lifted, and exits non-zero", async () => {
+    suspendAnswer = {
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: {
+            ...suspendedSam,
+            suspension: { ...suspendedSam.suspension, status: "lifted", failedSteps: [] },
+          },
+        },
+      ],
+    };
+
+    const table = await run([
+      "ops",
+      "suspend",
+      "user_sam",
+      "--reason",
+      "suspend an abusive account",
+      "--format",
+      "table",
+    ]);
+
+    expect(table.exitCode).toBe(1);
+    expect(table.stdout).toContain("Lifted before it finished");
   });
 
   /** @scenario "An approved agent suspends every person the passkey signed in one call" */

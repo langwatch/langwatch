@@ -380,6 +380,13 @@ Feature: Suspending an abusive account
     And it says what was switched off and names the step that did not finish
 
   @integration
+  Scenario: The Ops page says when a lift took the suspension back while it ran
+    Given Olivia suspends Sam and a lift of that suspension lands while it runs
+    Then the dialog's heading says the suspension was lifted before it finished
+    And it does not say what was switched off as if Sam were still suspended
+    And a batch counts Sam among the accounts not suspended
+
+  @integration
   Scenario: The Ops page shows a suspension that failed, with the step that failed
     Given Sam's suspension is "failed" at the virtual key step
     When Olivia opens the suspensions page in Ops
