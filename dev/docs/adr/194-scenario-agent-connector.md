@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-03 (updated 2026-12-01)
 
-**Status:** Proposed. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The open questions below stay open.
+**Status:** Proposed. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below.
 
 ## What the owner asked for
 
@@ -37,7 +37,7 @@ What main has, and the Connector reuses:
 
 How agent types are defined today:
 
-- `agentTypeSchema` is an enum of six types, and `agentConfigSchema` is a discriminated union on `type` (`modules/agent/contract/src/config/index.ts`). Each type has its own config file beside it (`code.ts`, `http.ts`, `connected.ts`, `voice.ts`, `signature.ts`; `workflow` has none). `modules/agent/contract/src/agent.ts` repeats the `type` literal in its create and read shapes.
+- `agentTypeSchema` is an enum of seven types (`connector` is the seventh), and `agentConfigSchema` is a discriminated union on `type` (`modules/agent/contract/src/config/index.ts`). Each type has its own config file beside it (`code.ts`, `http.ts`, `connected.ts`, `voice.ts`, `signature.ts`, `connector.ts`; `workflow` has none). `modules/agent/contract/src/agent.ts` repeats the `type` literal in its create and read shapes.
 - The scenario child picks a target from one table, `SERIALIZED_AGENT_RUNTIMES` (`apps/scenario-child/src/channels/serialized-agent-channels.registry.ts`). Each row names an input schema, a factory, a resource class and a stop signal. Its header says a new runtime is a new row. The data schemas live in `modules/scenario/contract/src/features/execution/scenario-execution-data.ts`, the resource classes in `modules/scenario/contract/src/features/execution/scenario-resource-class.ts`.
 - The UI lists types in `modules/agent/browser/src/ui/sections/agent-type-selector-drawer.tsx`; code and HTTP agents have their own editor drawers beside it.
 
@@ -105,14 +105,16 @@ This plugs into the lifecycle on main (ADR-180) and keeps its parts: `ScenarioRu
 
 Blocks run only in nlpgo's code-block sandbox, never in the worker or the child. The Connector adds no egress exposure beyond a code agent: on cloud the code runner's network is fenced by port at the infrastructure level; a fence by address is not built. The app-level fence is not built (`specs/security/tenant-aware-egress-isolation.feature`, `@unimplemented`), and self-hosted Python can still open any socket. A fence is follow-up work. The WebAssembly runtime (https://github.com/langwatch/langwatch/pull/8991) is not a precondition.
 
-**Gate:** the product flag `release_scenario_connector_steps` (the owner asked for the Connector behind a feature flag). Whether it gates self-hosted too, and its cloud default, are open questions below. When off, the prefetch records the refusal "Connector steps are not released for this project yet." on the connector's data, and the child records it as a failed setup (a teardown is recorded not run) for every connector run, with or without those blocks, so the existing Not-scored rule (`isRunNotScored`) applies: the run ends `ERROR` and Not scored, and no code-runner call is made for setup, the turns or teardown.
+**Gate:** the product flag `release_scenario_connector_steps` (the owner asked for the Connector behind a feature flag). What shipped for self-hosted and the cloud default is recorded below. When off, the prefetch records the refusal "Connector steps are not released for this project yet." on the connector's data, and the child records it as a failed setup (a teardown is recorded not run) for every connector run, with or without those blocks, so the existing Not-scored rule (`isRunNotScored`) applies: the run ends `ERROR` and Not scored, and no code-runner call is made for setup, the turns or teardown.
 
-### Open questions for the owner
+### What shipped for the two gate questions
 
-They stay open. This ADR does not decide them.
+Both were open when this ADR was drafted. The flag's description in `modules/feature-flag/contract/src/feature-flag.ts` settles them in code: "Off by default on cloud and self-hosted; turn it on per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS."
 
-- **Self-hosted gate.** Does the flag gate self-hosted too? Proposal: yes, default on there, so it can be switched off anywhere.
-- **The cloud default of the flag.** Proposal: off, turned on per project, until code blocks get an address fence. Cost: each cloud project needs turning on.
+- **Self-hosted gate.** The flag gates self-hosted too, and is off there by default.
+- **The cloud default.** Off, turned on per project or organisation, until code blocks get an address fence.
+
+The owner may revisit either.
 
 ## What is reused, and from where
 
