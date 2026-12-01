@@ -117,7 +117,8 @@ function cursorOf({ key, name }: { key: string; name: string }): string {
   return Buffer.from(JSON.stringify({ f: name, k: key })).toString("base64url");
 }
 
-function keyOfCursor({ cursor, name }: { cursor: string; name: string }): string {
+/** @throws {StaffFunctionBadCursorError} for a cursor this function did not hand out */
+export function keyOfCursor({ cursor, name }: { cursor: string; name: string }): string {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
     const decoded = cursorShape.safeParse(parsed);

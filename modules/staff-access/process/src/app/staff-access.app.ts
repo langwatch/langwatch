@@ -18,6 +18,7 @@ import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { ExperimentApi } from "@langwatch/experiment-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
@@ -67,6 +68,7 @@ import { StaffAccessAvailabilityService } from "../services/staff-access-availab
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessFunctionReadsService } from "../services/staff-access-function-reads.service.ts";
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
@@ -136,6 +138,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     instantEvals: InstantEvalApi,
     /** Scenario runs per project, for the activity functions. */
     scenarios: ScenarioApi,
+    /** How big each experiment's runs are, as counts, bytes and times. */
+    experiments: ExperimentApi,
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
@@ -265,6 +269,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
           evaluations: dependencies.evaluations,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
+        experiments: StaffAccessExperimentFunctionReadsService.create({
+          projects: dependencies.projects,
+          experiments: dependencies.experiments,
+        }),
       }),
       now,
     });
