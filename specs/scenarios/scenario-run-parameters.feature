@@ -547,9 +547,9 @@ Feature: Scenario run parameters
     Then the agent still declares "world" as stored
 
   @unit
-  Scenario: An agent editor leaves a stored run parameter list it cannot read as stored
-    Given an agent whose stored "runParameters" hold an entry that no longer parses
-    When its editor saves without the run parameters being touched
+  Scenario: Run parameter rows seeded from a stored list it cannot read are left as stored
+    Given run parameter rows seeded from a stored list holding an entry that no longer parses
+    When the rows are saved without being touched
     Then the save leaves "runParameters" out, so the stored list is kept
 
   @integration

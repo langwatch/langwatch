@@ -32,7 +32,8 @@ export type RunParametersEditorProps = {
   disabled?: boolean;
 };
 
-const COLUMNS = "minmax(0, 1.2fr) 104px minmax(0, 1.2fr) minmax(0, 1fr) 64px minmax(0, 1.6fr) 28px";
+const COLUMNS =
+  "minmax(160px, 1.6fr) 104px minmax(0, 1.2fr) minmax(0, 1fr) 64px minmax(0, 1.6fr) 28px";
 
 /** The run parameters an agent declares, in a section that opens while it holds any. */
 export function RunParametersEditor({
@@ -47,8 +48,13 @@ export function RunParametersEditor({
   const isOpen = hasErrors || (openChoice ?? rows.length > 0);
   const atLimit = rows.length >= MAX_AGENT_RUN_PARAMETERS;
 
+  // An edit pins the section open, so removing the last row keeps the empty state and Add visible.
+  const change = (next: RunParameterRow[]) => {
+    setOpenChoice(true);
+    onChange(next);
+  };
   const update = (index: number, row: RunParameterRow) =>
-    onChange(rows.map((current, at) => (at === index ? row : current)));
+    change(rows.map((current, at) => (at === index ? row : current)));
 
   return (
     <Collapsible.Root
@@ -97,7 +103,7 @@ export function RunParametersEditor({
                     row={row}
                     disabled={disabled}
                     onUpdate={(next) => update(index, next)}
-                    onRemove={() => onChange(rows.filter((_, at) => at !== index))}
+                    onRemove={() => change(rows.filter((_, at) => at !== index))}
                   />
                   {errors?.rows[index] && (
                     <Text
@@ -126,7 +132,7 @@ export function RunParametersEditor({
                 variant="outline"
                 size="sm"
                 disabled={atLimit}
-                onClick={() => onChange([...rows, BLANK_RUN_PARAMETER_ROW])}
+                onClick={() => change([...rows, BLANK_RUN_PARAMETER_ROW])}
                 data-testid="add-run-parameter-button"
               >
                 <Plus size={14} />

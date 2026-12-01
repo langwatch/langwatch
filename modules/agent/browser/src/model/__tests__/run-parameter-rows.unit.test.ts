@@ -47,8 +47,23 @@ describe("runParameterRowsFrom", () => {
             defaultValue: "busy",
             required: true,
             description: "Which project state",
+            loadedOptions: { text: "empty, busy", type: "string", values: ["empty", "busy"] },
           },
         ],
+      });
+    });
+  });
+
+  describe("given a stored option containing a comma", () => {
+    it("keeps it whole when another row is edited", () => {
+      const { rows } = runParameterRowsFrom({
+        stored: [{ name: "city", type: "string", options: ["New York, NY", "Boston"] }],
+      });
+      const save = saveOf([...rows, row({ name: "extra" })]);
+
+      expect(save).toMatchObject({
+        ok: true,
+        patch: { runParameters: [{ options: ["New York, NY", "Boston"] }, { name: "extra" }] },
       });
     });
   });
@@ -70,7 +85,7 @@ describe("runParameterRowsFrom", () => {
 
 describe("runParametersToSave", () => {
   describe("given a stored list the schema refuses", () => {
-    /** @scenario "An agent editor leaves a stored run parameter list it cannot read as stored" */
+    /** @scenario "Run parameter rows seeded from a stored list it cannot read are left as stored" */
     it("leaves runParameters out of the save while the rows are untouched", () => {
       const state = runParameterRowsFrom({
         stored: ["not an entry", { name: "my-world" }, { name: "world" }],

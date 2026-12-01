@@ -19,6 +19,8 @@ export type RunParameterRow = {
   defaultValue: string;
   required: boolean;
   description: string;
+  /** The options as stored, kept while `options` is unedited so a comma inside one survives. */
+  loadedOptions?: { text: string; type: RunParameterType; values: unknown[] };
 };
 
 /** The rows, and whether the user edited them: an untouched list is left out of a save. */
@@ -98,10 +100,13 @@ export function runParametersToSave({ state }: { state: RunParameterRows }): Run
 
 function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
   const options = Array.isArray(entry.options) ? entry.options : [];
+  const type = typeOf({ declared: entry.type, values: [entry.defaultValue, ...options] });
+  const text = options.map(textOf).join(", ");
   return {
     name: typeof entry.name === "string" ? entry.name : "",
-    type: typeOf({ declared: entry.type, values: [entry.defaultValue, ...options] }),
-    options: options.map(textOf).join(", "),
+    type,
+    options: text,
+    loadedOptions: { text, type, values: options },
     defaultValue: textOf(entry.defaultValue),
     required: entry.required === true,
     description: typeof entry.description === "string" ? entry.description : "",
@@ -119,14 +124,7 @@ function typeOf({ declared, values }: { declared: unknown; values: unknown[] }):
 
 function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   const description = row.description.trim();
-  const options =
-    row.type === "boolean"
-      ? []
-      : row.options
-          .split(",")
-          .map((option) => option.trim())
-          .filter((option) => option !== "")
-          .map((option) => valueOf({ text: option, type: row.type }));
+  const options = optionsFromRow(row);
   const defaultValue =
     row.defaultValue.trim() === "" ? void 0 : valueOf({ text: row.defaultValue, type: row.type });
 
@@ -138,6 +136,17 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
     ...(defaultValue === void 0 ? {} : { defaultValue }),
     ...(row.required ? { required: true } : {}),
   };
+}
+
+function optionsFromRow(row: RunParameterRow): unknown[] {
+  if (row.type === "boolean") return [];
+  const loaded = row.loadedOptions;
+  if (loaded && loaded.text === row.options && loaded.type === row.type) return loaded.values;
+  return row.options
+    .split(",")
+    .map((option) => option.trim())
+    .filter((option) => option !== "")
+    .map((option) => valueOf({ text: option, type: row.type }));
 }
 
 /** Text a type cannot read stays text; `ownRowError` names it. */
