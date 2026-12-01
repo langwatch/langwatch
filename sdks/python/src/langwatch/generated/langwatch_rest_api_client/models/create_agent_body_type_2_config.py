@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from ..models.create_agent_body_type_2_config_inputs_item import CreateAgentBodyType2ConfigInputsItem
     from ..models.create_agent_body_type_2_config_outputs_item import CreateAgentBodyType2ConfigOutputsItem
     from ..models.create_agent_body_type_2_config_parameters_item import CreateAgentBodyType2ConfigParametersItem
+    from ..models.create_agent_body_type_2_config_run_parameters_item import CreateAgentBodyType2ConfigRunParametersItem
     from ..models.create_agent_body_type_2_config_scenario_mappings import CreateAgentBodyType2ConfigScenarioMappings
     from ..models.create_agent_body_type_2_config_versions import CreateAgentBodyType2ConfigVersions
     from ..models.create_agent_body_type_2_config_workflow_fields import CreateAgentBodyType2ConfigWorkflowFields
@@ -33,6 +34,10 @@ class CreateAgentBodyType2Config:
         outputs (list[CreateAgentBodyType2ConfigOutputsItem] | Unset):
         is_custom (bool | Unset):
         behave_as (Literal['evaluator'] | Unset):
+        run_parameters (list[CreateAgentBodyType2ConfigRunParametersItem] | Unset): The run parameters this agent
+            declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name;
+            a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update
+            keeps the stored list; an empty list clears it.
         workflow_id (str | Unset):
         published_id (str | Unset):
         version_id (str | Unset):
@@ -51,6 +56,7 @@ class CreateAgentBodyType2Config:
     outputs: list[CreateAgentBodyType2ConfigOutputsItem] | Unset = UNSET
     is_custom: bool | Unset = UNSET
     behave_as: Literal["evaluator"] | Unset = UNSET
+    run_parameters: list[CreateAgentBodyType2ConfigRunParametersItem] | Unset = UNSET
     workflow_id: str | Unset = UNSET
     published_id: str | Unset = UNSET
     version_id: str | Unset = UNSET
@@ -94,6 +100,13 @@ class CreateAgentBodyType2Config:
 
         behave_as = self.behave_as
 
+        run_parameters: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.run_parameters, Unset):
+            run_parameters = []
+            for run_parameters_item_data in self.run_parameters:
+                run_parameters_item = run_parameters_item_data.to_dict()
+                run_parameters.append(run_parameters_item)
+
         workflow_id = self.workflow_id
 
         published_id = self.published_id
@@ -135,6 +148,8 @@ class CreateAgentBodyType2Config:
             field_dict["isCustom"] = is_custom
         if behave_as is not UNSET:
             field_dict["behave_as"] = behave_as
+        if run_parameters is not UNSET:
+            field_dict["runParameters"] = run_parameters
         if workflow_id is not UNSET:
             field_dict["workflow_id"] = workflow_id
         if published_id is not UNSET:
@@ -157,6 +172,9 @@ class CreateAgentBodyType2Config:
         from ..models.create_agent_body_type_2_config_inputs_item import CreateAgentBodyType2ConfigInputsItem
         from ..models.create_agent_body_type_2_config_outputs_item import CreateAgentBodyType2ConfigOutputsItem
         from ..models.create_agent_body_type_2_config_parameters_item import CreateAgentBodyType2ConfigParametersItem
+        from ..models.create_agent_body_type_2_config_run_parameters_item import (
+            CreateAgentBodyType2ConfigRunParametersItem,
+        )
         from ..models.create_agent_body_type_2_config_scenario_mappings import (
             CreateAgentBodyType2ConfigScenarioMappings,
         )
@@ -205,6 +223,15 @@ class CreateAgentBodyType2Config:
         if behave_as != "evaluator" and not isinstance(behave_as, Unset):
             raise ValueError(f"behave_as must match const 'evaluator', got '{behave_as}'")
 
+        _run_parameters = d.pop("runParameters", UNSET)
+        run_parameters: list[CreateAgentBodyType2ConfigRunParametersItem] | Unset = UNSET
+        if _run_parameters is not UNSET:
+            run_parameters = []
+            for run_parameters_item_data in _run_parameters:
+                run_parameters_item = CreateAgentBodyType2ConfigRunParametersItem.from_dict(run_parameters_item_data)
+
+                run_parameters.append(run_parameters_item)
+
         workflow_id = d.pop("workflow_id", UNSET)
 
         published_id = d.pop("publishedId", UNSET)
@@ -244,6 +271,7 @@ class CreateAgentBodyType2Config:
             outputs=outputs,
             is_custom=is_custom,
             behave_as=behave_as,
+            run_parameters=run_parameters,
             workflow_id=workflow_id,
             published_id=published_id,
             version_id=version_id,

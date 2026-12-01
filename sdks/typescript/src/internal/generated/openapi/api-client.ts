@@ -1700,7 +1700,7 @@ export interface operations {
                             hostLabel: string | null;
                             /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                             lastSeenAt: string | null;
-                            /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                            /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                             parameters: {
                                 name: string;
                                 description?: string;
@@ -1841,6 +1841,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         configId?: string;
                         handle?: string | null;
                         versionMetadata?: {
@@ -1941,6 +1951,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         timeoutMs?: number;
                         scenarioMappings?: {
                             [key: string]: {
@@ -2011,6 +2031,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         workflow_id?: string;
                         publishedId?: string;
                         version_id?: string;
@@ -2116,6 +2146,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         url: string;
                         /**
                          * @default POST
@@ -2254,6 +2294,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         call: {
                             /** @enum {string} */
                             language: "python";
@@ -2303,7 +2353,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2415,7 +2465,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2536,7 +2586,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2686,7 +2736,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;

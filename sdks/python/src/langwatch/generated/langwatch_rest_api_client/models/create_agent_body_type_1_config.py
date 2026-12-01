@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..models.create_agent_body_type_1_config_parameters_item_type_1 import (
         CreateAgentBodyType1ConfigParametersItemType1,
     )
+    from ..models.create_agent_body_type_1_config_run_parameters_item import CreateAgentBodyType1ConfigRunParametersItem
     from ..models.create_agent_body_type_1_config_scenario_mappings import CreateAgentBodyType1ConfigScenarioMappings
 
 
@@ -37,6 +38,10 @@ class CreateAgentBodyType1Config:
         outputs (list[CreateAgentBodyType1ConfigOutputsItem] | Unset):
         is_custom (bool | Unset):
         behave_as (Literal['evaluator'] | Unset):
+        run_parameters (list[CreateAgentBodyType1ConfigRunParametersItem] | Unset): The run parameters this agent
+            declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name;
+            a scenario's own declaration of the same name wins. Secret parameters stay on the scenario. Omitted on update
+            keeps the stored list; an empty list clears it.
         timeout_ms (int | Unset):
         scenario_mappings (CreateAgentBodyType1ConfigScenarioMappings | Unset):
         scenario_output_field (str | Unset):
@@ -51,6 +56,7 @@ class CreateAgentBodyType1Config:
     outputs: list[CreateAgentBodyType1ConfigOutputsItem] | Unset = UNSET
     is_custom: bool | Unset = UNSET
     behave_as: Literal["evaluator"] | Unset = UNSET
+    run_parameters: list[CreateAgentBodyType1ConfigRunParametersItem] | Unset = UNSET
     timeout_ms: int | Unset = UNSET
     scenario_mappings: CreateAgentBodyType1ConfigScenarioMappings | Unset = UNSET
     scenario_output_field: str | Unset = UNSET
@@ -97,6 +103,13 @@ class CreateAgentBodyType1Config:
 
         behave_as = self.behave_as
 
+        run_parameters: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.run_parameters, Unset):
+            run_parameters = []
+            for run_parameters_item_data in self.run_parameters:
+                run_parameters_item = run_parameters_item_data.to_dict()
+                run_parameters.append(run_parameters_item)
+
         timeout_ms = self.timeout_ms
 
         scenario_mappings: dict[str, Any] | Unset = UNSET
@@ -128,6 +141,8 @@ class CreateAgentBodyType1Config:
             field_dict["isCustom"] = is_custom
         if behave_as is not UNSET:
             field_dict["behave_as"] = behave_as
+        if run_parameters is not UNSET:
+            field_dict["runParameters"] = run_parameters
         if timeout_ms is not UNSET:
             field_dict["timeoutMs"] = timeout_ms
         if scenario_mappings is not UNSET:
@@ -146,6 +161,9 @@ class CreateAgentBodyType1Config:
         )
         from ..models.create_agent_body_type_1_config_parameters_item_type_1 import (
             CreateAgentBodyType1ConfigParametersItemType1,
+        )
+        from ..models.create_agent_body_type_1_config_run_parameters_item import (
+            CreateAgentBodyType1ConfigRunParametersItem,
         )
         from ..models.create_agent_body_type_1_config_scenario_mappings import (
             CreateAgentBodyType1ConfigScenarioMappings,
@@ -209,6 +227,15 @@ class CreateAgentBodyType1Config:
         if behave_as != "evaluator" and not isinstance(behave_as, Unset):
             raise ValueError(f"behave_as must match const 'evaluator', got '{behave_as}'")
 
+        _run_parameters = d.pop("runParameters", UNSET)
+        run_parameters: list[CreateAgentBodyType1ConfigRunParametersItem] | Unset = UNSET
+        if _run_parameters is not UNSET:
+            run_parameters = []
+            for run_parameters_item_data in _run_parameters:
+                run_parameters_item = CreateAgentBodyType1ConfigRunParametersItem.from_dict(run_parameters_item_data)
+
+                run_parameters.append(run_parameters_item)
+
         timeout_ms = d.pop("timeoutMs", UNSET)
 
         _scenario_mappings = d.pop("scenarioMappings", UNSET)
@@ -230,6 +257,7 @@ class CreateAgentBodyType1Config:
             outputs=outputs,
             is_custom=is_custom,
             behave_as=behave_as,
+            run_parameters=run_parameters,
             timeout_ms=timeout_ms,
             scenario_mappings=scenario_mappings,
             scenario_output_field=scenario_output_field,

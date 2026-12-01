@@ -135,7 +135,11 @@ An agent declares up to 20 parameters. A type the platform cannot map is offered
 
 ### Declared in the agent's config
 
-Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: a Scenario Connector, an HTTP agent, a code agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`. A secret parameter stays on the scenario, so a declaration marked `secret` is refused. When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
+Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: a Scenario Connector, an HTTP agent, a code agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`.
+
+A secret parameter stays on the scenario, so a declaration marked `secret` is refused.
+
+When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
 
 Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
 
