@@ -343,6 +343,7 @@ describe("given a browser that is set up", () => {
         await userEvent.click(await screen.findByTestId("staff-access-notifications-turn-off"));
 
         await waitFor(() => expect(backend.choice).toBe("declined"));
+        expect(turnOnButton()).toBeNull();
       },
     );
 

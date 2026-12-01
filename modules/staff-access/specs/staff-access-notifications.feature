@@ -171,6 +171,7 @@ Feature: Ops agent access notifications
       Given Olivia's choice is on, she has no passkey, and this browser was never asked, blocks notifications or cannot push
       When she opens "/ops/agents"
       Then she can turn notifications off
+      And she is not offered to turn them on
 
     @integration
     Scenario: Turning staff access off keeps another feature's notifications

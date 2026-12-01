@@ -163,7 +163,7 @@ function AgentsBody({
         }
       >
         {(data.hasPasskey || notifications.isChosen) && (
-          <NotificationSetup notifications={notifications} />
+          <NotificationSetup notifications={notifications} canTurnOn={data.hasPasskey} />
         )}
         {data.hasPasskey ? (
           <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />

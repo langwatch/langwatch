@@ -9,10 +9,13 @@ import type { StaffAccessNotifications } from "../../behavior/use-staff-access-n
 export function NotificationSetup({
   notifications,
   hideWhenOn = false,
+  canTurnOn = true,
 }: {
   notifications: StaffAccessNotifications;
   /** On a page about something else, a browser that is set up takes no space. */
   hideWhenOn?: boolean;
+  /** False without a passkey: nothing could be approved, so only turning off is offered. */
+  canTurnOn?: boolean;
 }) {
   const { state, isChosen, isBusy, turnOn, turnOff } = notifications;
   // A choice that is on can be turned off from any state, even where this browser cannot push.
@@ -58,9 +61,11 @@ export function NotificationSetup({
           data-testid="staff-access-notifications-failed"
           action={
             <HStack gap={2}>
-              <BannerAction loading={isBusy} onClick={() => void turnOn()}>
-                Try again
-              </BannerAction>
+              {canTurnOn ? (
+                <BannerAction loading={isBusy} onClick={() => void turnOn()}>
+                  Try again
+                </BannerAction>
+              ) : null}
               {offAction}
             </HStack>
           }
@@ -70,6 +75,7 @@ export function NotificationSetup({
         </Banner>
       );
     case "off":
+      if (!canTurnOn) return offAction;
       return (
         <Banner
           status="info"
