@@ -282,7 +282,7 @@ describe("EventingClickHouseReplayEventSource", () => {
 
 describe("given a batch holding an aggregate over the read budget alone", () => {
   const budget = { maxEvents: 10, maxPayloadBytes: 1_000 };
-  /** Two light events, then four heavy ones whose payloads together pass the budget. */
+  /** Two light events, four heavy ones over the budget together, one heavy past its cutoff. */
   const stored = [
     { aggregateId: "trace_light", eventId: "event_1", timestamp: 1, payloadBytes: 100 },
     { aggregateId: "trace_light", eventId: "event_2", timestamp: 2, payloadBytes: 100 },
@@ -292,18 +292,23 @@ describe("given a batch holding an aggregate over the read budget alone", () => 
       timestamp: 10 + n,
       payloadBytes: 400,
     })),
+    { aggregateId: "trace_heavy", eventId: "event_5", timestamp: 14, payloadBytes: 100 },
   ];
   const cutoffs = new Map([
-    ["project_a:trace:trace_light", { timestamp: 2, eventId: "event_2" }],
+    ["project_a:trace:trace_light", { timestamp: 20, eventId: "event_9" }],
     ["project_a:trace:trace_heavy", { timestamp: 14, eventId: "event_4" }],
   ]);
 
   /** event_log as ClickHouse answers each read; one read of the heavy aggregate is over memory. */
   function heavyEventLog() {
-    const reads: { kind: "stream" | "sizes" | "page"; aggregateIds: string[] }[] = [];
+    const reads: { kind: "stream" | "sizes"; aggregateIds: string[] }[] = [];
+    /** Each payload read's fixture bytes, sizing reads aside. */
+    const pageBytes: number[] = [];
     const ofIds = (params: Record<string, unknown> = {}) => params.aggregateIds as string[];
+    // wrong-typed input: ClickHouse sends a UInt64 as a JSON string, whatever the row type says
     const toRow = (each: (typeof stored)[number]): ClickHouseEventRow => ({
       ...row(each.eventId, each.timestamp),
+      EventTimestamp: String(each.timestamp) as unknown as number,
       AggregateId: each.aggregateId,
     });
     const client = clickHouseQueryClientDouble({
@@ -323,7 +328,6 @@ describe("given a batch holding an aggregate over the read budget alone", () => 
             }),
           };
         }
-        reads.push({ kind: "page", aggregateIds: ids });
         const upTo = at(params.maxCutoffTimestamp, params.maxCutoffEventId);
         const cursor =
           params.cursorEventId === undefined
@@ -344,6 +348,7 @@ describe("given a batch holding an aggregate over the read budget alone", () => 
             })),
           };
         }
+        if (read.length > 0) pageBytes.push(read.reduce((sum, each) => sum + each.payloadBytes, 0));
         return { rows: read.map(toRow) };
       },
       stream: async function* ({ params }: QueryRequest) {
@@ -357,12 +362,12 @@ describe("given a batch holding an aggregate over the read budget alone", () => 
         yield stored.filter((each) => ids.includes(each.aggregateId)).map(toRow);
       },
     });
-    return { client, reads };
+    return { client, reads, pageBytes };
   }
 
   /** @scenario "An aggregate over the read budget alone is read in pages within it" */
   it("reads that aggregate in pages within the budget after the others, every event once", async () => {
-    const { client, reads } = heavyEventLog();
+    const { client, reads, pageBytes } = heavyEventLog();
     const source = new EventingClickHouseReplayEventSource({
       clickhouse: client,
       lean: (event) => event,
@@ -380,10 +385,12 @@ describe("given a batch holding an aggregate over the read budget alone", () => 
       },
     });
 
-    expect(applied).toEqual(stored.map((each) => `${each.aggregateId}:${each.eventId}`));
+    const owned = stored.filter((each) => each.eventId !== "event_5");
+    expect(applied).toEqual(owned.map((each) => `${each.aggregateId}:${each.eventId}`));
     const streamed = reads.filter((read) => read.kind === "stream");
     expect(streamed).toEqual([{ kind: "stream", aggregateIds: ["trace_light"] }]);
-    expect(reads.filter((read) => read.kind === "page").length).toBeGreaterThan(2);
+    expect(pageBytes.length).toBeGreaterThanOrEqual(2);
+    for (const bytes of pageBytes) expect(bytes).toBeLessThanOrEqual(budget.maxPayloadBytes);
   });
 });
 

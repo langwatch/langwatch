@@ -481,7 +481,8 @@ async function streamAggregateInPages({
     const last = events.at(-1);
     if (!last) return applied;
     for (const event of events) {
-      const position = { timestamp: event.timestamp, eventId: event.id };
+      // A UInt64 arrives as a JSON string, as the streamed rows' timestamp does.
+      const position = { timestamp: Number(event.timestamp), eventId: event.id };
       const cutoff = cutoffs.get(`${tenantId}:${event.aggregateType}:${event.aggregateId}`);
       if (isBeyondCutoff({ position, cutoff })) continue;
       const maybePromise = onEvent(event);
