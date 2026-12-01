@@ -117,6 +117,23 @@ describe("RunStateRolesService", () => {
     });
   });
 
+  describe("when a red team run wraps the judge alone", () => {
+    /** @scenario "A red team run's judge reads what setup changed" */
+    it("shows the judge what setup changed", async () => {
+      const judge = new RecordingJudge();
+      const wrapped = RunStateRolesService.create({
+        readNote: () => ({ params: {}, state: {}, setupChanges: ["Created account acct_42"] }),
+      }).wrapJudge(judge);
+
+      await wrapped.call(turnInput());
+
+      expect(judge.seen[0]?.at(-1)).toEqual({
+        role: "system",
+        content: "Setup changed: Created account acct_42",
+      });
+    });
+  });
+
   describe("when setup reported no changes", () => {
     /** @scenario "A setup that returns no changes still shows its state to the judge" */
     it("shows both roles the parameters and the state, as before", async () => {

@@ -702,6 +702,19 @@ describe("ScenarioConnectorService reporting what changed", () => {
     });
 
     /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
+    it("keeps the turn's state for teardown when its changes break a limit", async () => {
+      const { connector, hooks, posts } = connectorWith(
+        {},
+        { call: { reply: "hi", state: { accountId: "acc_2" }, changes: ["x".repeat(501)] } },
+      );
+
+      await hooks.around(() => connector.callTurn(turn)).catch(() => undefined);
+
+      const teardown = posts.find(({ kind }) => kind === "teardown");
+      expect(teardown?.input.state).toEqual({ accountId: "acc_2" });
+    });
+
+    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
     it("fails teardown on changes over 16 KiB in all", async () => {
       const changes = Array.from({ length: 40 }, () => "x".repeat(450));
       const { hooks } = connectorWith({}, { teardown: { changes } });

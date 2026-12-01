@@ -89,6 +89,22 @@ export class AgentCallTimeoutError extends HandledError {
 /** The longest error text an SDK can hand back to a customer. */
 const MAX_REMOTE_ERROR_LENGTH = 1000;
 
+/**
+ * A failed setup's state, for its caller to hand to teardown (ADR-210). It is written into the
+ * HTTP error body through `toJSON`, while log serialisers that walk own keys see an empty object.
+ */
+export class HandoffState {
+  readonly #state: Record<string, unknown>;
+
+  constructor(state: Record<string, unknown>) {
+    this.#state = state;
+  }
+
+  toJSON(): Record<string, unknown> {
+    return this.#state;
+  }
+}
+
 /** The function raised, and the SDK reported the error. */
 export class AgentCallFailedError extends HandledError {
   declare readonly code: "agent_call_failed";
@@ -100,7 +116,7 @@ export class AgentCallFailedError extends HandledError {
   }: {
     remoteCode: string;
     remoteMessage: string;
-    /** A failed hook's state, so the run can still hand it to teardown (ADR-210). */
+    /** A failed setup's state, so the run can still hand it to teardown (ADR-210). */
     state?: Record<string, unknown> | null;
   }) {
     const message = remoteMessage.slice(0, MAX_REMOTE_ERROR_LENGTH);
@@ -109,7 +125,7 @@ export class AgentCallFailedError extends HandledError {
       fault: "customer",
       // The SDK's own words, so the run drawer can show what the function
       // raised. Clamped, and rendered through safeProse on the client.
-      meta: { remoteCode, message, ...(state ? { state } : {}) },
+      meta: { remoteCode, message, ...(state ? { state: new HandoffState(state) } : {}) },
       ...remediation("agent_call_failed"),
     });
     this.name = "AgentCallFailedError";

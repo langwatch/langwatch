@@ -190,8 +190,9 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         scrubbed: (value) => this.activeScrubber.json(value),
       });
       const state = connectorCallState(outputs);
-      const changes = connectorChanges({ kind: "call", outputs });
+      // Kept before the changes are checked, so teardown can remove what this turn made.
       if (state) this.state = this.scrubbed(state);
+      const changes = connectorChanges({ kind: "call", outputs });
       if (changes?.length) {
         const shown = this.activeScrubber.json(changes);
         this.turnChanges.push({ turn: turnIndex, changes: shown });

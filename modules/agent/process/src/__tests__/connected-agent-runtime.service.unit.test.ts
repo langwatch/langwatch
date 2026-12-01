@@ -1,10 +1,12 @@
 import {
+  AgentCallFailedError,
   type AgentHooks,
   CALL_ENVELOPE_KEYS,
   RESULT_TTL_SECONDS,
   buildCallEnvelope,
   type StoredResult,
 } from "@langwatch/agent-contract";
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 /**
  * The dispatcher against the in-memory store, with a fake instance that plays the
  * gateway's part: it reads envelopes off the store and writes acks and results back the
@@ -350,9 +352,8 @@ describe("ConnectedAgentDispatchService", () => {
     });
   });
 
-  describe("when an instance fails a setup with its state beside the error", () => {
-    /** @scenario "A change that is not a string fails the hook and keeps its state" */
-    it("fails the call with the state in its meta", async () => {
+  describe("when an instance fails a hook with its state beside the error", () => {
+    const failWithState = async (kind: "setup" | "teardown") => {
       await connectInstance({
         instanceId: "inst_1",
         hooks: { setup: true, teardown: true },
@@ -364,17 +365,42 @@ describe("ConnectedAgentDispatchService", () => {
           });
         },
       });
-
-      await expect(
-        runtime.dispatcher.dispatch({
+      const failure = await runtime.dispatcher
+        .dispatch({
           projectId,
           agent: agent(),
-          call: { ...call(), messages: [], newMessages: [], kind: "setup" },
-        }),
-      ).rejects.toMatchObject({
-        code: "agent_call_failed",
-        meta: { state: { accountId: "acct_42" } },
-      });
+          call: { ...call(), messages: [], newMessages: [], kind },
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      if (!(failure instanceof AgentCallFailedError)) {
+        throw new Error(`expected AgentCallFailedError, got ${String(failure)}`);
+      }
+      return failure;
+    };
+
+    /** @scenario "A change that is not a string fails the hook and keeps its state" */
+    it("writes a failed setup's state into the error body", async () => {
+      const error = await failWithState("setup");
+
+      expect(error.code).toBe("agent_call_failed");
+      expect(JSON.parse(JSON.stringify(error.meta)).state).toEqual({ accountId: "acct_42" });
+    });
+
+    /** @scenario "A failed hook's state never reaches a log" */
+    it("logs the failed setup with no state", async () => {
+      const error = await failWithState("setup");
+
+      expect(JSON.stringify(NODE_LOG_SERIALIZERS.error(error))).not.toContain("acct_42");
+    });
+
+    /** @scenario "A failed hook's state never reaches a log" */
+    it("hands on no state for a failed teardown", async () => {
+      const error = await failWithState("teardown");
+
+      expect(JSON.stringify(error.meta)).not.toContain("acct_42");
     });
   });
 

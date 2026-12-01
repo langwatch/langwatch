@@ -361,6 +361,13 @@ Feature: Scenario run hooks: setup and teardown
       And neither reads the state
 
     @unit
+    Scenario: A red team run's judge reads what setup changed
+      Given a red team run whose setup returned the change "Created account acct_42"
+      When the judge is given a turn
+      Then it reads the system note "Setup changed: Created account acct_42"
+      And the attacker is left as it is
+
+    @unit
     Scenario: A setup that returns no changes still shows its state to the judge
       Given a setup that returned the state accountId "acct_42" and no changes
       When the simulated user and the judge are given a turn

@@ -31,8 +31,8 @@ export const CONNECTED_CALL_FAILURE_PREFIX = "Connected agent call failed";
 export class ConnectedAgentCallError extends Error {
   readonly code: string;
   readonly httpStatus: number;
-  /** The state a failed hook still answered, for teardown to clean up with. */
-  readonly state: ConnectedRunState | undefined;
+  // Private, so a logged error never writes the test data it carries.
+  readonly #state: ConnectedRunState | undefined;
 
   constructor({
     code,
@@ -49,7 +49,12 @@ export class ConnectedAgentCallError extends Error {
     this.name = "ConnectedAgentCallError";
     this.code = code;
     this.httpStatus = httpStatus;
-    this.state = state;
+    this.#state = state;
+  }
+
+  /** The state a failed setup still answered, for teardown to clean up with. */
+  get state(): ConnectedRunState | undefined {
+    return this.#state;
   }
 }
 

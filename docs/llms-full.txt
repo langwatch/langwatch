@@ -4467,7 +4467,7 @@ The changes are capped: at most 50 of them, each at most 500 characters, and 16 
 
 In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
 
-Each change is also recorded as a `scenario.change` event, with the change as its `summary`, on the hook's span in the run's trace.
+Each change is also recorded as a `scenario.change` event, with the change as its `summary`, on the hook's span. Setup and teardown each export their own trace, apart from the conversation's, which the hook's **Trace** button opens.
 
 In Python, a hook's keyword arguments join the agent's run parameters. If the agent and a hook declare the same name with a different type or default, the SDK logs a `parameters_invalid` warning and does not register the agent. In TypeScript, the hooks receive the parameters you declare in `connectAgent`.
 

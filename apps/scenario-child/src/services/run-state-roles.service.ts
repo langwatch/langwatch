@@ -74,7 +74,12 @@ export class RunStateRolesService {
   }): { userSimulator: StateAwareUserSimulatorAgent; judge: StateAwareJudgeAgent } {
     return {
       userSimulator: new StateAwareUserSimulatorAgent(userSimulator, this.readNote),
-      judge: new StateAwareJudgeAgent(judge, this.readNote),
+      judge: this.wrapJudge(judge),
     };
+  }
+
+  /** The judge alone, for a red team run whose attacker plays the user and is left as it is. */
+  wrapJudge(judge: ScenarioRunner.JudgeAgentAdapter): StateAwareJudgeAgent {
+    return new StateAwareJudgeAgent(judge, this.readNote);
   }
 }

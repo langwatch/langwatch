@@ -56,7 +56,9 @@ export class ConnectedAgentAnswerService {
       return { kind: "disconnected" };
     }
     if (result.error) {
-      throw remoteError({ error: result.error, state: result.state });
+      // Only setup's state is handed on: a turn's or teardown's has no teardown left to use it.
+      const state = envelope.kind === "setup" ? result.state : undefined;
+      throw remoteError({ error: result.error, state });
     }
     await this.pinThread({
       isSticky,

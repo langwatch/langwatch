@@ -204,7 +204,10 @@ function buildRunCast({
     spanCollector: ChangeBlindSpanCollector.create(),
   });
   if (isRedTeamRun(scenario)) {
-    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge: baseJudge });
+    const judge = readNote
+      ? RunStateRolesService.create({ readNote }).wrapJudge(baseJudge)
+      : baseJudge;
+    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge });
   }
   // An inbound phone agent that greets on connect opens the run with its own
   // turn (so the greeting is captured first), then hands over to the

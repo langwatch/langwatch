@@ -140,6 +140,13 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     And the relay fails the call with that state, so the run hands it to teardown
 
   @unit
+  Scenario: A failed hook's state never reaches a log
+    Given an instance that fails a hook call with a state beside the error
+    When the relay fails the call and the error is logged
+    Then the logged error carries no state
+    And only a failed setup's error body carries the state, never a turn's or teardown's
+
+  @unit
   Scenario: The platform accepts a setup result with changes and no state
     Given a result frame for a setup with the changes ["Seeded the catalogue"] and no state
     When the platform checks it against the setup call
