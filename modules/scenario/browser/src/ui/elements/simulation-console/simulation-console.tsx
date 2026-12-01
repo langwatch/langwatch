@@ -27,17 +27,17 @@ function ConsoleTitleBar({ actions, fileName }: { actions?: ReactNode; fileName:
       paddingX={4}
       paddingY={2.5}
       borderBottomWidth="1px"
-      borderColor="border.strong"
-      bg="bg.panel"
+      borderColor="terminal.border"
+      bg="terminal.frame"
       position="sticky"
       top={0}
     >
       <HStack gap={1.5} width={TRAFFIC_LIGHTS_WIDTH} flexShrink={0}>
-        <Circle size="10px" bg="bg.emphasized" />
-        <Circle size="10px" bg="bg.emphasized" />
-        <Circle size="10px" bg="bg.emphasized" />
+        <Circle size="10px" bg="terminal.border" />
+        <Circle size="10px" bg="terminal.border" />
+        <Circle size="10px" bg="terminal.border" />
       </HStack>
-      <Text flex={1} textAlign="center" textStyle="2xs" color="fg.subtle" fontFamily="mono">
+      <Text flex={1} textAlign="center" textStyle="2xs" color="terminal.faint" fontFamily="mono">
         {fileName}
       </Text>
       <HStack width={TRAFFIC_LIGHTS_WIDTH} flexShrink={0} justify="flex-end" gap={0}>
@@ -96,7 +96,7 @@ export function SimulationConsole({
             {/* Scenario Name */}
             {scenarioName && (
               <HStack>
-                <Text color="fg">Scenario:</Text>
+                <Text color="terminal.faint">Scenario:</Text>
                 <Text color={CONSOLE_COLORS.consoleText}>{scenarioName}</Text>
               </HStack>
             )}

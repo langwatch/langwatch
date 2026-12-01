@@ -5,15 +5,7 @@
  */
 
 import { ConversationExpandContext } from "@langwatch/design-system/conversation-expand-context";
-import {
-  Accordion,
-  Box,
-  Grid,
-  HStack,
-  Spinner,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, Grid, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { isTerminalStatus, ScenarioRunStatus } from "@langwatch/scenario-contract";
 
 import { redTeamReportOf } from "../../../../model/red-team-report.ts";
@@ -22,8 +14,7 @@ import { RedTeamReportPanel } from "../../../blocks/red-team-report-panel.tsx";
 import { RunStartingSteps } from "../../../elements/agent-testing/drawers/run-starting-steps.tsx";
 import { RunVerdictPanel } from "../../../elements/agent-testing/drawers/run-verdict-panel.tsx";
 import { nextSpeakerOf } from "../../../elements/next-speaker.ts";
-import { ParameterRow, SECRET_VALUE_MASK } from "../../../elements/parameter-row.tsx";
-import { RunDetailSection } from "../../../elements/run-detail-section.tsx";
+import { SECRET_VALUE_MASK } from "../../../elements/parameter-row.tsx";
 import { NoHooksBand, SetupBand, TeardownBand } from "../../../elements/run-hook-bands.tsx";
 import { ScenarioMessageRenderer } from "../../simulations/scenario-message-renderer.tsx";
 import { isHumanCallerRun } from "../results/caller-display.ts";
@@ -118,6 +109,7 @@ function ConversationSection({ detail }: { detail: RunDetail }) {
 
   return (
     <>
+      <ParametersRow detail={detail} />
       {hooks.setup && <SetupBand result={hooks.setup} onOpenTrace={openHookTrace} />}
       {hooks.noHooks && <NoHooksBand />}
       <ConversationBody detail={detail} hooks={hooks} />
@@ -276,21 +268,43 @@ function ResultsSection({ detail, isFirst }: { detail: RunDetail; isFirst: boole
   );
 }
 
-function ParametersSection({ detail }: { detail: RunDetail }) {
-  const total = detail.parameters.length + detail.secretParameterNames.length;
-  if (total === 0) return null;
+/**
+ * What the run was given, as one wrapping row of name and value above the conversation, so the
+ * inputs read before the outcome. Secrets show their name and a mask, never a value.
+ */
+function ParametersRow({ detail }: { detail: RunDetail }) {
+  const entries = [
+    ...detail.parameters.map(([name, value]) => ({ name, value: String(value), muted: false })),
+    ...detail.secretParameterNames.map((name) => ({ name, value: SECRET_VALUE_MASK, muted: true })),
+  ];
+  if (entries.length === 0) return null;
 
   return (
-    <RunDetailSection value="parameters" title="Parameters" count={total}>
-      <VStack align="stretch" gap={1.5} data-testid="run-parameters">
-        {detail.parameters.map(([name, value]) => (
-          <ParameterRow key={name} name={name} value={String(value)} />
+    <HStack
+      gap={3}
+      wrap="wrap"
+      paddingX={4}
+      paddingY={2.5}
+      borderBottomWidth="1px"
+      borderColor="border.muted"
+      fontFamily="mono"
+      textStyle="xs"
+      data-testid="run-parameters-row"
+    >
+      <Text fontFamily="body" fontWeight="semibold" color="fg.muted">
+        Parameters
+      </Text>
+      <HStack gap={3} wrap="wrap" data-testid="run-parameters">
+        {entries.map(({ name, value, muted }) => (
+          <HStack key={name} gap={1}>
+            <Text color="fg.subtle">{name}</Text>
+            <Text color={muted ? "fg.subtle" : "fg"} wordBreak="break-word">
+              {value}
+            </Text>
+          </HStack>
         ))}
-        {detail.secretParameterNames.map((name) => (
-          <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted />
-        ))}
-      </VStack>
-    </RunDetailSection>
+      </HStack>
+    </HStack>
   );
 }
 
@@ -318,14 +332,6 @@ function SideBySideContent({ detail }: { detail: RunDetail }) {
         data-testid="wide-drawer-results"
       >
         <ResultsSection detail={detail} isFirst />
-        {/* The parameters read what the run was given, not what it decided,
-            so they sit at the foot of the column, under whatever room the
-            verdict takes. */}
-        <Box marginTop="auto" data-testid="wide-drawer-results-footer">
-          <Accordion.Root multiple defaultValue={["parameters"]}>
-            <ParametersSection detail={detail} />
-          </Accordion.Root>
-        </Box>
       </Box>
     </Grid>
   );
@@ -340,9 +346,6 @@ function StackedContent({ detail }: { detail: RunDetail }) {
         detail={detail}
         isFirst={!detail.hasConversation && !detail.shouldShowNoResponse}
       />
-      <Accordion.Root multiple defaultValue={["parameters"]}>
-        <ParametersSection detail={detail} />
-      </Accordion.Root>
     </Box>
   );
 }

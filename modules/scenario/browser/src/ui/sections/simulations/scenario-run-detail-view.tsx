@@ -163,7 +163,9 @@ export function RunDetailView({
   });
   const openHookTrace = (traceId: string) => openDrawer("traceV2Details", { traceId });
   const redTeamReport = redTeamReportOf(scenarioState.metadata);
+  const hasParameters = parameters.length + secretParameterNames.length > 0;
   const hasSetupBand = hooks.setup !== null || hooks.noHooks;
+  const hasLeadingSection = hasParameters || hasSetupBand;
   const showsNoResponse = shouldShowNoResponse && !hooks.notScored;
 
   return (
@@ -237,6 +239,24 @@ export function RunDetailView({
 
       {/* Body — accordion sections, Traces V2 drawer language */}
       <Accordion.Root multiple value={openSections} onValueChange={(e) => setOpenSections(e.value)}>
+        {hasParameters && (
+          <RunDetailSection
+            value="parameters"
+            title="Parameters"
+            count={parameters.length + secretParameterNames.length}
+            isFirst
+          >
+            <VStack align="stretch" gap={1.5} data-testid="run-parameters">
+              {parameters.map(([name, value]) => (
+                <ParameterRow key={name} name={name} value={String(value)} />
+              ))}
+              {secretParameterNames.map((name) => (
+                <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted={true} />
+              ))}
+            </VStack>
+          </RunDetailSection>
+        )}
+
         {hooks.setup && <SetupBand result={hooks.setup} onOpenTrace={openHookTrace} />}
         {hooks.noHooks && <NoHooksBand />}
 
@@ -246,7 +266,7 @@ export function RunDetailView({
             value="conversation"
             title="Conversation"
             count={conversationCount}
-            isFirst={!hasSetupBand}
+            isFirst={!hasLeadingSection}
             actions={
               <ConversationExpandButton
                 expandAllMessages={expandAllMessages}
@@ -276,7 +296,7 @@ export function RunDetailView({
         {/* No-response — explicit empty state when a finished run
             produced no messages (agent under test returned nothing). */}
         {showsNoResponse && (
-          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasSetupBand}>
+          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasLeadingSection}>
             <VStack
               align="center"
               justify="center"
@@ -302,7 +322,7 @@ export function RunDetailView({
           value="results"
           title="Results"
           count={criteria?.total}
-          isFirst={!hasConversation && !showsNoResponse && !hasSetupBand && !hooks.teardown}
+          isFirst={!hasConversation && !showsNoResponse && !hasLeadingSection && !hooks.teardown}
         >
           {hooks.notScored ? (
             <Text fontSize="sm" color="fg.muted" data-testid="run-not-scored">
@@ -315,8 +335,7 @@ export function RunDetailView({
                 borderRadius="xl"
                 overflow="hidden"
                 borderWidth="1px"
-                borderColor="border.muted"
-                boxShadow="sm"
+                borderColor="terminal.border"
               >
                 <SimulationConsole
                   results={scenarioState.results}
@@ -329,8 +348,8 @@ export function RunDetailView({
                         value={formatResultsForCopy(scenarioState.results)}
                         label="Results"
                         size="2xs"
-                        color="fg.subtle"
-                        _hover={{ color: "fg.subtle", bg: "bg.panel" }}
+                        color="terminal.faint"
+                        _hover={{ color: "terminal.fg", bg: "terminal.border" }}
                       />
                     ) : undefined
                   }
@@ -339,23 +358,6 @@ export function RunDetailView({
             </VStack>
           )}
         </RunDetailSection>
-
-        {parameters.length + secretParameterNames.length > 0 && (
-          <RunDetailSection
-            value="parameters"
-            title="Parameters"
-            count={parameters.length + secretParameterNames.length}
-          >
-            <VStack align="stretch" gap={1.5} data-testid="run-parameters">
-              {parameters.map(([name, value]) => (
-                <ParameterRow key={name} name={name} value={String(value)} />
-              ))}
-              {secretParameterNames.map((name) => (
-                <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted={true} />
-              ))}
-            </VStack>
-          </RunDetailSection>
-        )}
       </Accordion.Root>
     </>
   );

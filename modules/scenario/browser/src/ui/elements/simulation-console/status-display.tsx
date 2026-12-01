@@ -15,16 +15,16 @@ interface StatusDisplayProps {
 }
 
 const STATUS_COLOR_MAP: Record<ScenarioRunStatus, Tokens["colors"]> = {
-  [ScenarioRunStatus.SUCCESS]: "green.fg",
-  [ScenarioRunStatus.FAILED]: "red.fg",
-  [ScenarioRunStatus.ERROR]: "red.fg",
-  [ScenarioRunStatus.CANCELLED]: "red.fg",
-  [ScenarioRunStatus.IN_PROGRESS]: "yellow.fg",
-  [ScenarioRunStatus.PENDING]: "yellow.fg",
-  [ScenarioRunStatus.STALLED]: "yellow.fg",
-  [ScenarioRunStatus.QUEUED]: "blue.fg",
-  [ScenarioRunStatus.RUNNING]: "yellow.fg",
-  [ScenarioRunStatus.PENDING_EVALUATION]: "yellow.fg",
+  [ScenarioRunStatus.SUCCESS]: "terminal.green",
+  [ScenarioRunStatus.FAILED]: "terminal.red",
+  [ScenarioRunStatus.ERROR]: "terminal.red",
+  [ScenarioRunStatus.CANCELLED]: "terminal.red",
+  [ScenarioRunStatus.IN_PROGRESS]: "terminal.yellow",
+  [ScenarioRunStatus.PENDING]: "terminal.yellow",
+  [ScenarioRunStatus.STALLED]: "terminal.yellow",
+  [ScenarioRunStatus.QUEUED]: "terminal.blue",
+  [ScenarioRunStatus.RUNNING]: "terminal.yellow",
+  [ScenarioRunStatus.PENDING_EVALUATION]: "terminal.yellow",
 };
 
 export function StatusDisplay({ status, verdict }: StatusDisplayProps) {
@@ -48,7 +48,7 @@ export function StatusDisplay({ status, verdict }: StatusDisplayProps) {
 
   return (
     <HStack>
-      <Text color="fg">Status:</Text>
+      <Text color="terminal.faint">Status:</Text>
       <Text color={getStatusColor()} fontWeight="bold">
         {getStatusText()}
       </Text>

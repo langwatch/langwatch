@@ -6,10 +6,7 @@ import {
   type SimulationRunResult as ScenarioResults,
 } from "@langwatch/scenario-contract";
 
-import {
-  CONSOLE_COLORS,
-  REASONING_VERDICT_COLOR_MAP,
-} from "../../../model/simulation-console/constants.ts";
+import { CONSOLE_COLORS } from "../../../model/simulation-console/constants.ts";
 
 type ConsoleColor = (typeof CONSOLE_COLORS)[string] | undefined;
 
@@ -47,14 +44,20 @@ function CriteriaGroup({
   if (criteria.length === 0) return null;
   return (
     <Box>
-      <Text color={color} fontWeight="semibold" mb={1}>
-        {mark} {title} ({criteria.length}):
+      <Text color={CONSOLE_COLORS.consoleText} fontWeight="semibold" mb={1}>
+        <Text as="span" color={color}>
+          {mark}
+        </Text>{" "}
+        {title} ({criteria.length}):
       </Text>
       <VStack align="start" gap={1} pl={2}>
         {criteria.map((result, idx) => (
           <Box key={idx}>
-            <Text color={color} fontSize="sm">
-              • {result.criterion}
+            <Text color={CONSOLE_COLORS.consoleText} fontSize="sm">
+              <Text as="span" color={color}>
+                •
+              </Text>{" "}
+              {result.criterion}
             </Text>
             {result.reasoning ? (
               <Text color={CONSOLE_COLORS.consoleText} fontSize="xs" pl={3} whiteSpace="pre-wrap">
@@ -91,16 +94,10 @@ export function CriteriaDetails({ results }: CriteriaDetailsProps) {
 
       {results.reasoning && (
         <Box>
-          <Text color="fg" fontWeight="semibold" mb={1}>
+          <Text color="terminal.faint" fontWeight="semibold" mb={1}>
             Reasoning:
           </Text>
-          <Text
-            color={REASONING_VERDICT_COLOR_MAP[results.verdict]}
-            fontSize="sm"
-            pl={2}
-            whiteSpace="pre-wrap"
-            fontWeight="bold"
-          >
+          <Text color={CONSOLE_COLORS.consoleText} fontSize="sm" pl={2} whiteSpace="pre-wrap">
             {results.reasoning}
           </Text>
         </Box>

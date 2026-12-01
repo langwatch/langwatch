@@ -215,4 +215,26 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
       });
     });
   });
+
+  describe("given a run with parameters and a setup band", () => {
+    describe("when the drawer opens", () => {
+      it("reads the parameters above the setup band", () => {
+        mocks.runState = buildRunState({
+          parameters: { account_tier: "platinum" },
+          langwatch: {
+            targetReferenceId: "agent_1",
+            hooks: { setup: { status: "ok", durationMs: 400, state: { a: "1" } } },
+          },
+        });
+
+        renderDrawer();
+
+        const parameters = screen.getByTestId("run-parameters");
+        const setup = screen.getByTestId("hook-band-setup");
+        expect(
+          parameters.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      });
+    });
+  });
 });

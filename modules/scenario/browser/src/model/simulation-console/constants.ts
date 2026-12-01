@@ -1,17 +1,14 @@
 import type { Tokens } from "@langwatch/design-system/primitives";
-import {
-  SimulationRunStatus as ScenarioRunStatus,
-  SimulationVerdict as Verdict,
-} from "@langwatch/scenario-contract";
+import { SimulationRunStatus as ScenarioRunStatus } from "@langwatch/scenario-contract";
 
 export const CONSOLE_COLORS: Record<string, Tokens["colors"]> = {
-  consoleBg: "bg.panel",
-  consoleText: "fg",
-  headerColor: "fg",
-  successColor: "green.fg",
-  failureColor: "red.fg",
-  warningColor: "yellow.fg",
-  pendingColor: "yellow.fg",
+  consoleBg: "terminal.bg",
+  consoleText: "terminal.fg",
+  headerColor: "terminal.faint",
+  successColor: "terminal.green",
+  failureColor: "terminal.red",
+  warningColor: "terminal.yellow",
+  pendingColor: "terminal.yellow",
 };
 
 export const STATUS_DISPLAY_TEXT_MAP: Record<ScenarioRunStatus, string> = {
@@ -25,10 +22,4 @@ export const STATUS_DISPLAY_TEXT_MAP: Record<ScenarioRunStatus, string> = {
   [ScenarioRunStatus.QUEUED]: "QUEUED",
   [ScenarioRunStatus.RUNNING]: "RUNNING",
   [ScenarioRunStatus.PENDING_EVALUATION]: "EVALUATING",
-};
-
-export const REASONING_VERDICT_COLOR_MAP: Record<Verdict, Tokens["colors"]> = {
-  [Verdict.SUCCESS]: "green.fg",
-  [Verdict.FAILURE]: "red.fg",
-  [Verdict.INCONCLUSIVE]: "yellow.fg",
 };

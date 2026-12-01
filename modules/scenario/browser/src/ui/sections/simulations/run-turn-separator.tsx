@@ -1,6 +1,6 @@
 /**
  * Turn separator line for the run detail conversation, matching the Traces V2
- * conversation view: a hairline with "TURN N" centered.
+ * conversation view: a hairline with "Turn N" centered.
  */
 
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
@@ -35,13 +35,7 @@ function SeparatorLine({ side }: { side: "left" | "right" }) {
 function SeparatorLabel({ index, hasTrace }: { index: number; hasTrace: boolean }) {
   return (
     <HStack gap={1.5} flexShrink={0}>
-      <Text
-        textStyle="2xs"
-        fontWeight="600"
-        textTransform="uppercase"
-        letterSpacing="0.06em"
-        color="fg.subtle"
-      >
+      <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
         Turn {index}
       </Text>
       {hasTrace && (

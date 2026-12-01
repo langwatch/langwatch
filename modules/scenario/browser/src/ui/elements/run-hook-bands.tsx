@@ -29,11 +29,10 @@ const TONE_FG: Record<HookTone, string> = {
   muted: "fg.muted",
 };
 
-const TONE_EDGE: Record<HookTone, string> = {
-  ok: "green.solid",
+/** Only a band that needs a look carries a coloured edge; ok and muted bands stay plain. */
+const TONE_EDGE: Partial<Record<HookTone, string>> = {
   warn: "orange.solid",
   danger: "red.solid",
-  muted: "border.emphasized",
 };
 
 /** The chip tone of a run's hook tag ("Setup failed", "Teardown timed out"). */
@@ -49,13 +48,7 @@ const LEFT_BEHIND = "Test data may be left behind.";
 function BandLabel({ children }: { children: ReactNode }) {
   return (
     <HStack gap={1} marginBottom={1}>
-      <Text
-        textStyle="2xs"
-        fontWeight="semibold"
-        color="fg.muted"
-        textTransform="uppercase"
-        letterSpacing="wider"
-      >
+      <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
         {children}
       </Text>
     </HStack>
@@ -68,7 +61,7 @@ function KeyValues({ values, testId }: { values: Record<string, unknown>; testId
     <VStack align="stretch" gap={0.5} data-testid={testId}>
       {Object.entries(values).map(([key, value]) => (
         <HStack key={key} gap={3} align="start" fontFamily="mono" fontSize="xs">
-          <Text color="fg.muted" width="160px" flexShrink={0} truncate>
+          <Text color="fg.subtle" minWidth="160px" flexShrink={0}>
             {key}
           </Text>
           <Text color="fg" wordBreak="break-word">
@@ -140,20 +133,14 @@ function HookBand({
       data-testid={testId}
       borderTopWidth="1px"
       borderColor="border.muted"
-      borderLeftWidth="3px"
+      borderLeftWidth={TONE_EDGE[tone] ? "3px" : undefined}
       borderLeftColor={TONE_EDGE[tone]}
       background="bg.subtle"
       paddingX={4}
       paddingY={2.5}
     >
       <HStack gap={2} fontSize="xs">
-        <Text
-          textStyle="2xs"
-          fontWeight="semibold"
-          color="fg.muted"
-          textTransform="uppercase"
-          letterSpacing="wider"
-        >
+        <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
           {phase}
         </Text>
         {/* A real space, so the band reads "Setup failed" to screen readers. */}{" "}

@@ -9,13 +9,7 @@ import { LuChevronDown } from "react-icons/lu";
 function SectionTitle({ title, count }: { title: string; count?: number }) {
   return (
     <HStack flex={1} gap={2}>
-      <Text
-        textStyle="2xs"
-        fontWeight="semibold"
-        color="inherit"
-        textTransform="uppercase"
-        letterSpacing="wider"
-      >
+      <Text textStyle="xs" fontWeight="semibold" color="inherit">
         {title}
       </Text>
       {count != null && count > 0 && (

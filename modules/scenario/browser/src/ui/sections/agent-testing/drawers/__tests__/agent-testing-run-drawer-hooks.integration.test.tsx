@@ -82,10 +82,12 @@ function buildRunState({
     metCriteria: ["Refunds the duplicate"],
     unmetCriteria: [],
   },
+  parameters,
 }: {
   status?: ScenarioRunStatus;
   hooks?: Hooks;
   results?: ScenarioRunData["results"];
+  parameters?: Record<string, unknown>;
 }): ScenarioRunData {
   return {
     scenarioId: "scenario_1",
@@ -94,6 +96,7 @@ function buildRunState({
     name: "Refund a duplicate charge",
     status,
     metadata: {
+      ...(parameters ? { parameters } : {}),
       langwatch: {
         targetReferenceId: "agent_shop",
         targetType: "connected",
@@ -225,6 +228,32 @@ describe("<AgentTestingRunDrawer/> setup and teardown", () => {
       arrange();
 
       expect(screen.getByTestId("hook-band-none")).toHaveTextContent("No hooks");
+    });
+  });
+
+  describe("given a run with parameters and a setup band", () => {
+    const arrange = () => {
+      mocks.runState = buildRunState({
+        hooks: { setup: SETUP_OK },
+        parameters: { account_tier: "platinum" },
+      });
+      renderDrawer();
+    };
+
+    it("reads the parameters before the setup band", () => {
+      arrange();
+
+      const parameters = screen.getByTestId("run-parameters");
+      const setup = screen.getByTestId("hook-band-setup");
+      expect(
+        parameters.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("keeps no parameters footer under the results", () => {
+      arrange();
+
+      expect(screen.queryByTestId("wide-drawer-results-footer")).toBeNull();
     });
   });
 });
