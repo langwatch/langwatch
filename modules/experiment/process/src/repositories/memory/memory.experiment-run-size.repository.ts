@@ -1,9 +1,13 @@
 import {
   ExperimentRunSizeRepository,
+  type ExperimentRunCount,
+  type ExperimentRunRead,
   type ExperimentRunResultSize,
-  type ExperimentRunShape,
-  type ExperimentRunTotals,
+  type ExperimentRunTargetSize,
+  type ExperimentRunTimes,
 } from "../experiment-run-size.repository.ts";
+
+const NONE = { capped: false, rows: [] } as const;
 
 /** This tier keeps no run history (see MemoryExperimentRunRepository), so there is none to size. */
 export class MemoryExperimentRunSizeRepository extends ExperimentRunSizeRepository {
@@ -15,15 +19,19 @@ export class MemoryExperimentRunSizeRepository extends ExperimentRunSizeReposito
     super();
   }
 
-  findTotals(): Promise<ExperimentRunTotals[]> {
-    return Promise.resolve([]);
+  findCounts(): Promise<ExperimentRunRead<ExperimentRunCount>> {
+    return Promise.resolve(NONE);
   }
 
-  findNewestRuns(): Promise<ExperimentRunShape[]> {
-    return Promise.resolve([]);
+  findNewestRuns(): Promise<ExperimentRunRead<ExperimentRunTimes>> {
+    return Promise.resolve(NONE);
   }
 
-  findResultSizes(): Promise<ExperimentRunResultSize[]> {
-    return Promise.resolve([]);
+  findTargetSizes(): Promise<ExperimentRunRead<ExperimentRunTargetSize>> {
+    return Promise.resolve(NONE);
+  }
+
+  findResultSizes(): Promise<ExperimentRunRead<ExperimentRunResultSize>> {
+    return Promise.resolve(NONE);
   }
 }

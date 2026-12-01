@@ -13,45 +13,86 @@ import {
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
 
+export const STAFF_ACCESS_EXPERIMENT_LIMITS = {
+  defaultPageSize: 10,
+  maxPageSize: 50,
+  /** The longest one call reads, over all its queries. */
+  deadlineMs: 20_000,
+} as const;
+
+const runDefinition = z
+  .object({
+    /** The run's id; a hash of it when it is not one LangWatch made. */
+    runId: z.string(),
+    createdAt: isoTime,
+    updatedAt: isoTime,
+    finishedAt: isoTime.nullable(),
+    stoppedAt: isoTime.nullable(),
+    rows: z.number().int(),
+    targets: z.number().int(),
+    evaluators: z.number().int(),
+    /** Distinct customer metadata keys across the run's targets. */
+    metadataKeys: z.number().int(),
+    /** The stored target definitions. */
+    targetsBytes: z.number().int(),
+    /** Stored results: one per row, target and evaluator. */
+    items: z.number().int(),
+    itemsBytes: z.number().int(),
+    biggestCellBytes: z.number().int(),
+  })
+  .strict();
+
+const experimentDefinition = z
+  .object({
+    /** The experiment's id; a hash of it when it is not one LangWatch made. */
+    experimentId: z.string(),
+    type: z.string(),
+    /** Every stored run. A DSPy optimisation keeps steps instead, so it counts none. */
+    runs: z.number().int(),
+    /** The newest runs the sizes below cover; about 200 are shared out over the page. */
+    measuredRuns: z.number().int(),
+    /** A read limit or the deadline cut the measured runs short. */
+    capped: z.boolean(),
+    /** Runs with no finish or stop, the interrupted ones included. */
+    unfinishedRuns: z.number().int(),
+    /** An unfinished run was written within the last five minutes. */
+    running: z.boolean(),
+    lastRunAt: isoTime.nullable(),
+    /** Over the measured runs that stored rows. */
+    rowsPerRunP95: z.number().int(),
+    /** From here on, the most any one measured run holds: each can come from another run. */
+    rowsPerRunMax: z.number().int(),
+    targets: z.number().int(),
+    evaluators: z.number().int(),
+    metadataKeys: z.number().int(),
+    targetsBytes: z.number().int(),
+    itemsBytes: z.number().int(),
+    /** The longest single value: a dataset entry, an output, an error or a verdict's text. */
+    biggestCellBytes: z.number().int(),
+  })
+  .strict();
+
 export const STAFF_ACCESS_EXPERIMENT_FUNCTIONS = {
   "org.experiments": entry({
-    title: "The size of each experiment in one project",
+    title: "The size of each experiment in one project, and of each run of one experiment",
     scope: "org",
     answers:
       "Whether an experiment's runs, rows, columns or cells are big enough to slow its page down.",
     input: z
       .object({
         projectId: z.string().min(1).max(200),
-        /** At most 50: each experiment on the page has its newest runs' results measured. */
-        limit: z.number().int().min(1).max(50).optional(),
+        /** One experiment, by the id an answer carries or its stored id, with a row per run. */
+        experimentId: z.string().min(1).max(200).optional(),
+        /** One experiment by the slug in its page address, which is never answered. */
+        slug: z.string().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(STAFF_ACCESS_EXPERIMENT_LIMITS.maxPageSize).optional(),
         cursor: pageInput.cursor,
       })
       .strict(),
-    output: staffAccessPageSchema(
-      z
-        .object({
-          experimentId: z.string(),
-          type: z.string(),
-          /** Every stored run. A DSPy optimisation keeps steps instead, so it counts none. */
-          runs: z.number().int(),
-          /** The newest runs the sizes below cover, at most 50. */
-          measuredRuns: z.number().int(),
-          /** Runs with no finish or stop, the interrupted ones included. */
-          unfinishedRuns: z.number().int(),
-          /** An unfinished run was written within the last five minutes. */
-          running: z.boolean(),
-          lastRunAt: isoTime.nullable(),
-          rowsPerRunP95: z.number().int(),
-          rowsPerRunMax: z.number().int(),
-          /** The most any measured run holds. */
-          targets: z.number().int(),
-          evaluators: z.number().int(),
-          /** The most distinct customer metadata keys across one measured run's targets. */
-          metadataKeys: z.number().int(),
-          /** The longest single value: a dataset entry, an output, an error or a verdict's text. */
-          biggestCellBytes: z.number().int(),
-        })
-        .strict(),
-    ),
+    /** Experiments by their last run, the latest first; those without runs come last. */
+    output: staffAccessPageSchema(experimentDefinition).extend({
+      /** The measured runs of the one experiment named, newest first; null when none is named. */
+      runs: z.array(runDefinition).nullable(),
+    }),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

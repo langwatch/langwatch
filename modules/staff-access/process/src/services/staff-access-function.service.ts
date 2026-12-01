@@ -155,7 +155,7 @@ export class StaffAccessFunctionService {
         rowCount: null,
         permissions: [],
         organizationId,
-        projectId: null,
+        projectId: projectIdOf(input),
         status: null,
         errorCode: null,
         durationMs: null,
@@ -167,6 +167,12 @@ export class StaffAccessFunctionService {
     }
     return id;
   }
+}
+
+/** The project an input names, whether or not the organization holds it. */
+function projectIdOf(input: unknown): string | null {
+  if (typeof input !== "object" || input === null || !("projectId" in input)) return null;
+  return typeof input.projectId === "string" ? input.projectId : null;
 }
 
 /** A page answers its items; any other answer is one row. */

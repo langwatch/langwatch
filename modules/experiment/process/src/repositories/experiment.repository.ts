@@ -52,7 +52,7 @@ export abstract class ExperimentRepository {
     since?: number;
   }): Promise<ExperimentUsageCount>;
   /** Active experiments by id and type, read without their workbench state. */
-  abstract findKinds(input: { projectId: string }): Promise<ExperimentKind[]>;
+  abstract findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
   abstract findLatest(input: { projectId: string }): Promise<Experiment | null>;
   abstract findForWorkflow(input: {
     projectId: string;

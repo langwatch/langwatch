@@ -31,6 +31,7 @@ export {
   STAFF_ACCESS_BILLING_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
 };
+export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,

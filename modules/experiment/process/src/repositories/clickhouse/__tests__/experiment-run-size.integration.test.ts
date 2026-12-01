@@ -28,6 +28,15 @@ const MINUTE = 60 * 1000;
 let client: ClickHouseClient;
 let repository: ClickHouseExperimentRunSizeRepository;
 
+const repositoryWith = (options: { maxBytesToRead?: number } = {}) =>
+  ClickHouseExperimentRunSizeRepository.create(
+    vendorQueryClient({
+      vendor: client,
+      indexes: [...EXPERIMENT_ID_INDEXES, ...EXPERIMENT_SECOND_ID_INDEXES],
+    }),
+    options,
+  );
+
 async function seedRun({
   tenant = projectId,
   experimentId,
@@ -35,6 +44,7 @@ async function seedRun({
   createdAt = AT,
   updatedAt = createdAt,
   finishedAt = updatedAt,
+  startedAt = createdAt,
   targets = [],
 }: {
   tenant?: string;
@@ -43,6 +53,7 @@ async function seedRun({
   createdAt?: number;
   updatedAt?: number;
   finishedAt?: number | null;
+  startedAt?: number;
   targets?: unknown[];
 }): Promise<void> {
   await client.insert({
@@ -60,7 +71,7 @@ async function seedRun({
         Targets: JSON.stringify(targets),
         CreatedAt: new Date(createdAt).toISOString(),
         UpdatedAt: new Date(updatedAt).toISOString(),
-        StartedAt: new Date(createdAt).toISOString(),
+        StartedAt: new Date(startedAt).toISOString(),
         FinishedAt: finishedAt === null ? null : new Date(finishedAt).toISOString(),
       },
     ],
@@ -109,22 +120,42 @@ async function seedItems({
   });
 }
 
+const TIMEOUT_MS = 30_000;
+
+async function rowsOf<Row>(
+  read: Promise<Readonly<{ capped: false; rows: readonly Row[] }> | Readonly<{ capped: true }>>,
+): Promise<readonly Row[]> {
+  const answer = await read;
+  if (answer.capped) throw new Error("the read was capped");
+  return answer.rows;
+}
+
 const newestRuns = (experimentIds: string[], perExperiment = 50) =>
-  repository.findNewestRuns({ projectId, experimentIds, perExperiment });
+  rowsOf(
+    repository.findNewestRuns({ projectId, experimentIds, perExperiment, timeoutMs: TIMEOUT_MS }),
+  );
+
+const counts = (experimentIds?: string[]) =>
+  rowsOf(repository.findCounts({ projectId, experimentIds, timeoutMs: TIMEOUT_MS }));
 
 /** The result sizes of an experiment's newest runs. */
 async function resultSizes(experimentId: string) {
-  return repository.findResultSizes({ projectId, runs: await newestRuns([experimentId]) });
+  const runs = await newestRuns([experimentId]);
+  return rowsOf(
+    repository.findResultSizes({ projectId, experimentId, runs, timeoutMs: TIMEOUT_MS }),
+  );
+}
+
+async function targetSizes(experimentId: string) {
+  const runs = await newestRuns([experimentId]);
+  return rowsOf(
+    repository.findTargetSizes({ projectId, experimentId, runs, timeoutMs: TIMEOUT_MS }),
+  );
 }
 
 beforeAll(async () => {
   ({ client } = await startMigratedClickHouse());
-  repository = ClickHouseExperimentRunSizeRepository.create(
-    vendorQueryClient({
-      vendor: client,
-      indexes: [...EXPERIMENT_ID_INDEXES, ...EXPERIMENT_SECOND_ID_INDEXES],
-    }),
-  );
+  repository = repositoryWith();
 });
 
 afterAll(async () => {
@@ -142,14 +173,11 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
     /** @scenario "Run sizes count rows, targets, evaluators, metadata keys and the biggest cell" */
     it("counts them and answers the longest stored value in bytes", async () => {
       const experimentId = `experiment-${nanoid()}`;
-      await seedRun({
-        experimentId,
-        runId: "run-1",
-        targets: [
-          { id: "target-a", metadata: { temperature: 1, _lwRunRepeat: 2 } },
-          { id: "target-b", metadata: { temperature: 2, "customer key": "x" } },
-        ],
-      });
+      const targets = [
+        { id: "target-a", metadata: { temperature: 1, _lwRunRepeat: 2 } },
+        { id: "target-b", metadata: { temperature: 2, "customer key": "x" } },
+      ];
+      await seedRun({ experimentId, runId: "run-1", targets });
       await seedItems({
         experimentId,
         runId: "run-1",
@@ -167,17 +195,26 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
           runId: "run-1",
           createdAt: AT,
           updatedAt: AT,
+          finishedAt: AT,
+          stoppedAt: null,
+        },
+      ]);
+      expect(await targetSizes(experimentId)).toEqual([
+        {
+          runId: "run-1",
           targets: 2,
           metadataKeys: 2,
+          targetsBytes: JSON.stringify(targets).length,
         },
       ]);
       expect(await resultSizes(experimentId)).toEqual([
         {
-          experimentId,
           runId: "run-1",
           rows: 3,
           targets: 2,
           evaluators: 2,
+          items: 12,
+          itemsBytes: 3 * (10 + 1_400 + 20),
           biggestCellBytes: 1_400,
         },
       ]);
@@ -192,14 +229,16 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
         query_params: { id: nanoid(), tenant: projectId, experimentId, at: "2026-10-05 10:00:00" },
       });
 
-      const runs = await newestRuns([experimentId]);
+      const sizes = await targetSizes(experimentId);
 
       expect(
-        runs.map(({ runId, targets, metadataKeys }) => [runId, targets, metadataKeys]),
-      ).toEqual([
-        ["run-1", 0, 0],
-        ["run-2", 0, 0],
-      ]);
+        sizes.map(({ runId, targets, metadataKeys }) => [runId, targets, metadataKeys]),
+      ).toEqual(
+        expect.arrayContaining([
+          ["run-1", 0, 0],
+          ["run-2", 0, 0],
+        ]),
+      );
     });
   });
 
@@ -234,7 +273,7 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
       });
       await seedRun({ experimentId, runId: "run-2", createdAt: AT - MINUTE });
 
-      expect(await repository.findTotals({ projectId, experimentIds: [experimentId] })).toEqual([
+      expect(await counts([experimentId])).toEqual([
         {
           experimentId,
           runs: 2,
@@ -249,7 +288,7 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
       const experimentId = `experiment-${nanoid()}`;
       await seedRun({ experimentId, runId: "run-1" });
 
-      expect(await repository.findTotals({ projectId, experimentIds: [experimentId] })).toEqual([
+      expect(await counts([experimentId])).toEqual([
         { experimentId, runs: 1, unfinishedRuns: 0, lastRunAt: AT },
       ]);
     });
@@ -270,9 +309,7 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
         items: [0, 1].map((row) => ({ row, predicted: "p".repeat(900) })),
       });
 
-      expect(
-        await repository.findTotals({ projectId, experimentIds: [experimentId] }),
-      ).toMatchObject([{ runs: 1, lastRunAt: AT }]);
+      expect(await counts([experimentId])).toMatchObject([{ runs: 1, lastRunAt: AT }]);
       expect(await newestRuns([experimentId])).toHaveLength(1);
       expect(await resultSizes(experimentId)).toMatchObject([{ rows: 1, biggestCellBytes: 5 }]);
     });
@@ -294,11 +331,99 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
     });
   });
 
+  describe("given older runs that store large targets", () => {
+    /** @scenario "Only the newest runs' stored targets are read" */
+    it("sizes the newest run under a limit the older ones would pass", async () => {
+      const experimentId = `experiment-${nanoid()}`;
+      const large = [{ id: "target-a", prompt: "p".repeat(400_000), metadata: { a: 1 } }];
+      for (let index = 0; index < 30; index += 1) {
+        await seedRun({
+          experimentId,
+          runId: `run-${index}-${nanoid()}`,
+          createdAt: AT + index * MINUTE,
+          targets: large,
+        });
+      }
+      const bounded = repositoryWith({ maxBytesToRead: 4_000_000 });
+      const read = { projectId, timeoutMs: TIMEOUT_MS };
+
+      const newest = await rowsOf(
+        bounded.findNewestRuns({ ...read, experimentIds: [experimentId], perExperiment: 1 }),
+      );
+      const sizes = await rowsOf(bounded.findTargetSizes({ ...read, experimentId, runs: newest }));
+      const all = await newestRuns([experimentId]);
+
+      expect(sizes).toMatchObject([{ targets: 1, metadataKeys: 1 }]);
+      expect(await bounded.findTargetSizes({ ...read, experimentId, runs: all })).toEqual({
+        capped: true,
+      });
+    });
+  });
+
+  describe("given a run stored twice with different targets", () => {
+    /** @scenario "A run whose write was repeated is sized at its latest write" */
+    it("counts the later targets", async () => {
+      const experimentId = `experiment-${nanoid()}`;
+      const runId = "run-1";
+      await seedRun({ experimentId, runId, targets: [{ id: "a" }] });
+      const later = [{ id: "a" }, { id: "b" }, { id: "c" }];
+      await seedRun({ experimentId, runId, updatedAt: AT + MINUTE, targets: later });
+
+      expect(await targetSizes(experimentId)).toMatchObject([{ runId, targets: 3 }]);
+    });
+  });
+
+  describe("given results larger than one read may take", () => {
+    /** @scenario "A read past its limit answers that it was capped" */
+    it("answers capped and no rows", async () => {
+      const experimentId = `experiment-${nanoid()}`;
+      await seedRun({ experimentId, runId: "run-1" });
+      await seedItems({
+        experimentId,
+        runId: "run-1",
+        items: Array.from({ length: 20 }, (_, row) => ({ row, predicted: "p".repeat(50_000) })),
+      });
+      const runs = await newestRuns([experimentId]);
+      const read = { projectId, experimentId, runs, timeoutMs: TIMEOUT_MS };
+
+      expect(await repositoryWith({ maxBytesToRead: 100_000 }).findResultSizes(read)).toEqual({
+        capped: true,
+      });
+    });
+  });
+
+  describe("given two experiments with runs", () => {
+    /** @scenario "Run counts cover every experiment of the project, or those named" */
+    it("counts both without a name and only the one named", async () => {
+      const [first, second] = [`experiment-${nanoid()}`, `experiment-${nanoid()}`];
+      await seedRun({ experimentId: first, runId: "run-1" });
+      await seedRun({ experimentId: second, runId: "run-2" });
+
+      const every = (await counts()).map((count) => count.experimentId);
+
+      expect(every).toEqual(expect.arrayContaining([first, second]));
+      expect(await counts([second])).toMatchObject([{ experimentId: second, runs: 1 }]);
+    });
+  });
+
+  describe("given a run created at 0", () => {
+    /** @scenario "A run without a creation time is read in a month before its last write" */
+    it("counts its results", async () => {
+      const experimentId = `experiment-${nanoid()}`;
+      await seedRun({ experimentId, runId: "run-1", createdAt: 0, startedAt: AT, updatedAt: AT });
+      await seedItems({ experimentId, runId: "run-1", items: [{ row: 0 }, { row: 1 }] });
+
+      expect(await resultSizes(experimentId)).toMatchObject([{ runId: "run-1", rows: 2 }]);
+    });
+  });
+
   describe("when nothing is named", () => {
     it("answers nothing without a query", async () => {
-      expect(await repository.findTotals({ projectId, experimentIds: [] })).toEqual([]);
+      expect(await counts([])).toEqual([]);
       expect(await newestRuns([])).toEqual([]);
-      expect(await repository.findResultSizes({ projectId, runs: [] })).toEqual([]);
+      const named = { projectId, experimentId: "none", runs: [], timeoutMs: TIMEOUT_MS };
+      expect(await rowsOf(repository.findTargetSizes(named))).toEqual([]);
+      expect(await rowsOf(repository.findResultSizes(named))).toEqual([]);
     });
   });
 });

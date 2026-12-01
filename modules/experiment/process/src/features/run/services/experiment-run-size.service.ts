@@ -1,18 +1,23 @@
-import type { ExperimentKind, ExperimentRunSizes } from "@langwatch/experiment-contract";
+import type {
+  ExperimentKind,
+  ExperimentRunSize,
+  ExperimentRunSizes,
+  ExperimentRunTotals,
+} from "@langwatch/experiment-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
+import { ClickHouseOverloadedError } from "@langwatch/trace-contract";
 
 import type {
-  ExperimentRunResultSize,
-  ExperimentRunShape,
   ExperimentRunSizeRepository,
+  ExperimentRunTimes,
 } from "../../../repositories/experiment-run-size.repository.ts";
 import type { ExperimentRepository } from "../../../repositories/experiment.repository.ts";
-import { foldRunSizes } from "../../../rules/experiment-run-size.rules.ts";
+import { isDatedRun, runSizeOf, runTotalsOf } from "../../../rules/experiment-run-size.rules.ts";
 
-/** The newest runs of each experiment that are measured; the run count covers them all. */
-export const MEASURED_RUNS_PER_EXPERIMENT = 50;
-/** Runs whose results one query measures; the batches run one after the other. */
-export const RUNS_PER_RESULT_SIZE_QUERY = 100;
+/** Runs measured in one call, shared out over the experiments named. */
+export const MEASURED_RUNS_PER_CALL = 200;
+/** The longest one query runs; the call's deadline cuts it shorter. */
+const QUERY_TIMEOUT_MS = 8_000;
 
 type Options = Readonly<{
   experiments: Pick<ExperimentRepository, "findKinds">;
@@ -28,70 +33,121 @@ export class ExperimentRunSizeService {
 
   private constructor(private readonly options: Options) {}
 
-  findKinds({ projectId }: { projectId: string }): Promise<ExperimentKind[]> {
-    return this.options.experiments.findKinds({ projectId });
+  findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    return this.options.experiments.findKinds(input);
+  }
+
+  /** @throws {ClickHouseOverloadedError} when the counts pass their limit */
+  async findRunTotals({
+    projectId,
+    experimentIds,
+    deadlineAtMs,
+  }: {
+    projectId: string;
+    experimentIds?: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunTotals[]> {
+    const timeoutMs = this.timeoutOf(deadlineAtMs);
+    const counts = await this.options.sizes.findCounts({ projectId, experimentIds, timeoutMs });
+    if (counts.capped) throw new ClickHouseOverloadedError();
+    const nowMs = this.nowMs();
+    return counts.rows.map((count) => runTotalsOf({ count, nowMs }));
   }
 
   async findRunSizes({
     projectId,
     experimentIds,
+    deadlineAtMs,
   }: {
     projectId: string;
     experimentIds: readonly string[];
+    deadlineAtMs: number;
   }): Promise<ExperimentRunSizes[]> {
     if (experimentIds.length === 0) return [];
-    const [totals, runs] = await Promise.all([
-      this.options.sizes.findTotals({ projectId, experimentIds }),
-      this.options.sizes.findNewestRuns({
-        projectId,
-        experimentIds,
-        perExperiment: MEASURED_RUNS_PER_EXPERIMENT,
-      }),
-    ]);
-    const results = await this.resultSizesOf({ projectId, runs });
-    const totalsById = new Map(totals.map((row) => [row.experimentId, row]));
-    const runsById = byExperiment(runs);
-    const resultsById = byExperiment(results);
-    const nowMs = (this.options.now ?? nowInstant)().epochMilliseconds;
-    return experimentIds.map((experimentId) =>
-      foldRunSizes({
-        experimentId,
-        totals: totalsById.get(experimentId),
-        runs: runsById.get(experimentId) ?? [],
-        results: new Map(
-          (resultsById.get(experimentId) ?? []).map((result) => [result.runId, result]),
-        ),
-        nowMs,
+    const newest = await this.options.sizes.findNewestRuns({
+      projectId,
+      experimentIds,
+      perExperiment: Math.max(1, Math.floor(MEASURED_RUNS_PER_CALL / experimentIds.length)),
+      timeoutMs: this.timeoutOf(deadlineAtMs),
+    });
+    if (newest.capped) {
+      return experimentIds.map((experimentId) => ({ experimentId, runs: [], capped: true }));
+    }
+    const sized: ExperimentRunSizes[] = [];
+    // One experiment at a time, so a slow one is capped alone and the store runs one query of ours.
+    for (const experimentId of experimentIds) {
+      const runs = newest.rows.filter((run) => run.experimentId === experimentId);
+      sized.push(await this.sizesOf({ projectId, experimentId, runs, deadlineAtMs }));
+    }
+    return sized;
+  }
+
+  /** The runs measured; past a limit only the newest one, and none when that passes it too. */
+  private async sizesOf({
+    projectId,
+    experimentId,
+    runs,
+    deadlineAtMs,
+  }: {
+    projectId: string;
+    experimentId: string;
+    runs: readonly ExperimentRunTimes[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSizes> {
+    const dated = runs.filter(isDatedRun);
+    const attempts = dated.length > 1 ? [dated, dated.slice(0, 1)] : [dated];
+    for (const [index, attempt] of attempts.entries()) {
+      const found = await this.measured({ projectId, experimentId, runs: attempt, deadlineAtMs });
+      if (found) return { experimentId, runs: found, capped: index > 0 };
+    }
+    return { experimentId, runs: [], capped: true };
+  }
+
+  /** Undefined when a read passed its limit. */
+  private async measured({
+    projectId,
+    experimentId,
+    runs,
+    deadlineAtMs,
+  }: {
+    projectId: string;
+    experimentId: string;
+    runs: readonly ExperimentRunTimes[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSize[] | undefined> {
+    if (runs.length === 0) return [];
+    if (this.isPast(deadlineAtMs)) return undefined;
+    const read = { projectId, experimentId, runs };
+    const targets = await this.options.sizes.findTargetSizes({
+      ...read,
+      timeoutMs: this.timeoutOf(deadlineAtMs),
+    });
+    if (targets.capped || this.isPast(deadlineAtMs)) return undefined;
+    const results = await this.options.sizes.findResultSizes({
+      ...read,
+      timeoutMs: this.timeoutOf(deadlineAtMs),
+    });
+    if (results.capped) return undefined;
+    const targetByRun = new Map(targets.rows.map((row) => [row.runId, row]));
+    const resultByRun = new Map(results.rows.map((row) => [row.runId, row]));
+    return runs.map((run) =>
+      runSizeOf({
+        run,
+        target: targetByRun.get(run.runId),
+        result: resultByRun.get(run.runId),
       }),
     );
   }
 
-  private async resultSizesOf({
-    projectId,
-    runs,
-  }: {
-    projectId: string;
-    runs: readonly ExperimentRunShape[];
-  }): Promise<ExperimentRunResultSize[]> {
-    // Newest first across experiments, so each batch spans as few weeks of results as it can.
-    const byAge = runs.toSorted((a, b) => b.createdAt - a.createdAt);
-    const found: ExperimentRunResultSize[] = [];
-    for (let start = 0; start < byAge.length; start += RUNS_PER_RESULT_SIZE_QUERY) {
-      const batch = byAge.slice(start, start + RUNS_PER_RESULT_SIZE_QUERY);
-      found.push(...(await this.options.sizes.findResultSizes({ projectId, runs: batch })));
-    }
-    return found;
+  private timeoutOf(deadlineAtMs: number): number {
+    return Math.min(QUERY_TIMEOUT_MS, Math.max(1_000, deadlineAtMs - this.nowMs()));
   }
-}
 
-function byExperiment<Row extends { experimentId: string }>(
-  rows: readonly Row[],
-): ReadonlyMap<string, Row[]> {
-  const grouped = new Map<string, Row[]>();
-  for (const row of rows) {
-    const held = grouped.get(row.experimentId);
-    if (held) held.push(row);
-    else grouped.set(row.experimentId, [row]);
+  private isPast(deadlineAtMs: number): boolean {
+    return this.nowMs() >= deadlineAtMs;
   }
-  return grouped;
+
+  private nowMs(): number {
+    return (this.options.now ?? nowInstant)().epochMilliseconds;
+  }
 }

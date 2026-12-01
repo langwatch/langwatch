@@ -193,6 +193,11 @@ describe.skipIf(!databaseUrl)("Experiment archive persistence", () => {
       const kinds = await PrismaExperimentRepository.create(database()).findKinds({ projectId });
 
       expect(kinds).toEqual([{ id: active.experimentId, type: "EVALUATIONS_V3" }]);
+      const named = (slug: string) =>
+        PrismaExperimentRepository.create(database()).findKinds({ projectId, slug });
+      expect(await named(active.slug)).toEqual(kinds);
+      expect(await named(archived.slug)).toEqual([]);
+      expect(await named("no-such-slug")).toEqual([]);
     });
   });
 

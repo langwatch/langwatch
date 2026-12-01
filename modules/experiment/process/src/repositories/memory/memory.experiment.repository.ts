@@ -111,8 +111,10 @@ export class MemoryExperimentRepository extends ExperimentRepository {
     });
   }
 
-  findKinds({ projectId }: { projectId: string }): Promise<ExperimentKind[]> {
-    const kinds = this.active(projectId).map(({ id, type }) => ({ id, type }));
+  findKinds({ projectId, slug }: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    const kinds = this.active(projectId)
+      .filter((row) => slug === undefined || row.slug === slug)
+      .map(({ id, type }) => ({ id, type }));
     return Promise.resolve(kinds.toSorted((left, right) => left.id.localeCompare(right.id)));
   }
 

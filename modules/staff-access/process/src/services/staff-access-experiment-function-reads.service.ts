@@ -1,22 +1,27 @@
-import type { ExperimentApi } from "@langwatch/experiment-contract";
+import type { ExperimentApi, ExperimentKind } from "@langwatch/experiment-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  STAFF_ACCESS_EXPERIMENT_LIMITS,
   StaffFunctionNotFoundError,
   type STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
+import { nowInstant, type Instant } from "@langwatch/time";
 
 import {
-  isoOfMs,
-  pageInputOf,
-  pageOf,
-  type StaffAccessFunctionRuns,
-} from "../rules/staff-access-function.rules.ts";
+  experimentAnswerOf,
+  isNamedExperiment,
+  lastRunKeyOf,
+  runAnswerOf,
+} from "../rules/staff-access-experiment.rules.ts";
+import { pageOf, type StaffAccessFunctionRuns } from "../rules/staff-access-function.rules.ts";
 
+type Input = StaffAccessFunctionInput<"org.experiments">;
 type ExperimentReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  experiments: Pick<ExperimentApi, "findKinds" | "findRunSizes">;
+  experiments: Pick<ExperimentApi, "findKinds" | "findRunTotals" | "findRunSizes">;
+  now?: () => Instant;
 }>;
 
 /** The experiment ops functions' reads, each through the owning module's `*Api` (§3). */
@@ -32,47 +37,65 @@ export class StaffAccessExperimentFunctionReadsService {
   }
 
   /**
-   * Pages the ids first, so only the page's experiments are measured.
-   * @throws {StaffFunctionNotFoundError} for a project outside the approved organization
+   * Pages by last run first, so only the page's experiments are measured.
+   * @throws {StaffFunctionNotFoundError} for a project outside the approved organization, or an
+   * experiment the project does not hold
    */
   private async experiments({
     input,
     organizationId,
   }: {
-    input: StaffAccessFunctionInput<"org.experiments">;
+    input: Input;
     organizationId: string;
   }): Promise<StaffAccessFunctionOutput<"org.experiments">> {
     const { projectId } = input;
+    const now = this.deps.now ?? nowInstant;
+    const deadlineAtMs = now().epochMilliseconds + STAFF_ACCESS_EXPERIMENT_LIMITS.deadlineMs;
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     if (!projectIds.includes(projectId)) throw new StaffFunctionNotFoundError();
+
+    const isNamed = input.experimentId !== undefined || input.slug !== undefined;
+    const kinds = await this.kindsOf(input);
+    if (isNamed && kinds.length === 0) throw new StaffFunctionNotFoundError();
+    const totals = await this.deps.experiments.findRunTotals({
+      projectId,
+      ...(isNamed ? { experimentIds: kinds.map((kind) => kind.id) } : {}),
+      deadlineAtMs,
+    });
+    const totalsById = new Map(totals.map((row) => [row.experimentId, row]));
     const page = pageOf({
-      rows: await this.deps.experiments.findKinds({ projectId }),
-      keyOf: (kind) => kind.id,
+      rows: kinds,
+      keyOf: (kind) => lastRunKeyOf({ kind, lastRunAt: totalsById.get(kind.id)?.lastRunAt }),
       name: "org.experiments",
-      ...pageInputOf(input),
+      limit: input.limit ?? STAFF_ACCESS_EXPERIMENT_LIMITS.defaultPageSize,
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     });
     const sizes = await this.deps.experiments.findRunSizes({
       projectId,
       experimentIds: page.items.map((kind) => kind.id),
+      deadlineAtMs,
     });
-    const typeById = new Map(page.items.map((kind) => [kind.id, kind.type]));
+    const sizesById = new Map(sizes.map((size) => [size.experimentId, size]));
     return {
       ...page,
-      items: sizes.map((size) => ({
-        experimentId: size.experimentId,
-        type: typeById.get(size.experimentId) ?? "other",
-        runs: size.runs,
-        measuredRuns: size.measuredRuns,
-        unfinishedRuns: size.unfinishedRuns,
-        running: size.running,
-        lastRunAt: size.lastRunAt === null ? null : isoOfMs(size.lastRunAt),
-        rowsPerRunP95: size.rowsPerRunP95,
-        rowsPerRunMax: size.rowsPerRunMax,
-        targets: size.targets,
-        evaluators: size.evaluators,
-        metadataKeys: size.metadataKeys,
-        biggestCellBytes: size.biggestCellBytes,
-      })),
+      items: page.items.map((kind) =>
+        experimentAnswerOf({
+          kind,
+          totals: totalsById.get(kind.id),
+          sizes: sizesById.get(kind.id),
+        }),
+      ),
+      runs: isNamed ? sizes.flatMap((size) => size.runs.map(runAnswerOf)) : null,
     };
+  }
+
+  private async kindsOf({ projectId, experimentId, slug }: Input): Promise<ExperimentKind[]> {
+    const kinds = await this.deps.experiments.findKinds({
+      projectId,
+      ...(slug === undefined ? {} : { slug }),
+    });
+    return experimentId === undefined
+      ? kinds
+      : kinds.filter((kind) => isNamedExperiment({ kind, named: experimentId }));
   }
 }
