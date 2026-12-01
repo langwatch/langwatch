@@ -205,7 +205,7 @@ catalog:
   vitest: ~5.0.5
   vitest-browser-react: ^2.3.0
   web-push: ^3.6.7
-  ws: ^8.21.0
+  ws: ^8.23.0
   yaml: ^2.6.0
   zod: ^4.6.7
   zod-validation-error: ^5.0.0
