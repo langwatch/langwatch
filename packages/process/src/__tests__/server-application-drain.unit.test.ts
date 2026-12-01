@@ -142,14 +142,15 @@ describe("Server", () => {
       it("answers it 200 before any component hears shutdown begin or stops", async () => {
         const events: string[] = [];
         const { server, release, handlerEntered } = await serverWithHeldRequest(events, {
-          applicationDrainMs: HTTP_DRAIN_GRACE_MS + 3_000,
+          applicationDrainMs: HTTP_DRAIN_GRACE_MS + 4_000,
         });
         const port = portOf(server);
 
         const slow = fetch(`http://localhost:${port}/slow`);
         await handlerEntered;
         const closing = server.close();
-        await new Promise((resolve) => setTimeout(resolve, HTTP_DRAIN_GRACE_MS + 1_000));
+        // Past the old 7.5 s phase ceiling, so a fixed ceiling would cut it.
+        await new Promise((resolve) => setTimeout(resolve, HTTP_DRAIN_GRACE_MS + 2_500));
         release();
         const response = await slow;
         await closing;
@@ -162,7 +163,7 @@ describe("Server", () => {
           "stores stopped",
         ]);
         expect(lines.findLine("info", "outlived the drain grace")).toBeUndefined();
-      }, 20_000);
+      }, 25_000);
     });
   });
 

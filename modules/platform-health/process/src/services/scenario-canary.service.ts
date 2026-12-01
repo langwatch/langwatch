@@ -22,6 +22,12 @@ const logger = createLogger("langwatch:scenario-canary");
 
 type LaunchConfig = CanaryConfig & Readonly<{ actor: RunActor | undefined }>;
 
+type AttemptInput = Readonly<{
+  config: LaunchConfig;
+  hardDeadline: number;
+  signal: AbortSignal | undefined;
+}>;
+
 type ScenarioCanaryPeers = Readonly<{
   scenarios: Pick<ScenarioApi, "launchRun" | "findScenarioRunData">;
   suites: Pick<SuiteApi, "listByIds" | "list">;
@@ -35,7 +41,8 @@ type DeadlineRace = <T>(options: {
 
 export type CanaryClock = Readonly<{
   now: () => number;
-  sleep: (ms: number) => Promise<void>;
+  /** Ends early when `signal` aborts, so a canary whose request ended stops at once. */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   raceDeadline: DeadlineRace;
 }>;
 
@@ -51,7 +58,18 @@ const raceAgainstRealDeadline: DeadlineRace = ({ ms, work }) => {
 
 const REAL_CLOCK: CanaryClock = {
   now: () => nowInstant().epochMilliseconds,
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: (ms, signal) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    }),
   raceDeadline: raceAgainstRealDeadline,
 };
 
@@ -100,7 +118,11 @@ export class ScenarioCanaryService {
 
     const key = `${projectId}/${resolved.runPlanId}`;
     if (this.#inFlight.has(key)) return { busy: true };
-    const attempt = this.#runWithRetry({ ...resolved, actor }, hardDeadline, signal).finally(() => {
+    const attempt = this.#runWithRetry({
+      config: { ...resolved, actor },
+      hardDeadline,
+      signal,
+    }).finally(() => {
       this.#inFlight.delete(key);
     });
     this.#inFlight.set(key, attempt);
@@ -145,17 +167,13 @@ export class ScenarioCanaryService {
     return all.find((suite) => isNamedLivePlan({ suite, runPlanId, by: "slug" }));
   }
 
-  async #runWithRetry(
-    config: LaunchConfig,
-    hardDeadline: number,
-    signal: AbortSignal | undefined,
-  ): Promise<CanaryOutcome> {
+  async #runWithRetry(attempt: AttemptInput): Promise<CanaryOutcome> {
     const startedAt = this.clock.now();
-    const first = await this.#attempt(config, hardDeadline, signal);
+    const first = await this.#attempt(attempt);
     const settled =
-      first.verdict.healthy || this.clock.now() >= hardDeadline || signal?.aborted
+      first.verdict.healthy || this.clock.now() >= attempt.hardDeadline || attempt.signal?.aborted
         ? first
-        : await this.#attempt(config, hardDeadline, signal);
+        : await this.#attempt(attempt);
     return {
       ...settled.verdict,
       ...(settled.scenarioRunId ? { scenarioRunId: settled.scenarioRunId } : {}),
@@ -163,11 +181,15 @@ export class ScenarioCanaryService {
     };
   }
 
-  async #attempt(
-    config: LaunchConfig,
-    hardDeadline: number,
-    signal: AbortSignal | undefined,
-  ): Promise<{ scenarioRunId?: string; verdict: CanaryVerdict }> {
+  async #attempt({
+    config,
+    hardDeadline,
+    signal,
+  }: AttemptInput): Promise<{ scenarioRunId?: string; verdict: CanaryVerdict }> {
+    if (signal?.aborted) {
+      logInterrupted(undefined);
+      return { verdict: INTERRUPTED };
+    }
     const deadline = Math.min(this.clock.now() + SCENARIO_CANARY_ATTEMPT_BUDGET_MS, hardDeadline);
     let scenarioRunId: string | undefined;
     try {
@@ -216,6 +238,7 @@ export class ScenarioCanaryService {
     signal: AbortSignal | undefined;
   }): Promise<CanaryVerdict> {
     while (this.clock.now() < deadline) {
+      if (signal?.aborted) return INTERRUPTED;
       const read = await this.clock.raceDeadline({
         ms: deadline - this.clock.now(),
         work: this.peers.scenarios.findScenarioRunData({ projectId, scenarioRunId }),
@@ -224,9 +247,9 @@ export class ScenarioCanaryService {
       if (read.value && isTerminalStatus(read.value.status)) {
         return classifyCanaryOutcome(read.value);
       }
-      if (signal?.aborted) return INTERRUPTED;
       await this.clock.sleep(
         Math.min(SCENARIO_CANARY_POLL_INTERVAL_MS, deadline - this.clock.now()),
+        signal,
       );
     }
     return TIMED_OUT;

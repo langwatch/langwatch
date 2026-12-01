@@ -2020,6 +2020,9 @@ here, once, by name, so both consuming templates agree.
                                                 (packages/process/src/config.ts)
        required grace               = D + 30s   the kubelet SIGKILLs here
 
+     The api's in-flight HTTP requests get D as well: the process reads it back as
+     its deadline less the 20s slack (applicationDrainGraceMs, #10169).
+
      The 20s above the drain pays for App.close (5s) and process teardown
      (15s). The 10s between the deadline and the grace period covers the signal-to-handler gap and lets the
      overrun log line ship before the process dies. The workers Deployment

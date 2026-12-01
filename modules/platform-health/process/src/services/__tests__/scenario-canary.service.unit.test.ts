@@ -8,6 +8,22 @@ import { type Suite, suiteSchema, type SuiteApi } from "@langwatch/suite-contrac
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+const { canaryLog } = vi.hoisted(() => ({
+  canaryLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+// The name is spelled inline because a `vi.mock` factory is hoisted above any const.
+vi.mock("@langwatch/observability", async () => {
+  const actual = await vi.importActual<typeof observabilityModule>("@langwatch/observability");
+  return {
+    ...actual,
+    createLogger: (name: string) =>
+      name === "langwatch:scenario-canary" ? canaryLog : actual.createLogger(name),
+  };
+});
+
+import type * as observabilityModule from "@langwatch/observability";
+
 import { type CanaryClock, ScenarioCanaryService } from "../scenario-canary.service.ts";
 
 const PROJECT = "project-1";
@@ -136,6 +152,54 @@ describe("ScenarioCanaryService", () => {
 
         expect(result).toMatchObject({ healthy: false, reason: "interrupted" });
         expect(launchRun).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario "A canary whose request ends stops polling and is not reported as a failure" */
+      it("logs a warning and no error", async () => {
+        canaryLog.warn.mockClear();
+        canaryLog.error.mockClear();
+        const request = new AbortController();
+        const { service } = canary({
+          reads: [],
+          onRead: () => {
+            request.abort();
+            throw new Error(
+              'Feature API "scenario" cannot be accessed while the process is closed.',
+            );
+          },
+        });
+
+        await service.run({
+          projectId: PROJECT,
+          runPlanId: "plan-1",
+          actor: undefined,
+          signal: request.signal,
+        });
+
+        expect(canaryLog.warn).toHaveBeenCalledWith(
+          expect.anything(),
+          "Scenario canary stopped: its request ended",
+        );
+        expect(canaryLog.error).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when its request ended before the run was launched", () => {
+      /** @scenario "A canary whose request ends stops polling and is not reported as a failure" */
+      it("launches no run", async () => {
+        const request = new AbortController();
+        request.abort();
+        const { service, launchRun } = canary({ reads: [] });
+
+        const result = await service.run({
+          projectId: PROJECT,
+          runPlanId: "plan-1",
+          actor: undefined,
+          signal: request.signal,
+        });
+
+        expect(result).toMatchObject({ healthy: false, reason: "interrupted" });
+        expect(launchRun).not.toHaveBeenCalled();
       });
     });
   });
