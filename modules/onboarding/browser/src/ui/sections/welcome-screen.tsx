@@ -264,6 +264,11 @@ function isLastWelcomeScreen({
   return currentVisibleIndex >= 0 && currentVisibleIndex === visibleCount - 1;
 }
 
+/** A first organization only once the list has loaded empty: a failed read is not a sign-up. */
+function isFirstOrganizationOf(organizations: readonly unknown[] | undefined): boolean {
+  return organizations !== undefined && organizations.length === 0;
+}
+
 export const WelcomeScreen: React.FC = () => {
   const host = useOnboardingHost();
   const analytics = useUiAnalytics();
@@ -293,7 +298,7 @@ export const WelcomeScreen: React.FC = () => {
   const initializeOrganization = api.onboarding.initializeOrganization.useMutation();
 
   const guided = flow.variant === "guided";
-  const isFirstOrganization = (organizations?.length ?? 0) === 0;
+  const isFirstOrganization = isFirstOrganizationOf(organizations);
   const { created, leavingCard, isCreating, createGuidedOrganization } =
     useGuidedOrganizationCreate({
       getFormData,

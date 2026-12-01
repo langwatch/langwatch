@@ -10,6 +10,7 @@ import { createBrowserUiAnalytics } from "../telemetry/browser-analytics.ts";
 import {
   LINKEDIN_INSIGHT_TAG_SRC,
   LINKEDIN_PARTNER_ID,
+  LINKEDIN_PENDING_SIGN_UP_KEY,
   LINKEDIN_SIGN_UP_CONVERSION_ID,
 } from "../telemetry/linkedin-insight.ts";
 
@@ -48,8 +49,18 @@ beforeEach(() => {
   vi.spyOn(console, "dir").mockImplementation(() => undefined);
 });
 
-afterEach(() => {
+/** What a hard redirect does to the page: the tag never loads and the next page starts empty. */
+function changePage() {
   for (const script of insightScripts()) script.remove();
+  delete window.lintrk;
+}
+
+afterEach(() => {
+  for (const script of insightScripts()) {
+    script.dispatchEvent(new Event("load"));
+    script.remove();
+  }
+  window.sessionStorage.clear();
   delete window.lintrk;
   delete window._linkedin_partner_id;
   delete window._linkedin_data_partner_ids;
@@ -86,6 +97,7 @@ describe("the LinkedIn sign-up conversion", () => {
           conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID,
         });
         expect(insightScripts()).toHaveLength(0);
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
       });
     });
 
@@ -134,6 +146,66 @@ describe("the LinkedIn sign-up conversion", () => {
 
         expect(() => insightScripts()[0]?.dispatchEvent(new Event("error"))).not.toThrow();
         expect(window.lintrk?.q).toHaveLength(1);
+      });
+    });
+  });
+
+  describe("given a sign-up that changes the page before the Insight Tag loads", () => {
+    describe("when the next page in the same tab starts", () => {
+      /** @scenario "A sign-up followed at once by a page change still reports the conversion" */
+      it("tracks the conversion again and forgets it once the tag has loaded", () => {
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe("1");
+        changePage();
+
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(insightScripts()).toHaveLength(1);
+        expect(window.lintrk?.q).toEqual([
+          ["track", { conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID }],
+        ]);
+        insightScripts()[0]?.dispatchEvent(new Event("load"));
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
+
+        changePage();
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+        expect(insightScripts()).toHaveLength(0);
+      });
+
+      it("leaves nothing pending when the tag loads before the page changes", () => {
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+        insightScripts()[0]?.dispatchEvent(new Event("load"));
+
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
+      });
+    });
+
+    describe("when the Insight Tag never loads", () => {
+      /** @scenario "A conversion the Insight Tag never sends is given up after three page loads" */
+      it("stops loading the tag after three pages have tried", () => {
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+        for (const attempt of [2, 3]) {
+          changePage();
+          analyticsFor({ isSaaS: true, isDevelopment: false });
+          expect(insightScripts()).toHaveLength(1);
+          expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe(String(attempt));
+        }
+
+        changePage();
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(insightScripts()).toHaveLength(0);
+        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBeNull();
+      });
+    });
+
+    describe("when the next page belongs to a self-hosted deployment", () => {
+      it("does not load the Insight Tag", () => {
+        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+
+        analyticsFor({ isSaaS: false, isDevelopment: false });
+
+        expect(insightScripts()).toHaveLength(0);
       });
     });
   });

@@ -21,7 +21,7 @@ Feature: LinkedIn sign-up conversion
 
   @unit
   Scenario: Creating another organization is not a sign-up
-    Given a person who already belongs to an organization asks for a new one
+    Given a person who already belongs to an organization asks for a new one, or their organizations could not be read
     When the new organization is created
     Then no sign-up completed event is tracked
 
@@ -71,6 +71,19 @@ Feature: LinkedIn sign-up conversion
     Given lintrk throws or the Insight Tag script fails to load
     When a sign-up completed event is tracked
     Then tracking returns normally and the other destinations still receive the event
+
+  @unit
+  Scenario: A sign-up followed at once by a page change still reports the conversion
+    Given a sign-up completed event was tracked and the page changed before the Insight Tag loaded
+    When the next page in the same tab starts
+    Then the conversion is tracked through lintrk again
+    And once the Insight Tag has loaded nothing is left to send
+
+  @unit
+  Scenario: A conversion the Insight Tag never sends is given up after three page loads
+    Given the Insight Tag never loads
+    When three pages in the same tab have tried to send the conversion
+    Then the next page does not load the Insight Tag
 
   # ---------------------------------------------------------------------------
   # Content security policy

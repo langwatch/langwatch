@@ -16,7 +16,7 @@ import {
   type UiExceptionReport,
 } from "./analytics.ts";
 import { redactCrashError } from "./crash-redaction.ts";
-import { reportLinkedInSignUp } from "./linkedin-insight.ts";
+import { reportLinkedInSignUp, resumeLinkedInSignUp } from "./linkedin-insight.ts";
 
 declare global {
   interface Window {
@@ -221,7 +221,10 @@ export function createBrowserUiAnalytics({
   if (isSaaS) {
     if (isGtagReady) destinations.push(GOOGLE_DESTINATION);
     if (posthogClient) destinations.push(postHogDestination(posthogClient));
-    if (!isDevelopment) destinations.push(LINKEDIN_DESTINATION);
+    if (!isDevelopment) {
+      destinations.push(LINKEDIN_DESTINATION);
+      resumeLinkedInSignUp();
+    }
   }
 
   return BrowserUiAnalytics.create(destinations);
