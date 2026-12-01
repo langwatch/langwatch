@@ -10,6 +10,7 @@ import {
 
 export const RUN_PARAMETER_TYPES = ["string", "number", "boolean"] as const;
 export type RunParameterType = (typeof RUN_PARAMETER_TYPES)[number];
+type RunParameterValue = NonNullable<AgentRunParameterDefinition["options"]>[number];
 
 /** One declaration as the user types it: options are comma-separated, values are text. */
 export type RunParameterRow = {
@@ -20,7 +21,7 @@ export type RunParameterRow = {
   required: boolean;
   description: string;
   /** The options as stored, kept while `options` is unedited so a comma inside one survives. */
-  loadedOptions?: { text: string; type: RunParameterType; values: unknown[] };
+  loadedOptions?: { text: string; type: RunParameterType; values: RunParameterValue[] };
 };
 
 /** The rows, and whether the user edited them: an untouched list is left out of a save. */
@@ -99,7 +100,7 @@ export function runParametersToSave({ state }: { state: RunParameterRows }): Run
 }
 
 function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
-  const options = Array.isArray(entry.options) ? entry.options : [];
+  const options = Array.isArray(entry.options) ? entry.options.filter(isRunParameterValue) : [];
   const type = typeOf({ declared: entry.type, values: [entry.defaultValue, ...options] });
   const text = options.map(textOf).join(", ");
   return {
@@ -111,6 +112,10 @@ function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
     required: entry.required === true,
     description: typeof entry.description === "string" ? entry.description : "",
   };
+}
+
+function isRunParameterValue(value: unknown): value is RunParameterValue {
+  return ["string", "number", "boolean"].includes(typeof value);
 }
 
 /** A declaration with no type reads as its values' type, so a number default stays a number. */
@@ -138,7 +143,7 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   };
 }
 
-function optionsFromRow(row: RunParameterRow): unknown[] {
+function optionsFromRow(row: RunParameterRow): RunParameterValue[] {
   if (row.type === "boolean") return [];
   const loaded = row.loadedOptions;
   if (loaded && loaded.text === row.options && loaded.type === row.type) return loaded.values;
