@@ -194,9 +194,9 @@ function nxStatus(args) {
 const nx = (args) => process.exit(nxStatus(args));
 
 /**
- * Every project's `lint:types`, with no typecheck first: tsgolint reads each dependency's
- * source, never its emitted declarations (ADR-150). With no task dependencies Nx batches
- * every miss into one oxlint run (dev/nx/executors/lint-types.mjs).
+ * Every project's `lint:types`, with no typecheck first: tsgolint reads a referenced
+ * dependency's source (ADR-150). Every one waits for the same few builds (nx.json), so Nx
+ * still batches the misses into one oxlint run (dev/nx/executors/lint-types.mjs).
  */
 export const LINT_TYPES_ARGS = ["run-many", "-t", "lint:types"];
 

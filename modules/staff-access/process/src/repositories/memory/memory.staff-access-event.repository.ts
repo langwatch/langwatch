@@ -25,6 +25,7 @@ export class MemoryStaffAccessEventRepository implements StaffAccessEventReposit
     errorCode: string | null;
     durationMs: number;
     rowCount?: number;
+    projectId?: string;
   }): Promise<void> {
     const row = this.#rows.get(input.id);
     if (!row) return;
@@ -34,6 +35,7 @@ export class MemoryStaffAccessEventRepository implements StaffAccessEventReposit
       errorCode: input.errorCode,
       durationMs: input.durationMs,
       ...(input.rowCount === undefined ? {} : { rowCount: input.rowCount }),
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
     });
   }
 

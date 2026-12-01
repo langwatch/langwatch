@@ -1,7 +1,7 @@
 ---
 name: coding-agent-cost
 user-prompt: "Where can my coding agents save tokens?"
-description: Reads your Claude Code sessions in LangWatch and recommends the settings that cut their cost and context, each with the evidence from your own data, the exact settings.json change and the expected saving marked as measured or estimated. Covers older model versions, the auto-compact window, the prompt cache lifetime for API-key and subscription users, the model your built-in sub-agents run on, and sessions that should have been split. Use when someone asks why their coding agents cost so much, how to make a Claude Code plan last longer, or which Claude Code settings to change.
+description: Reads your Claude Code sessions in LangWatch and recommends the settings that cut their cost and context, each with the evidence from your own data, the exact settings.json change and the expected saving marked as measured or estimated. Covers older model versions, the auto-compact window, the prompt cache lifetime for API-key and subscription users, the model your built-in sub-agents run on, sessions that should have been split, and Code Mode or rtk for tool calls that fill the context. Use when someone asks why their coding agents cost so much, how to make a Claude Code plan last longer, or which Claude Code settings to change.
 license: MIT
 compatibility: Works with Claude Code and similar AI assistants. The `langwatch` CLI is the only interface.
 ---
@@ -181,6 +181,24 @@ Applies to subscription users. Claude Code already gives their main conversation
 
 **Habit, not a setting:** `/compact` before a long break, `/clear` or a new session for unrelated work. Name the user's own sessions that did this.
 
+### 8. Code Mode, or rtk when Code Mode isn't available
+
+Code Mode lets Claude script several tool calls in one step. rtk shortens shell output, not `Read`, `Grep` or `Glob` results.
+
+**Fires when** `claude_code` sessions have `tool_result` rows and none with `ToolName = 'REPL'` (Code Mode), or another `Agent` has `tool_result` rows. They arrive with tracing on or off, and don't show rtk: run `rtk init --show` (`--codex` for Codex) or, for other agents, ask. If that agent has it, report it as in use.
+
+**Pick one:** Code Mode only when its [requirements](https://code.claude.com/docs/en/code-mode#requirements) hold: terminal `claude` session, supported model, no gateway (LangWatch's included), no `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`, and v2.1.333 with tracing on, as in LangWatch's setup. If one fails, recommend an update or rtk, not turning tracing off: that loses session cost, peak context and the tool call tree. Other agents get rtk.
+
+**Saving:** measured on [one task](https://langwatch.ai/benchmarks/claude-code-token-tools), 3 to 4 sessions each: 25% lower cost with Code Mode and 21% with rtk, same judged quality. In the report, quote this instead of USD or a share of spend, and for rtk give the command as the setting. rtk was not measured on other agents.
+
+**Setting:** in `~/.claude/settings.json` only:
+
+```json
+{ "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" } }
+```
+
+Or `brew install rtk` (`winget install rtk-ai.rtk`), then `rtk init -g`, with `--codex`, `--gemini`, `--opencode`, `--copilot` or `--agent cursor`.
+
 ## Step 5: Report
 
 Write a single self-contained `coding-agent-cost-report.html` in the project root (inline CSS, no external assets) with:
@@ -189,7 +207,7 @@ Write a single self-contained `coding-agent-cost-report.html` in the project roo
 - A table with one row per fired check: evidence (calls, tokens, example sessions by title), saving in USD and as a share of spend, the label, and the exact `settings.json` snippet.
 - For subscription users, every saving worded as usage before plan limits, with API-equivalent USD in brackets. For API-key users, cash.
 - The window used, the price list link with its fetch date, and the formula behind each estimate.
-- A note that savings overlap (checks 1 and 4 price the same Opus sub-agent calls; checks 2, 3 and 7 touch the same long threads), so the rows do not add up to a total.
+- A note that savings overlap (checks 1 and 4 price the same Opus sub-agent calls; checks 2, 3 and 7 touch the same long threads; check 8 cuts the same cache reads), so the rows do not add up to a total.
 
 State the top recommendation directly in the conversation too. To check the effect later, run the same queries on a window that starts after the change: the session list at `/coding-agents/sessions` shows peak context, compactions and cost per session.
 

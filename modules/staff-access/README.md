@@ -44,6 +44,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `entitlements`       | `EntitlementApi`       | [entitlement](../entitlement/README.md)               |
 | `evaluations`        | `EvaluationApi`        | [evaluation](../evaluation/README.md)                 |
 | `evaluators`         | `EvaluatorApi`         | [evaluator](../evaluator/README.md)                   |
+| `experiments`        | `ExperimentApi`        | [experiment](../experiment/README.md)                 |
 | `featureFlags`       | `FeatureFlagApi`       | [feature-flag](../feature-flag/README.md)             |
 | `gateway`            | `GatewayApi`           | [gateway](../gateway/README.md)                       |
 | `instantEvals`       | `InstantEvalApi`       | [instant-eval](../instant-eval/README.md)             |

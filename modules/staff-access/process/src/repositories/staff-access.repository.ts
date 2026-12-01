@@ -199,6 +199,8 @@ export interface StaffAccessEventRepository {
     errorCode: string | null;
     durationMs: number;
     rowCount?: number;
+    /** The project the call answered for, once it is known to be the organization's. */
+    projectId?: string;
   }): Promise<void>;
   findByRequest(input: { requestId: string }): Promise<StaffAccessEventRow[]>;
   /** A request's calls of these functions written since `since` and not finished. */

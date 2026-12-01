@@ -45,6 +45,8 @@ export const referenced = (root, reference, seen, within = () => true) => {
   return seen;
 };
 
+const anyOf = (dirs) => (dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`);
+
 const asConfig = (path) => (path.endsWith(".json") ? path : `${path}.json`);
 
 // Configs outside the project that its own configs extend (tsconfig.emit.json, a base).
@@ -115,10 +117,11 @@ const workspaceDeps = (manifest, { dev }) =>
 
 // Every workspace dependency a project's tsc can reach. Past the project itself only
 // runtime dependencies count: a dependency's devDependencies never reach its dependants.
-const dependencyNames = (root, dir, dirsByName) => {
+// `devOfDeps` follows those too, as Nx's `^` inputs do.
+const dependencyNames = (root, dir, dirsByName, { devOfDeps = false } = {}) => {
   const seen = new Map();
   const visit = (at) => {
-    for (const name of workspaceDeps(manifestOf(root, at), { dev: at === dir })) {
+    for (const name of workspaceDeps(manifestOf(root, at), { dev: devOfDeps || at === dir })) {
       const depDir = dirsByName.get(name);
       if (depDir === undefined || depDir === dir || seen.has(name)) continue;
       seen.set(name, depDir);
@@ -145,22 +148,74 @@ export const sourceOnlyDependencies = (root, dir, dirsByName) =>
 // analytics contract's vega-lite validator). Nx hashes tracked files only, so dist is out.
 export const committedDeclarations = (root, dir, dirsByName) => {
   const dirs = dependencyNames(root, dir, dirsByName).map((name) => dirsByName.get(name));
-  if (dirs.length === 0) return [];
-  const roots = dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
-  return [`{workspaceRoot}/${roots}/**/*.d.{ts,mts,cts}`];
+  return dirs.length === 0 ? [] : [`{workspaceRoot}/${anyOf(dirs)}/**/*.d.{ts,mts,cts}`];
 };
 
-// What tsc reads of the files its dependency tasks wrote: every declaration a dependency
-// emits under dist, and the generated sources of the project itself and of the
-// dependencies it reads from source. A declaration-built dependency's generated sources
-// (the SDK's CLI bundle of skills and feature map) reach no dependant's tsc.
-export const emittedReads = (dir, sourceOnlyDirs) => {
-  const dirs = [dir, ...sourceOnlyDirs].toSorted((a, b) => a.localeCompare(b));
-  const roots = dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
-  return [
-    { dependentTasksOutputFiles: "**/dist/**/*.{ts,mts,cts,json}", transitive: true },
-    { dependentTasksOutputFiles: `${roots}/**/*.{ts,tsx,mts,cts,json}`, transitive: true },
+// What no resolver reads of a dependency's package.json: an exclusion list, so a field
+// added later (as `exports`, `types` or `main` are) moves every dependant.
+export const UNREAD_MANIFEST_FIELDS = [
+  "version",
+  "description",
+  "scripts",
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "peerDependenciesMeta",
+  "optionalDependencies",
+];
+
+const manifestInput = (path) => ({
+  json: `${path}/package.json`,
+  excludeFields: UNREAD_MANIFEST_FIELDS,
+});
+
+// The manifests a module specifier resolves through: an export dropped or pointed at
+// another file changes what a dependant reads while every declaration stays as it was.
+export const resolvedManifests = (root, dir, dirsByName) => {
+  const dirs = dependencyNames(root, dir, dirsByName).map((name) => dirsByName.get(name));
+  return dirs.length === 0 ? [] : [manifestInput(`{workspaceRoot}/${anyOf(dirs)}`)];
+};
+
+// A package dependants read only through what its build writes: no declaration project to
+// reference, and the types of every export under dist (the SDK).
+export const isReadThroughDist = (root, dir) => {
+  const { scripts, exports = {} } = manifestOf(root, dir);
+  const types = Object.values(exports).map((target) => target?.types);
+  return (
+    scripts?.build !== undefined &&
+    !existsSync(join(root, dir, "tsconfig.build.json")) &&
+    types.length > 0 &&
+    types.every((path) => typeof path === "string" && normalize(path).startsWith("dist/"))
+  );
+};
+
+// What tsc or tsgolint reads of the files the tasks before it wrote: the declarations under
+// the dist of `distDirs` (every dependency for tsc), and the generated sources of the project
+// itself and of the dependencies it reads from source. The SDK's generated CLI bundle of
+// skills and feature map reaches no dependant.
+export const emittedReads = ({ dir, sourceDirs, distDirs = ["**"] }) => {
+  const dirs = [dir, ...sourceDirs].toSorted((a, b) => a.localeCompare(b));
+  const globs = [
+    ...(distDirs.length > 0 ? [`${anyOf(distDirs)}/dist/**/*.{ts,mts,cts,json}`] : []),
+    `${anyOf(dirs)}/**/*.{ts,tsx,mts,cts,json}`,
   ];
+  return globs.map((glob) => ({ dependentTasksOutputFiles: glob, transitive: true }));
+};
+
+/**
+ * nx.json's `lint:types` hashes a dependency's sources (`^typeReads`, its `production`
+ * files) unless it reads that package through dist: then the package's own `typeReads` is
+ * its manifest, and `builtReads` holds the declarations its build wrote.
+ */
+export const lintNamedInputs = (root, dir, dirsByName) => {
+  const dirs = dependencyNames(root, dir, dirsByName, { devOfDeps: true }).map((name) =>
+    dirsByName.get(name),
+  );
+  const distDirs = dirs.filter((path) => isReadThroughDist(root, path));
+  const sourceDirs = dirs.filter((path) => !distDirs.includes(path));
+  const builtReads = emittedReads({ dir, sourceDirs, distDirs });
+  const typeReads = [manifestInput("{projectRoot}")];
+  return isReadThroughDist(root, dir) ? { builtReads, typeReads } : { builtReads };
 };
 
 /** One project's typecheck: its own files, and what its dependencies' tasks emitted. */
@@ -190,12 +245,13 @@ export function typecheckTarget(root, dir, dirsByName = new Map()) {
       { externalDependencies: ["typescript"] },
       ...inheritedConfigs(root, own, dir).map((file) => `{workspaceRoot}/${file}`),
       "tsconfigReads",
-      ...emittedReads(
+      ...emittedReads({
         dir,
-        sourceOnly.flatMap((name) => dirsByName.get(name) ?? []),
-      ),
+        sourceDirs: sourceOnly.flatMap((name) => dirsByName.get(name) ?? []),
+      }),
       ...(sourceOnly.length > 0 ? [{ input: "production", projects: sourceOnly }] : []),
       ...committedDeclarations(root, dir, dirsByName),
+      ...resolvedManifests(root, dir, dirsByName),
     ],
     outputs: [...declarations, ...buildInfoOutsideDist(root, own)],
     syncGenerators: ["@nx/js:typescript-sync"],
@@ -211,8 +267,11 @@ export const createNodes = [
     const dirsByName = new Map(dirs.map((dir) => [manifestOf(workspaceRoot, dir).name, dir]));
     return dirs.map((dir) => {
       const targets = { typecheck: typecheckTarget(workspaceRoot, dir, dirsByName) };
-      // A named input, so lint:types (nx.json) hashes the same files.
-      const namedInputs = { tsconfigReads: readsOutside(workspaceRoot, dir) };
+      // Named inputs, which lint:types (nx.json) takes too.
+      const namedInputs = {
+        tsconfigReads: readsOutside(workspaceRoot, dir),
+        ...lintNamedInputs(workspaceRoot, dir, dirsByName),
+      };
       return [join(dir, "package.json"), { projects: { [dir]: { targets, namedInputs } } }];
     });
   },
