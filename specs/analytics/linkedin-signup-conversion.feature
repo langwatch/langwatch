@@ -80,6 +80,14 @@ Feature: LinkedIn sign-up conversion
     And once the Insight Tag has loaded nothing is left to send
 
   @unit
+  Scenario: Every try of one sign-up carries the same event id, so LinkedIn counts it once
+    Given a sign-up completed event was tracked and LinkedIn counted the conversion
+    And the page changed before LinkedIn's answer arrived, so the conversion is still pending
+    When the next page in the same tab sends the conversion again
+    Then lintrk receives the event id of the first try
+    And a later sign-up in the same tab gets a new event id
+
+  @unit
   Scenario: A conversion the Insight Tag never sends is given up after three page loads
     Given the Insight Tag never loads
     When three pages in the same tab have tried to send the conversion

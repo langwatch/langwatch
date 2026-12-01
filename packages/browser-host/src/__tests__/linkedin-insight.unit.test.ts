@@ -64,6 +64,26 @@ function answerQueued({ isSent }: { isSent: boolean }) {
   }
 }
 
+function pendingAttempts(): number | undefined {
+  const raw = window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY);
+  return raw === null ? undefined : (JSON.parse(raw) as { attempts: number }).attempts;
+}
+
+/** A conversion an earlier page left unsent. */
+function leavePending({ eventId = "evt_earlier" }: { eventId?: string } = {}) {
+  window.sessionStorage.setItem(
+    LINKEDIN_PENDING_SIGN_UP_KEY,
+    JSON.stringify({ attempts: 1, eventId }),
+  );
+}
+
+/** The `event_id` of every conversion handed to lintrk on this page. */
+function queuedEventIds(): unknown[] {
+  return ((window.lintrk?.q ?? []) as [string, { event_id?: unknown }][]).map(
+    ([, options]) => options.event_id,
+  );
+}
+
 /** What a hard redirect does to the page: the tag never loads and the next page starts empty. */
 function changePage() {
   for (const script of insightScripts()) script.remove();
@@ -166,7 +186,7 @@ describe("the LinkedIn sign-up conversion", () => {
       /** @scenario "A sign-up followed at once by a page change still reports the conversion" */
       it("tracks the conversion again and forgets it once LinkedIn has answered", () => {
         analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
-        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe("1");
+        expect(pendingAttempts()).toBe(1);
         changePage();
 
         analyticsFor({ isSaaS: true, isDevelopment: false });
@@ -193,7 +213,7 @@ describe("the LinkedIn sign-up conversion", () => {
         insightScripts()[0]?.dispatchEvent(new Event("load"));
         answerQueued({ isSent: false });
 
-        expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe("1");
+        expect(pendingAttempts()).toBe(1);
       });
     });
 
@@ -205,7 +225,7 @@ describe("the LinkedIn sign-up conversion", () => {
           changePage();
           analyticsFor({ isSaaS: true, isDevelopment: false });
           expect(insightScripts()).toHaveLength(1);
-          expect(window.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY)).toBe(String(attempt));
+          expect(pendingAttempts()).toBe(attempt);
         }
 
         changePage();
@@ -216,11 +236,69 @@ describe("the LinkedIn sign-up conversion", () => {
       });
     });
 
+    describe("when LinkedIn counted the conversion but its answer was cut off by the page change", () => {
+      /** @scenario "Every try of one sign-up carries the same event id, so LinkedIn counts it once" */
+      it("sends the retry with the event id of the first try", () => {
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+        const [firstEventId] = queuedEventIds();
+        expect(firstEventId).toEqual(expect.any(String));
+        expect(firstEventId).not.toBe("");
+
+        for (const _attempt of [2, 3]) {
+          changePage();
+          analyticsFor({ isSaaS: true, isDevelopment: false });
+          expect(queuedEventIds()).toEqual([firstEventId]);
+        }
+      });
+
+      /** @scenario "Every try of one sign-up carries the same event id, so LinkedIn counts it once" */
+      it("resumes with the event id an earlier page stored", () => {
+        leavePending({ eventId: "evt_earlier" });
+
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(queuedEventIds()).toEqual(["evt_earlier"]);
+        expect(pendingAttempts()).toBe(2);
+      });
+
+      it("gives a later sign-up in the same tab its own event id", () => {
+        const analytics = analyticsFor({ isSaaS: true, isDevelopment: false });
+        analytics.track({ ...UI_SIGN_UP_COMPLETED });
+        answerQueued({ isSent: true });
+        const [firstEventId] = queuedEventIds();
+        changePage();
+
+        analyticsFor({ isSaaS: true, isDevelopment: false }).track({ ...UI_SIGN_UP_COMPLETED });
+
+        const [secondEventId] = queuedEventIds();
+        expect(secondEventId).toEqual(expect.any(String));
+        expect(secondEventId).not.toBe(firstEventId);
+      });
+
+      it("resumes a bare count a previous build stored, with a fresh event id", () => {
+        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(queuedEventIds()).toEqual([expect.any(String)]);
+        expect(pendingAttempts()).toBe(2);
+      });
+
+      it("does not resume a stored value it cannot read", () => {
+        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "not json");
+
+        analyticsFor({ isSaaS: true, isDevelopment: false });
+
+        expect(insightScripts()).toHaveLength(0);
+        expect(window.lintrk).toBeUndefined();
+      });
+    });
+
     describe("when the tag throws on the next page", () => {
       /** @scenario "A LinkedIn tag that fails never breaks the sign-up" */
       it("still composes the analytics and tracks other events", () => {
         vi.spyOn(console, "error").mockImplementation(() => undefined);
-        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+        leavePending();
         window.lintrk = () => {
           throw new Error("insight tag broke");
         };
@@ -235,7 +313,7 @@ describe("the LinkedIn sign-up conversion", () => {
 
     describe("when the next page belongs to a self-hosted deployment", () => {
       it("does not load the Insight Tag", () => {
-        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+        leavePending();
 
         analyticsFor({ isSaaS: false, isDevelopment: false });
 
