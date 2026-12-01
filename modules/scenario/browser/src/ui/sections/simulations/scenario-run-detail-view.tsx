@@ -268,7 +268,7 @@ export function RunDetailView({
                 // A voice "Call it myself" caller is a real person, so
                 // their turns read as "You", not "User Simulator" (#8020).
                 isHumanCaller={isHumanCallerRun(scenarioState.metadata)}
-                changesOfTurn={hooks.changesOfTurn}
+                callChanges={hooks.calls}
               />
             </ConversationExpandContext.Provider>
           </RunDetailSection>

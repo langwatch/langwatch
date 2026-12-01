@@ -397,6 +397,7 @@ Feature: Scenario run hooks: setup and teardown
       When a scenario runs
       Then the "scenario.setup" span has a "scenario.change" event per setup change, its summary the change
       And the "scenario.teardown" span has a "scenario.change" event with the summary "Deleted account acc_1"
+      And the setup span is exported and its trace id kept on the setup result, though setup runs before the scenario starts
 
     @integration
     Scenario: A connector call block's changes attach to their turn
@@ -404,7 +405,7 @@ Feature: Scenario run hooks: setup and teardown
       When a scenario runs with two turns
       Then the second turn's span has a "scenario.change" event with the summary "Refunded order ord_7"
       And the run's hooks record the changes "Refunded order ord_7" under turn 1
-      And the simulated user and the judge are not shown them
+      And the simulated user and the judge are not shown them, neither in a note nor in the trace the judge reads
 
     @integration
     Scenario: A connected agent's setup changes reach the judge's note
@@ -436,9 +437,11 @@ Feature: Scenario run hooks: setup and teardown
 
     @unit
     Scenario: A call block's changes show under their turn
-      Given a run whose call block reported "Refunded order ord_7" on its second turn
+      Given a run whose call block reported "Looked up order ord_3" on its first turn and "Refunded order ord_3" on its second
+      And both turns share one trace
       When the run is opened
-      Then "Refunded order ord_7" shows under turn 2 and under no other turn
+      Then each change shows under the agent's reply on its own turn
+      And a change on a turn with no reply to show it under shows after the conversation
 
     @unit
     Scenario: A teardown's changes are shown on the run

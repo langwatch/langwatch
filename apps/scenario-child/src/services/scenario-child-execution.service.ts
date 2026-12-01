@@ -61,6 +61,7 @@ import { buildRemoteTraceRunConfig } from "../rules/remote-trace-run.rules.ts";
 import type { RunNote } from "../rules/run-note.rules.ts";
 import { selectRoleModelParams } from "../rules/scenario-role-model.rules.ts";
 import { AgentTestScriptService } from "./agent-test-script.service.ts";
+import { ChangeBlindSpanCollector } from "./change-blind-span-collector.service.ts";
 import { RunStateRolesService } from "./run-state-roles.service.ts";
 import {
   type ScenarioHookCaller,
@@ -197,7 +198,11 @@ function buildRunCast({
     nlpServiceUrl,
     nlpInternalSecret,
   });
-  const baseJudge = ScenarioRunner.judgeAgent({ criteria: scenario.criteria, model: judgeModel });
+  const baseJudge = ScenarioRunner.judgeAgent({
+    criteria: scenario.criteria,
+    model: judgeModel,
+    spanCollector: ChangeBlindSpanCollector.create(),
+  });
   if (isRedTeamRun(scenario)) {
     return buildRedTeamCast({ adapter, scenario, simulatorModel, judge: baseJudge });
   }
@@ -389,6 +394,28 @@ function hookTargetOf({
   return { caller: adapter, declared };
 }
 
+/** The run's hooks, whom to call and which they declared; null for a run that calls none. */
+type HookTarget = ReturnType<typeof hookTargetOf>;
+
+/**
+ * Setup, the turns, then teardown, each hook in its own span. The scenario SDK starts tracing only
+ * when its run starts, after setup, so it is started here first: else setup's span has no trace,
+ * is never exported and records no trace id, while teardown's, after the run, has all three.
+ */
+export async function runAroundHooks<T>({
+  hookTarget,
+  keepData,
+  runTurns,
+}: {
+  hookTarget: HookTarget;
+  keepData?: boolean;
+  runTurns: () => Promise<T>;
+}): Promise<{ value: T; hooks?: ScenarioRunHooks }> {
+  if (!hookTarget) return { value: await runTurns() };
+  ScenarioRunner.setupScenarioTracing();
+  return ScenarioRunHooksService.create({ ...hookTarget, keepData }).around(runTurns);
+}
+
 /**
  * What the simulated user and the judge read each turn (ADR-210): the parameters, setup's changes
  * and, after a setup that reported none, the run state. A connector's always, since its call block
@@ -529,11 +556,7 @@ async function executeScenarioChildValue({
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };
   try {
-    ran = hookTarget
-      ? await ScenarioRunHooksService.create({ ...hookTarget, keepData: jobData.keepData }).around(
-          runTurns,
-        )
-      : { value: await runTurns() };
+    ran = await runAroundHooks({ hookTarget, keepData: jobData.keepData, runTurns });
   } finally {
     callLimitTimer?.clear();
   }

@@ -5,10 +5,12 @@
 
 import {
   isRunNotScored,
+  type ScenarioCallChanges,
   type ScenarioHookResult,
   type SimulationRunMetadata,
   type SimulationRunStatus as ScenarioRunStatus,
 } from "@langwatch/scenario-contract";
+import type { DisplayPart } from "@langwatch/trace-contract/conversation";
 
 import { isFinishedRunStatus } from "./scenario-run-status.utils.ts";
 
@@ -35,11 +37,11 @@ export interface RunHooksView {
   tag: RunHooksTag | null;
   /** An old-style setup: it returned a state and no changes, so the judge still reads the state. */
   asksForChanges: boolean;
-  /** What the call block reported on a turn, numbered from one as the conversation numbers it. */
-  changesOfTurn: (turnNumber: number) => readonly string[];
+  /** What the call block reported it changed, by the turn it reported it on. */
+  calls: readonly ScenarioCallChanges[];
 }
 
-const NO_CHANGES: readonly string[] = [];
+const NO_CALLS: readonly ScenarioCallChanges[] = [];
 
 /** Whether setup returned a state and no changes, so the judge reads the state until it does. */
 export function setupAsksForChanges(setup: ScenarioHookResult | null): boolean {
@@ -85,10 +87,53 @@ export function runHooksViewOf({
     notScored: isRunNotScored(hooks),
     tag: tagOf({ setup, teardown }),
     asksForChanges: setupAsksForChanges(setup),
-    // The record numbers turns from zero; the conversation numbers them from one.
-    changesOfTurn: (turnNumber) =>
-      hooks?.calls?.find((call) => call.turn === turnNumber - 1)?.changes ?? NO_CHANGES,
+    calls: hooks?.calls ?? NO_CALLS,
   };
+}
+
+/** Where a call block's changes sit in the conversation. */
+export interface PlacedCallChanges {
+  /** The id of each reply's last text part, with what that turn's call block changed. */
+  underPart: ReadonlyMap<string, readonly string[]>;
+  /** Turns with no reply to sit under: a reply of tools only, or one not stored yet. */
+  unplaced: readonly ScenarioCallChanges[];
+}
+
+/**
+ * Places each turn's changes under the agent's reply on that turn. A reply, what the agent said
+ * between two simulated user messages, is one call, so the record's turn is its position. Trace
+ * ids cannot tell turns apart: a run's turns may share one trace.
+ */
+export function placeCallChanges({
+  parts,
+  calls,
+}: {
+  parts: readonly DisplayPart[];
+  calls: readonly ScenarioCallChanges[];
+}): PlacedCallChanges {
+  const replies: DisplayPart[][] = [];
+  let isReplyOpen = false;
+  for (const part of parts) {
+    const role = "role" in part ? part.role : undefined;
+    if (role === "user") {
+      isReplyOpen = false;
+      continue;
+    }
+    if (role === "system") continue;
+    if (!isReplyOpen) {
+      replies.push([]);
+      isReplyOpen = true;
+    }
+    replies.at(-1)?.push(part);
+  }
+  const underPart = new Map<string, readonly string[]>();
+  const unplaced: ScenarioCallChanges[] = [];
+  for (const call of calls) {
+    const anchor = replies[call.turn]?.findLast((part) => part.kind === "text");
+    if (anchor) underPart.set(anchor.id, call.changes);
+    else unplaced.push(call);
+  }
+  return { underPart, unplaced };
 }
 
 /** A hook's duration as the band's title line shows it. */

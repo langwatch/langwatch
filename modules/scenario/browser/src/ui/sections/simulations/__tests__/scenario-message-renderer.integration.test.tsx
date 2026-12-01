@@ -254,36 +254,39 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
-  describe("when a call block reported changes on the second turn", () => {
+  describe("when a call block reported changes on two turns that share one trace", () => {
     /** @scenario "A call block's changes show under their turn" */
-    it("shows them under turn 2 and under no other turn", () => {
+    it("shows each turn's changes under its reply, and a turn with no reply after them", () => {
+      const message = (id: string, role: "user" | "assistant", content: string) =>
+        ({ id, role, trace_id: "trace_1", content }) as SimulationMessage;
       renderWithDesignSystem(
         <ScenarioMessageRenderer
           messages={[
-            {
-              id: "m1",
-              role: "assistant",
-              trace_id: "trace_1",
-              content: "Hi",
-            } as SimulationMessage,
-            {
-              id: "m2",
-              role: "assistant",
-              trace_id: "trace_2",
-              content: "Done",
-            } as SimulationMessage,
+            message("m1", "user", "Refund my order"),
+            message("m2", "assistant", "Which order?"),
+            message("m3", "user", "Order 3"),
+            message("m4", "assistant", "Refunded."),
           ]}
           variant="drawer"
           projectId={PROJECT_ID}
-          changesOfTurn={(turnNumber) => (turnNumber === 2 ? ["Refunded order ord_7"] : [])}
+          callChanges={[
+            { turn: 0, changes: ["Looked up order ord_3"] },
+            { turn: 1, changes: ["Refunded order ord_3"] },
+            { turn: 2, changes: ["Sent the receipt"] },
+          ]}
         />,
       );
 
-      const [changes, ...others] = screen.getAllByTestId("turn-changes");
-      expect(others).toEqual([]);
-      expect(changes).toHaveTextContent("Refunded order ord_7");
-      const [, second] = screen.getAllByTestId("run-turn-separator");
-      expect(second?.nextElementSibling).toBe(changes);
+      expect(screen.getByText("Which order?").nextElementSibling).toHaveTextContent(
+        "Looked up order ord_3",
+      );
+      expect(screen.getByText("Refunded.").nextElementSibling).toHaveTextContent(
+        "Refunded order ord_3",
+      );
+      const unplaced = screen.getByTestId("turn-changes-unplaced");
+      expect(unplaced).toHaveTextContent("Changed on turn 3");
+      expect(unplaced).toHaveTextContent("Sent the receipt");
+      expect(screen.getAllByTestId("turn-changes")).toHaveLength(3);
     });
   });
 
