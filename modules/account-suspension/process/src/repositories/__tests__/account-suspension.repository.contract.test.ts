@@ -339,7 +339,7 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
           },
           { newestId: null },
         );
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await blockedOnAdvisoryLock({ prisma });
         await tx.$executeRaw`
           ${skipTenantCheck({
             // One person's suspension, written behind the waiting one.
@@ -355,4 +355,21 @@ function concurrency({ prisma }: { prisma: PrismaClient }): void {
       await expect(waiting).resolves.toBe(false);
     });
   });
+}
+
+/** Waits until the repository's write is queued on the per-person lock this test holds. */
+async function blockedOnAdvisoryLock({ prisma }: { prisma: PrismaClient }): Promise<void> {
+  for (let tries = 0; tries < 100; tries++) {
+    const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
+      ${skipTenantCheck({
+        // Reads the server's own activity table, no tenant data.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+       WHERE "wait_event_type" = 'Lock' AND "wait_event" = 'advisory'
+         AND "datname" = current_database()`;
+    if ((row?.waiting ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("the write never waited on the per-person lock");
 }

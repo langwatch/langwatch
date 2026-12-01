@@ -14,6 +14,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { Logger } from "@langwatch/observability";
 import {
   CannotDisableLastAdminError,
@@ -372,20 +373,36 @@ export class AccountSuspensionRunService {
     }
   }
 
-  /** Hands this run's hold to a newer suspension; released again if that one was lifted. */
+  /**
+   * Hands this run's hold to a newer suspension. When that one is already being lifted, its hold
+   * is released and, unless the account was retired before, a deactivation this run wrote late is
+   * undone; a newer hold refuses that reactivation, which is then left to its own lift.
+   */
   private async handHoldTo({
-    userId,
-    from,
-    to,
+    user,
+    row,
+    newer,
   }: {
-    userId: string;
-    from: string;
-    to: string;
+    user: UserProfile;
+    row: AccountSuspensionRow;
+    newer: AccountSuspensionRow;
   }): Promise<void> {
-    await this.deps.users.setSuspensionHold({ id: userId, held: true, suspensionId: to, from });
-    const [after] = await this.deps.suspensions.findById({ id: to });
-    if (after?.liftedAt) {
-      await this.deps.users.setSuspensionHold({ id: userId, held: false, suspensionId: to });
+    const id = user.id;
+    await this.deps.users.setSuspensionHold({
+      id,
+      held: true,
+      suspensionId: newer.id,
+      from: row.id,
+    });
+    const [after] = await this.deps.suspensions.findById({ id: newer.id });
+    if (!after?.liftedAt) return;
+    await this.deps.users.setSuspensionHold({ id, held: false, suspensionId: newer.id });
+    if (row.wasDeactivated || after.wasDeactivated) return;
+    const actor = { type: "user" as const, id: after.liftedByUserId ?? row.actor.operatorUserId };
+    try {
+      await this.deps.users.reactivate({ id, actor });
+    } catch (error) {
+      if (!HandledError.isHandled(error) || error.code !== "user_suspended") throw error;
     }
   }
 
@@ -416,7 +433,7 @@ export class AccountSuspensionRunService {
       }
       const [newer] = await this.deps.suspensions.findUnlifted({ userId: user.id });
       if (newer && newer.id !== row.id) {
-        await this.handHoldTo({ userId: user.id, from: row.id, to: newer.id });
+        await this.handHoldTo({ user, row, newer });
         return this.resultOf({ id: row.id, user, run });
       }
     }

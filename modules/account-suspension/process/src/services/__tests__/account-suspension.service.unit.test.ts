@@ -876,6 +876,41 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given an older run deactivates Sam after a newer suspension's lift restored him", () => {
+    /** @scenario "A run's late deactivation never outlasts a newer suspension's lift" */
+    it("reactivates the account as it yields to that lift", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      const repository = world.repository;
+      let second: string | undefined;
+      let liftOfSecond: Promise<unknown> | undefined;
+      let reachedFinish = (): void => undefined;
+      let openFinish = (): void => undefined;
+      const atFinish = new Promise<void>((resolve) => (reachedFinish = resolve));
+      const finishGate = new Promise<void>((resolve) => (openFinish = resolve));
+      const finishLift = repository.finishLift.bind(repository);
+      repository.finishLift = async (input) => {
+        if (input.id === second) {
+          reachedFinish();
+          await finishGate;
+        }
+        return finishLift(input);
+      };
+      world.before.set("deactivate", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+        second = (await suspendOne({ service, reason: "again" })).suspension.id;
+        liftOfSecond = service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+        await atFinish;
+      });
+
+      await suspendOne({ service });
+      openFinish();
+      await liftOfSecond;
+
+      expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+    });
+  });
+
   describe("given an older run hands Sam's hold over after a third suspension took it", () => {
     /** @scenario "A late hand-over never takes the hold from a newer suspension" */
     it("leaves the hold with the third suspension, whose lift releases it", async () => {

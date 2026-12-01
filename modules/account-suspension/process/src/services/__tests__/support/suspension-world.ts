@@ -225,6 +225,7 @@ export class SuspensionWorld {
       deactivateUser: async ({ id }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
+        await this.#before("deactivate");
         user.deactivatedAt = this.#clock;
         this.signedIn.delete(id);
         return profileOf(user);
