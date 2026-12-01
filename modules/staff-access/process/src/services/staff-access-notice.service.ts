@@ -1,12 +1,15 @@
 import type { MailRender } from "@langwatch/mail";
-import type {
-  NotificationService,
-  RequestWebPushDeliveryCommand,
-} from "@langwatch/notification-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OpsApi } from "@langwatch/ops-contract";
 import { STAFF_ACCESS_NOTIFICATION_TOPIC } from "@langwatch/staff-access-contract";
 import type { UserApi } from "@langwatch/user-contract";
+
+import type {
+  StaffAccessRequesterRepository,
+  StaffAccessRequestRow,
+} from "../repositories/staff-access.repository.ts";
+import { requestPushOf } from "../rules/staff-access-notice.rules.ts";
 
 const logger = createLogger("langwatch:staff-access:notice");
 
@@ -17,6 +20,7 @@ type StaffAccessNoticeDeps = {
   ops: Pick<OpsApi, "listPlatformOperators">;
   notifications: Pick<NotificationService, "sendEmail" | "requestWebPushDelivery">;
   users: Pick<UserApi, "getNotificationPreference">;
+  requesters: Pick<StaffAccessRequesterRepository, "findById">;
   renderer: Pick<MailRender, "renderStaffAccessNotice">;
 };
 
@@ -74,19 +78,29 @@ export class StaffAccessNoticeService {
   }
 
   /** The owner's browsers, when they turned these notifications on and are still an operator. */
-  async pushToOwner(push: RequestWebPushDeliveryCommand): Promise<void> {
+  async pushToOwner({ row }: { row: StaffAccessRequestRow }): Promise<void> {
+    const { id: requestId, ownerUserId, expiresAt } = row;
     try {
       const preference = await this.deps.users.getNotificationPreference({
-        id: push.userId,
+        id: ownerUserId,
         topic: STAFF_ACCESS_NOTIFICATION_TOPIC,
       });
       if (preference.choice !== "enabled") return;
       const operators = await this.deps.ops.listPlatformOperators();
-      if (!operators.some((operator) => operator.userId === push.userId)) return;
-      await this.deps.notifications.requestWebPushDelivery(push);
+      if (!operators.some((operator) => operator.userId === ownerUserId)) return;
+      const agentName = await this.agentNameOf(row);
+      await this.deps.notifications.requestWebPushDelivery(
+        requestPushOf({ ownerUserId, requestId, agentName, expiresAt }),
+      );
     } catch (error) {
-      logger.warn({ error, tag: push.message.tag }, "a staff access push was not queued");
+      logger.warn({ error, requestId }, "a staff access push was not queued");
     }
+  }
+
+  /** Null when the name cannot be read; the request is announced all the same. */
+  private async agentNameOf({ requesterId }: StaffAccessRequestRow): Promise<string | null> {
+    const [requester] = await this.deps.requesters.findById({ id: requesterId }).catch(() => []);
+    return requester?.name ?? null;
   }
 
   private async send({

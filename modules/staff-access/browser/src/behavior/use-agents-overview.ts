@@ -4,6 +4,7 @@
  * end more than the row it names (revoking an agent ends its sessions).
  */
 
+import { signWithPasskey } from "@langwatch/browser-host/passkey";
 import type { StaffAccessEnrolled } from "@langwatch/staff-access-contract";
 import { nowInstant } from "@langwatch/time";
 import { useState } from "react";
@@ -13,7 +14,6 @@ import {
   withRevokedRequester,
   withRevokedSession,
 } from "../model/overview-updates.ts";
-import { signWithPasskey } from "./passkey-ceremony.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
 
 /**

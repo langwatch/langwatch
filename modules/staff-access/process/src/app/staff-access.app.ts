@@ -1,3 +1,7 @@
+import {
+  AccountSuspensionApi,
+  type AccountSuspensionBatchResult,
+} from "@langwatch/account-suspension-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import type { RestStaffAccessGate } from "@langwatch/api/rest";
@@ -50,6 +54,7 @@ import {
   type StaffAccessRequestCreated,
   type StaffAccessRequestStatusAnswer,
   type StaffAccessServerConfig,
+  type StaffAccessSuspendBody,
   type StaffAccessUsage,
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
@@ -73,6 +78,7 @@ import { StaffAccessPlatformFunctionReadsService } from "../services/staff-acces
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 
 type StaffAccessSetup = FeatureSetup<
@@ -130,6 +136,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     evaluators: EvaluatorApi,
     prompts: PromptApi,
     datasets: DatasetApi,
+    /** The one suspension operation an approved `account:suspend` session runs (ADR-209). */
+    accountSuspensions: AccountSuspensionApi,
   };
 
   readonly #availability: StaffAccessAvailabilityService;
@@ -139,6 +147,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #opsRead: StaffAccessOpsReadService;
   readonly #functions: StaffAccessFunctionService;
   readonly #copies: StaffAccessCopyService;
+  readonly #suspensions: StaffAccessSuspendService;
   readonly #auth: Pick<AuthApi, "hasPasskey">;
   /** The `staff_access` door the REST runtime opens for this module's routes. */
   readonly staffAccessDoor: RestIdentity;
@@ -151,6 +160,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       ops: dependencies.ops,
       notifications: dependencies.notifications,
       users: dependencies.users,
+      requesters: repositories.requesters,
       renderer: ReactEmailMailRenderer.create(),
     });
     this.#availability = StaffAccessAvailabilityService.create({
@@ -184,6 +194,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       apiKeys: dependencies.apiKeys,
       auditLog: dependencies.auditLog,
       users: dependencies.users,
+      accountSuspensions: dependencies.accountSuspensions,
       notices,
       sessions: this.#sessions,
       publicBaseUrl: config.publicBaseUrl ?? null,
@@ -263,6 +274,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
       auditLog: dependencies.auditLog,
       now,
     });
+    this.#suspensions = StaffAccessSuspendService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      requesters: this.#requesters,
+      sessions: this.#sessions,
+      accountSuspensions: dependencies.accountSuspensions,
+      now,
+    });
     this.staffAccessDoor = StaffAccessDoorService.create({
       availability: this.#availability,
       requesters: this.#requesters,
@@ -290,12 +309,13 @@ export class StaffAccessModule implements StaffAccessApiContract {
 
   async overview({ actor }: StaffAccessOperator): Promise<StaffAccessOverview> {
     const { userId } = await this.#availability.operatorOf({ actor });
-    const [hasPasskey, requesters, sessions] = await Promise.all([
+    const [hasPasskey, requesters, sessions, awaitingYou] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
       this.#requesters.findForOwner({ userId }),
       this.#sessions.findRecentSessions({ viewerUserId: userId }),
+      this.#sessions.findAwaitingApproval({ userId }),
     ]);
-    return { hasPasskey, requesters, sessions };
+    return { hasPasskey, requesters, sessions, awaitingYou };
   }
 
   async enrolOptions({ actor }: StaffAccessOperator): Promise<PasskeyAssertionOptions> {
@@ -462,6 +482,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
     input: StaffAccessAgent & { body: StaffAccessCopyBody },
   ): Promise<StaffAccessCopyReport> {
     return this.#copies.copyOrganization(input);
+  }
+
+  suspendAccount(
+    input: StaffAccessAgent & { body: StaffAccessSuspendBody },
+  ): Promise<AccountSuspensionBatchResult> {
+    return this.#suspensions.suspendAccount(input);
   }
 
   sweepExpiredSessions({ at }: { at: number }): Promise<{ audited: number }> {

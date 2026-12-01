@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "catalog:",
+    "@langwatch/account-suspension-process": "workspace:*",
     "@langwatch/agent-process": "workspace:*",
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-process": "workspace:*",

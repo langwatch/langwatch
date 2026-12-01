@@ -48,7 +48,7 @@ describe("given the feature is off", () => {
 
 describe("given an operator with no passkey", () => {
   beforeEach(() => {
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [] };
+    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
   });
 
   /** @scenario "An operator without a passkey is sent to add one before enrolling" */
@@ -196,6 +196,7 @@ describe("given an operator with a passkey", () => {
         hasPasskey: true,
         requesters: [],
         sessions: [session({ status: "expired" })],
+        awaitingYou: [],
       };
       renderStaffAccess(<AgentsContent />);
       const row = screen.getByTestId("staff-access-session-row");
@@ -281,7 +282,7 @@ describe("given requests waiting for approval", () => {
       ...overrides,
     });
   const show = (...sessions: StaffAccessSessionView[]) => {
-    backend.overview = { hasPasskey: true, requesters: [], sessions };
+    backend.overview = { hasPasskey: true, requesters: [], sessions, awaitingYou: [] };
   };
 
   /** @scenario "The owner of a waiting request is offered Approve in the sessions list" */
@@ -319,13 +320,16 @@ describe("given requests waiting for approval", () => {
   it("drops Approve and Revoke when the request expires with the page open", async () => {
     show(waiting({ expiresAt: nowInstant().add({ seconds: 2 }).toString() }));
 
+    backend.overview = { ...backend.overview!, awaitingYou: backend.overview!.sessions };
     renderStaffAccess(<AgentsContent />);
     expect(screen.getByRole("link", { name: "Approve" })).toBeVisible();
+    expect(screen.getByTestId("staff-access-awaiting-row")).toBeVisible();
 
     await waitFor(() => expect(screen.queryByRole("link", { name: "Approve" })).toBeNull(), {
       timeout: 5000,
     });
     expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+    expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
   });
 
   /** @scenario "A waiting request says how long is left to approve it" */
@@ -337,32 +341,6 @@ describe("given requests waiting for approval", () => {
     expect(screen.getByTestId("staff-access-session-row")).toHaveTextContent(
       "1 h 59 min left to approve",
     );
-  });
-
-  /** @scenario "A waiting request of the operator's own stands above the page" */
-  it("raises a banner for the reader's own requests, linked to the first to expire", () => {
-    show(
-      waiting({ requestId: "sar_later" }),
-      waiting({ requestId: "sar_first", expiresAt: nowInstant().add({ minutes: 5 }).toString() }),
-      waiting({ requestId: "sar_pedro", isOwnedByViewer: false }),
-    );
-
-    renderStaffAccess(<AgentsContent />);
-
-    const banner = screen.getByTestId("staff-access-waiting-requests");
-    expect(banner).toHaveTextContent("2 requests wait for your approval");
-    expect(within(banner).getByRole("link")).toHaveAttribute(
-      "href",
-      "/ops/agents/approve/sar_first",
-    );
-  });
-
-  it("raises no banner for another operator's request", () => {
-    show(waiting({ isOwnedByViewer: false }));
-
-    renderStaffAccess(<AgentsContent />);
-
-    expect(screen.queryByTestId("staff-access-waiting-requests")).toBeNull();
   });
 
   /** @scenario "A new request shows without reloading the page" */
@@ -383,5 +361,40 @@ describe("given requests waiting for approval", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("given a request from your agent waiting for your passkey", () => {
+  /** @scenario "The agents page lists the requests waiting for your approval" */
+  it("lists it with a link to its approval page, and shows no list when nothing waits", () => {
+    const waiting = session({
+      requestId: "sar_wait",
+      status: "pending",
+      scopes: ["account:suspend"],
+      organizationId: null,
+      organizationName: null,
+      subjects: [{ userId: "user_sam", email: "sam@example.test" }],
+      reason: "suspend an abusive account",
+      expiresAt: nowInstant().add({ minutes: 90 }).toString(),
+    });
+    backend.overview = {
+      hasPasskey: true,
+      requesters: [],
+      sessions: [waiting],
+      awaitingYou: [waiting],
+    };
+    const { unmount } = renderStaffAccess(<AgentsContent />);
+
+    const row = screen.getByTestId("staff-access-awaiting-row");
+    expect(row).toHaveTextContent("sam@example.test");
+    expect(within(row).getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/ops/agents/approve/sar_wait",
+    );
+    unmount();
+
+    backend.overview = { hasPasskey: true, requesters: [], sessions: [], awaitingYou: [] };
+    renderStaffAccess(<AgentsContent />);
+    expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
   });
 });

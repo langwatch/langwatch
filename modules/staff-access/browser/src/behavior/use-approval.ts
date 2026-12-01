@@ -3,12 +3,12 @@
  * page shows (the spend tick and typed name go into the signed challenge), and deny.
  */
 
+import { signWithPasskey } from "@langwatch/browser-host/passkey";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import { useState } from "react";
 
 import { withDecidedSession } from "../model/overview-updates.ts";
-import { signWithPasskey } from "./passkey-ceremony.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
 
 /** Refusals that mean the request moved on; the page rereads it to show where it is now. */
@@ -43,9 +43,11 @@ export function useApproval({ requestId }: { requestId: string }) {
   const approveWithPasskey = async ({
     spendApproved,
     typedOrganizationName,
+    typedAccountEmail,
   }: {
     spendApproved: boolean;
     typedOrganizationName: string | undefined;
+    typedAccountEmail?: string | undefined;
   }) => {
     setFailure(null);
     setSigning(true);
@@ -54,6 +56,7 @@ export function useApproval({ requestId }: { requestId: string }) {
         requestId,
         spendApproved,
         ...(typedOrganizationName === undefined ? {} : { typedOrganizationName }),
+        ...(typedAccountEmail === undefined ? {} : { typedAccountEmail }),
       };
       const assertionOptions = await options.mutateAsync(choice);
       const assertion = await signWithPasskey(assertionOptions);

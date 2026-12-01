@@ -221,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
+  suspensionHeldAt              DateTime?
+  suspensionHeldBy              String?
   // User-level pin for the persona-resolver redirect target. NULL = use
   // auto-detection. When set, wins over auto-detected persona destination.
   // Spec: specs/ai-gateway/governance/persona-home-content.feature
@@ -8343,6 +8346,8 @@ model StaffAccessRequest {
   counterpartOrganizationName String?
   /// What a copy target may create, fixed when asked; shown, signed and enforced as stored.
   copyGrant            String[]  @default([])
+  /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
+  subjectUserIds       String[]  @default([])
   reason               String
   codeChallenge        String
   machine              String
@@ -8496,4 +8501,44 @@ model StaffAccessCopyLedger {
 
   @@unique([targetOrganizationId, kind, sourceId])
   @@index([sourceOrganizationId, targetOrganizationId], map: "StaffAccessCopyLedger_pair_idx")
+}
+
+/// One suspension of one person (account-suspension module, ADR-209): what it changed, so a rerun
+/// finishes it and an unsuspend gives back exactly what it took. At most one open row per person
+/// (a partial unique index in the migration).
+model AccountSuspension {
+  id                      String    @id
+  userId                  String
+  /// suspending, active, failed (out of sweep retries), lifting or lifted.
+  status                  String
+  reason                  String
+  /// Who ran it: { kind: "operator" | "agent", operatorUserId, requesterId?, requestId? }.
+  actor                   Json
+  /// The steps the last run could not finish; empty once every step is done.
+  failedSteps             String[]  @default([])
+  /// Sweep reruns since the last operator run; at 5 the suspension is failed.
+  retries                 Int       @default(0)
+  /// When the last run ended, or a sweep claimed a rerun.
+  lastRunAt               DateTime?
+  /// What the runs changed, summed.
+  counts                  Json
+  /// Organizations shared with another enabled member, left for a person.
+  needsHuman              Json      @default("[]")
+  /// Whether the account was already retired before the suspension, so a lift leaves it so.
+  wasDeactivated          Boolean   @default(false)
+  /// Memberships this suspension disabled, written before each change; a lift re-enables these.
+  disabledOrganizationIds String[]  @default([])
+  /// Projects whose workflow runners this suspension stopped.
+  stoppedProjectIds       String[]  @default([])
+  suspendedAt             DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  liftedAt                DateTime?
+  liftedByUserId          String?
+  liftReason              String?
+  /// The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209).
+  liftAttemptId           String?
+
+  @@index([userId])
+  @@index([suspendedAt])
+  @@index([status])
 }

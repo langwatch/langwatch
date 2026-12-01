@@ -125,6 +125,9 @@ func newServer(cfg Config, bundle fs.FS) *Server {
 	mux.HandleFunc("PUT /2015-03-31/functions/{name}/configuration", s.handleUpdateConfiguration)
 	mux.HandleFunc("POST /2015-03-31/functions/{name}/invocations", s.handleInvoke)
 	mux.HandleFunc("POST /2021-11-15/functions/{name}/response-streaming-invocations", s.handleInvokeStream)
+	mux.HandleFunc("GET /2019-09-30/functions/{name}/concurrency", s.handleGetConcurrency)
+	mux.HandleFunc("PUT /2017-10-31/functions/{name}/concurrency", s.handlePutConcurrency)
+	mux.HandleFunc("DELETE /2017-10-31/functions/{name}/concurrency", s.handleDeleteConcurrency)
 	// CloudWatch Logs is JSON 1.1: every operation is a POST to / named by X-Amz-Target.
 	mux.HandleFunc("POST /{$}", s.handleLogs)
 	mux.HandleFunc("GET /_sim/api/info", s.handleInfo)
@@ -138,6 +141,7 @@ func newServer(cfg Config, bundle fs.FS) *Server {
 	// A Lambda or console path lambdasim does not fake is a 404, never the console page.
 	for _, pattern := range []string{
 		"GET /2015-03-31/", "POST /2015-03-31/", "PUT /2015-03-31/", "DELETE /2015-03-31/", "POST /2021-11-15/", "GET /_sim/api/",
+		"GET /2019-09-30/", "PUT /2017-10-31/", "DELETE /2017-10-31/",
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			writeAWSError(w, http.StatusNotFound, "UnknownOperationException", "lambdasim does not fake "+r.Method+" "+r.URL.Path)

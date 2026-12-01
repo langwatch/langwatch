@@ -1,3 +1,4 @@
+import type { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessIpMismatchError } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
@@ -7,7 +8,7 @@ import type {
   PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
-import { namesOrganization } from "@langwatch/authz-contract";
+import { namesOrganization, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   OrganizationApi,
@@ -15,6 +16,8 @@ import type {
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  accountEmailsMatch,
+  StaffAccessAccountEmailMismatchError,
   StaffAccessAlreadyRedeemedError,
   StaffAccessInvalidCodeVerifierError,
   StaffAccessNotFoundError,
@@ -38,7 +41,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { functionsFor } from "../rules/staff-access-function.rules.ts";
-import { approvalPathOf, requestPushOf } from "../rules/staff-access-notice.rules.ts";
+import { approvalPathOf } from "../rules/staff-access-notice.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
@@ -59,6 +62,7 @@ import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts"
 import { StaffAccessRedemptionService } from "./staff-access-redemption.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
+import { StaffAccessSubjectService } from "./staff-access-subject.service.ts";
 
 type RequestDeps = Readonly<{
   requests: StaffAccessRequestRepository;
@@ -69,6 +73,7 @@ type RequestDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record">;
   users: Pick<UserApi, "findById">;
+  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
   notices: StaffAccessNoticeService;
   sessions: StaffAccessSessionService;
   /** Null when the deployment has none: requests are then refused, since no link can be built. */
@@ -81,6 +86,7 @@ type Choice = Readonly<{
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
+  typedAccountEmail?: string;
 }>;
 
 /**
@@ -91,10 +97,12 @@ type Choice = Readonly<{
 export class StaffAccessRequestService {
   private readonly credentials: StaffAccessRedemptionService;
   private readonly approvals: StaffAccessApprovalAuditService;
+  private readonly subjects: StaffAccessSubjectService;
 
   private constructor(private readonly deps: RequestDeps) {
     this.credentials = StaffAccessRedemptionService.create(deps);
     this.approvals = StaffAccessApprovalAuditService.create(deps);
+    this.subjects = StaffAccessSubjectService.create(deps);
   }
 
   static create(deps: RequestDeps): StaffAccessRequestService {
@@ -140,6 +148,10 @@ export class StaffAccessRequestService {
     if (counterpart && counterpart.id === organization?.id) {
       throw new StaffCopySameOrganizationError();
     }
+    const subjects = await this.subjects.emailsOf({
+      ownerUserId,
+      userIds: body.subjectUserIds ?? [],
+    });
     const row = pendingRequestRow({
       id: generate("staffrequest").toString(),
       requesterId,
@@ -161,29 +173,17 @@ export class StaffAccessRequestService {
         { label: "Organization", value: organization?.name ?? "None (ops read only)" },
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
+        ...(subjects.length > 0
+          ? [{ label: "Accounts to suspend", value: subjects.join(", ") }]
+          : []),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },
       ],
       idempotencyKey: `staff-access-requested:${row.id}`,
     });
-    await Promise.all([emailed, this.pushToOwner({ row })]);
+    await Promise.all([emailed, this.deps.notices.pushToOwner({ row })]);
     return { requestId: row.id, approvalUrl, expiresAt: isoText(row.expiresAt) };
-  }
-
-  /** The owner's push; an agent whose name cannot be read is still announced. */
-  private async pushToOwner({ row }: { row: StaffAccessRequestRow }): Promise<void> {
-    const [requester] = await this.deps.requesters
-      .findByIds({ ids: [row.requesterId] })
-      .catch(() => []);
-    await this.deps.notices.pushToOwner(
-      requestPushOf({
-        ownerUserId: row.ownerUserId,
-        requestId: row.id,
-        agentName: requester?.name ?? null,
-        expiresAt: row.expiresAt,
-      }),
-    );
   }
 
   /**
@@ -400,6 +400,15 @@ export class StaffAccessRequestService {
     ) {
       throw new StaffAccessOrganizationNameMismatchError();
     }
+    if (scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)) {
+      const subjects = await Promise.all(
+        row.subjectUserIds.map((id) => this.deps.users.findById({ id })),
+      );
+      const actual = subjects.map((subject) => subject?.email ?? null);
+      if (!accountEmailsMatch({ typed: choice.typedAccountEmail, actual })) {
+        throw new StaffAccessAccountEmailMismatchError();
+      }
+    }
     const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved }));
     return { row, challenge, spendApproved };
   }
@@ -467,6 +476,14 @@ export class StaffAccessRequestService {
       },
       spendOffered: scopes.includes("org:support"),
       copyGrant: row.copyGrant,
+      typedAccountEmailRequired: scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE),
+      suspendPreviews:
+        row.subjectUserIds.length > 0
+          ? await this.subjects.getPreviews({
+              ownerUserId: row.ownerUserId,
+              userIds: row.subjectUserIds,
+            })
+          : null,
     };
   }
 }

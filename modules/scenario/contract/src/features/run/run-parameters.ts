@@ -62,8 +62,8 @@ function assertEveryNameIsDeclared({
   });
 }
 
-/** Refuses run when a value violates a closed option list; the first declaration
- * listing options for a name is the one read.
+/** Refuses run when a value is outside any closed option list declared for its name: the
+ * value reaches every declaration, the scenarios' and the agent's alike.
  */
 function assertEveryValueIsAnOption({
   definitions,
@@ -73,16 +73,11 @@ function assertEveryValueIsAnOption({
   values?: RunParameterValues;
 }): void {
   if (!values) return;
-  const optionsByName = new Map<string, ScenarioParameterDefinition["options"]>();
-  for (const definition of definitions) {
-    if (definition.options && !optionsByName.has(definition.name)) {
-      optionsByName.set(definition.name, definition.options);
-    }
-  }
   for (const [name, value] of Object.entries(values)) {
-    const options = optionsByName.get(name);
-    if (!options || options.includes(value)) continue;
-    throw new ScenarioParameterOptionInvalidError({ name, value, options });
+    for (const { name: declared, options } of definitions) {
+      if (declared !== name || !options || options.includes(value)) continue;
+      throw new ScenarioParameterOptionInvalidError({ name, value, options });
+    }
   }
 }
 

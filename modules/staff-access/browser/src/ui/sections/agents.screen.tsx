@@ -24,10 +24,10 @@ import { useAgentsOverview } from "../../behavior/use-agents-overview.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
 import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
 import { isApprovable, isUnderway } from "../../model/approval-view.ts";
+import { AwaitingApprovalList } from "../blocks/awaiting-approval-list.tsx";
 import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestersTable } from "../blocks/requesters-table.tsx";
 import { SessionsTable } from "../blocks/sessions-table.tsx";
-import { WaitingRequests } from "../blocks/waiting-requests.tsx";
 import { EnrolAgentDialog } from "./enrol-agent-dialog.tsx";
 import { RevokeAllDialog } from "./revoke-all-dialog.tsx";
 
@@ -111,7 +111,7 @@ function AgentsBody({
   data: StaffAccessOverview;
   agents: ReturnType<typeof useAgentsOverview>;
 }) {
-  const nowMs = useNowMs({ running: data.sessions.some(isUnderway) });
+  const nowMs = useNowMs({ running: [...data.sessions, ...data.awaitingYou].some(isUnderway) });
   const notifications = useStaffAccessNotifications();
   const [enrolOpen, setEnrolOpen] = useState(false);
   const [revokeAllOpen, setRevokeAllOpen] = useState(false);
@@ -130,12 +130,20 @@ function AgentsBody({
     }
   };
 
+  const awaiting = data.awaitingYou.filter((session) => isApprovable({ session, nowMs }));
+
   return (
     <VStack align="stretch" gap={10}>
-      <WaitingRequests
-        requests={data.sessions.filter((session) => isApprovable({ session, nowMs }))}
-      />
       {failure !== null && <HandledErrorAlert error={failure} />}
+
+      {awaiting.length > 0 && (
+        <Section
+          title="Waiting for your approval"
+          description="Your agents asked for these. Open one to read it and approve it with your passkey, or deny it."
+        >
+          <AwaitingApprovalList requests={awaiting} nowMs={nowMs} />
+        </Section>
+      )}
 
       <Section
         title="Your agents"

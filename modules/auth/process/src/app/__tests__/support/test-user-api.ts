@@ -152,6 +152,9 @@ export class TestUserApi implements UserApi {
   reactivate: UserApi["reactivate"] = (input) =>
     this.overrides.reactivate?.(input) ?? this.unimplemented("reactivate");
 
+  setSuspensionHold: UserApi["setSuspensionHold"] = (input) =>
+    this.overrides.setSuspensionHold?.(input) ?? this.unimplemented("setSuspensionHold");
+
   recordDeactivated: UserApi["recordDeactivated"] = (input) =>
     this.overrides.recordDeactivated?.(input) ?? this.unimplemented("recordDeactivated");
 

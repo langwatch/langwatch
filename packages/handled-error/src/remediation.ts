@@ -1513,6 +1513,39 @@ const registry = {
   request_not_approved: {
     tips: ["Wait for an operator to approve it, or request again"],
   },
+  account_not_suspended: {
+    tips: ["Check the account in Ops: suspensions"],
+  },
+  account_suspension_decision_changed: {
+    tips: ["Reload Ops: suspensions, check the account and sign again"],
+  },
+  account_suspension_decision_expired: {
+    tips: ["Start the suspension again and sign with your passkey"],
+  },
+  account_suspension_lift_unfinished: {
+    tips: ["Lift the account again on Ops: suspensions, then suspend it"],
+  },
+  account_suspension_operator_refused: {
+    tips: ["Remove the operator grant on Ops: operators first"],
+  },
+  account_suspension_self_refused: {
+    tips: ["Ask another platform operator"],
+  },
+  account_suspension_user_not_found: {
+    tips: ["Copy the user id from Ops: users"],
+  },
+  staff_suspend_subject_mismatch: {
+    tips: ["Request a new approval naming this account"],
+  },
+  staff_suspend_subject_without_email: {
+    tips: ["Suspend this account from Ops: suspensions, where no email is asked for"],
+  },
+  user_suspended: {
+    tips: ["Lift the suspension on Ops: suspensions"],
+  },
+  account_email_mismatch: {
+    tips: ["Type every email shown on the approval page, one per line"],
+  },
 } as const satisfies Record<string, RemediationEntry>;
 
 export type RemediationCode = keyof typeof registry;

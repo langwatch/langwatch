@@ -10,15 +10,33 @@ import { z } from "zod";
 /** JSON-schema keys the API refuses in a function's parameters. */
 const REFUSED_SCHEMA_KEYS: readonly string[] = ["$schema", "additionalProperties", "strict"];
 
-/** `value` without the refused keys at any depth; arrays and plain values pass through. */
+/** Keywords whose keys are names (a criterion may be called `strict`), each naming a schema. */
+const SCHEMAS_BY_NAME_KEYS: readonly string[] = ["properties", "$defs", "definitions"];
+
+/** `value` without the refused keywords at any depth; arrays and plain values pass through. */
 export function instantEvalGeminiSchemaOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(instantEvalGeminiSchemaOf);
-  if (typeof value !== "object" || value === null) return value;
+  if (!isRecord(value)) return value;
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => !REFUSED_SCHEMA_KEYS.includes(key))
-      .map(([key, inner]) => [key, instantEvalGeminiSchemaOf(inner)]),
+      .map(([key, inner]) => [
+        key,
+        SCHEMAS_BY_NAME_KEYS.includes(key) && isRecord(inner)
+          ? schemasByNameOf(inner)
+          : instantEvalGeminiSchemaOf(inner),
+      ]),
   );
+}
+
+function schemasByNameOf(schemas: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(schemas).map(([name, schema]) => [name, instantEvalGeminiSchemaOf(schema)]),
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** One user turn and the tools, with a call of `allowed` (one name, or any offered) required. */

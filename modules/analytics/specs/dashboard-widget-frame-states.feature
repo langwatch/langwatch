@@ -40,40 +40,61 @@ Feature: A dashboard widget frame shows what its queries report
       Then the card says "Couldn't load" with the reason, and its title names the widget
       And Retry starts the widget over, so its queries run again
 
+    # A heavy query is not a broken one: each limit card says "Nothing is broken.", what
+    # happened, then the step that helps. A reader who cannot change the query is offered
+    # "Pick a shorter time range."; an editor also a filter, or fewer fields on memory.
+
     @integration
-    Scenario: A built-in widget that fails on a limit says the limit is LangWatch's
+    Scenario: A built-in widget that fails on a limit says nothing is broken
       Given a From LangWatch widget named "Cost per trace" on a read-only board
-      When its query fails with "query_memory_exceeded" or "query_timeout"
+      When its query fails with "query_memory_exceeded", "query_timeout" or "query_scan_limit_exceeded"
       Then the card says "Couldn't load"
-      And it says "This widget hit a LangWatch limit in the selected period. This is not a problem with your data." on memory
-      And it says "This query took longer than 60 s, the most a widget may take. This is not a problem with your data." on time
+      And it says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range." on memory
+      And it says "Nothing is broken. This widget took longer than the 60 s LangWatch allows. Pick a shorter time range." on time
+      And it says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range." on data read
+      And it offers Retry and no edit action
+
+    @integration
+    Scenario: A widget with no audience gets the built-in limit words
+      Given a widget frame drawn with no reader audience
+      When its query fails on the time, memory or data-read limit
+      Then the card says the same words a built-in widget says
       And it offers Retry and no edit action
 
     @integration
     Scenario: An editable widget that fails on memory says its query used too much
       Given a stored widget on a board the reader can edit, with Langy
       When its query fails with "query_memory_exceeded"
-      Then the card says "The query used more memory than a widget may use."
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range, add a filter, or select fewer fields."
       And it offers "Edit with Langy", "Edit code" and Retry
 
     @integration
     Scenario: An editable widget that fails on time says its query ran too long
       Given a stored widget on a board the reader can edit
       When its query fails with "query_timeout"
-      Then the card says "This query took longer than 60 s, the most a widget may take."
+      Then the card says "Nothing is broken. This widget took longer than the 60 s LangWatch allows. Pick a shorter time range or add a filter."
+
+    @integration
+    Scenario: An editable widget that reads too much data says so
+      Given a stored widget on a board the reader can edit
+      When its query fails with "query_scan_limit_exceeded"
+      Then the failure counts as a limit failure
+      And the card says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range or add a filter."
+      And it offers "Edit code" and Retry
 
     @integration
     Scenario: A reader who cannot edit is told to ask someone who can
       Given a stored widget on a board the reader cannot edit
       When its query fails with "query_memory_exceeded"
-      Then the card says "Ask someone who can edit this dashboard to change the query."
+      Then the card says "Pick a shorter time range."
+      And it says "Ask someone who can edit this dashboard to change the query."
       And it offers no edit action
 
     @integration
     Scenario: A failed limit card carries short words beside the full words
       Given a stored widget that fails on a limit
       When the card shows the failure
-      Then it holds "Hit the memory limit." or "Took longer than 60 s." hidden from screen readers
+      Then it holds "Hit the memory limit.", "Took longer than 60 s." or "Read too much data." hidden from screen readers
       And a reader who cannot edit also has "Ask someone to edit it." in the same way
       And the full message and note stay in the title and are what a screen reader reads
 
@@ -359,23 +380,23 @@ Feature: A dashboard widget frame shows what its queries report
     @integration
     Scenario: Two widgets that failed on a limit are told once above the board
       Given a board of three widgets
-      When two of them end on a memory or time limit failure
+      When two of them end on a time, memory or data-read limit failure
       Then a warning says "2 of 3 widgets hit a limit"
-      And it says LangWatch limits the memory and time a widget's query may use, and that this is not a problem with the data
+      And it says "LangWatch limits how much time, memory and data a widget may use. Nothing is broken."
       And it offers no retry for all and no shorter period
 
     @integration
     Scenario: One widget that failed on a limit leaves the board without the line
       Given a board of three widgets
-      When one of them ends on a memory or time limit failure
+      When one of them ends on a time, memory or data-read limit failure
       Then no warning shows above the board
 
     @integration
     Scenario: Every widget failing on a limit says all hit a limit
       Given a board of three widgets
-      When all three end on a memory or time limit failure
+      When all three end on a time, memory or data-read limit failure
       Then a warning says "All 3 widgets hit a limit"
-      And it says LangWatch limits the memory and time a widget's query may use, and that this is not a problem with the data
+      And it says "LangWatch limits how much time, memory and data a widget may use. Nothing is broken."
 
     @integration
     Scenario: The warning goes when a widget recovers

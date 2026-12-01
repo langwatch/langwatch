@@ -339,6 +339,30 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then the node's status is "success" (today's parity — no network restriction is added by the migration)
       # Note: tightening egress is tracked as a follow-up hardening item, not blocking this PR.
 
+  Rule: A standard-library HTTP call from user code is not refused for its User-Agent
+
+    # Cloudflare in front of app.langwatch.ai refuses urllib's default agent,
+    # "Python-urllib/3.x", with 403 error 1010, and blocks are told to call
+    # LangWatch. Every opener urllib builds names the code block instead.
+    @unit
+    Scenario: a block's urllib calls name the code block as their User-Agent
+      Given a code node whose body calls a server with urlopen on a URL and on a Request
+      And with urlopen given its own SSL context, with urlretrieve and with an opener it built
+      When the engine invokes the node
+      Then every request reaches the server with the User-Agent "langwatch-code-block/1.0"
+
+    @unit
+    Scenario: a block that sets its own User-Agent keeps it
+      Given a code node whose body calls a server with a Request carrying the User-Agent "mine/2.0"
+      When the engine invokes the node
+      Then the request reaches the server with the User-Agent "mine/2.0"
+
+    @unit
+    Scenario: a proxy a block sets before its first urllib call is still used
+      Given a code node whose body sets http_proxy in its environment and then calls urlopen
+      When the engine invokes the node
+      Then the request goes through that proxy
+
   Rule: Project secrets are exposed to user code as the `secrets` namespace
 
     # Parity with the Python executor's build_secrets_preamble

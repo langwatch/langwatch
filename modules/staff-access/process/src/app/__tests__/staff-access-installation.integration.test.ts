@@ -2,6 +2,7 @@
  * The installed module over memory twins in both roles: one app behind the REST and tRPC
  * transports, the door and the gate bound as middleware, the expiry sweep on the worker.
  */
+import { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthApi } from "@langwatch/auth-contract";
@@ -56,6 +57,10 @@ async function boot(role: "api" | "worker") {
         instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       }),
       testPeer({ token: AuthApi, instance: createApiFixture<AuthApi>() }),
+      testPeer({
+        token: AccountSuspensionApi,
+        instance: createApiFixture<AccountSuspensionApi>(),
+      }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),

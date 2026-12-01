@@ -1,21 +1,16 @@
 /** Live and recent agent sessions across every operator, newest first, each live one revocable. */
 
 import { Link } from "@langwatch/browser-host/link";
-import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Badge, Button, HStack, Text } from "@langwatch/design-system/primitives";
 import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
 import { ShieldCheck } from "lucide-react";
 
-import {
-  approvalHref,
-  isApprovable,
-  isRevocable,
-  sessionDeadline,
-} from "../../model/approval-view.ts";
+import { approvalHref, isApprovable, isRevocable } from "../../model/approval-view.ts";
 import { STATUS_LABEL } from "../../model/staff-access-copy.ts";
 import { ScopeBadges } from "../elements/scope-list.tsx";
+import { SessionDeadline } from "../elements/session-deadline.tsx";
 
 const STATUS_PALETTE = {
   pending: "orange",
@@ -80,7 +75,7 @@ export function SessionsTable({
               </Text>
             </ListTable.Cell>
             <ListTable.Cell>
-              <Deadline session={session} nowMs={nowMs} />
+              <SessionDeadline session={session} nowMs={nowMs} />
             </ListTable.Cell>
             <ListTable.Cell>
               <Badge size="sm" variant="subtle" colorPalette={STATUS_PALETTE[session.status]}>
@@ -111,11 +106,4 @@ export function SessionsTable({
       </ListTable.Body>
     </ListTable>
   );
-}
-
-/** A row's own words, or when the hour of access ends or ended. */
-function Deadline({ session, nowMs }: { session: StaffAccessSessionView; nowMs: number }) {
-  const deadline = sessionDeadline({ session, nowMs });
-  if (deadline.kind === "date") return <FormattedDate value={deadline.at} display="relative" />;
-  return <Text textStyle="bodySm">{deadline.label}</Text>;
 }

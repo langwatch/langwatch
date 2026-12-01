@@ -298,8 +298,18 @@ recordDeactivated(input: UserLifecycleChangeInput): Promise<void>;
 
 #### `reactivate`
 
+Refuses `user_suspended` while a suspension holds the account (ADR-209).
+
 ```typescript
 reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
+```
+
+#### `setSuspensionHold`
+
+Sets or releases a suspension's hold on the account, so no other path reactivates it. The hold belongs to the suspension that set it last; a release by another clears nothing. With `from`, the hold changes hands only while suspension `from` still holds it.
+
+```typescript
+setSuspensionHold(input: { id: string; held: boolean; suspensionId: string; from?: string; }): Promise<void>;
 ```
 
 #### `reactivateAccount`

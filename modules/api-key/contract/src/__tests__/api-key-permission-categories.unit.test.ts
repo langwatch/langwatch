@@ -63,6 +63,7 @@ describe("PERMISSION_CATEGORIES", () => {
       "spans:braided",
       "opsRead:view",
       "opsCopy:create",
+      "opsSuspend:create",
     ]);
 
     const neverOnAKeyInCategory = neverOnAKey.filter((permission) => owners.has(permission));

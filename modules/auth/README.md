@@ -49,6 +49,6 @@ Anything else auth needs belongs to another module and is reached through its `*
 
 ## Who depends on auth
 
-[github](../github/README.md), [governance](../../enterprise/modules/governance/README.md), [hosted-mcp](../hosted-mcp/README.md), [ops](../ops/README.md), [staff-access](../staff-access/README.md) (as a peer).
+[account-suspension](../account-suspension/README.md), [github](../github/README.md), [governance](../../enterprise/modules/governance/README.md), [hosted-mcp](../hosted-mcp/README.md), [ops](../ops/README.md), [staff-access](../staff-access/README.md) (as a peer).
 
 <!-- readme:generated:end -->

@@ -109,6 +109,9 @@ class MemoryApiKeys extends ApiKeyRepository {
   activate({ id }: { id: string }): Promise<ApiKeyRow> {
     return this.update({ id, revokedAt: null });
   }
+  revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
+    return Promise.resolve([]);
+  }
   revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
     const matched = this.rows.filter(
       (row) =>

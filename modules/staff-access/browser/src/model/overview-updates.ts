@@ -6,7 +6,7 @@ import type {
   StaffAccessSessionView,
 } from "@langwatch/staff-access-contract";
 
-type Overview = Pick<StaffAccessOverview, "requesters" | "sessions">;
+type Overview = Pick<StaffAccessOverview, "requesters" | "sessions" | "awaitingYou">;
 
 export function withEnrolledRequester<T extends Overview>({
   overview,
@@ -51,6 +51,7 @@ export function withRevokedSession<T extends Overview>({
         ? { ...session, status: "revoked" as const, revokedAt }
         : session,
     ),
+    awaitingYou: overview.awaitingYou.filter((session) => session.requestId !== requestId),
   };
 }
 
@@ -70,5 +71,6 @@ export function withDecidedSession<T extends Overview>({
         ? { ...session, status, approvedAt, expiresAt, spendApproved }
         : session,
     ),
+    awaitingYou: overview.awaitingYou.filter((session) => session.requestId !== requestId),
   };
 }

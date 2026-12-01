@@ -305,22 +305,51 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     }
 
     if (response.status === 200) {
-      return readAnswer({ response, request, isTruncated });
+      const answer = await readBody({ response, signal });
+      // A cut-off body or a proxy's page is a failed send, worth another try like a dropped socket.
+      if (answer.kind === "unreadable") {
+        return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
+      }
+      return readAnswer({ body: answer.body, request, isTruncated });
     }
     return classifyFailure({ response, attempt });
   }
 }
 
-async function readAnswer({
+type BodyReading = { kind: "read"; body: unknown } | { kind: "unreadable" };
+
+/** The JSON body, or unreadable when the read fails or the text is not JSON. */
+async function readBody({
   response,
+  signal,
+}: {
+  response: Awaited<ReturnType<typeof undiciFetch>>;
+  signal: AbortSignal | undefined;
+}): Promise<BodyReading> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { kind: "unreadable" };
+  }
+  try {
+    return { kind: "read", body: JSON.parse(text) as unknown };
+  } catch {
+    return { kind: "unreadable" };
+  }
+}
+
+function readAnswer({
+  body,
   request,
   isTruncated,
 }: {
-  response: Awaited<ReturnType<typeof undiciFetch>>;
+  body: unknown;
   request: InstantEvalClassifyRequest;
   isTruncated: boolean;
-}): Promise<Attempt> {
-  const parsed = classifierResponseSchema.safeParse(await response.json());
+}): Attempt {
+  const parsed = classifierResponseSchema.safeParse(body);
   if (!parsed.success) {
     return {
       kind: "permanent",

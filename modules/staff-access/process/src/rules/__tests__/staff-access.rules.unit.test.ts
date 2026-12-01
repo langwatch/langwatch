@@ -19,6 +19,7 @@ const fields = {
   counterpartOrganizationId: null,
   counterpartOrganizationName: null,
   copyGrant: [] as string[],
+  subjectUserIds: [] as string[],
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -28,6 +29,29 @@ const fields = {
 };
 
 describe("approvalChallengeOf", () => {
+  /** @scenario "The passkey signs every person to suspend" */
+  it("signs every person a suspend request names, in any order, and leaves other hashes unchanged", () => {
+    const suspend = {
+      ...fields,
+      scopes: ["account:suspend"],
+      subjectUserIds: ["user_sam", "user_tom"],
+    };
+    const signed = approvalChallengeOf(suspend);
+    expect(approvalChallengeOf({ ...suspend, subjectUserIds: ["user_tom", "user_sam"] })).toBe(
+      signed,
+    );
+    for (const subjectUserIds of [
+      ["user_sam", "user_ravi"],
+      ["user_sam"],
+      ["user_sam", "user_tom", "user_ravi"],
+    ]) {
+      expect(approvalChallengeOf({ ...suspend, subjectUserIds })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, subjectUserIds: [] })).toBe(
+      approvalChallengeOf(fields),
+    );
+  });
+
   it("is the same for the same fields in any scope order", () => {
     expect(approvalChallengeOf(fields)).toBe(
       approvalChallengeOf({ ...fields, scopes: ["org:content", "org:support"] }),

@@ -21,7 +21,7 @@ import {
   LAMBDA_INVOCATION_TIMEOUT_SECONDS,
   NLP_LAMBDA_IMAGE_ORDER_TAG,
   NLP_LAMBDA_MEMORY_SIZE_MB,
-  NLP_LAMBDA_NAME_PREFIX,
+  nlpLambdaFunctionName,
   buildStudioLambdaEnvironment,
   recordedImageOrder,
   studioLambdaRolloutStanding,
@@ -58,7 +58,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
   ) {}
 
   async resolve(input: { projectId: string }): Promise<NlpLambdaResolution> {
-    const functionName = `${NLP_LAMBDA_NAME_PREFIX}${input.projectId}`;
+    const functionName = nlpLambdaFunctionName({ projectId: input.projectId });
     const existing = await this.tryReadConfiguration(functionName);
     const synced = existing
       ? await this.sync({ functionName, existing, projectId: input.projectId })

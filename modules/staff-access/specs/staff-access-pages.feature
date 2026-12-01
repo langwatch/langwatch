@@ -160,13 +160,6 @@ Feature: Ops agent access pages
     Then its row reads "Never started" and no time still ahead
 
   @integration
-  Scenario: A waiting request of the operator's own stands above the page
-    Given Olivia's agent has a request waiting
-    When she opens "/ops/agents"
-    Then a banner says a request waits for her approval and links to it
-    And another operator's request raises no banner
-
-  @integration
   Scenario: A new request shows without reloading the page
     Given Olivia has "/ops/agents" open
     When her agent asks for access
@@ -182,4 +175,4 @@ Feature: Ops agent access pages
   Scenario: A decided request leaves the waiting list at once
     Given Olivia came from "/ops/agents" to approve a request
     When she approves or denies it and goes back
-    Then "/ops/agents" shows its new status and no Approve button, and reads the list again
+    Then "/ops/agents" shows its new status, waits on her no more and reads the list again

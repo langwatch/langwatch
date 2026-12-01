@@ -440,7 +440,7 @@ export class UserService {
   async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const parsed = userLifecycleChangeInputSchema.parse(input);
     const at = await this.repository.readClock();
-    const user = await this.repository.setDeactivatedAt({ id: parsed.id, deactivatedAt: null });
+    const user = await this.repository.reactivateUnlessHeld({ id: parsed.id });
     await this.lifecycle.reactivated({ userId: parsed.id, actor: parsed.actor, at });
 
     return user;
