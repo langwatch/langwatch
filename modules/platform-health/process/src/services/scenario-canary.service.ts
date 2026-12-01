@@ -180,6 +180,21 @@ export class ScenarioCanaryService {
       }
       return { scenarioRunId, verdict: timeout };
     } catch (error) {
+      const isShutdown =
+        (error instanceof Error && error.name === "AbortError") ||
+        (error instanceof Error &&
+          error.name === "FeatureApiUnavailableError" &&
+          error.message.includes("while the process is closed"));
+      if (isShutdown) {
+        logger.info(
+          { scenarioRunId },
+          "Scenario canary attempt interrupted by shutdown",
+        );
+        return {
+          ...(scenarioRunId ? { scenarioRunId } : {}),
+          verdict: { healthy: false, reason: "run_failed", cause: "interrupted_by_shutdown" },
+        };
+      }
       logger.error(
         { error, scenarioRunId },
         "Scenario canary attempt failed to launch or read the run",

@@ -517,6 +517,11 @@ export class Server {
     await sessions;
   }
 
+  private async whenAllHandlersSettled(): Promise<void> {
+    if (this.handlers.size === 0) return;
+    await Promise.allSettled(this.handlers);
+  }
+
   private async whenHandlersSettle(): Promise<void> {
     if (this.handlers.size === 0) return;
     const settled = Promise.allSettled(this.handlers).then(() => true as const);
@@ -701,7 +706,13 @@ export class Server {
         ...(component.timeoutMs === undefined ? {} : { timeoutMs: component.timeoutMs }),
       });
     }
-    this.graceful.phase({ name: `${this.name} resources`, run: () => this.resources.close() });
+    this.graceful.phase({
+      name: `${this.name} resources`,
+      run: async () => {
+        await this.whenAllHandlersSettled();
+        await this.resources.close();
+      },
+    });
     this.started = true;
   }
 
