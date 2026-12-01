@@ -108,16 +108,19 @@ describe("share.createShare over the wire", () => {
   });
 
   describe("when the expiry is not an instant", () => {
-    it("refuses the input before a link is minted", async () => {
-      const { status, minted } = await createOverTheWire({
-        projectId: "project_1",
-        resourceType: "TRACE",
-        resourceId: "trace_1",
-        expiresAt: "not a date",
-      });
+    it.each([["not a date"], [true], [false], [0], ["2027-06-01"]])(
+      "refuses %j before a link is minted",
+      async (expiresAt) => {
+        const { status, minted } = await createOverTheWire({
+          projectId: "project_1",
+          resourceType: "TRACE",
+          resourceId: "trace_1",
+          expiresAt,
+        });
 
-      expect(status).toBe(400);
-      expect(minted).toHaveLength(0);
-    });
+        expect(status).toBe(400);
+        expect(minted).toHaveLength(0);
+      },
+    );
   });
 });
