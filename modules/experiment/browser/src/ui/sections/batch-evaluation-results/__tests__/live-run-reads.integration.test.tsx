@@ -13,14 +13,14 @@ import { BatchEvaluationResults } from "../batch-evaluation-results.tsx";
 
 const RUN_IDS = ["run-1", "run-2", "run-3"];
 const { runReads } = vi.hoisted(() => ({
-  runReads: new Map<string, { meta?: Record<string, unknown> }>(),
+  runReads: [] as { runId: string; meta?: Record<string, unknown> }[],
 }));
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer: vi.fn() }),
 }));
 vi.mock("@langwatch/browser-host/use-router", () => ({
-  useRouter: () => ({ query: { compare: "run-1,run-2,run-3" }, pathname: "/" }),
+  useRouter: () => ({ query: { compare: "run-1,run-2,run-3", runId: "run-2" }, pathname: "/" }),
 }));
 vi.mock("../../../../behavior/batch-evaluation-results/use-run-dataset-versions.ts", () => ({
   useRunDatasetVersions: () => ({}),
@@ -52,7 +52,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
           { runId }: { runId: string },
           options: { enabled: boolean; meta?: Record<string, unknown> },
         ) => {
-          if (options.enabled) runReads.set(runId, options);
+          if (options.enabled) runReads.push({ runId, meta: options.meta });
           return { data: undefined, isLoading: true, error: null };
         },
       },
@@ -62,7 +62,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
 
 afterEach(() => {
   cleanup();
-  runReads.clear();
+  runReads.length = 0;
 });
 
 describe("given a results page comparing three runs", () => {
@@ -76,9 +76,11 @@ describe("given a results page comparing three runs", () => {
         />,
       );
 
-      const gaps = RUN_IDS.map((runId) => [runId, readHintGapOf(runReads.get(runId)?.meta)]);
-      expect(runReads.size).toBe(RUN_IDS.length);
-      expect(gaps).toEqual(RUN_IDS.map((runId) => [runId, 3_000]));
+      const readsOf = (id: string) => runReads.filter(({ runId }) => runId === id).length;
+      expect(new Set(runReads.map(({ runId }) => runId))).toEqual(new Set(RUN_IDS));
+      // run-2 is the run shown and one of the compared, so it is read on both paths.
+      expect(readsOf("run-2")).toBeGreaterThan(readsOf("run-1"));
+      expect(runReads.filter(({ meta }) => readHintGapOf(meta) !== 3_000)).toEqual([]);
     });
   });
 });

@@ -57,7 +57,15 @@ function openChannel(): HintChannel | undefined {
 
 const underPath = (path: string) => (query: Query) => procedurePathOf(query.queryKey) === path;
 
-const untilSettled = (query: Query) => Promise.resolve(query.promise).catch(() => void 0);
+/** Waits out the read in flight and any that follows it. A removed read settles and stays busy. */
+async function untilIdle(query: Query): Promise<void> {
+  let settled: Promise<unknown> | undefined;
+  while (query.state.fetchStatus !== "idle" && query.promise !== settled) {
+    settled = query.promise;
+    await settled?.catch(() => void 0);
+  }
+}
+
 const untilElapsed = (ms: number) =>
   ms > 0 ? new Promise<void>((resolve) => void setTimeout(resolve, ms)) : Promise.resolve();
 
@@ -79,9 +87,9 @@ function hintedRefetch({
   return async (query: Query): Promise<void> => {
     if (due.has(query)) return;
     due.add(query);
-    if (query.state.fetchStatus !== "idle") await untilSettled(query);
     const sinceStart = performance.now() - (startedAt.get(query) ?? -Infinity);
     await untilElapsed(readHintGapOf(query.meta) - sinceStart);
+    await untilIdle(query);
     due.delete(query);
     if (stopped()) return;
     // The answer that was in flight cleared the mark this hint left on the read.

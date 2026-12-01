@@ -290,6 +290,34 @@ describe("a read that is hinted faster than it is answered", () => {
     expect(refetchedAt()).toEqual([0, 3_000, 6_000, 9_000, 12_000]);
   });
 
+  /** @scenario "A read that starts during the gap does not answer a hint that lands after it" */
+  it("sends one more read after one that started during the gap", async () => {
+    const { hint, queryClient, refetchedAt } = await mountHinted({ answerMs: 1_000, gapMs: 3_000 });
+    hint();
+    await vi.advanceTimersByTimeAsync(1_500);
+    hint();
+    await vi.advanceTimersByTimeAsync(1_000);
+    void queryClient.refetchQueries({ queryKey: graphKey });
+    await vi.advanceTimersByTimeAsync(300);
+    hint();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(refetchedAt()).toEqual([0, 2_500, 3_500]);
+  });
+
+  /** @scenario "A read removed while it is in flight is not read again" */
+  it("ends when its read is removed while in flight", async () => {
+    const { hint, queryClient, refetchedAt } = await mountHinted({ answerMs: 1_000 });
+    hint();
+    await vi.advanceTimersByTimeAsync(100);
+    hint();
+
+    queryClient.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(refetchedAt()).toEqual([0]);
+  });
+
   /** @scenario "A refetch that is due once its tab is hidden is left for when the tab is shown" */
   it("leaves a due refetch stale in a tab that was hidden", async () => {
     const { hint, queryClient, refetchedAt } = await mountHinted({ answerMs: 100, gapMs: 3_000 });

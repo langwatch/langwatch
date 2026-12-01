@@ -160,6 +160,18 @@ Feature: A browser read is refetched when an event its contract names is committ
     And the last refetch is sent after the last hint
 
   @unit
+  Scenario: A read that starts during the gap does not answer a hint that lands after it
+    Given a visible tab has a read mounted that waits for its gap to refetch
+    When something else starts reading it, and a hint for it arrives before that read is answered
+    Then one more read is sent once that read is answered
+
+  @unit
+  Scenario: A read removed while it is in flight is not read again
+    Given a visible tab has a hinted read in flight and one more due after it
+    When the read is removed from the cache
+    Then nothing more is fetched
+
+  @unit
   Scenario: A refetch that is due once its tab is hidden is left for when the tab is shown
     Given a visible tab has a read mounted that waits for its gap to refetch
     When the tab is hidden before the gap ends
