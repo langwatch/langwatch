@@ -165,7 +165,8 @@
     suspension is
     written only while the person's newest suspension is still the one signed over, in the same
     insert, and one person's suspensions are written one at a time (a per-person lock), so the
-    check sees every row written before it. Each lift attempt stamps
+    check sees every row written before it; a new row is stamped after the person's newest, so
+    their suspensions sort in the order they were written whatever a server's clock says. Each lift attempt stamps
     its id on the row; an attempt overtaken by a newer one stops at its next step and cannot mark
     the row `lifted`; reopening a lift clears the attempt, so only the lift that takes it over can
     finish it. A lift and the passkey basis read the person's unlifted row before the

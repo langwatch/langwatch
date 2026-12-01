@@ -1,4 +1,4 @@
-import type { Instant } from "@langwatch/time";
+import { type Instant, Temporal } from "@langwatch/time";
 
 import type {
   AccountSuspensionRepository,
@@ -52,8 +52,12 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       const newest = this.#newestFirst().find((existing) => existing.userId === row.userId);
       if ((newest?.id ?? null) !== guard.newestId) return false;
     }
+    const last = this.#newestFirst().find((existing) => existing.userId === row.userId);
+    const after = last?.suspendedAt.add({ milliseconds: 1 });
     this.#rows.set(row.id, {
       ...row,
+      suspendedAt:
+        after && Temporal.Instant.compare(after, row.suspendedAt) > 0 ? after : row.suspendedAt,
       status: "suspending",
       failedSteps: [],
       retries: 0,

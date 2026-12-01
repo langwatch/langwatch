@@ -317,6 +317,12 @@ Feature: Suspending an abusive account
     Then the signed suspension is refused, as its basis changed
 
   @integration
+  Scenario: A later suspension sorts after the earlier ones whatever its server's clock says
+    Given a suspension of Sam that was lifted
+    When another suspension of Sam is written with a timestamp before it
+    Then the newer one is the newest, and a write signed over the earlier one is refused
+
+  @integration
   Scenario: A reopened lift is finished only by the attempt that takes it over
     Given a lift of Sam's suspension that a run reopened after the lift's restore
     When the earlier lift attempt finishes before the reopened lift starts

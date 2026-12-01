@@ -213,6 +213,36 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await expect(repository.createOpen(next, { newestId: earlier })).resolves.toBe(true);
     });
 
+    /** @scenario "A later suspension sorts after the earlier ones whatever its server's clock says" */
+    it("orders a person's suspensions by when they were written", async () => {
+      const skewedUser = `user_skewed_${run}`;
+      written.push(skewedUser);
+      const base = {
+        userId: skewedUser,
+        reason: "abuse report",
+        actor: ACTOR,
+        wasDeactivated: false,
+        counts: ZERO_COUNTS,
+      };
+      const earlier = `suspension_ahead_${run}`;
+      await repository.createOpen({ ...base, id: earlier, suspendedAt: AT.add({ minutes: 5 }) });
+      const lift = { liftedByUserId: "user_olivia", liftReason: "appeal", at: AT };
+      await repository.claimLift({ ...lift, id: earlier, attemptId: "attempt_ahead" });
+      await repository.finishLift({ id: earlier, attemptId: "attempt_ahead" });
+      const later = `suspension_behind_${run}`;
+      await repository.createOpen({ ...base, id: later, suspendedAt: AT });
+      await repository.claimLift({ ...lift, id: later, attemptId: "attempt_behind" });
+      await repository.finishLift({ id: later, attemptId: "attempt_behind" });
+
+      expect((await repository.findNewest({ userId: skewedUser }))[0]?.id).toBe(later);
+      await expect(
+        repository.createOpen(
+          { ...base, id: `suspension_stale_${run}`, suspendedAt: AT },
+          { newestId: earlier },
+        ),
+      ).resolves.toBe(false);
+    });
+
     /** @scenario "The sweep leaves a run that may still be going alone" */
     it("finds a quiet suspending row, claims its rerun once, and never a fresh or failed one", async () => {
       const stuckUser = `user_stuck_${run}`;
