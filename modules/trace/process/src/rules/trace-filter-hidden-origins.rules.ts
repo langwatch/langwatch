@@ -21,8 +21,8 @@ export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The exclusion of the hidden origins, or nothing when none are hidden. Looked up by
- * `trace_analytics.Origin`: one key of `Attributes` loads the whole map (#10121). On the
- * updated axis a trace may have occurred before the window, so no lower bound.
+ * `trace_analytics.Origin` (#10121), decided on each candidate's latest row: an origin can
+ * change and older rows stay until a merge (#10163). Updated axis: no lower bound.
  */
 export function findHiddenOriginConditions({
   hiddenOrigins,
@@ -45,14 +45,16 @@ export function findHiddenOriginConditions({
       : []),
     `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
   ];
-  const origin = `if(Origin = '', '${DEFAULT_TRACE_ORIGIN}', Origin)`;
+  const isHidden = `if(Origin = '', '${DEFAULT_TRACE_ORIGIN}', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`;
+  const key = "sipHash128(TenantId, TraceId)";
+  const scope = `${tenantSet()} AND ${bounds.join(" AND ")}`;
+  const candidates = `SELECT ${key} FROM trace_analytics WHERE ${scope} AND ${isHidden}`;
 
   return [
     {
       sql:
-        `sipHash128(TenantId, TraceId) NOT IN (SELECT sipHash128(TenantId, TraceId) FROM trace_analytics` +
-        ` WHERE ${tenantSet()} AND ${bounds.join(" AND ")}` +
-        ` AND ${origin} IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)}))`,
+        `${key} NOT IN (SELECT ${key} FROM trace_analytics WHERE ${scope} AND ${key} IN (${candidates})` +
+        ` GROUP BY ${key} HAVING argMax(${isHidden}, UpdatedAt) = 1)`,
       params: {
         [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins],
         ...fromBound,
