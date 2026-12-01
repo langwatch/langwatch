@@ -33,18 +33,33 @@ export function asksNotToBeTracked({ win = window }: { win?: Window } = {}): boo
   return win.navigator.globalPrivacyControl === true;
 }
 
-function readAttempts({ win }: { win: Window }): number {
+/** One sign-up's send state; every try carries the same `eventId`, so LinkedIn counts it once. */
+type PendingSignUp = { attempts: number; eventId: string };
+
+function newEventId({ win }: { win: Window }): string {
+  if (typeof win.crypto?.randomUUID === "function") return win.crypto.randomUUID();
+  // randomUUID exists only in secure contexts; getRandomValues everywhere.
+  const bytes = win.crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function readPending({ win }: { win: Window }): PendingSignUp | undefined {
   try {
-    const stored = Number(win.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY));
-    return Number.isInteger(stored) && stored > 0 ? stored : 0;
+    const raw = win.sessionStorage.getItem(LINKEDIN_PENDING_SIGN_UP_KEY);
+    const stored: unknown = raw === null ? null : JSON.parse(raw);
+    if (typeof stored !== "object" || stored === null) return void 0;
+    const { attempts, eventId } = stored as Partial<PendingSignUp>;
+    if (typeof attempts !== "number" || !Number.isInteger(attempts) || attempts < 1) return void 0;
+    if (typeof eventId !== "string" || eventId === "") return void 0;
+    return { attempts, eventId };
   } catch {
-    return 0;
+    return void 0;
   }
 }
 
-function writeAttempts({ win, attempts }: { win: Window; attempts: number }): void {
+function writePending({ win, pending }: { win: Window; pending: PendingSignUp | undefined }): void {
   try {
-    if (attempts > 0) win.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, String(attempts));
+    if (pending) win.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, JSON.stringify(pending));
     else win.sessionStorage.removeItem(LINKEDIN_PENDING_SIGN_UP_KEY);
   } catch {
     // Storage unavailable: this page load is the only try.
@@ -70,32 +85,45 @@ function insightTag({ win }: { win: Window }): LinkedInTrack {
 }
 
 /** The tag calls `commandCallback(true)` once LinkedIn has answered the conversion. */
-function sendThroughTag({ win, onSent }: { win: Window; onSent: () => void }): void {
+function sendThroughTag({
+  win,
+  eventId,
+  onSent,
+}: {
+  win: Window;
+  eventId: string;
+  onSent: () => void;
+}): void {
   insightTag({ win })("track", {
     conversion_id: LINKEDIN_SIGN_UP_CONVERSION_ID,
+    event_id: eventId,
     commandCallback: (isSent: unknown) => {
       if (isSent === true) onSent();
     },
   });
 }
 
-function attemptPendingSignUp({ win, attempts }: { win: Window; attempts: number }): void {
-  if (attempts > LINKEDIN_SIGN_UP_ATTEMPTS) return writeAttempts({ win, attempts: 0 });
+function forgetPending({ win }: { win: Window }): void {
+  writePending({ win, pending: void 0 });
+}
+
+function attemptPendingSignUp({ win, pending }: { win: Window; pending: PendingSignUp }): void {
+  if (pending.attempts > LINKEDIN_SIGN_UP_ATTEMPTS) return forgetPending({ win });
   // Marked before sending: a page change before LinkedIn answers leaves it for the next page.
-  writeAttempts({ win, attempts });
-  sendThroughTag({ win, onSent: () => writeAttempts({ win, attempts: 0 }) });
+  writePending({ win, pending });
+  sendThroughTag({ win, eventId: pending.eventId, onSent: () => forgetPending({ win }) });
 }
 
 /** Reports the sign-up conversion, unless the browser asked not to be tracked. */
 export function reportLinkedInSignUp({ win = window }: { win?: Window } = {}): void {
   if (asksNotToBeTracked({ win })) return;
-  attemptPendingSignUp({ win, attempts: 1 });
+  attemptPendingSignUp({ win, pending: { attempts: 1, eventId: newEventId({ win }) } });
 }
 
 /** Sends a conversion an earlier page in this tab left unsent, as when sign-up redirects. */
 export function resumeLinkedInSignUp({ win = window }: { win?: Window } = {}): void {
-  const attempts = readAttempts({ win });
-  if (attempts === 0) return;
-  if (asksNotToBeTracked({ win })) return writeAttempts({ win, attempts: 0 });
-  attemptPendingSignUp({ win, attempts: attempts + 1 });
+  const pending = readPending({ win });
+  if (!pending) return;
+  if (asksNotToBeTracked({ win })) return forgetPending({ win });
+  attemptPendingSignUp({ win, pending: { ...pending, attempts: pending.attempts + 1 } });
 }
