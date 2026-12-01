@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-03 (updated 2026-12-01)
 
-**Status:** Accepted. Phase 1 is built and merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector; Langy proposing connector blocks is not built. The open questions below stay open.
+**Status:** Proposed. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The open questions below stay open.
 
 ## What the owner asked for
 
