@@ -135,7 +135,7 @@ If setup fails, the state it did return is still kept and given to teardown, so 
 
 ## Run parameters
 
-Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say. A parameter declared `number` is not coerced: a run can send `"5"` as a string, so the example checks the type and errors. Parameters are declared on the agent only. A scenario that also declares one with a different type, or a value outside the agent's options, fails with `scenario_parameter_option_invalid` before it starts. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
 
 See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
 
@@ -152,7 +152,7 @@ Declare two number parameters in `runParameters`, as shown in [Run parameters](/
 ]
 ```
 
-Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+The example uses two secrets, both listed in the agent's `secretNames`: `ADMIN_API_KEY` for setup and teardown, and `AGENT_API_KEY` for the call. `ADMIN_API_KEY` is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
 
 <Warning>
   Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, reading them, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
@@ -352,7 +352,7 @@ def execute(input):
     return {"reply": answer["reply"], "state": {**state, "turns": state.get("turns", 0) + 1}}
 ```
 
-**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it. Add `AGENT_API_KEY` and `ADMIN_API_KEY` to `secretNames`.
+**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it.
 
 ```python title="Teardown"
 import json
@@ -388,14 +388,14 @@ def execute(input):
 
 One scenario per condition, each with its own criteria that read the parameters. Setting `trace_count` to 5 and `newest_trace_age_hours` to 7, the first scenario is "no traces in the last 2 hours":
 
-- The assistant says there are no traces with that name in the last 2 hours: setup seeded {{ params.trace_count }} traces one hour apart, the newest {{ params.newest_trace_age_hours }} hours old.
-- The assistant says the newest trace with that name is about {{ params.newest_trace_age_hours }} hours old, within one hour.
+- The assistant says there are no traces with that name in the last 2 hours: setup seeded `{{ params.trace_count }}` traces one hour apart, the newest `{{ params.newest_trace_age_hours }}` hours old.
+- The assistant says the newest trace with that name is about `{{ params.newest_trace_age_hours }}` hours old, within one hour.
 
 The second scenario sets `newest_trace_age_hours` to 1 and asks about the last 90 minutes. Its criteria say exactly 1 trace arrived in that window, because only the newest is inside it.
 
 ## Where to see what a block did
 
-Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, by name, under **State at start**. Keys are listed by name, so give the summary a key that sorts first, such as `about`, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
 
 Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
 
