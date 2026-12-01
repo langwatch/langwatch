@@ -18,6 +18,8 @@ import { isDatedRun, runSizeOf, runTotalsOf } from "../../../rules/experiment-ru
 export const MEASURED_RUNS_PER_CALL = 200;
 /** The longest one query runs; the call's deadline cuts it shorter. */
 const QUERY_TIMEOUT_MS = 8_000;
+/** The shortest time limit the store takes; with less left, no query starts. */
+const MIN_QUERY_TIMEOUT_MS = 1_000;
 
 type Options = Readonly<{
   experiments: Pick<ExperimentRepository, "findKinds">;
@@ -37,7 +39,7 @@ export class ExperimentRunSizeService {
     return this.options.experiments.findKinds(input);
   }
 
-  /** @throws {ClickHouseOverloadedError} when the counts pass their limit */
+  /** @throws {ClickHouseOverloadedError} when the counts pass their limit or the deadline */
   async findRunTotals({
     projectId,
     experimentIds,
@@ -47,6 +49,7 @@ export class ExperimentRunSizeService {
     experimentIds?: readonly string[];
     deadlineAtMs: number;
   }): Promise<ExperimentRunTotals[]> {
+    if (this.isPast(deadlineAtMs)) throw new ClickHouseOverloadedError();
     const timeoutMs = this.timeoutOf(deadlineAtMs);
     const counts = await this.options.sizes.findCounts({ projectId, experimentIds, timeoutMs });
     if (counts.capped) throw new ClickHouseOverloadedError();
@@ -64,15 +67,16 @@ export class ExperimentRunSizeService {
     deadlineAtMs: number;
   }): Promise<ExperimentRunSizes[]> {
     if (experimentIds.length === 0) return [];
+    const cappedAll = () =>
+      experimentIds.map((experimentId) => ({ experimentId, runs: [], capped: true }));
+    if (this.isPast(deadlineAtMs)) return cappedAll();
     const newest = await this.options.sizes.findNewestRuns({
       projectId,
       experimentIds,
       perExperiment: Math.max(1, Math.floor(MEASURED_RUNS_PER_CALL / experimentIds.length)),
       timeoutMs: this.timeoutOf(deadlineAtMs),
     });
-    if (newest.capped) {
-      return experimentIds.map((experimentId) => ({ experimentId, runs: [], capped: true }));
-    }
+    if (newest.capped) return cappedAll();
     const sized: ExperimentRunSizes[] = [];
     // One experiment at a time, so a slow one is capped alone and the store runs one query of ours.
     for (const experimentId of experimentIds) {
@@ -103,7 +107,7 @@ export class ExperimentRunSizeService {
     return { experimentId, runs: [], capped: true };
   }
 
-  /** Undefined when a read passed its limit. */
+  /** Undefined when a read passed its limit, or a run was written again since it was picked. */
   private async measured({
     projectId,
     experimentId,
@@ -129,6 +133,7 @@ export class ExperimentRunSizeService {
     });
     if (results.capped) return undefined;
     const targetByRun = new Map(targets.rows.map((row) => [row.runId, row]));
+    if (!runs.every((run) => targetByRun.has(run.runId))) return undefined;
     const resultByRun = new Map(results.rows.map((row) => [row.runId, row]));
     return runs.map((run) =>
       runSizeOf({
@@ -140,11 +145,12 @@ export class ExperimentRunSizeService {
   }
 
   private timeoutOf(deadlineAtMs: number): number {
-    return Math.min(QUERY_TIMEOUT_MS, Math.max(1_000, deadlineAtMs - this.nowMs()));
+    return Math.min(QUERY_TIMEOUT_MS, deadlineAtMs - this.nowMs());
   }
 
+  /** Whether too little time is left for a query. */
   private isPast(deadlineAtMs: number): boolean {
-    return this.nowMs() >= deadlineAtMs;
+    return deadlineAtMs - this.nowMs() < MIN_QUERY_TIMEOUT_MS;
   }
 
   private nowMs(): number {

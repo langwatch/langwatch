@@ -18,6 +18,8 @@ const READ_LIMITS = {
   max_threads: 2,
   max_memory_usage: 1_000_000_000,
   max_bytes_before_external_group_by: 300_000_000,
+  // A limit passed while rows are sent would otherwise arrive as a row of the answer.
+  wait_end_of_query: 1 as const,
 };
 const MAX_BYTES_TO_READ = 4_000_000_000;
 
@@ -213,21 +215,21 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
         sql: `
         SELECT
           RunId AS runId,
-          ifNull(JSONArrayLength(Targets), 0) AS targets,
-          length(arrayDistinct(arrayFilter(
+          max(ifNull(JSONArrayLength(Targets), 0)) AS targets,
+          max(length(arrayDistinct(arrayFilter(
             key -> NOT startsWith(key, {platformPrefix:String}),
             arrayFlatten(arrayMap(
               target -> JSONExtractKeys(target, 'metadata'),
               JSONExtractArrayRaw(Targets)
             ))
-          ))) AS metadataKeys,
-          length(Targets) AS targetsBytes
+          )))) AS metadataKeys,
+          max(length(Targets)) AS targetsBytes
         FROM experiment_runs
         WHERE TenantId = {tenantId:String}
           AND RunId IN ({runIds:Array(String)})
           AND ExperimentId = {experimentId:String}
           AND (RunId, toUnixTimestamp64Milli(UpdatedAt)) IN {writes:Array(Tuple(String, Int64))}
-        LIMIT 1 BY RunId
+        GROUP BY RunId
       `,
         params: {
           tenantId: projectId,

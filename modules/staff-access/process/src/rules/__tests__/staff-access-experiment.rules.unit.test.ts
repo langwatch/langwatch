@@ -2,7 +2,12 @@ import { generateHumanReadableId, type ExperimentRunSize } from "@langwatch/expe
 import { generate } from "@langwatch/ksuid";
 import { describe, expect, it } from "vitest";
 
-import { answeredIdOf, experimentAnswerOf, p95Of } from "../staff-access-experiment.rules.ts";
+import {
+  answeredIdOf,
+  experimentAnswerOf,
+  lastRunKeyOf,
+  p95Of,
+} from "../staff-access-experiment.rules.ts";
 
 const run = (rows: number): ExperimentRunSize => ({
   runId: `run-${rows}`,
@@ -59,6 +64,16 @@ describe("answeredIdOf", () => {
   ])("answers a stable hash for %s", (id) => {
     expect(answeredIdOf(id)).toMatch(/^hash_[0-9a-f]{16}$/);
     expect(answeredIdOf(id)).toBe(answeredIdOf(id));
+  });
+});
+
+describe("lastRunKeyOf", () => {
+  it("holds the id an experiment is answered under, as a cursor carries it", () => {
+    const id = "ACME churn model, second try";
+    const key = lastRunKeyOf({ kind: { id, type: "EVALUATIONS_V3" }, lastRunAt: 1 });
+
+    expect(key).not.toContain("ACME");
+    expect(key.endsWith(`/${answeredIdOf(id)}`)).toBe(true);
   });
 });
 

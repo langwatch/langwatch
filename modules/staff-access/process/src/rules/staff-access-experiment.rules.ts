@@ -54,7 +54,7 @@ export function lastRunKeyOf({
   lastRunAt: number | undefined;
 }): string {
   const age = LATEST_TIME - Math.max(0, lastRunAt ?? 0);
-  return `${String(age).padStart(TIME_DIGITS, "0")}/${kind.id}`;
+  return `${String(age).padStart(TIME_DIGITS, "0")}/${answeredIdOf(kind.id)}`;
 }
 
 export function experimentAnswerOf({

@@ -115,6 +115,13 @@ Feature: Experiment run sizes
     When the sizes are read
     Then the other experiments are capped without a read
     And each read's time limit ends by the deadline
+    And with less than a second left, nothing is read and counts are refused as overloaded
+
+  @unit
+  Scenario: A run written again while it is measured is capped, not read as empty
+    Given a run whose picked write is gone by the time its targets are read
+    When the sizes are read
+    Then the experiment is capped and that run is not answered as zero bytes
 
   @unit
   Scenario: Run counts past their limit are refused as overloaded

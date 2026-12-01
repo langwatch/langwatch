@@ -23,6 +23,8 @@ type Batch = Readonly<{ read: "targets" | "results"; runIds: string[]; timeoutMs
 /** Holds runs of 10 rows and 2 targets each, moves a clock per read and records what it served. */
 class SeededRunSizes extends ExperimentRunSizeRepository {
   readonly served: Batch[] = [];
+  /** Reads of which runs to measure, and of the run counts. */
+  picked = 0;
   readonly clock = { ms: NOW_MS };
 
   constructor(
@@ -31,6 +33,8 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
       /** The run counts pass their limit; runs too big to read in one query. */
       countsAreTooBig?: boolean;
       tooBigRunIds?: readonly string[];
+      /** Runs written again after they were picked, so the write named is gone. */
+      rewrittenRunIds?: readonly string[];
       /** How long each read takes. */
       readMs?: number;
     },
@@ -39,6 +43,7 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
   }
 
   async findCounts(): Promise<ExperimentRunRead<ExperimentRunCount>> {
+    this.picked += 1;
     return this.seed.countsAreTooBig ? { capped: true } : { capped: false, rows: [] };
   }
 
@@ -49,6 +54,7 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
     experimentIds: readonly string[];
     perExperiment: number;
   }): Promise<ExperimentRunRead<ExperimentRunTimes>> {
+    this.picked += 1;
     const rows = experimentIds.flatMap((id) =>
       (this.seed.runs ?? []).filter((run) => run.experimentId === id).slice(0, perExperiment),
     );
@@ -59,8 +65,10 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
     runs: readonly ExperimentRunTimes[];
     timeoutMs: number;
   }): Promise<ExperimentRunRead<ExperimentRunTargetSize>> {
+    const kept = input.runs.filter((run) => !this.seed.rewrittenRunIds?.includes(run.runId));
     return this.serve({
       ...input,
+      kept,
       read: "targets",
       row: ({ runId }) => ({ runId, targets: 2, metadataKeys: 1, targetsBytes: 50 }),
     });
@@ -88,11 +96,13 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
   private serve<Row>({
     read,
     runs,
+    kept = runs,
     timeoutMs,
     row,
   }: {
     read: Batch["read"];
     runs: readonly ExperimentRunTimes[];
+    kept?: readonly ExperimentRunTimes[];
     timeoutMs: number;
     row: (run: ExperimentRunTimes) => Row;
   }): ExperimentRunRead<Row> {
@@ -100,7 +110,7 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
     this.served.push({ read, runIds, timeoutMs });
     this.clock.ms += this.seed.readMs ?? 0;
     if (runIds.some((runId) => this.seed.tooBigRunIds?.includes(runId))) return { capped: true };
-    return { capped: false, rows: runs.map(row) };
+    return { capped: false, rows: kept.map(row) };
   }
 }
 
@@ -122,8 +132,8 @@ function serviceOver(sizes: SeededRunSizes) {
     sizes,
     now: () => Temporal.Instant.fromEpochMilliseconds(sizes.clock.ms),
   });
-  const find = (experimentIds: string[]) =>
-    service.findRunSizes({ projectId: "p", experimentIds, deadlineAtMs: DEADLINE_MS });
+  const find = (experimentIds: string[], deadlineAtMs = DEADLINE_MS) =>
+    service.findRunSizes({ projectId: "p", experimentIds, deadlineAtMs });
   return { service, find };
 }
 
@@ -206,6 +216,44 @@ describe("ExperimentRunSizeService", () => {
         { read: "targets", runIds: ["1"], timeoutMs: 8_000 },
         { read: "results", runIds: ["1"], timeoutMs: 5_000 },
       ]);
+    });
+  });
+
+  describe("given a run written again after it was picked", () => {
+    /** @scenario "A run written again while it is measured is capped, not read as empty" */
+    it("measures the newest run alone, and caps when that one is the one written again", async () => {
+      const runs = [runOf("a", "new"), runOf("a", "old")];
+      const measured = async (rewritten: string) =>
+        serviceOver(new SeededRunSizes({ runs, rewrittenRunIds: [rewritten] })).find(["a"]);
+
+      expect(await measured("old")).toMatchObject([{ capped: true, runs: [{ runId: "new" }] }]);
+      expect(await measured("new")).toEqual([{ experimentId: "a", runs: [], capped: true }]);
+    });
+  });
+
+  describe("when less time is left than a query takes", () => {
+    /** @scenario "No read starts past the call's deadline" */
+    it.each([0, 999])("starts no read with %d ms left", async (left) => {
+      const sizes = new SeededRunSizes({ runs: [runOf("a", "1")] });
+      const { service, find } = serviceOver(sizes);
+
+      expect(await find(["a"], NOW_MS + left)).toEqual([
+        { experimentId: "a", runs: [], capped: true },
+      ]);
+      await expect(
+        service.findRunTotals({ projectId: "p", deadlineAtMs: NOW_MS + left }),
+      ).rejects.toMatchObject({ code: "clickhouse_overloaded" });
+      expect(sizes.served).toEqual([]);
+      expect(sizes.picked).toBe(0);
+    });
+
+    it("reads with a second left", async () => {
+      const sizes = new SeededRunSizes({ runs: [runOf("a", "1")] });
+
+      expect(await serviceOver(sizes).find(["a"], NOW_MS + 1_000)).toMatchObject([
+        { capped: false, runs: [{ runId: "1" }] },
+      ]);
+      expect(sizes.served.map(({ timeoutMs }) => timeoutMs)).toEqual([1_000, 1_000]);
     });
   });
 

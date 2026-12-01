@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:173`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:189`; nothing else in this package is public.
 
 #### `getById`
 
@@ -456,18 +456,26 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<E
 
 #### `findKinds`
 
-The project's active experiments by id and type.
+The project's active experiments by id and type; those with the slug, when one is named.
 
 ```typescript
-findKinds(input: { projectId: string }): Promise<ExperimentKind[]>;
+findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
+```
+
+#### `findRunTotals`
+
+Run counts of the project's experiments, or of those named; one without runs is absent.
+
+```typescript
+findRunTotals(input: { projectId: string; experimentIds?: readonly string[]; deadlineAtMs: number; }): Promise<ExperimentRunTotals[]>;
 ```
 
 #### `findRunSizes`
 
-Run sizes for the experiments named, one row each, in the order named.
+The newest runs of the experiments named, one row each, in the order named. The runs read are shared out over the experiments, and no read starts past the deadline.
 
 ```typescript
-findRunSizes(input: { projectId: string; experimentIds: readonly string[]; }): Promise<ExperimentRunSizes[]>;
+findRunSizes(input: { projectId: string; experimentIds: readonly string[]; deadlineAtMs: number; }): Promise<ExperimentRunSizes[]>;
 ```
 
 ## REST transport
