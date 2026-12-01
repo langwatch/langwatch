@@ -22,8 +22,10 @@ import { useState, type ReactNode } from "react";
 
 import { useAgentsOverview } from "../../behavior/use-agents-overview.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
-import { isRevocable } from "../../model/approval-view.ts";
+import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
+import { isApprovable, isUnderway } from "../../model/approval-view.ts";
 import { AwaitingApprovalList } from "../blocks/awaiting-approval-list.tsx";
+import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestersTable } from "../blocks/requesters-table.tsx";
 import { SessionsTable } from "../blocks/sessions-table.tsx";
 import { EnrolAgentDialog } from "./enrol-agent-dialog.tsx";
@@ -56,17 +58,21 @@ export function AgentsContent() {
       />
     );
   }
-  if (overview.error) {
-    return (
-      <HandledErrorAlert
-        error={overview.error}
-        fallbackTitle="Couldn't load agent access"
-        onRetry={() => void overview.refetch()}
-      />
-    );
-  }
-  if (!overview.data) return <SkeletonRows rows={8} />;
-  return <AgentsBody data={overview.data} agents={agents} />;
+  const loadError = overview.error ? (
+    <HandledErrorAlert
+      error={overview.error}
+      fallbackTitle="Couldn't load agent access"
+      onRetry={() => void overview.refetch()}
+    />
+  ) : null;
+  if (!overview.data) return loadError ?? <SkeletonRows rows={8} />;
+  // A failed reread keeps the page: an enrolment's key is shown once and lives in its dialog.
+  return (
+    <VStack align="stretch" gap={4}>
+      {loadError}
+      <AgentsBody data={overview.data} agents={agents} />
+    </VStack>
+  );
 }
 
 function Section({
@@ -105,7 +111,8 @@ function AgentsBody({
   data: StaffAccessOverview;
   agents: ReturnType<typeof useAgentsOverview>;
 }) {
-  const nowMs = useNowMs({ running: false });
+  const nowMs = useNowMs({ running: [...data.sessions, ...data.awaitingYou].some(isUnderway) });
+  const notifications = useStaffAccessNotifications();
   const [enrolOpen, setEnrolOpen] = useState(false);
   const [revokeAllOpen, setRevokeAllOpen] = useState(false);
   const [revokingAgent, setRevokingAgent] = useState<StaffAccessRequesterView | null>(null);
@@ -123,16 +130,18 @@ function AgentsBody({
     }
   };
 
+  const awaiting = data.awaitingYou.filter((session) => isApprovable({ session, nowMs }));
+
   return (
     <VStack align="stretch" gap={10}>
       {failure !== null && <HandledErrorAlert error={failure} />}
 
-      {data.awaitingYou.length > 0 && (
+      {awaiting.length > 0 && (
         <Section
           title="Waiting for your approval"
           description="Your agents asked for these. Open one to read it and approve it with your passkey, or deny it."
         >
-          <AwaitingApprovalList requests={data.awaitingYou} />
+          <AwaitingApprovalList requests={awaiting} nowMs={nowMs} />
         </Section>
       )}
 
@@ -153,6 +162,9 @@ function AgentsBody({
           ) : null
         }
       >
+        {(data.hasPasskey || notifications.isChosen) && (
+          <NotificationSetup notifications={notifications} canTurnOn={data.hasPasskey} />
+        )}
         {data.hasPasskey ? (
           <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />
         ) : (
@@ -177,11 +189,7 @@ function AgentsBody({
         title="Sessions"
         description="Live and recent access from every operator's agents, newest first."
       >
-        <SessionsTable
-          sessions={data.sessions}
-          isRevocable={(session) => isRevocable({ session, nowMs })}
-          onRevoke={setEndingSession}
-        />
+        <SessionsTable sessions={data.sessions} nowMs={nowMs} onRevoke={setEndingSession} />
       </Section>
 
       <Card
@@ -206,6 +214,7 @@ function AgentsBody({
         onClose={() => setEnrolOpen(false)}
         enrolling={agents.enrolling}
         enrolAgent={agents.enrolAgent}
+        notifications={notifications}
       />
       <RevokeAllDialog
         open={revokeAllOpen}

@@ -6,7 +6,7 @@ The server half of [staff-access](../README.md). It enrols an operator's coding 
 
 ## Installation
 
-`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing)`, `src/staff-access.module.ts:15`.
+`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:16`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -398,7 +398,7 @@ type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/s
 
 ### `staffAccess`
 
-Contract `../contract/src/staff-access.trpc.ts:23`, router `src/transport/staff-access.trpc.ts:14`.
+Contract `../contract/src/staff-access.trpc.ts:24`, router `src/transport/staff-access.trpc.ts:14`.
 
 | Procedure                        | Kind     | Gate                             | Input                               | Output                              |
 | -------------------------------- | -------- | -------------------------------- | ----------------------------------- | ----------------------------------- |
@@ -415,14 +415,14 @@ Contract `../contract/src/staff-access.trpc.ts:23`, router `src/transport/staff-
 
 ```typescript
 // staffAccess.overview
-// Input: inline, ../contract/src/staff-access.trpc.ts:25
+// Input: inline, ../contract/src/staff-access.trpc.ts:26
 type Input = unknown;
-type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:131
+type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:141
 
 // staffAccess.enrolOptions
-// Input: inline, ../contract/src/staff-access.trpc.ts:29
+// Input: inline, ../contract/src/staff-access.trpc.ts:30
 type Input = unknown;
-// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:134
+// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:144
 interface Output {
   challenge: string;
   rpId: string;
@@ -436,8 +436,8 @@ interface Output {
 }
 
 // staffAccess.enrol
-type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:144
-// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:156
+type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:154
+// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:166
 interface Output {
   requesterKey: string;
   requester: {
@@ -451,50 +451,50 @@ interface Output {
 }
 
 // staffAccess.revokeRequester
-// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:164
+// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:174
 interface Input {
   requesterId: string;
 }
-// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:216
+// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:226
 interface Output {
   ok: true;
 }
 
 // staffAccess.getApprovalRequest
-// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:170
+// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:180
 interface Input {
   requestId: string;
 }
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.approvalOptions
-// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:184
+// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:194
 interface Input {
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
   typedAccountEmail?: string;
 }
-type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:134
+type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:144
 
 // staffAccess.approve
-type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:195
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
+type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:205
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.deny
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:170
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:116
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:180
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.revokeSession
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:170
-type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:216
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:180
+type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:226
 
 // staffAccess.revokeAll
-// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:203
+// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:213
 interface Input {
   confirmation: string;
 }
-// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:213
+// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:223
 interface Output {
   revoked: number;
   failed: number;
@@ -514,6 +514,14 @@ Declared at `src/eventing/staff-access-expiry.pipeline.ts:31`.
 | Kind            | Name                | Handles                                                                   | Declared at                                       |
 | --------------- | ------------------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
 | process manager | `staffAccessExpiry` | every 1 min (`STAFF_ACCESS_EXPIRY_INTERVAL_MS`); intents `sweep` (outbox) | `src/eventing/staff-access-expiry.pipeline.ts:36` |
+
+### Pipeline `staff_access_request` (aggregate `staff_access_request`)
+
+Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAccessRequestChangedEventSchema`.
+
+| Kind    | Name                   | Handles | Declared at                                        |
+| ------- | ---------------------- | ------- | -------------------------------------------------- |
+| command | `recordRequestChanged` | –       | `src/eventing/staff-access-request.pipeline.ts:34` |
 
 ## Configuration
 

@@ -15605,12 +15605,18 @@ importers:
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
+      '@langwatch/notification-contract':
+        specifier: workspace:*
+        version: link:../../notification/contract
       '@langwatch/staff-access-contract':
         specifier: workspace:*
         version: link:../contract
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       lucide-react:
         specifier: 'catalog:'
         version: 1.22.0(react@19.2.8)

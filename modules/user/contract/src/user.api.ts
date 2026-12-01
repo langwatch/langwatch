@@ -41,6 +41,7 @@ import type {
   UserSsoStatus,
   UserTourPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
 } from "./user.ts";
@@ -79,7 +80,7 @@ export interface UserApi {
   getNotificationPreference(input: UserNotificationTopicInput): Promise<UserNotificationPreference>;
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference>;
+  ): Promise<UserNotificationPreferenceSaved>;
   /** Whether the account behind an id holds the platform-operator grant. */
   isOperator(input: { userId: string }): Promise<boolean>;
   /** Accounts whose id, name or address holds the query, for a platform operator's search. */
