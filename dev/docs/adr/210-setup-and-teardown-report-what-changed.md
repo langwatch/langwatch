@@ -43,7 +43,7 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
 
 - **`changes`** is a log of what the hook did: "Created account acct_42 with loyalty tier gold". Entries are plain strings: the judge reads prose, and objects can be accepted later without breaking anyone.
 - **`state`** stays handoff data, with the 64 KiB cap. It is no longer shown to the judge or the simulated user.
-- Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all. Over a limit, the hook fails with a message that names the limit, as the state cap does today.
+- Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all. The run (the scenario child) checks them after the answer arrives, in the same order as the Scenario Connector. Over a limit, the hook fails with a message that names the limit. Setup's state is kept, so teardown can still clean up.
 
 ### Who sees what
 
@@ -63,7 +63,7 @@ Existing agents keep working.
 
 - The connector's setup check accepts `changes` beside `state` and `secrets`.
 - In the SDKs, an answer whose only keys are `changes` and `state`, with `changes` a list, is the new shape. Anything else is old-style state, as today (Python `sdks/python/src/langwatch/agent/decorator.py:375-396`; TypeScript `sdks/typescript/src/agent/client.ts:102-119`).
-- The result frame gains `changes` beside `state` (`modules/agent/contract/src/connected-agent.protocol.ts:242-243`), additively, so `protocol` stays 1.
+- The result frame gains `changes` beside `state` (`modules/agent/contract/src/connected-agent.protocol.ts:242-243`), additively, so `protocol` stays 1. The platform checks only that `changes` is a list of strings; it enforces no limit.
 - `ScenarioHookResult` gains `changes` (`modules/scenario/contract/src/features/execution/scenario-hooks.ts:22-37`).
 - When setup returns no `changes`, the judge still sees the state as today, and the run page shows a hint to return `changes`. The fallback is removed in a later major release.
 
