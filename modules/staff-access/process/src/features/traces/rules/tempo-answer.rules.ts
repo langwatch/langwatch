@@ -140,7 +140,7 @@ function spanOfSearch({
   return {
     traceId,
     spanId,
-    parentId: parentOf(attributes),
+    parentId: parentIdOf(attributes) || null,
     name: span.name ?? null,
     service: pickOnly(attributes.get("service.name")) ?? null,
     status: pickOnly(attributes.get("status")) ?? null,
@@ -238,10 +238,10 @@ function isPresent({ value }: KeyValues[number]): boolean {
   return textValue.safeParse(value).data?.stringValue !== "nil";
 }
 
-/** Tempo writes a root span's parent as zeros. */
-function parentOf(attributes: ReadonlyMap<string, readonly string[]>): string | null {
+/** Empty for a root span, whose parent Tempo writes as zeros. */
+function parentIdOf(attributes: ReadonlyMap<string, readonly string[]>): string {
   const id = pickOnly(attributes.get("span:parentID")) ?? "";
-  return /[1-9a-f]/i.test(id) ? hexOf({ id, length: 16 }) || null : null;
+  return /[1-9a-f]/i.test(id) ? hexOf({ id, length: 16 }) : "";
 }
 
 /** The one value under a name; none when two disagree. */

@@ -1473,7 +1473,9 @@ const registry = {
     tips: ["Wait for the running query to answer, then call the function again"],
   },
   staff_trace_too_large: {
-    tips: ['Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }'],
+    tips: [
+      'Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }',
+    ],
   },
   staff_trace_query_refused: {
     tips: ["Change the part of the query the error names and call the function again"],

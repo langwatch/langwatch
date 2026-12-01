@@ -120,7 +120,8 @@ export function asKnownSpanName({
 
 function asServerSpanName(value: string): string | undefined {
   if (SPAN_NAMES.has(value)) return value;
-  if (value.startsWith("trpc.") && TRPC_PATHS.has(value.slice("trpc.".length))) return value;
+  const isTrpc = value.startsWith("trpc.");
+  if (isTrpc && TRPC_PATHS.has(value.slice("trpc.".length))) return value;
   const [, opening, method, closing, path] = ROUTE_NAME.exec(value) ?? [];
   if (path === undefined || (opening === "[") !== (closing === "]")) return undefined;
   const route = asKnownRoute({ value: path });

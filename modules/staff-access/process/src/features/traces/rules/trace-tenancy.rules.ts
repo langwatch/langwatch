@@ -108,7 +108,8 @@ export function belongsToTenant({
   if (span.service === null) return false;
   const { values, notText } = span.tenancy;
   const idKeys = [ORGANIZATION_KEY, ...PROJECT_KEYS];
-  if (idKeys.some((key) => notText.has(key) || (values.get(key)?.length ?? 1) !== 1)) return false;
+  const isOneText = (key: string) => !notText.has(key) && (values.get(key)?.length ?? 1) === 1;
+  if (!idKeys.every(isOneText)) return false;
 
   const projects = new Set(tenant.projectIds);
   const organizationIds = values.get(ORGANIZATION_KEY) ?? [];

@@ -208,6 +208,7 @@ lose most of what Tempo can answer. Logs are out: Loki refuses the application's
 - **One allowlist for fields** covers conditions, `select()`, `by()` and metrics, unscoped and
   quoted names included. Status messages, events, `url.path` and everything that describes another
   span of the trace (root name, trace duration, parent attributes) are not on it.
+  `= nil` and a sum over an attribute are refused too: Tempo answers only part of either.
 - **A query compares only with what could be answered.** Text takes equality, and a literal must be
   a value its field can answer. A pattern is taken on `resource.service.name` only; it is matched
   against the closed list of services and sent as equalities. An organization or project id in a

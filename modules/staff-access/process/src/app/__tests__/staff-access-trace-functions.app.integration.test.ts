@@ -101,7 +101,13 @@ function twoOrganizations() {
 const idsOf = (spans: readonly { spanId: string }[]) => spans.map((span) => span.spanId).toSorted();
 
 type Page = Readonly<{
-  items: { spanId: string; organizationId: string | null; projectId: string | null }[];
+  items: {
+    spanId: string;
+    organizationId: string | null;
+    projectId: string | null;
+    source: string;
+    isVerified: boolean;
+  }[];
   total: number;
   truncated: boolean;
   nextCursor: string | null;
@@ -121,7 +127,7 @@ function world({
 }: {
   configured?: boolean;
   projects?: Projects;
-  repositories?: MemoryStaffAccessRepositories;
+  repositories?: ReturnType<typeof MemoryStaffAccessRepositories.create>;
   timeoutMs?: number;
 } = {}) {
   const channel = HttpTempoChannel.create({
@@ -937,9 +943,7 @@ describe("a span's tenant ids", () => {
   it("say whether a server wrote them", async () => {
     twoOrganizations();
 
-    const page = (await orgTraces({ q: "{}" })) as unknown as {
-      items: { source: string; isVerified: boolean }[];
-    };
+    const page = await orgTraces({ q: "{}" });
 
     expect(
       page.items.map(({ source, isVerified }) => `${source} ${isVerified}`).toSorted(),
@@ -1091,12 +1095,12 @@ describe("protecting the trace store", () => {
     const { waits } = held();
     const caller = new AbortController();
     const call = w.app.callFunction({ session, name, input: {}, signal: caller.signal });
-    const failed = expect(call).rejects.toMatchObject({ meta: { reason: "cancelled" } });
+    const failed = call.catch((error: unknown) => error);
     await waits(1);
 
     caller.abort();
 
-    await failed;
+    expect(await failed).toMatchObject({ meta: { reason: "cancelled" } });
     await vi.waitFor(() => expect(tempo.dropped).toBe(1));
   });
 

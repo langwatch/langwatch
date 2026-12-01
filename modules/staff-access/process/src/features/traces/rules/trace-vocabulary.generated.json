@@ -2150,6 +2150,7 @@
     "llm_executor_unavailable",
     "llm_model_not_set",
     "llm_provider_key_rejected",
+    "llm_provider_model_retired",
     "llm_provider_out_of_credit",
     "llm_upstream_error",
     "lwql_app_function_hydration_failed",

@@ -147,7 +147,7 @@ export function traceQlProgramOf(query: string): TraceQlProgram {
     else if (name === "coalesce") {
       stages.push(({ groups }) => [[...new Set(groups.flat())]]);
     } else if (name === "topk" || name === "bottomk") limits.push({ name, count: Number(field) });
-    else if (peek() !== undefined && peek() !== "|" && peek() !== "by") {
+    else if (![undefined, "|", "by"].includes(peek())) {
       const [operator, literal] = [take(), take()];
       stages.push(({ groups }) =>
         groups.filter((spans) =>

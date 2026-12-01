@@ -25,7 +25,7 @@ Staff access lets a platform operator's coding agent reach production for one ho
 | Postgres table  | `StaffAccessRequester`                                                   | `process/src/repositories/prisma/prisma.staff-access-requester.repository.ts:17`   |
 | Stores required |                                                                          | `process/src/channels/http/http.staff-access.channels.ts:8`                        |
 | Stores required | prisma                                                                   | `process/src/repositories/prisma/prisma.staff-access.repositories.ts:15`           |
-| Config          | `publicBaseUrl` (BASE_HOST), `tempoQueryEndpoint` (TEMPO_QUERY_ENDPOINT) | `contract/src/staff-access.config.ts:7`                                            |
+| Config          | `publicBaseUrl` (BASE_HOST), `tempoQueryEndpoint` (TEMPO_QUERY_ENDPOINT) | `contract/src/staff-access.config.ts:10`                                           |
 
 Anything else staff-access needs belongs to another module and is reached through its `*Api`.
 

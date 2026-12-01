@@ -55,8 +55,6 @@ type ReadsDeps = Readonly<{
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
 }>;
 
-type Run<Name extends StaffAccessFunctionName> = StaffAccessCalledFunctionRun<Name>;
-
 /**
  * Each ops function's read, through the owning module's `*Api` (ARCHITECTURE.md §3): staff
  * access reads no other module's tables. An `org` function reads only the approved organization.

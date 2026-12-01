@@ -380,7 +380,8 @@ export class StaffAccessTraceFunctionReadsService {
   /** @throws {StaffTraceQueryRefusedError} for an id of no organization or project */
   private async assertIdsExist({ ids }: TraceQlQuery): Promise<void> {
     const known = await this.knownIds(ids);
-    if (!ids.every((id) => known.organizationIds.has(id) || known.projectIds.has(id))) {
+    const exists = (id: string) => known.organizationIds.has(id) || known.projectIds.has(id);
+    if (!ids.every(exists)) {
       throw new StaffTraceQueryRefusedError({ reason: UNKNOWN_ID });
     }
   }

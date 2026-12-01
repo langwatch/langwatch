@@ -314,19 +314,12 @@ export function staffAccessWorld({
   });
 
   const projects = createApiFixture<ProjectApi>({
-    listByOrganization: pageProjects
-      ? pageOfProjects(pageProjects)
-      : (copy.projects.listByOrganization as never),
+    listByOrganization: copy.projects.listByOrganization as never,
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
-    listIdsByOrganization: async ({ organizationId }) =>
-      pageProjects
-        ? (pageProjects.get(organizationId) ?? []).map((project) => project.id)
-        : [`${organizationId}_project`],
-    listNamesByIds: async ({ projectIds }) =>
-      [...(pageProjects?.values() ?? [])]
-        .flat()
-        .filter((project) => projectIds.includes(project.id)) as never,
+    listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    listNamesByIds: async () => [],
+    ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
   let keyCounter = 0;
@@ -804,15 +797,22 @@ function peopleSignInAccounts({ email }: { email: string }) {
   ];
 }
 
-/** The live projects asked for, as the project owner answers a page of them. */
-function pageOfProjects(
+/** The project owner's answers about a set of live projects. */
+function pageProjectPeers(
   pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
-): ProjectApi["listByOrganization"] {
-  return async ({ organizationId, projectIds, page, limit }) => {
-    const data = (pageProjects.get(organizationId) ?? []).filter(
-      (project) => projectIds?.includes(project.id) ?? true,
-    );
-    return { data, pagination: { page, limit, total: data.length } } as never;
+): Pick<ProjectApi, "listByOrganization" | "listIdsByOrganization" | "listNamesByIds"> {
+  const all = [...pageProjects.values()].flat();
+  return {
+    listByOrganization: async ({ organizationId, projectIds, page, limit }) => {
+      const data = (pageProjects.get(organizationId) ?? []).filter(
+        (project) => projectIds?.includes(project.id) ?? true,
+      );
+      return { data, pagination: { page, limit, total: data.length } } as never;
+    },
+    listIdsByOrganization: async ({ organizationId }) =>
+      (pageProjects.get(organizationId) ?? []).map((project) => project.id),
+    listNamesByIds: async ({ projectIds }) =>
+      all.filter((project) => projectIds.includes(project.id)) as never,
   };
 }
 
