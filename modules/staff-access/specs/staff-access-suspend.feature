@@ -45,6 +45,7 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     When the agent asks to suspend Sam and Ravi
     Then it is refused with "staff_suspend_subject_without_email" naming Ravi's user id
     And no request is created, so nobody waits on an approval that could never pass
+    And it is refused the same way while a lift of Ravi is still restoring him
 
   @integration
   Scenario: A batch approval asks for every account's email

@@ -8,12 +8,15 @@ import {
   AccountSuspensionUserNotFoundError,
 } from "@langwatch/account-suspension-contract";
 import { StaffSuspendSubjectWithoutEmailError } from "@langwatch/staff-access-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 /** The refusal a preview answers for an id that names nobody. */
 const USER_NOT_FOUND = new AccountSuspensionUserNotFoundError().code;
 
 type SubjectDeps = Readonly<{
   accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
+  /** Where the approval reads each email, so a request is refused exactly when it cannot pass. */
+  users: Pick<UserApi, "findById">;
 }>;
 
 export class StaffAccessSubjectService {
@@ -39,8 +42,9 @@ export class StaffAccessSubjectService {
   }
 
   /**
-   * The email (or id) of each person named. An id that names nobody, or an account with no email
-   * for the approval to confirm, refuses the request; the run refuses an operator or the owner.
+   * The email of each person named, read where the approval reads it. An id that names nobody, or
+   * an account with no email for the approval to confirm, refuses the request whatever its preview
+   * says; the run refuses an operator or the owner.
    * @throws {AccountSuspensionUserNotFoundError} when any id names nobody
    * @throws {StaffSuspendSubjectWithoutEmailError} when a named account has no email
    */
@@ -52,15 +56,16 @@ export class StaffAccessSubjectService {
     userIds: readonly string[];
   }): Promise<string[]> {
     const { accounts } = await this.getPreviews({ ownerUserId, userIds });
-    return accounts.map((account) => {
-      if (account.outcome === "previewed") {
-        const email = account.preview.userEmail;
-        if (email === null)
-          throw new StaffSuspendSubjectWithoutEmailError({ userId: account.userId });
-        return email;
-      }
-      if (account.code === USER_NOT_FOUND) throw new AccountSuspensionUserNotFoundError();
-      return account.userId;
+    if (
+      accounts.some((account) => account.outcome === "refused" && account.code === USER_NOT_FOUND)
+    ) {
+      throw new AccountSuspensionUserNotFoundError();
+    }
+    const people = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
+    return userIds.map((userId, index) => {
+      const email = people[index]?.email;
+      if (!email) throw new StaffSuspendSubjectWithoutEmailError({ userId });
+      return email;
     });
   }
 }

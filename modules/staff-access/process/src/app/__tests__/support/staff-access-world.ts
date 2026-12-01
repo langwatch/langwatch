@@ -99,6 +99,30 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
+/** The suspension preview the world answers for one person: refused, or previewed with an email. */
+function previewOf({
+  userId,
+  state,
+}: {
+  userId: string;
+  state: { withoutEmail: ReadonlySet<string>; previewRefusals: ReadonlyMap<string, string> };
+}) {
+  const code = state.previewRefusals.get(userId);
+  if (code) return { userId, outcome: "refused" as const, code, message: code };
+  return {
+    userId,
+    outcome: "previewed" as const,
+    preview: {
+      userId,
+      userEmail: state.withoutEmail.has(userId) ? null : `${userId}@langwatch.test`,
+      userName: userId,
+      ownOrganizations: [{ organizationId: "org_own", organizationName: "Own", projects: 1 }],
+      sharedOrganizations: [],
+      openSuspension: null,
+    },
+  };
+}
+
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
@@ -136,6 +160,8 @@ export function staffAccessWorld({
     refusedAsOperators: new Set<string>(),
     /** People whose account has no email. */
     withoutEmail: new Set<string>(),
+    /** People whose suspension preview is refused, with the refusal's code. */
+    previewRefusals: new Map<string, string>(),
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -386,7 +412,7 @@ export function staffAccessWorld({
           return {
             id,
             name: id === OLIVIA ? "Olivia" : "Pedro",
-            email: `${id}@langwatch.test`,
+            email: state.withoutEmail.has(id) ? null : `${id}@langwatch.test`,
           } as never;
         },
       }),
@@ -465,20 +491,7 @@ export function staffAccessWorld({
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async ({ userIds }) => ({
-          accounts: userIds.map((userId) => ({
-            userId,
-            outcome: "previewed" as const,
-            preview: {
-              userId,
-              userEmail: state.withoutEmail.has(userId) ? null : `${userId}@langwatch.test`,
-              userName: userId,
-              ownOrganizations: [
-                { organizationId: "org_own", organizationName: "Own", projects: 1 },
-              ],
-              sharedOrganizations: [],
-              openSuspension: null,
-            },
-          })),
+          accounts: userIds.map((userId) => previewOf({ userId, state })),
         }),
         suspend: async ({ userIds, reason, actor }) => ({
           outcomes: userIds.map((userId) => {

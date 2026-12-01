@@ -178,6 +178,22 @@ function scenarios(backend: Backend): void {
       ).resolves.toBe(0);
     });
 
+    /** @scenario "A suspend request naming an account with no email is refused when it is made" */
+    it("refuses Ravi's request by his missing email while his preview is refused for a lift", async () => {
+      const w = world();
+      w.state.withoutEmail.add(RAVI);
+      w.state.previewRefusals.set(RAVI, "account_suspension_lift_unfinished");
+      const agent = await w.enrol();
+
+      await expect(codeOf(pendingSuspend({ w, agent, subjects: [RAVI] }))).resolves.toBe(
+        "staff_suspend_subject_without_email",
+      );
+      const since = w.state.at.subtract({ hours: 24 });
+      await expect(
+        w.repositories.requests.countSince({ requesterId: agent.requester.id, since }),
+      ).resolves.toBe(0);
+    });
+
     /** @scenario "A batch approval asks for every account's email" */
     it("refuses one email of two, and approves both typed in any order", async () => {
       const w = world();
