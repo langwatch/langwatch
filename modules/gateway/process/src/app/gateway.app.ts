@@ -37,6 +37,7 @@ import {
   type GatewayBucketSpendInput,
   type GatewayBucketSpendResult,
   type GatewayChangeFeed,
+  type GatewayChangeWait,
   type GatewayCodexRefreshInput,
   type GatewayInternalCodexRefreshResult,
   type GatewayGuardrailCheckInput,
@@ -113,6 +114,7 @@ import {
   type GatewaySpendEventEnvelope,
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
+  type GatewayDailyKeySpend,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -121,6 +123,8 @@ import {
   type GatewayResolvedBudget,
   type VirtualKeyBudgetInput,
   type GatewayMintedVirtualKey,
+  type GatewayOrganizationVirtualKeysRevokeCommand,
+  type GatewayUserVirtualKeysRevokeCommand,
   type GatewayVirtualKeyUsageSummary,
   type GatewayUsageSummary,
   type GatewayGuardrailResource,
@@ -389,6 +393,15 @@ type GatewayVirtualKeyOperations = Readonly<{
     organizationId: string;
     actorUserId: string;
   }): Promise<VirtualKeyWithScopes>;
+  revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
+  revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */
   revokeManagedInternal(input: {
     id: string;
@@ -804,6 +817,8 @@ type GatewayControlPlaneOptions = Readonly<{
   virtualKeyPepper: string | undefined;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
+  /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
+  destinationPolicy: Readonly<{ blockLocal: boolean; allowedHosts: string[] }>;
 }>;
 
 type GatewayControlPlane = GatewayAppDependencies &
@@ -884,6 +899,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       auditLog: repositories.audit,
       projects,
       transactions: repositories.transactions,
+      destinationPolicy: options.destinationPolicy,
     }),
     budgetSpend,
     changeEvents: changes,
@@ -1220,6 +1236,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
       governanceSignals: governanceEvents,
+      destinationPolicy: {
+        blockLocal: setup.config?.blockLocalHttpCalls ?? false,
+        allowedHosts: setup.config?.allowedProxyHosts ?? [],
+      },
     });
     // `settlementGraceMs` owns the parse, the bound and the warning on the raw
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
@@ -1622,6 +1642,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#internalProtocol.currentRevision(organizationId);
   }
 
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait> {
+    return this.#internalProtocol.awaitChange(input);
+  }
+
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult> {
     return this.#internalProtocol.checkGuardrails(input);
   }
@@ -1917,6 +1945,15 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     since?: number;
   }): Promise<GatewayUsageCount> {
     return this.getSpendEvents().countUsage(input);
+  }
+
+  /** Staff investigation counts (ADR-202); refused where no spend ledger is composed. */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]> {
+    return this.getSpendEvents().findDailyKeySpend(input);
   }
 
   getBudgetSpend(): GatewayBudgetSpendRepository {
@@ -2351,6 +2388,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   revokeVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<GatewayVirtualKeyRecord> {
     return this.#dependencies.virtualKeys.revoke(input);
+  }
+
+  revokeOrganizationVirtualKeys(
+    input: GatewayOrganizationVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOrganization(input);
+  }
+
+  revokeVirtualKeysOfUser(
+    input: GatewayUserVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOfUser(input);
   }
 
   #connectUpstreamService(): GatewayConnectUpstreamService {

@@ -23,6 +23,7 @@ import { useState, type ReactNode } from "react";
 import { useAgentsOverview } from "../../behavior/use-agents-overview.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
 import { isRevocable } from "../../model/approval-view.ts";
+import { AwaitingApprovalList } from "../blocks/awaiting-approval-list.tsx";
 import { RequestersTable } from "../blocks/requesters-table.tsx";
 import { SessionsTable } from "../blocks/sessions-table.tsx";
 import { EnrolAgentDialog } from "./enrol-agent-dialog.tsx";
@@ -125,6 +126,15 @@ function AgentsBody({
   return (
     <VStack align="stretch" gap={10}>
       {failure !== null && <HandledErrorAlert error={failure} />}
+
+      {data.awaitingYou.length > 0 && (
+        <Section
+          title="Waiting for your approval"
+          description="Your agents asked for these. Open one to read it and approve it with your passkey, or deny it."
+        >
+          <AwaitingApprovalList requests={data.awaitingYou} />
+        </Section>
+      )}
 
       <Section
         title="Your agents"

@@ -8,10 +8,12 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import {
   batchCharactersOf,
   failureName,
   failureOutcomeOf,
+  narrowedToPending,
   PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
   type ModelCallContext,
   PII_REDACTION_MODEL_SPLIT_FLAG,
@@ -19,6 +21,7 @@ import {
 import {
   clearSplitSpan,
   fitsSpanBudget,
+  isTooLongForModel,
   isPlaceablePiece,
   pieceTextOf,
   planSpan,
@@ -31,6 +34,7 @@ import type {
   PiiRedactionModelFallbackReason,
 } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import { PiiRedactionRepeatsService } from "./pii-redaction-repeats.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -56,8 +60,11 @@ export type PiiRedactionModelUsage = Readonly<{
   texts: number;
   characters: number;
   findings: number;
-  outcome: "ok" | PiiRedactionModelFallbackReason;
+  /** `held`: every text was cleared from an earlier answer, so nothing was sent. */
+  outcome: "ok" | "held" | PiiRedactionModelFallbackReason;
   durationMs: number;
+  /** Texts cleared from an earlier answer and not sent (ADR-207 decision 14). */
+  held?: number;
   /** A split span only (ADR-207): how many calls it was planned into, sent or not. */
   calls?: number;
   /** On an error only: the failure's class name. */
@@ -65,6 +72,9 @@ export type PiiRedactionModelUsage = Readonly<{
 }>;
 
 const USAGE_MESSAGE = "PII redaction model call";
+
+/** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
+type ModelMetrics = Pick<PiiAnalysisMetricsOtelService, "modelFellBack" | "modelRepeatsHeld">;
 
 /**
  * Whether this process sends routed batches to the model. Closed: every batch tries it. Open:
@@ -87,6 +97,8 @@ type ModelClearInput = {
   spareNamesAndPlaces?: readonly boolean[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
+  /** The whole batch, when only part of it is sent: price and request id stay the batch's. */
+  batchTexts?: readonly string[] | undefined;
 };
 
 /**
@@ -97,7 +109,7 @@ type ModelClearInput = {
 export class PiiRedactionModelService {
   static create(input: {
     model: PresidioRedactionService;
-    /** The process's split call slots; one per process, two by default (ADR-207 decision 9). */
+    /** The process's split call slots; one per process, six by default (ADR-207 decision 9, v4). */
     splitSlots?: ConcurrencyLimiter | undefined;
     featureFlags: FeatureFlagApi;
     /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
@@ -107,7 +119,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelFellBack">;
+    metrics: ModelMetrics;
     log?: UsageLogger;
     now?: () => number;
   }): PiiRedactionModelService {
@@ -132,9 +144,11 @@ export class PiiRedactionModelService {
   private readonly splitCalls: PiiRedactionSplitCallsService;
   /** Where each project's batches go: the model, priced or not, or Presidio. */
   private readonly routing: PiiRedactionModelRoutingService;
+  /** Long texts this process cleared lately, so a repeated one is not sent again. */
+  private readonly repeats: PiiRedactionRepeatsService;
   private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelFellBack">;
+  private readonly metrics: ModelMetrics;
   private readonly log: UsageLogger;
   private readonly now: () => number;
 
@@ -147,7 +161,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelFellBack">;
+    metrics: ModelMetrics;
     log: UsageLogger;
     now: () => number;
   }) {
@@ -157,6 +171,7 @@ export class PiiRedactionModelService {
       slots: input.splitSlots,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
+    this.repeats = PiiRedactionRepeatsService.create({ now: input.now });
     this.featureFlags = input.featureFlags;
     this.spend = input.spend;
     this.metrics = input.metrics;
@@ -191,16 +206,72 @@ export class PiiRedactionModelService {
       return null;
     }
     const { organizationId, priced } = routing;
-    // Only a batch too long for one call asks whether it may split.
+    // The whole batch passes the size gates first; holding repeats only shrinks what is sent.
     const splitting =
       call.characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       (await this.#isSplitting({ organizationId, projectId }));
-    const plan = planSpan({ texts: input.texts, splitting });
-    if (plan.kind === "too_long") {
+    if (isTooLongForModel({ characters: call.characters, splitting })) {
       this.metrics.modelFellBack("too_long");
       this.log.info({ ...call, findings: 0, outcome: "too_long", durationMs: 0 }, USAGE_MESSAGE);
       return null;
     }
+    const scope = {
+      organizationId,
+      piiRedactionLevel: input.piiRedactionLevel,
+      // Keyed on the entities in force: none given means the level's own, never "none".
+      entities: presidioEntitiesFor(input.piiRedactionLevel, input.entities),
+      spareNamesAndPlaces: input.spareNamesAndPlaces,
+    };
+    const recall = this.repeats.recall({ scope, texts: input.texts });
+    const sent = narrowedToPending({ input, pending: recall.pending });
+    const held = input.texts.length - sent.texts.length || undefined;
+    if (sent.texts.length === 0) {
+      // Every text is held: priced as the batch, with no call of ours to cost.
+      this.metrics.modelRepeatsHeld(input.texts.length);
+      this.log.info({ ...call, held, findings: 0, outcome: "held", durationMs: 0 }, USAGE_MESSAGE);
+      await this.spend.record({
+        organizationId,
+        projectId,
+        texts: input.texts,
+        recordKey: input.recordKey,
+        callDurationsMs: [],
+        priced,
+      });
+      return recall.merge([]);
+    }
+    const cleared = await this.#clearRouted({
+      input: sent,
+      organizationId,
+      priced,
+      projectId,
+      splitting,
+      call: { ...call, texts: sent.texts.length, characters: batchCharactersOf(sent.texts), held },
+    });
+    if (!cleared || cleared.length !== sent.texts.length) return null;
+    this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
+    const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
+    this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
+    return recall.merge(cleared);
+  }
+
+  /** The batch less the texts the process holds, sized by the whole batch: one call or split. */
+  async #clearRouted({
+    input,
+    organizationId,
+    priced,
+    projectId,
+    splitting,
+    call,
+  }: {
+    input: ModelClearInput;
+    organizationId: string;
+    priced: boolean;
+    projectId: string;
+    splitting: boolean;
+    call: Omit<PiiRedactionModelUsage, "findings" | "outcome" | "durationMs">;
+  }): Promise<(string | null)[] | null> {
+    const plan = planSpan({ texts: input.texts, splitting });
+    if (plan.kind === "too_long") return null;
     if (plan.kind === "split") {
       return this.#clearSplit({
         input,
@@ -248,7 +319,7 @@ export class PiiRedactionModelService {
       await this.spend.record({
         organizationId,
         projectId,
-        texts: input.texts,
+        texts: input.batchTexts ?? input.texts,
         recordKey: input.recordKey,
         callDurationsMs: [durationMs],
         priced,
@@ -293,7 +364,7 @@ export class PiiRedactionModelService {
     calls: readonly SplitCall[];
   }): Promise<(string | null)[] | null> {
     const fallBack = (
-      outcome: Exclude<PiiRedactionModelUsage["outcome"], "ok">,
+      outcome: Exclude<PiiRedactionModelUsage["outcome"], "ok" | "held">,
       durationMs = 0,
     ) => {
       this.metrics.modelFellBack(outcome);
@@ -355,7 +426,7 @@ export class PiiRedactionModelService {
     await this.spend.record({
       organizationId,
       projectId,
-      texts: input.texts,
+      texts: input.batchTexts ?? input.texts,
       recordKey: input.recordKey,
       callDurationsMs: outcome.callDurationsMs,
       priced,

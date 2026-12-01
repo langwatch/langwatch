@@ -465,3 +465,113 @@ The cache is no longer local-only. ADR-206 adds an Nx remote cache in a private
 S3 bucket in the lw-dev AWS account, shared by CI and laptops, with namespaces
 that decide what main trusts. Nx Cloud is still not configured and `nxCloudId`
 is still absent, so nothing sends source or task metadata to Nx.
+
+## Amendment, 2026-11-27: typecheck and lint replay from the cache
+
+With the remote cache in place, the uncached root checks were the slowest part of
+CI's `checks` job: `workspace:typecheck` ran on every push (37 to 119 s on pull
+requests) and `pnpm lint:types` ran oxlint outside Nx (250 to 400 s). Both now
+replay a run whose inputs Nx has seen.
+
+`workspace:typecheck` (and `typecheck:src`) is `cache: true`. Its inputs are every
+file tsc can read (`*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json}` outside `.claude` and
+`.nx`), the lockfile, and the sources of the files its dependencies generate (the
+Prisma schema, `skills/`, the SDK's `copy-types.sh`, `LANGWATCH_SKILLS_RENDER`). It never hashes dist contents
+(`dependentTasksOutputFiles`): CI restores an older dist snapshot before the
+typecheck, so a hash over dist differs on every run and never hits.
+Its outputs are the declarations, maps and build info of every project the root
+solution reaches, as globs (the `build:types` rule: a project with its own
+`build` keeps its `.d.ts`), so a hit leaves the same files a run would. On a miss
+the tsbuildinfo is still the incremental cache.
+
+`dev/nx/lint.mjs` resolves its scope (the changed files, or the projects a change
+reached) and runs `workspace:lint:tree` with that scope as arguments, which Nx
+hashes with the whole tree. A type-aware scope past half
+the projects widens to all of them: it costs about the same, and the full scope is
+the one main runs, so main replays a pull request's result on the same tree.
+`pnpm lint:changed` stays direct: it lints the working tree of a laptop.
+
+## Amendment, 2026-11-27: typecheck and type-aware lint per project
+
+The root targets of the amendment above hashed the whole tree, so every code push missed both and
+CI's `checks` job paid the full run (about 1.5 min typecheck, 4 to 6 min type-aware
+lint). Both are per project again, ordered by the graph and cached.
+
+`typecheck` is each package's own `typecheck` script (`tsc -b` over its container
+tsconfig.json). `dev/nx/typecheck-plugin.mjs` adds what Nx needs to the script target
+without replacing it: `cache`, `dependsOn: ["^typecheck"]` plus the project's own
+generators (`prisma:generate`, the langy and evaluator generators) and, for a package
+whose `types` its build writes (the SDK, ksuid, mail, the MCP server, webhook-verify),
+its `build`. Inputs are the project's own files (`default` minus Markdown), `npmDeps`,
+`typescript`, and the `.ts`/`.json` files the tasks it depends on emitted
+(`dependentTasksOutputFiles`, transitive): every dependency's declarations under `dist`,
+plus the generated sources of the project itself and of the dependencies tsc reads from
+source, never their sources. A dependency with a declaration build reaches its dependants
+only through its `dist`: the SDK build writes its CLI's bundle of skills and the feature
+map into `src/internal/generated`, and hashing those made every package that reaches the
+SDK (through observability and vitest-config, about 258 of 273) miss on a skills edit
+(amended 2026-11-30). A dependency's body change that keeps its `.d.ts` leaves
+every dependant's hash unchanged. Three inputs cover what tsc reads outside that: the
+configs a project's own configs extend from outside it (`tsconfig.emit.json`,
+`tsconfig.base.json`), the `production` files of every dependency with no
+declaration build (no `tsconfig.build.json`, `types` not built), which tsc reads from
+source, and every committed `.d.ts` of every dependency. tsc never copies an input
+declaration file to `dist`, so a dependant reads it in place: the MCP server exports
+`src/config.d.ts` as its types, and the analytics contract's `dist` imports its
+committed vega-lite validator declarations (amended 2026-11-30). Every export of a
+package with a declaration build names `types` its build writes: an export whose source
+the build excludes (a test fixture) has no `dist` file, so tsc falls back to the source,
+which no dependant hashes; a unit test refuses that. That walk follows a dependency's runtime dependencies only. A file a project's
+configs map in from outside it through `paths`, `include` or `files` (apps/ui reads
+`packages/browser-types`) is the project's `tsconfigReads` named input, which `lint:types`
+hashes too. Outputs are the
+declaration globs of the 2026-09-30 amendment per project, plus build info outside dist
+(apps/docs `.tsbuild`).
+
+The 2026-10-10 removal measured 16 to 35 s per package on TypeScript 5. On TypeScript 7
+a package checks in 0.1 to 2.5 s cold, so the per-project run on a full miss costs
+about what the root `tsc -b` did, and Nx runs four at a time. `tsc -b` in a package
+still walks its references, but `^typecheck` has built them, so the walk only reads
+their build info. `pnpm typecheck` is `nx run-many -t typecheck`; `pnpm typecheck:src`
+stays the root build without test programs, cached on the tree.
+
+CI's `checks` job no longer restores a dist snapshot from an older run. Every declaration
+on its runner comes from an Nx run or replay, so a dependant hashes the same files whichever
+snapshot a run picked; with the snapshot, typecheck missed 172 of 283 tasks on a push that
+touched no TypeScript project, because the stale-dist drop had wiped 167 restored dists.
+
+Until 2026-12-28 the nightly workflow's `uncached-checks` job runs the full typecheck and
+type-aware lint on the default branch with no Nx cache; a failure there that the cached run
+did not have is a key missing an input. From that date it skips and warns it can be deleted.
+
+`lint:types` is cached per project on `default`, `^production` and `lintGlobals` (the
+plugin rules read dependency sources and the globals; the globals include `dev/nx/lint.mjs`
+and the executor). One process per project was
+slower than the tree on a full miss (8 min 48 s against about 6 min in CI): each tsgolint
+process rebuilds its dependencies' programs. So its executor (`dev/nx/executors`) is a
+batch one: Nx replays every project it can and hands the rest to one `dev/nx/lint.mjs
+--resolved --types` run, whose report it splits back by the project owning each file. The
+target has no task dependency, because Nx forms one batch per set of ready tasks and a
+`dependsOn` would split the run by dependency level. `pnpm lint:types` runs only the
+`lint:types` targets (amendment 2026-11-30); `--base` no longer narrows it, the cache does.
+Plain `pnpm lint` stays the tree target: one project
+at a time it took 280 s against 36 s for the tree (2026-10-05 table), and a miss of the
+tree run costs about 25 s.
+
+## Amendment, 2026-11-30: type-aware lint runs no typecheck first
+
+`pnpm lint:types` ran every `typecheck` before the `lint:types` targets, and after a
+failed typecheck it linted with `--skip-nx-cache`. Both assumed tsgolint reads the
+declarations typecheck emits. It does not: through the project references `nx sync`
+writes, it reads each workspace dependency's source. Measured: with every typecheck
+`dist` removed (267 projects; only the five `build` outputs left), a probe config of
+seven type-sensitive rules (`no-unsafe-*`, `strict-boolean-expressions`,
+`no-unnecessary-condition`, `no-floating-promises`) gave the same 9,387 findings over
+twenty module projects as with them present. Removing `packages/eventing/dist` left a
+`no-floating-promises` finding on one of its async exports in place.
+
+So `pnpm lint:types` runs only `nx run-many -t lint:types`, the cache key stays the
+sources (`default`, `^production`), and the CI `lint-types` job no longer reruns the
+typecheck the `typecheck` job already gates. In CI that step took 2 min 38 s to 3 min
+46 s whenever typecheck missed (runs 46188620841, 46391369959, 46396820816) and about
+16 s when it replayed.

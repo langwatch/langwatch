@@ -1,6 +1,7 @@
 /** Generated from modules/catalogue.json. Do not edit by hand. */
 /** Run `pnpm generate:modules` to rewrite it. */
 
+import { accountSuspensionProcessModule } from "@langwatch/account-suspension-process";
 import { agentProcessModule } from "@langwatch/agent-process";
 import { analyticsProcessModule } from "@langwatch/analytics-process";
 import { annotationProcessModule } from "@langwatch/annotation-process";
@@ -70,6 +71,7 @@ import { workflowProcessModule } from "@langwatch/workflow-process";
 
 /** Every installed module's server declaration, in name order. */
 export const processModules = [
+  accountSuspensionProcessModule,
   agentProcessModule,
   analyticsProcessModule,
   annotationProcessModule,

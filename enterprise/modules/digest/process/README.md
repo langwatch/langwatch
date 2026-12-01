@@ -1,12 +1,12 @@
 # @langwatch/enterprise-digest-process
 
-The server half of [digest](../README.md). Weekly digest emails: folds the week's usage, picks a template per person and sends it.
+The server half of [digest](../README.md). Weekly digest emails: folds the week's usage, picks each person's rows and sends one feed email.
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
 ## Installation
 
-`defineProcessModule("digest").withRepositories(digestRepositories).withChannels(digestChannels).withApi(DigestModule).withTransports(digestTrpcTransport, digestUnsubscribeRest).provideMiddlewareContext(…).withEventing(digestEventing).withEventing(digestSendEventing)`, `src/digest.module.ts:15`.
+`defineProcessModule("digest").withRepositories(digestRepositories).withChannels(digestChannels).withApi(DigestModule).withTransports(digestTrpcTransport, digestUnsubscribeRest, digestOpsRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(digestEventing).withEventing(digestSendEventing)`, `src/digest.module.ts:16`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The weekly digest, sent to every organization's members. The operator controls admit Cloud admin staff through `OpsApi.admitCloudAdmin`, so they answer not_found where cloud ops is off (§3.5); the token operations serve the public unsubscribe address, whose signed token is the authorization.
 
-Peers call these through the token, declared at `../contract/src/digest.api.ts:20`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/digest.api.ts:23`; nothing else in this package is public.
 
 #### `setArmed`
 
@@ -28,6 +28,30 @@ Mails the member's week to the operator alone; no send is recorded.
 
 ```typescript
 sendTest(input: DigestSendTestInput & Operated): Promise<void>;
+```
+
+#### `sendMyTests`
+
+Mails the operator, as a test, their own week in every organization they are an active member of; an organization with nothing to send is skipped and reported, not refused.
+
+```typescript
+sendMyTests(input: Operated): Promise<DigestMyTests>;
+```
+
+#### `sendTestFor`
+
+Mails the operator, or with `deliverTo: "person"` the person at their own address, as tests, the person's week in each organization they are an active member of: what they would get, or every row with data ("every-row"), skipped where it has none. An address no account has is refused with `digest_person_not_found`.
+
+```typescript
+sendTestFor(input: DigestSendTestForInput & Operated): Promise<DigestTestsFor>;
+```
+
+#### `sendOwnerTests`
+
+Mails the configured owner their own tests, as `sendMyTests` does, for the agent endpoint (ADR-005). No recipient is named: no owner, or no account with its address, refuses with `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
+
+```typescript
+sendOwnerTests(): Promise<DigestMyTests>;
 ```
 
 #### `getPreference`
@@ -72,6 +96,29 @@ resubscribe(input: DigestTokenCall): Promise<void>;
 
 ## REST transport
 
+### `digestOpsRest`
+
+|             |                                        |
+| ----------- | -------------------------------------- |
+| Declared at | `src/transport/digest-ops.rest.ts:19`  |
+| Base URL    | none: each route's path is its address |
+| Addressing  | literal                                |
+| Credential  | project                                |
+
+#### `POST /api/digest/owner-tests` · `sendDigestOwnerTests`
+
+Mail the deployment's owner their own weekly digest tests
+
+Authenticated: the caller is the deployment's operator, not a tenant: the ops operator key is the whole gate, and the only recipient is the owner config names, so no RBAC grain applies. Credential `internal_secret`. Hidden from the OpenAPI document. Declared at `src/transport/digest-ops.rest.ts:24`.
+
+Answers at `/api/digest/owner-tests`.
+
+```typescript
+// Body: digestNoInputSchema, ../contract/src/digest.ts:40
+type Body = Record<string, unknown>;
+type Response = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:103
+```
+
 ### `digestUnsubscribeRest`
 
 |             |                                               |
@@ -90,7 +137,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/unsubscribe`.
 
 ```typescript
-// Query: digestTokenQuerySchema, ../contract/src/digest.ts:65
+// Query: digestTokenQuerySchema, ../contract/src/digest.ts:145
 interface Query {
   token: string;
 }
@@ -107,7 +154,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/unsubscribe`.
 
 ```typescript
-type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:65
+type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:145
 // Response: inline, src/transport/digest-unsubscribe.rest.ts:76
 type Response = unknown;
 ```
@@ -121,7 +168,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/resubscribe`.
 
 ```typescript
-type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:65
+type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:145
 // Response: inline, src/transport/digest-unsubscribe.rest.ts:94
 type Response = unknown;
 ```
@@ -130,48 +177,62 @@ type Response = unknown;
 
 ### `digest`
 
-Contract `../contract/src/digest.trpc.ts:17`, router `src/transport/digest.trpc.ts:24`.
+Contract `../contract/src/digest.trpc.ts:20`, router `src/transport/digest.trpc.ts:24`.
 
-| Procedure                | Kind     | Gate                                                                                  | Input                       | Output                     |
-| ------------------------ | -------- | ------------------------------------------------------------------------------------- | --------------------------- | -------------------------- |
-| `digest.setArmed`        | mutation | Platform permission `ops:manage`                                                      | `digestSetArmedInputSchema` | `digestSettingsSchema`     |
-| `digest.sendTest`        | mutation | Platform permission `ops:manage`                                                      | `digestSendTestInputSchema` | `digestAcknowledgedSchema` |
-| `digest.getMyPreference` | query    | No permission: operates on the session user's own opt-out, so no tenant scope applies | `digestNoInputSchema`       | `digestPreferenceSchema`   |
-| `digest.setMyPreference` | mutation | No permission: operates on the session user's own opt-out, so no tenant scope applies | `digestPreferenceSchema`    | `digestPreferenceSchema`   |
+| Procedure                | Kind     | Gate                                                                                  | Input                          | Output                     |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------- | ------------------------------ | -------------------------- |
+| `digest.setArmed`        | mutation | Platform permission `ops:manage`                                                      | `digestSetArmedInputSchema`    | `digestSettingsSchema`     |
+| `digest.sendTest`        | mutation | Platform permission `ops:manage`                                                      | `digestSendTestInputSchema`    | `digestAcknowledgedSchema` |
+| `digest.sendMyTests`     | mutation | Platform permission `ops:manage`                                                      | `digestNoInputSchema`          | `digestMyTestsSchema`      |
+| `digest.sendTestFor`     | mutation | Platform permission `ops:manage`                                                      | `digestSendTestForInputSchema` | `digestTestsForSchema`     |
+| `digest.getMyPreference` | query    | No permission: operates on the session user's own opt-out, so no tenant scope applies | `digestNoInputSchema`          | `digestPreferenceSchema`   |
+| `digest.setMyPreference` | mutation | No permission: operates on the session user's own opt-out, so no tenant scope applies | `digestPreferenceSchema`       | `digestPreferenceSchema`   |
 
 ```typescript
 // digest.setArmed
-// Input: digestSetArmedInputSchema, ../contract/src/digest.ts:29
+// Input: digestSetArmedInputSchema, ../contract/src/digest.ts:34
 interface Input {
   armed: boolean;
 }
-// Output: digestSettingsSchema, ../contract/src/digest.ts:21
+// Output: digestSettingsSchema, ../contract/src/digest.ts:26
 interface Output {
   armed: boolean;
 }
 
 // digest.sendTest
-// Input: digestSendTestInputSchema, ../contract/src/digest.ts:52
+// Input: digestSendTestInputSchema, ../contract/src/digest.ts:57
 interface Input {
   organizationId: string;
   userId: string;
 }
-// Output: digestAcknowledgedSchema, ../contract/src/digest.ts:60
+// Output: digestAcknowledgedSchema, ../contract/src/digest.ts:140
 interface Output {
   ok: true;
 }
 
+// digest.sendMyTests
+type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:40
+type Output = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:103
+
+// digest.sendTestFor
+// Input: digestSendTestForInputSchema, ../contract/src/digest.ts:123
+interface Input {
+  email: string;
+  template: "auto" | "every-row";
+  deliverTo?: "me" | "person";
+}
+type Output = z.infer<typeof digestTestsForSchema>; // ../contract/src/digest.ts:132
+
 // digest.getMyPreference
-// Input: digestNoInputSchema, ../contract/src/digest.ts:35
-type Input = Record<string, unknown>;
-// Output: digestPreferenceSchema, ../contract/src/digest.ts:40
+type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:40
+// Output: digestPreferenceSchema, ../contract/src/digest.ts:45
 interface Output {
   subscribed: boolean;
 }
 
 // digest.setMyPreference
-type Input = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:40
-type Output = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:40
+type Input = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:45
+type Output = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:45
 ```
 
 ## Sockets
@@ -210,9 +271,11 @@ Declared at `src/eventing/digest.pipeline.ts:73`. Events: `projectActivityRecord
 
 ## Configuration
 
-| Kind   | Leaf            | Environment variable | Declared at                          |
-| ------ | --------------- | -------------------- | ------------------------------------ |
-| secret | `unsubscribe`   | `NEXTAUTH_SECRET`    | `src/app/digest.app.ts:73`           |
-| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/digest.config.ts:5` |
+| Kind   | Leaf            | Environment variable    | Declared at                           |
+| ------ | --------------- | ----------------------- | ------------------------------------- |
+| secret | `unsubscribe`   | `NEXTAUTH_SECRET`       | `src/app/digest.app.ts:77`            |
+| config | `publicBaseUrl` | `BASE_HOST`             | `../contract/src/digest.config.ts:12` |
+| config | `opsApiKey`     | `LANGWATCH_OPS_API_KEY` | `../contract/src/digest.config.ts:13` |
+| config | `ownerEmail`    | `DIGEST_OWNER_EMAIL`    | `../contract/src/digest.config.ts:14` |
 
 <!-- readme:generated:end -->

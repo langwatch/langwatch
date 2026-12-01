@@ -98,6 +98,8 @@ async function mount() {
       publicUrl: void 0,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets: testSecrets,

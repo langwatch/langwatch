@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:78`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:79`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -178,6 +178,14 @@ Pausing and resuming, including the report's calendar entry.
 
 ```typescript
 setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+```
+
+#### `deactivateProjectTriggers`
+
+Suspension (ADR-209): pauses every active trigger of the projects through `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
+
+```typescript
+deactivateProjectTriggers(input: AutomationApiDeactivateProjectTriggersInput): Promise<{ deactivated: number }>;
 ```
 
 #### `replaceAutomationFilters`
@@ -464,7 +472,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<A
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/automation.rest.ts:148`   |
+| Declared at | `src/transport/automation.rest.ts:155`   |
 | Base URL    | `/api/triggers`, twin `/api/v1/triggers` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -474,19 +482,19 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<A
 
 List the project's automations, newest first. Paused automations are included.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:152`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:159`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:154)
+// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:161)
 ```
 
 #### `GET /:triggerId` · `getApiTriggersById`
 
 Get a trigger by its ID
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:169`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:176`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -501,7 +509,7 @@ interface Params {
 
 What this automation has done: its fires, newest first. Metadata only (no trace ids and no trace content). Send `nextCursor` back as `cursor` to read the page after this one.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:187`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:194`.
 
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
@@ -518,7 +526,7 @@ interface Query {
 
 Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
-Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:212`.
+Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:219`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
@@ -531,7 +539,7 @@ type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src
 
 Update an automation. Every field is optional and what is left out is left alone, except `actionParams`, which replaces the delivery configuration as a whole. The delivery channel and an alert's graph cannot be changed.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:238`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:246`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -544,7 +552,7 @@ type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/
 
 Resume a paused automation. A report goes back on its schedule; the pause record is cleared.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:273`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:282`.
 
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
@@ -558,7 +566,7 @@ type Body = Record<string, unknown>;
 
 Pause an automation. A report stops claiming its schedule.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:299`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:308`.
 
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
@@ -571,7 +579,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Send this automation's message to the destination it is configured with, so you can confirm it arrives. Nothing is recorded as a fire.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:326`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:335`.
 
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
@@ -584,7 +592,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:manage`. Declared at `src/transport/automation.rest.ts:351`.
+Permission `triggers:manage`. Declared at `src/transport/automation.rest.ts:360`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -766,7 +774,7 @@ interface Input {
 // Output: webhookDeliveryRowSchema.array() (inline, ../contract/src/automation.trpc.ts:80)
 
 // automation.getFireHistory
-// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:412
+// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:425
 interface Input {
   projectId: string;
   triggerId: string;
@@ -776,7 +784,7 @@ interface Input {
     id: string;
   } | null;
 }
-type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:384
+type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:397
 
 // automation.getLatestEvaluation
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:40
@@ -795,7 +803,7 @@ type Output = {
 
 // automation.getNextFiring
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:40
-type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:455
+type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:468
 
 // automation.getRecentActivity
 // Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:189
@@ -836,7 +844,7 @@ type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src
 // Output: triggerSchema.nullable() (inline, ../contract/src/automation.trpc.ts:115)
 
 // automation.listSlackChannels
-// Input: automationApiListSlackChannelsInputSchema, ../contract/src/automation.trpc-schemas.ts:215
+// Input: automationApiListSlackChannelsInputSchema, ../contract/src/automation.trpc-schemas.ts:228
 interface Input {
   projectId: string;
   slackIntegrationId: string;
@@ -853,7 +861,7 @@ interface Output {
 }
 
 // automation.updateTriggerFilters
-// Input: automationApiUpdateTriggerFiltersInputSchema, ../contract/src/automation.trpc-schemas.ts:229
+// Input: automationApiUpdateTriggerFiltersInputSchema, ../contract/src/automation.trpc-schemas.ts:242
 interface Input {
   triggerId: string;
   projectId: string;
@@ -865,7 +873,7 @@ interface Input {
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:87
 
 // automation.testFireTemplate
-type Input = z.infer<typeof automationApiTestFireInputSchema>; // ../contract/src/automation.trpc-schemas.ts:308
+type Input = z.infer<typeof automationApiTestFireInputSchema>; // ../contract/src/automation.trpc-schemas.ts:321
 // Output: testFireResultSchema, ../contract/src/test-fire.ts:72
 interface Output {
   channel: "email" | "slack" | "webhook";
@@ -877,8 +885,8 @@ interface Output {
 }
 
 // automation.previewTriggerEmail
-type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:323
-// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:337
+type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:336
+// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:350
 interface Output {
   subject: string;
   html: string;
@@ -888,7 +896,7 @@ interface Output {
 }
 
 // automation.upsert
-type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:369
+type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:382
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:87
 ```
 
@@ -1009,7 +1017,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:433`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:435`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:18` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:19` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:20` |

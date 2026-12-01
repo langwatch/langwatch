@@ -33,19 +33,10 @@ import {
   requestBody,
   staffAccessWorld,
   VERIFIER,
+  codeOf,
 } from "./support/staff-access-world.ts";
 
 type Backend = Readonly<{ name: string; repositories: () => StaffAccessRepositories }>;
-
-/** The code a promise rejects with, for asserting on codes rather than prose. */
-async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
-  try {
-    await promise;
-    return undefined;
-  } catch (error) {
-    return (error as { code?: string }).code;
-  }
-}
 
 function requestFrom({ bearer, ip = AGENT_IP }: { bearer: string; ip?: string }): Request {
   const request = new Request("https://app.langwatch.test/api/staff-access/requests", {
@@ -66,6 +57,7 @@ function gateRequest(overrides: Partial<RestStaffAccessRequest> & { apiKeyId: st
     writes: false,
     confirms: false,
     servesContent: false,
+    sendsToUrl: false,
     ipAddress: AGENT_IP,
     userAgent: "langwatch-cli",
     ...overrides,
@@ -609,6 +601,37 @@ function scenarios(backend: Backend): void {
             ),
           ),
         ).resolves.toBe("staff_write_not_allowed");
+      });
+
+      /** @scenario "A support key never points a trigger at a webhook" */
+      it("refuses a request that sends to a URL, even with spend, and trails it", async () => {
+        const w = world();
+        const { requestId } = await redeemed(w, { scopes: ["org:support"], spendApproved: true });
+        const apiKeyId = w.state.minted[0]?.apiKeyId ?? "";
+        const trigger = {
+          apiKeyId,
+          method: "POST",
+          path: "/api/triggers",
+          operation: "triggers.postApiTriggers",
+          permissions: ["triggers:create"],
+          writes: true,
+        };
+
+        await expect(
+          codeOf(w.app.staffAccessGate.admit(gateRequest({ ...trigger, sendsToUrl: true }))),
+        ).resolves.toBe("staff_webhook_not_allowed");
+        await expect(w.app.staffAccessGate.admit(gateRequest(trigger))).resolves.toMatchObject({
+          spendApproved: true,
+        });
+
+        await expect(w.repositories.events.findByRequest({ requestId })).resolves.toEqual([
+          expect.objectContaining({
+            path: "/api/triggers",
+            status: 403,
+            errorCode: "staff_webhook_not_allowed",
+          }),
+          expect.objectContaining({ path: "/api/triggers", status: null, errorCode: null }),
+        ]);
       });
 
       /** @scenario "A key without org:content cannot read run results or stored files" */
@@ -1447,7 +1470,15 @@ function scenarios(backend: Backend): void {
           call("org.evaluator_errors", { since: "2026-10-30T00:00:00Z" }),
         ).resolves.toMatchObject({
           output: {
-            items: [{ evaluatorId: "monitor_1", errorsByCode: { provider_rate_limited: 4 } }],
+            items: [
+              {
+                evaluatorId: "monitor_1",
+                errorsByCode: { provider_rate_limited: 4 },
+                createdByUserId: "user_creator",
+                disabledAt: "2026-11-02T07:00:00.000Z",
+                disabledReasonCode: "error_rate",
+              },
+            ],
           },
         });
         await expect(call("queues.tenant")).resolves.toMatchObject({

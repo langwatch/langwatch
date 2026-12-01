@@ -2,16 +2,21 @@
  * The installed module over memory twins in both roles: one app behind the REST and tRPC
  * transports, the door and the gate bound as middleware, the expiry sweep on the worker.
  */
+import { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthApi } from "@langwatch/auth-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
+import { InstantEvalApi } from "@langwatch/instant-eval-contract";
+import { LangyApi } from "@langwatch/langy-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
@@ -21,6 +26,7 @@ import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
+import { ScenarioApi } from "@langwatch/scenario-contract";
 import { StaffAccessApi } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TraceApi } from "@langwatch/trace-contract";
@@ -51,6 +57,10 @@ async function boot(role: "api" | "worker") {
         instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       }),
       testPeer({ token: AuthApi, instance: createApiFixture<AuthApi>() }),
+      testPeer({
+        token: AccountSuspensionApi,
+        instance: createApiFixture<AccountSuspensionApi>(),
+      }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
@@ -62,8 +72,13 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
-      testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
+      testPeer({ token: BillingApi, instance: createApiFixture<BillingApi>() }),
+      testPeer({ token: LangyApi, instance: createApiFixture<LangyApi>() }),
+      testPeer({ token: InstantEvalApi, instance: createApiFixture<InstantEvalApi>() }),
+      testPeer({ token: ScenarioApi, instance: createApiFixture<ScenarioApi>() }),
       testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>() }),
+      testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
+      testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
       testPeer({ token: PromptApi, instance: createApiFixture<PromptApi>() }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
     ],

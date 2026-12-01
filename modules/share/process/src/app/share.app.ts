@@ -16,9 +16,12 @@ import {
   type ShareProjectScope,
   type ShareResourceInput,
   type SharedPayloadCacheInput,
+  type SharePictureAddressesInput,
+  type SharePictureRequest,
   type ShareWithProject,
   type TracePinInput,
 } from "@langwatch/share-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 
 import {
   buildShareTraceSharingRevocationPipeline,
@@ -36,6 +39,7 @@ export class ShareModule implements ShareApiContract {
     dataRetention: DataRetentionApi,
     authorization: AuthzApi,
     projects: ProjectApi,
+    storedObjects: StoredObjectApi,
   };
 
   readonly #shares: ShareService;
@@ -47,7 +51,7 @@ export class ShareModule implements ShareApiContract {
   }
 
   static create(setup: ShareSetup): ShareModule {
-    const { dataRetention, authorization, projects } = setup.dependencies;
+    const { dataRetention, authorization, projects, storedObjects } = setup.dependencies;
     const repository = LedgerShareRepository.create({
       head: setup.repositories.shares,
       grants: setup.repositories.grants,
@@ -62,6 +66,7 @@ export class ShareModule implements ShareApiContract {
         permissions: authorization,
         projects,
         cache: setup.repositories.cache,
+        pictures: storedObjects,
       }),
       dataRetention,
     );
@@ -115,6 +120,15 @@ export class ShareModule implements ShareApiContract {
 
   listTracePins(input: ShareProjectScope): Promise<PinnedTrace[]> {
     return this.#retention.listByProject(input);
+  }
+
+  getPictureAddresses(input: SharePictureAddressesInput): Promise<Record<string, string>> {
+    return this.#shares.getPictureAddresses(input);
+  }
+
+  /** `GET /api/share/picture`: a share page's outside picture, for a viewer with no session. */
+  proxyPicture(input: SharePictureRequest & { callerAddress: string | null }): Promise<Response> {
+    return this.#shares.proxyPicture(input);
   }
 
   findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {

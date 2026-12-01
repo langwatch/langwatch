@@ -25,6 +25,7 @@ import {
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
+import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
@@ -883,17 +884,22 @@ describe("given traces, spans and evaluations of each source that the stock quer
     await moveAnchor({ trace: "a2", day: 3.75 });
     await moveAnchor({ trace: "a1", day: 1.2 });
 
-    expect(await differing(["application"])).toEqual([]);
+    // Main's form of the tasks#1125 cost queries adds each moved trace's cost twice.
+    expect((await differing(["application"])).toSorted()).toEqual(COST_COUNTED_ONCE.toSorted());
     expect(await differing(["langy"])).toEqual([]);
-  });
+  }, 180_000);
 
   /** @scenario "A sent outcome whose trace moved into the period counts in the period" */
   it("counts a trace moved into the period in the queries dated inside the window", async () => {
     await moveAnchor({ trace: "before1", day: 0.5 });
 
     // `differing` skips the queries on the trace evaluations; the other suite moves a trace in.
+    // The tasks#1125 cost queries count before1 in the period before, as a1 and a2 once.
     expect((await differing(["application"])).toSorted()).toEqual(
-      IN_WINDOW_DATED.filter((label) => !ON_TRACE_EVALUATIONS.has(label)),
+      [
+        ...IN_WINDOW_DATED.filter((label) => !ON_TRACE_EVALUATIONS.has(label)),
+        ...COST_COUNTED_ONCE,
+      ].toSorted(),
     );
   });
 

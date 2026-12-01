@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   type JoinableOrganization,
+  type PendingJoinRequest,
   resolveJoinBeforeCreate,
 } from "../../model/join-before-create.ts";
 import { AuthCard } from "../elements/auth-card.tsx";
@@ -22,7 +23,7 @@ export function JoinBeforeCreateInterstitial({
   verifiedEmail,
   verified = true,
   lookup,
-  pendingOrganizationId,
+  pending,
   onJoinOrganization,
   onCreateWorkspace,
   onDeclineJoin = onCreateWorkspace,
@@ -37,7 +38,8 @@ export function JoinBeforeCreateInterstitial({
   /** What the server answered for this address. Absent while in flight, and
    *  whenever the flag is off — both render nothing. */
   lookup?: JoinLookupDecision;
-  pendingOrganizationId?: string | null;
+  /** Every request already waiting, named; one the lookup never offers still counts. */
+  pending?: readonly PendingJoinRequest[];
   onJoinOrganization: (organization: JoinableOrganization) => void;
   onCreateWorkspace: () => void;
   /** Turning the offer down, which the caller records before moving on. */
@@ -51,7 +53,7 @@ export function JoinBeforeCreateInterstitial({
     verifiedEmail,
     verified,
     lookup,
-    pendingOrganizationId,
+    ...(pending ? { pending } : {}),
   });
   const nothingToOffer = decision.outcome === "create_workspace";
   const joinedAutomatically = decision.outcome === "already_joined" ? decision.organization : null;
@@ -72,14 +74,31 @@ export function JoinBeforeCreateInterstitial({
   if (decision.outcome === "already_joined") return null;
 
   if (decision.outcome === "awaiting_approval") {
+    const [only, ...more] = decision.organizationNames;
     return (
-      <AuthCard title="Your request is waiting">
+      <AuthCard title={more.length === 0 ? "Your request is waiting" : "Your requests are waiting"}>
         <Text data-testid="join-before-create">
-          Your request to join {decision.organization.name} is waiting for one of their
-          administrators. We will email you either way.
+          {more.length === 0
+            ? `Your request to join ${only} is waiting for one of their administrators.`
+            : `Your requests to join ${listOfNames(decision.organizationNames)} are waiting for their administrators.`}{" "}
+          We will email you either way.
         </Text>
         <Button variant="outline" width="full" onClick={onCreateWorkspace}>
           Create a new organization anyway
+        </Button>
+      </AuthCard>
+    );
+  }
+
+  if (decision.outcome === "company_sso") {
+    return (
+      <AuthCard title="Your company signs in with single sign-on">
+        <Text data-testid="join-before-create">
+          {decision.organizationName}&apos;s administrators decide who joins it. Ask one of them to
+          add you.
+        </Text>
+        <Button variant="outline" width="full" loading={declining} onClick={onDeclineJoin}>
+          Create a new organization instead
         </Button>
       </AuthCard>
     );
@@ -234,4 +253,10 @@ function OtherOrganizations({
 function colleagues(count: number): string {
   if (count <= 0) return "your team";
   return `${count}+ ${count === 1 ? "colleague" : "colleagues"}`;
+}
+
+/** "A", "A and B", "A, B and C". */
+function listOfNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

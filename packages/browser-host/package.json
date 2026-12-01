@@ -186,6 +186,10 @@
       "types": "./dist/page-visibility.d.ts",
       "default": "./src/page-visibility.ts"
     },
+    "./passkey": {
+      "types": "./dist/passkey.d.ts",
+      "default": "./src/passkey.ts"
+    },
     "./model-error": {
       "types": "./dist/model-error.d.ts",
       "default": "./src/model-error.ts"
@@ -208,6 +212,7 @@
     "@langwatch/time": "workspace:*",
     "@microsoft/fetch-event-source": "^2.0.1",
     "@opentelemetry/api": "catalog:",
+    "@simplewebauthn/browser": "catalog:",
     "@tanstack/react-query": "catalog:",
     "idb-keyval": "catalog:",
     "lucide-react": "catalog:",

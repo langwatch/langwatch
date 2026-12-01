@@ -89,6 +89,8 @@ from .create_agent_body_type_0_config_parameters_item_json_schema import (
     CreateAgentBodyType0ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_0_config_parameters_item_type import CreateAgentBodyType0ConfigParametersItemType
+from .create_agent_body_type_0_config_run_parameters_item import CreateAgentBodyType0ConfigRunParametersItem
+from .create_agent_body_type_0_config_run_parameters_item_type import CreateAgentBodyType0ConfigRunParametersItemType
 from .create_agent_body_type_0_config_version_metadata import CreateAgentBodyType0ConfigVersionMetadata
 from .create_agent_body_type_1 import CreateAgentBodyType1
 from .create_agent_body_type_1_config import CreateAgentBodyType1Config
@@ -106,6 +108,8 @@ from .create_agent_body_type_1_config_parameters_item_type_1_json_schema import 
 from .create_agent_body_type_1_config_parameters_item_type_1_type import (
     CreateAgentBodyType1ConfigParametersItemType1Type,
 )
+from .create_agent_body_type_1_config_run_parameters_item import CreateAgentBodyType1ConfigRunParametersItem
+from .create_agent_body_type_1_config_run_parameters_item_type import CreateAgentBodyType1ConfigRunParametersItemType
 from .create_agent_body_type_1_config_scenario_mappings import CreateAgentBodyType1ConfigScenarioMappings
 from .create_agent_body_type_1_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0,
@@ -126,6 +130,8 @@ from .create_agent_body_type_2_config_parameters_item_json_schema import (
     CreateAgentBodyType2ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_2_config_parameters_item_type import CreateAgentBodyType2ConfigParametersItemType
+from .create_agent_body_type_2_config_run_parameters_item import CreateAgentBodyType2ConfigRunParametersItem
+from .create_agent_body_type_2_config_run_parameters_item_type import CreateAgentBodyType2ConfigRunParametersItemType
 from .create_agent_body_type_2_config_scenario_mappings import CreateAgentBodyType2ConfigScenarioMappings
 from .create_agent_body_type_2_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0,
@@ -173,6 +179,8 @@ from .create_agent_body_type_3_config_parameters_item_json_schema import (
     CreateAgentBodyType3ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_3_config_parameters_item_type import CreateAgentBodyType3ConfigParametersItemType
+from .create_agent_body_type_3_config_run_parameters_item import CreateAgentBodyType3ConfigRunParametersItem
+from .create_agent_body_type_3_config_run_parameters_item_type import CreateAgentBodyType3ConfigRunParametersItemType
 from .create_agent_body_type_3_config_scenario_mappings import CreateAgentBodyType3ConfigScenarioMappings
 from .create_agent_body_type_3_config_scenario_mappings_additional_property_type_0 import (
     CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0,
@@ -186,6 +194,27 @@ from .create_agent_body_type_5 import CreateAgentBodyType5
 from .create_agent_body_type_5_config_type_0 import CreateAgentBodyType5ConfigType0
 from .create_agent_body_type_5_config_type_1 import CreateAgentBodyType5ConfigType1
 from .create_agent_body_type_5_config_type_1_call_direction import CreateAgentBodyType5ConfigType1CallDirection
+from .create_agent_body_type_6 import CreateAgentBodyType6
+from .create_agent_body_type_6_config import CreateAgentBodyType6Config
+from .create_agent_body_type_6_config_call import CreateAgentBodyType6ConfigCall
+from .create_agent_body_type_6_config_call_language import CreateAgentBodyType6ConfigCallLanguage
+from .create_agent_body_type_6_config_inputs_item import CreateAgentBodyType6ConfigInputsItem
+from .create_agent_body_type_6_config_inputs_item_json_schema import CreateAgentBodyType6ConfigInputsItemJsonSchema
+from .create_agent_body_type_6_config_inputs_item_type import CreateAgentBodyType6ConfigInputsItemType
+from .create_agent_body_type_6_config_outputs_item import CreateAgentBodyType6ConfigOutputsItem
+from .create_agent_body_type_6_config_outputs_item_json_schema import CreateAgentBodyType6ConfigOutputsItemJsonSchema
+from .create_agent_body_type_6_config_outputs_item_type import CreateAgentBodyType6ConfigOutputsItemType
+from .create_agent_body_type_6_config_parameters_item import CreateAgentBodyType6ConfigParametersItem
+from .create_agent_body_type_6_config_parameters_item_json_schema import (
+    CreateAgentBodyType6ConfigParametersItemJsonSchema,
+)
+from .create_agent_body_type_6_config_parameters_item_type import CreateAgentBodyType6ConfigParametersItemType
+from .create_agent_body_type_6_config_run_parameters_item import CreateAgentBodyType6ConfigRunParametersItem
+from .create_agent_body_type_6_config_run_parameters_item_type import CreateAgentBodyType6ConfigRunParametersItemType
+from .create_agent_body_type_6_config_setup import CreateAgentBodyType6ConfigSetup
+from .create_agent_body_type_6_config_setup_language import CreateAgentBodyType6ConfigSetupLanguage
+from .create_agent_body_type_6_config_teardown import CreateAgentBodyType6ConfigTeardown
+from .create_agent_body_type_6_config_teardown_language import CreateAgentBodyType6ConfigTeardownLanguage
 from .create_agent_response_201 import CreateAgentResponse201
 from .create_agent_response_201_config_type_0 import CreateAgentResponse201ConfigType0
 from .create_agent_response_201_created_by_type_0 import CreateAgentResponse201CreatedByType0
@@ -2913,6 +2942,33 @@ from .get_api_simulation_runs_batches_list_response_200_batches_item import (
     GetApiSimulationRunsBatchesListResponse200BatchesItem,
 )
 from .get_api_simulation_runs_by_scenario_run_id_response_200 import GetApiSimulationRunsByScenarioRunIdResponse200
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks import (
+    GetApiSimulationRunsByScenarioRunIdResponse200Hooks,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_returned import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_state import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup_status import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupStatus,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_returned import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownReturned,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_state import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownState,
+)
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_teardown_status import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownStatus,
+)
 from .get_api_simulation_runs_by_scenario_run_id_response_200_messages_item import (
     GetApiSimulationRunsByScenarioRunIdResponse200MessagesItem,
 )
@@ -2946,6 +3002,31 @@ from .get_api_simulation_runs_by_scenario_run_id_response_200_role_latencies imp
 from .get_api_simulation_runs_by_scenario_run_id_response_404 import GetApiSimulationRunsByScenarioRunIdResponse404
 from .get_api_simulation_runs_response_200 import GetApiSimulationRunsResponse200
 from .get_api_simulation_runs_response_200_runs_item import GetApiSimulationRunsResponse200RunsItem
+from .get_api_simulation_runs_response_200_runs_item_hooks import GetApiSimulationRunsResponse200RunsItemHooks
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetup,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_returned import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupReturned,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_state import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupState,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_setup_status import (
+    GetApiSimulationRunsResponse200RunsItemHooksSetupStatus,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardown,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_returned import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_state import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownState,
+)
+from .get_api_simulation_runs_response_200_runs_item_hooks_teardown_status import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus,
+)
 from .get_api_simulation_runs_response_200_runs_item_messages_item import (
     GetApiSimulationRunsResponse200RunsItemMessagesItem,
 )
@@ -11070,6 +11151,44 @@ from .submit_bug_report_body import SubmitBugReportBody
 from .submit_bug_report_body_kind import SubmitBugReportBodyKind
 from .submit_bug_report_body_metadata import SubmitBugReportBodyMetadata
 from .submit_bug_report_body_source import SubmitBugReportBodySource
+from .suspend_staff_access_account_body import SuspendStaffAccessAccountBody
+from .suspend_staff_access_account_response_200 import SuspendStaffAccessAccountResponse200
+from .suspend_staff_access_account_response_200_outcomes_item_type_0 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0Result,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_changed import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_0 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_failed_steps_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_needs_human_item_other_members_item import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_status import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionStatus,
+)
+from .suspend_staff_access_account_response_200_outcomes_item_type_1 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType1,
+)
 from .test_agent_response_200 import TestAgentResponse200
 from .timestamps import Timestamps
 from .trace import Trace
@@ -11323,6 +11442,8 @@ __all__ = (
     "CreateAgentBodyType0ConfigParametersItem",
     "CreateAgentBodyType0ConfigParametersItemJsonSchema",
     "CreateAgentBodyType0ConfigParametersItemType",
+    "CreateAgentBodyType0ConfigRunParametersItem",
+    "CreateAgentBodyType0ConfigRunParametersItemType",
     "CreateAgentBodyType0ConfigVersionMetadata",
     "CreateAgentBodyType1",
     "CreateAgentBodyType1Config",
@@ -11336,6 +11457,8 @@ __all__ = (
     "CreateAgentBodyType1ConfigParametersItemType1",
     "CreateAgentBodyType1ConfigParametersItemType1JsonSchema",
     "CreateAgentBodyType1ConfigParametersItemType1Type",
+    "CreateAgentBodyType1ConfigRunParametersItem",
+    "CreateAgentBodyType1ConfigRunParametersItemType",
     "CreateAgentBodyType1ConfigScenarioMappings",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11350,6 +11473,8 @@ __all__ = (
     "CreateAgentBodyType2ConfigParametersItem",
     "CreateAgentBodyType2ConfigParametersItemJsonSchema",
     "CreateAgentBodyType2ConfigParametersItemType",
+    "CreateAgentBodyType2ConfigRunParametersItem",
+    "CreateAgentBodyType2ConfigRunParametersItemType",
     "CreateAgentBodyType2ConfigScenarioMappings",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11379,6 +11504,8 @@ __all__ = (
     "CreateAgentBodyType3ConfigParametersItem",
     "CreateAgentBodyType3ConfigParametersItemJsonSchema",
     "CreateAgentBodyType3ConfigParametersItemType",
+    "CreateAgentBodyType3ConfigRunParametersItem",
+    "CreateAgentBodyType3ConfigRunParametersItemType",
     "CreateAgentBodyType3ConfigScenarioMappings",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType1",
@@ -11388,6 +11515,25 @@ __all__ = (
     "CreateAgentBodyType5ConfigType0",
     "CreateAgentBodyType5ConfigType1",
     "CreateAgentBodyType5ConfigType1CallDirection",
+    "CreateAgentBodyType6",
+    "CreateAgentBodyType6Config",
+    "CreateAgentBodyType6ConfigCall",
+    "CreateAgentBodyType6ConfigCallLanguage",
+    "CreateAgentBodyType6ConfigInputsItem",
+    "CreateAgentBodyType6ConfigInputsItemJsonSchema",
+    "CreateAgentBodyType6ConfigInputsItemType",
+    "CreateAgentBodyType6ConfigOutputsItem",
+    "CreateAgentBodyType6ConfigOutputsItemJsonSchema",
+    "CreateAgentBodyType6ConfigOutputsItemType",
+    "CreateAgentBodyType6ConfigParametersItem",
+    "CreateAgentBodyType6ConfigParametersItemJsonSchema",
+    "CreateAgentBodyType6ConfigParametersItemType",
+    "CreateAgentBodyType6ConfigRunParametersItem",
+    "CreateAgentBodyType6ConfigRunParametersItemType",
+    "CreateAgentBodyType6ConfigSetup",
+    "CreateAgentBodyType6ConfigSetupLanguage",
+    "CreateAgentBodyType6ConfigTeardown",
+    "CreateAgentBodyType6ConfigTeardownLanguage",
     "CreateAgentResponse201",
     "CreateAgentResponse201ConfigType0",
     "CreateAgentResponse201CreatedByType0",
@@ -12931,6 +13077,15 @@ __all__ = (
     "GetApiSimulationRunsBatchesListResponse200",
     "GetApiSimulationRunsBatchesListResponse200BatchesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200",
+    "GetApiSimulationRunsByScenarioRunIdResponse200Hooks",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupStatus",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardown",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownReturned",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownState",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksTeardownStatus",
     "GetApiSimulationRunsByScenarioRunIdResponse200MessagesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200ResultsType0",
     "GetApiSimulationRunsByScenarioRunIdResponse200ResultsType0CriteriaItem",
@@ -12944,6 +13099,15 @@ __all__ = (
     "GetApiSimulationRunsByScenarioRunIdResponse404",
     "GetApiSimulationRunsResponse200",
     "GetApiSimulationRunsResponse200RunsItem",
+    "GetApiSimulationRunsResponse200RunsItemHooks",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetup",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupReturned",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupState",
+    "GetApiSimulationRunsResponse200RunsItemHooksSetupStatus",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardown",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownState",
+    "GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus",
     "GetApiSimulationRunsResponse200RunsItemMessagesItem",
     "GetApiSimulationRunsResponse200RunsItemResultsType0",
     "GetApiSimulationRunsResponse200RunsItemResultsType0CriteriaItem",
@@ -17014,6 +17178,20 @@ __all__ = (
     "SubmitBugReportBodyKind",
     "SubmitBugReportBodyMetadata",
     "SubmitBugReportBodySource",
+    "SuspendStaffAccessAccountBody",
+    "SuspendStaffAccessAccountResponse200",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0Result",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultChanged",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItemOtherMembersItem",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionStatus",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType1",
     "TestAgentResponse200",
     "Timestamps",
     "Trace",

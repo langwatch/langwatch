@@ -223,6 +223,7 @@ export const prismaTableCatalogue = {
   "ConnectedSeatChange": "ConnectedSeatChange",
   "ConnectedStatement": "ConnectedStatement",
   "LicenseRenewalClaim": "LicenseRenewalClaim",
+  "BlockedSeatChange": "BlockedSeatChange",
   "InstanceIdentity": "InstanceIdentity",
   "SelfHostedInstance": "SelfHostedInstance",
   "SelfHostedInstanceDiagnostic": "SelfHostedInstanceDiagnostic",
@@ -241,7 +242,8 @@ export const prismaTableCatalogue = {
   "DigestUserWeek": "DigestUserWeek",
   "DigestSend": "DigestSend",
   "DigestSettings": "DigestSettings",
-  "StaffAccessCopyLedger": "StaffAccessCopyLedger"
+  "StaffAccessCopyLedger": "StaffAccessCopyLedger",
+  "AccountSuspension": "AccountSuspension"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -328,6 +330,8 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "suspensionHeldAt",
+    "suspensionHeldBy",
     "lastHomePath",
     "tracesExplorerTourDismissedAt",
     "langyCodeAccessPreference",
@@ -628,6 +632,8 @@ export const prismaModelFieldCatalogue = {
     "departmentId",
     "billingOnly",
     "disabledAt",
+    "roleVersion",
+    "lastRoleChangeId",
     "pendingSsoGrantId",
     "membershipStamp",
     "fullSeatSince",
@@ -652,6 +658,7 @@ export const prismaModelFieldCatalogue = {
     "name",
     "status",
     "source",
+    "reason",
     "idpRefused",
     "idpKind",
     "salesNotifiedAt",
@@ -1967,6 +1974,7 @@ export const prismaModelFieldCatalogue = {
     "appliedAt",
     "raisedAt",
     "shortenedAt",
+    "shortenedAtByCategory",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -3522,6 +3530,15 @@ export const prismaModelFieldCatalogue = {
     "deliveredAt",
     "licenseId"
   ],
+  "BlockedSeatChange": [
+    "id",
+    "organizationId",
+    "userId",
+    "attempt",
+    "seats",
+    "createdAt",
+    "notifiedAt"
+  ],
   "InstanceIdentity": [
     "id",
     "instanceId",
@@ -3648,6 +3665,7 @@ export const prismaModelFieldCatalogue = {
     "counterpartOrganizationId",
     "counterpartOrganizationName",
     "copyGrant",
+    "subjectUserIds",
     "reason",
     "codeChallenge",
     "machine",
@@ -3754,6 +3772,27 @@ export const prismaModelFieldCatalogue = {
     "targetProjectId",
     "incomplete",
     "createdAt"
+  ],
+  "AccountSuspension": [
+    "id",
+    "userId",
+    "status",
+    "reason",
+    "actor",
+    "failedSteps",
+    "retries",
+    "lastRunAt",
+    "counts",
+    "needsHuman",
+    "wasDeactivated",
+    "disabledOrganizationIds",
+    "stoppedProjectIds",
+    "suspendedAt",
+    "updatedAt",
+    "liftedAt",
+    "liftedByUserId",
+    "liftReason",
+    "liftAttemptId"
   ]
 } as const;
 
@@ -4395,6 +4434,7 @@ export const prismaRelationCatalogue = {
   "ConnectedSeatChange": {},
   "ConnectedStatement": {},
   "LicenseRenewalClaim": {},
+  "BlockedSeatChange": {},
   "InstanceIdentity": {},
   "SelfHostedInstance": {},
   "SelfHostedInstanceDiagnostic": {},
@@ -4413,7 +4453,8 @@ export const prismaRelationCatalogue = {
   "DigestUserWeek": {},
   "DigestSend": {},
   "DigestSettings": {},
-  "StaffAccessCopyLedger": {}
+  "StaffAccessCopyLedger": {},
+  "AccountSuspension": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

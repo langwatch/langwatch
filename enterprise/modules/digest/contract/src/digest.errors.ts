@@ -52,6 +52,47 @@ export class DigestOperatorAddressMissingError extends HandledError {
   }
 }
 
+/** A test was asked for an address no account has; the address stays out of the error. */
+export class DigestPersonNotFoundError extends HandledError {
+  declare readonly code: "digest_person_not_found";
+
+  constructor() {
+    super("digest_person_not_found", "No account has this email address.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "DigestPersonNotFoundError";
+  }
+}
+
+/** A test was asked to be delivered to a member whose account is deactivated. */
+export class DigestMemberDeactivatedError extends HandledError {
+  declare readonly code: "digest_member_deactivated";
+
+  constructor(userId: string) {
+    super("digest_member_deactivated", "This member's account is deactivated.", {
+      meta: { userId },
+      httpStatus: 409,
+      fault: "customer",
+    });
+    this.name = "DigestMemberDeactivatedError";
+  }
+}
+
+/** A test was asked to be delivered to a member with no email address. */
+export class DigestMemberAddressMissingError extends HandledError {
+  declare readonly code: "digest_member_address_missing";
+
+  constructor(userId: string) {
+    super(
+      "digest_member_address_missing",
+      "This member has no email address, so a test digest can't be sent to them.",
+      { meta: { userId }, httpStatus: 409, fault: "customer" },
+    );
+    this.name = "DigestMemberAddressMissingError";
+  }
+}
+
 /** A test was asked for a member who opted out of the digest. */
 export class DigestMemberUnsubscribedError extends HandledError {
   declare readonly code: "digest_member_unsubscribed";
@@ -118,5 +159,32 @@ export class DigestImpersonationRefusedError extends HandledError {
       { httpStatus: 403, fault: "customer" },
     );
     this.name = "DigestImpersonationRefusedError";
+  }
+}
+
+/** The agent endpoint has no owner to send to: none configured, or no account holds the address. */
+export class DigestOwnerUnavailableError extends HandledError {
+  declare readonly code: "digest_owner_unavailable";
+
+  constructor() {
+    super("digest_owner_unavailable", "No owner is configured to receive test digests.", {
+      httpStatus: 503,
+      fault: "platform",
+    });
+    this.name = "DigestOwnerUnavailableError";
+  }
+}
+
+/** The agent endpoint was called too often in the hour; waiting is the remedy. */
+export class DigestOwnerTestsRateLimitedError extends HandledError {
+  declare readonly code: "digest_owner_tests_rate_limited";
+
+  constructor() {
+    super(
+      "digest_owner_tests_rate_limited",
+      "Too many test digests asked for. Wait an hour and try again.",
+      { httpStatus: 429, retryable: true, fault: "customer" },
+    );
+    this.name = "DigestOwnerTestsRateLimitedError";
   }
 }

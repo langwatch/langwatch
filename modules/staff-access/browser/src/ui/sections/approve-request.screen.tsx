@@ -16,6 +16,7 @@ import {
   HStack,
   Input,
   Text,
+  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
@@ -36,6 +37,7 @@ import {
   type ApprovalPhase,
 } from "../../model/approval-view.ts";
 import { RequestDetails } from "../blocks/request-details.tsx";
+import { SuspendPreview } from "../blocks/suspend-preview.tsx";
 import { PasskeyFailure } from "../elements/passkey-failure.tsx";
 
 export default function ApproveRequestScreen() {
@@ -112,6 +114,22 @@ function ApprovalBody({
           )
         }
       />
+      {view.suspendPreviews &&
+        phase === "pending" &&
+        view.suspendPreviews.accounts.map((account) =>
+          account.outcome === "previewed" ? (
+            <SuspendPreview key={account.userId} preview={account.preview} />
+          ) : (
+            <Banner
+              key={account.userId}
+              status="warning"
+              placement="inline"
+              title={`${account.userId} will not be suspended`}
+            >
+              {account.message}
+            </Banner>
+          ),
+        )}
       {phase === "pending" && <Decision view={view} approval={approval} />}
     </VStack>
   );
@@ -212,18 +230,23 @@ function Decision({
   const [spendApproved, setSpendApproved] = useState(false);
   const [typedName, setTypedName] = useState("");
   const [nameError, setNameError] = useState(false);
+  const [typedEmail, setTypedEmail] = useState("");
+  const [emailError, setEmailError] = useState(false);
   const typedNameRequired = isTypedNameRequired({ view, spendApproved });
   const hasContent = view.scopes.includes("org:content");
 
   const submit = () => {
-    if (!canApprove({ view, spendApproved, typedName })) {
-      setNameError(true);
+    if (!canApprove({ view, spendApproved, typedName, typedEmail })) {
+      setNameError(typedNameRequired);
+      setEmailError(view.typedAccountEmailRequired);
       return;
     }
     setNameError(false);
+    setEmailError(false);
     void approval.approveWithPasskey({
       spendApproved,
       typedOrganizationName: typedNameRequired ? typedName.trim() : void 0,
+      typedAccountEmail: view.typedAccountEmailRequired ? typedEmail.trim() : void 0,
     });
   };
 
@@ -284,6 +307,44 @@ function Decision({
             }}
           />
           <Field.ErrorText>Type the organization name exactly as shown.</Field.ErrorText>
+        </Field.Root>
+      )}
+
+      {view.typedAccountEmailRequired && view.subjects.length === 1 && (
+        <Field.Root invalid={emailError}>
+          <Field.Label>
+            Type the account's email to confirm: {view.subjects[0]?.email ?? ""}
+          </Field.Label>
+          <Input
+            value={typedEmail}
+            autoComplete="off"
+            data-testid="staff-access-typed-email-input"
+            onChange={(event) => {
+              setTypedEmail(event.target.value);
+              setEmailError(false);
+            }}
+          />
+          <Field.ErrorText>Type the account's email exactly as shown.</Field.ErrorText>
+        </Field.Root>
+      )}
+      {view.typedAccountEmailRequired && view.subjects.length > 1 && (
+        <Field.Root invalid={emailError}>
+          <Field.Label>
+            Type the email of each of the {view.subjects.length} accounts to confirm, one per line
+          </Field.Label>
+          <Textarea
+            value={typedEmail}
+            autoComplete="off"
+            rows={Math.min(view.subjects.length, 8)}
+            data-testid="staff-access-typed-email-input"
+            onChange={(event) => {
+              setTypedEmail(event.target.value);
+              setEmailError(false);
+            }}
+          />
+          <Field.ErrorText>
+            Type every account's email exactly as shown, one per line.
+          </Field.ErrorText>
         </Field.Root>
       )}
 

@@ -1,8 +1,9 @@
 /** The approval page's reading of a request: its phase and what approving asks of the operator. */
 
-import type {
-  StaffAccessApprovalView,
-  StaffAccessSessionView,
+import {
+  accountEmailsMatch,
+  type StaffAccessApprovalView,
+  type StaffAccessSessionView,
 } from "@langwatch/staff-access-contract";
 import { toEpochMs } from "@langwatch/time";
 
@@ -60,26 +61,43 @@ export function isTypedNameRequired({
   return spendApproved ? view.typedNameRequired.withSpend : view.typedNameRequired.withoutSpend;
 }
 
-/** Approve is offered once the typed name, when asked for, matches exactly. */
+/** Approve is offered once the typed name and every email, when asked for, match what is shown. */
 export function canApprove({
   view,
   spendApproved,
   typedName,
+  typedEmail = "",
 }: {
-  view: Pick<StaffAccessApprovalView, "typedNameRequired" | "organizationName">;
+  view: Pick<
+    StaffAccessApprovalView,
+    "typedNameRequired" | "organizationName" | "typedAccountEmailRequired" | "subjects"
+  >;
   spendApproved: boolean;
   typedName: string;
+  typedEmail?: string;
 }): boolean {
+  if (
+    view.typedAccountEmailRequired &&
+    !accountEmailsMatch({
+      typed: typedEmail,
+      actual: view.subjects.map((subject) => subject.email),
+    })
+  ) {
+    return false;
+  }
   if (!isTypedNameRequired({ view, spendApproved })) return true;
   return typedName.trim() !== "" && typedName.trim() === (view.organizationName ?? "").trim();
 }
 
-/** "9:41" from milliseconds left; never negative. */
+/** "1 h 59 min", "9 min 41 s" or "41 s" from milliseconds left; never negative. */
 export function formatCountdown(msLeft: number): string {
   const totalSeconds = Math.max(0, Math.ceil(msLeft / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  if (hours > 0) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
+  if (minutes > 0) return seconds > 0 ? `${minutes} min ${seconds} s` : `${minutes} min`;
+  return `${seconds} s`;
 }
 
 /** A session an operator can still end: undecided, approved, or picked up and not yet over. */

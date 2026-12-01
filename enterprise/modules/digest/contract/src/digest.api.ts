@@ -3,10 +3,13 @@ import { moduleApi } from "@langwatch/module";
 import type { OpsOperator } from "@langwatch/ops-contract";
 
 import type {
+  DigestMyTests,
+  DigestSendTestForInput,
   DigestSendTestInput,
   DigestSetArmedInput,
   DigestPreference,
   DigestSettings,
+  DigestTestsFor,
   DigestTokenCall,
 } from "./digest.ts";
 
@@ -21,6 +24,24 @@ export interface DigestApi {
   setArmed(input: DigestSetArmedInput & Operated): Promise<DigestSettings>;
   /** Mails the member's week to the operator alone; no send is recorded. */
   sendTest(input: DigestSendTestInput & Operated): Promise<void>;
+  /**
+   * Mails the operator, as a test, their own week in every organization they are an active
+   * member of; an organization with nothing to send is skipped and reported, not refused.
+   */
+  sendMyTests(input: Operated): Promise<DigestMyTests>;
+  /**
+   * Mails the operator, or with `deliverTo: "person"` the person at their own address, as tests,
+   * the person's week in each organization they are an active member of: what they would get,
+   * or every row with data ("every-row"), skipped where it has none. An address no account has is refused
+   * with `digest_person_not_found`.
+   */
+  sendTestFor(input: DigestSendTestForInput & Operated): Promise<DigestTestsFor>;
+  /**
+   * Mails the configured owner their own tests, as `sendMyTests` does, for the agent endpoint
+   * (ADR-005). No recipient is named: no owner, or no account with its address, refuses with
+   * `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
+   */
+  sendOwnerTests(): Promise<DigestMyTests>;
 
   /** The signed-in person's own choice; the caller names themselves, never anyone else. */
   getPreference(input: Readonly<{ userId: string }>): Promise<DigestPreference>;

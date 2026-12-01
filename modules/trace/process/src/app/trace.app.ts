@@ -3006,7 +3006,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
     return andFilterConditions([
       ...(compiled ? [compiled] : []),
-      ...findHiddenOriginConditions({ hiddenOrigins }),
+      ...findHiddenOriginConditions({
+        hiddenOrigins,
+        timeRange: input.timeRange,
+        ...(input.dateField ? { dateField: input.dateField } : {}),
+      }),
     ]);
   }
 
@@ -3156,6 +3160,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           projectId: input.projectId,
           query: input.query,
         }),
+        timeRange: input.timeRange,
       }),
     });
 

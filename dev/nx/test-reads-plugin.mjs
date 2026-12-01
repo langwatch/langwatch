@@ -41,6 +41,10 @@ export const reads = {
     "modules/dashboard/process/src/**/*",
     "modules/topic/process/src/**/*",
   ],
+  "@langwatch/scenario-child": [
+    "modules/instant-eval-judge/process/src/__tests__/support/scenario-sdk-finish-test.json",
+    "modules/scenario/process/src/__tests__/support/scenario-sdk-verdict-request.json",
+  ],
   "@langwatch/scenario-process": ["infra/docker/Dockerfile", "infra/docker/prune-runtime-tree.sh"],
   "@langwatch/stored-object-process": [
     "modules/stored-object/**/*",
@@ -106,7 +110,17 @@ export const reads = {
     "services/langyagent/internal/assets/skills/daily-insights/SKILL.md",
     "pnpm-workspace.yaml",
   ],
-  "@langwatch/enterprise-billing-process": ["docs/pricing/**/*", "docs/pricing.mdx"],
+  "@langwatch/enterprise-billing-process": [
+    "docs/pricing/**/*",
+    "docs/pricing.mdx",
+    "cmd/paymentsim/**/*",
+    "services/sims/paymentsim/**/*",
+    "services/sims/simconsole/**/*",
+    "pkg/**/*",
+    "*/go.{mod,sum}",
+    "go.work",
+    "go.work.sum",
+  ],
   "@langwatch/trace-process": [
     "modules/analytics/process/src/repositories/clickhouse/clickhouse.aggregation-builder.mapper.ts",
     "modules/scenario/process/src/repositories/clickhouse/simulation-clickhouse.repository.ts",
@@ -218,6 +232,7 @@ export const reads = {
     "dev/dogfood/langy/package.json",
     "dev/dogfood/acme-support/typescript/package.json",
     "dev/scripts/**/*",
+    "dev/nx/executors/package.json",
     "dev/tests/*/package.json",
     "dev/tsconfig*.json",
     "package.json",
