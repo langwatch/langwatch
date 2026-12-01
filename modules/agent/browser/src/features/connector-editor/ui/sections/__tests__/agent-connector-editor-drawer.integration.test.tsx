@@ -151,6 +151,32 @@ describe("AgentConnectorEditorDrawer", () => {
     });
   });
 
+  describe("given a saved connector and a run parameter the user adds", () => {
+    /** @scenario "The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show" */
+    it("saves the parameter in the connector's config", async () => {
+      const user = userEvent.setup();
+      connectorState.agentById = SAVED_CONNECTOR;
+      renderConnectorDrawer({ agentId: SAVED_CONNECTOR.id });
+      await waitFor(() =>
+        expect(screen.getByTestId<HTMLInputElement>("connector-agent-name-input").value).toBe(
+          "Shop connector",
+        ),
+      );
+
+      await user.click(screen.getByRole("button", { name: /Run parameters/ }));
+      await user.click(await screen.findByTestId("add-run-parameter-button"));
+      await user.type(screen.getByTestId("run-parameter-name-0"), "world");
+      await user.click(screen.getByTestId("save-agent-button"));
+
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith({
+        projectId: "test-project",
+        id: SAVED_CONNECTOR.id,
+        name: "Shop connector",
+        config: { ...SAVED_CONNECTOR.config, runParameters: [{ name: "world", type: "string" }] },
+      });
+    });
+  });
+
   describe("given a saved connector whose read fails", () => {
     /** @scenario "A connector whose saved config cannot be read shows the error and nothing to save" */
     it("shows the failure with Try again, and no form or Save", async () => {

@@ -513,6 +513,84 @@ Feature: Scenario run parameters
     When the agent is saved with an empty "runParameters" list
     Then the agent declares none
 
+  # --- Declaring run parameters in the agent editor ---
+  #
+  # The HTTP, code, workflow and Scenario Connector editors show a "Run
+  # parameters" section: one row per parameter with its name, type, options,
+  # default, required flag and description. Options are typed comma-separated
+  # and read by the row's type. A row's problem shows on the row once a save is
+  # tried, and nothing is saved until it is fixed. Signature and voice agents
+  # have no such editor.
+
+  @integration
+  Scenario: An agent editor adds a run parameter and saves it
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds the parameter "world" in the run parameters section and saves
+    Then the agent is saved declaring "world"
+
+  @integration
+  Scenario: An agent editor saves a run parameter's type, options, default, required flag and description
+    Given an agent editor open on an agent declaring "world"
+    When the user makes "world" a required string with the options "empty" and "busy", the default "busy" and a description
+    Then the agent is saved declaring "world" with exactly those fields
+
+  @integration
+  Scenario: Removing every run parameter in an agent editor saves an empty list
+    Given an agent editor open on an agent declaring "world"
+    When the user removes "world" and saves
+    Then the agent is saved with an empty "runParameters" list, which clears it
+
+  @integration
+  Scenario: Saving an agent editor without touching its run parameters keeps the stored list
+    Given an agent editor open on an agent declaring "world"
+    When the user renames the agent and saves without touching the run parameters
+    Then the agent still declares "world" as stored
+
+  @unit
+  Scenario: An agent editor leaves a stored run parameter list it cannot read as stored
+    Given an agent whose stored "runParameters" hold an entry that no longer parses
+    When its editor saves without the run parameters being touched
+    Then the save leaves "runParameters" out, so the stored list is kept
+
+  @integration
+  Scenario: An agent editor shows a run parameter name outside the grammar on its row and does not save
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds the parameter "my-world" and saves
+    Then the row shows that the name is not allowed
+    And nothing is saved
+
+  @unit
+  Scenario: An agent editor shows a repeated run parameter name on the second row
+    Given run parameter rows declaring "world" twice
+    When the rows are checked
+    Then the second row shows the duplicate name
+    And the rows cannot be saved
+
+  @unit
+  Scenario: An agent editor shows a run parameter default outside its options on its row
+    Given a run parameter row "world" with the options "empty" and "busy" and the default "half"
+    When the rows are checked
+    Then the row shows that the default must be one of its options
+    And the rows cannot be saved
+
+  @integration
+  Scenario: An agent editor holds at most twenty run parameters
+    Given an agent editor holding twenty run parameters
+    Then "Add parameter" is disabled
+    And twenty one rows are refused with the limit
+
+  @integration
+  Scenario: An agent editor saves a number parameter's options and default as numbers
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds "max_items" of type number with the options "5, 10" and the default "10" and saves
+    Then the agent is saved declaring "max_items" with the options 5 and 10 and the default 10, as numbers
+
+  @integration
+  Scenario: The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show
+    Given each of those editors open on an agent
+    When the user adds "world" in its run parameters section and saves
+    Then each one saves "world" in the agent's config
+
   @unit
   Scenario: A run reads what its target agent declares
     Given a Scenario Connector declaring "world"

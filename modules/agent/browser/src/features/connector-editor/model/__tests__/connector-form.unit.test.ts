@@ -4,7 +4,11 @@
 import { CONNECTOR_SECRET_NAMES_MAX } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
-import { formFromAgent } from "../connector-form.ts";
+import {
+  BLANK_RUN_PARAMETER_ROW,
+  editedRunParameterRows,
+} from "../../../../model/run-parameter-rows.ts";
+import { checkConnectorForm, formFromAgent } from "../connector-form.ts";
 import { CALL_STARTER } from "../connector-starters.ts";
 
 describe("formFromAgent", () => {
@@ -37,9 +41,53 @@ describe("formFromAgent", () => {
         secretNames,
         fixturesDatasetId: "dataset_1",
         timeoutSeconds: "30",
+        runParameters: { rows: [], touched: false },
         kept: { description: "kept as stored" },
       });
       expect(form.callCode).not.toBe(CALL_STARTER);
+    });
+  });
+});
+
+describe("checkConnectorForm", () => {
+  const call = { language: "python", code: "call()" };
+  const saved = {
+    name: "Shop connector",
+    config: { call, secretNames: [], runParameters: [{ name: "world" }] },
+  };
+
+  describe("given a saved connector's run parameters left untouched", () => {
+    /** @scenario "Saving an agent editor without touching its run parameters keeps the stored list" */
+    it("leaves runParameters out of the config, so the stored list is kept", () => {
+      const check = checkConnectorForm(formFromAgent(saved));
+
+      expect(check).toEqual({ ok: true, config: { call, secretNames: [] } });
+    });
+  });
+
+  describe("given its run parameters were all removed", () => {
+    it("sends an empty list", () => {
+      const form = formFromAgent(saved);
+      const check = checkConnectorForm({
+        ...form,
+        runParameters: editedRunParameterRows({ rows: [] }),
+      });
+
+      expect(check.ok && check.config.runParameters).toEqual([]);
+    });
+  });
+
+  describe("given a run parameter row with a problem", () => {
+    it("refuses the form with the row's problem", () => {
+      const form = formFromAgent(saved);
+      const rows = [{ ...BLANK_RUN_PARAMETER_ROW, name: "my-world" }];
+      const check = checkConnectorForm({
+        ...form,
+        runParameters: editedRunParameterRows({ rows }),
+      });
+
+      expect(check.ok).toBe(false);
+      expect(!check.ok && check.errors.runParameters?.rows[0]).toBeDefined();
     });
   });
 });
