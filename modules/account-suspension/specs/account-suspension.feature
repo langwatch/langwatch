@@ -171,6 +171,12 @@ Feature: Suspending an abusive account
     Then the older run gives the account back as it yields, and Sam can sign in
 
   @unit
+  Scenario: A newer suspension never counts an older run's late deactivation as a retirement
+    Given Olivia's suspension of Sam is lifted just before its run deactivates his account
+    When Sam is suspended again before that run yields
+    Then lifting the newer suspension reactivates Sam, whether it is lifted before or after the run yields
+
+  @unit
   Scenario: A late hand-over never takes the hold from a newer suspension
     Given an older run is about to hand Sam's hold to the suspension it yielded to
     When that suspension is lifted and Sam is suspended a third time first

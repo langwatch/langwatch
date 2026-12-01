@@ -205,12 +205,15 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await repository.finishLift({ id: earlier, attemptId: "attempt_earlier" });
       const next = {
         ...base,
+        wasDeactivated: true,
         id: `suspension_guarded_${run}`,
         suspendedAt: AT.add({ seconds: 1 }),
       };
 
       await expect(repository.createOpen(next, { newestId: null })).resolves.toBe(false);
       await expect(repository.createOpen(next, { newestId: earlier })).resolves.toBe(true);
+      await repository.markFoundActive({ id: next.id });
+      expect((await repository.findById({ id: next.id }))[0]?.wasDeactivated).toBe(false);
     });
 
     /** @scenario "A later suspension sorts after the earlier ones whatever its server's clock says" */

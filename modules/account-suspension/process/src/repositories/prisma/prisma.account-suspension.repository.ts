@@ -251,6 +251,13 @@ export class PrismaAccountSuspensionRepository
       throw error;
     }
   }
+
+  async markFoundActive({ id }: { id: string }): Promise<void> {
+    await this.database.accountSuspension.updateMany({
+      where: { id },
+      data: { wasDeactivated: false },
+    });
+  }
 }
 
 /** The insert or reopen another unlifted row for the same person won (the partial unique index). */

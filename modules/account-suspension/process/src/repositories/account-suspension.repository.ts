@@ -90,4 +90,6 @@ export interface AccountSuspensionRepository {
    * when the person has another row that is not `lifted`, which then owns the account.
    */
   reopenLift(input: { id: string }): Promise<boolean>;
+  /** Records that the account was not retired when this suspension began (an older run's write). */
+  markFoundActive(input: { id: string }): Promise<void>;
 }

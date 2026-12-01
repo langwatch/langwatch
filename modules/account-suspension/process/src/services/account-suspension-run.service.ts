@@ -374,9 +374,9 @@ export class AccountSuspensionRunService {
   }
 
   /**
-   * Hands this run's hold to a newer suspension. When that one is already being lifted, its hold
-   * is released and, unless the account was retired before, a deactivation this run wrote late is
-   * undone; a newer hold refuses that reactivation, which is then left to its own lift.
+   * Hands this run's hold to a newer suspension, which did not find the account retired if this
+   * run did not. When that one is already being lifted, its hold is released and a deactivation
+   * this run wrote late is undone; a newer hold refuses that reactivation.
    */
   private async handHoldTo({
     user,
@@ -395,9 +395,13 @@ export class AccountSuspensionRunService {
       from: row.id,
     });
     const [after] = await this.deps.suspensions.findById({ id: newer.id });
-    if (!after?.liftedAt) return;
+    if (!after) return;
+    if (!row.wasDeactivated && after.wasDeactivated) {
+      await this.deps.suspensions.markFoundActive({ id: newer.id });
+    }
+    if (!after.liftedAt) return;
     await this.deps.users.setSuspensionHold({ id, held: false, suspensionId: newer.id });
-    if (row.wasDeactivated || after.wasDeactivated) return;
+    if (row.wasDeactivated) return;
     const actor = { type: "user" as const, id: after.liftedByUserId ?? row.actor.operatorUserId };
     try {
       await this.deps.users.reactivate({ id, actor });

@@ -162,7 +162,9 @@
     that is late can never give sign-in back under a newer suspension; a run whose hold landed
     after a newer suspension began hands the hold to that one, only while this run still holds
     it, and releases it again for that one when that one was lifted meanwhile, reactivating the
-    account so a deactivation it wrote late does not outlast that lift; when no newer one is
+    account so a deactivation it wrote late does not outlast that lift, and records on a newer
+    one that the account was not retired when it began, so its own lift reactivates it too (an
+    account retired by hand in that window is reactivated: a stated limit); when no newer one is
     left, the run tries the reopen again, and releases its own hold if that still fails. A signed first
     suspension is
     written only while the person's newest suspension is still the one signed over, in the same

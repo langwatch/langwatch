@@ -188,6 +188,11 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     return true;
   }
 
+  async markFoundActive({ id }: { id: string }): Promise<void> {
+    const row = this.#rows.get(id);
+    if (row) this.#rows.set(id, { ...row, wasDeactivated: false });
+  }
+
   #newestFirst(): AccountSuspensionRow[] {
     return [...this.#rows.values()].toSorted((a, b) => {
       const byTime = b.suspendedAt.epochMilliseconds - a.suspendedAt.epochMilliseconds;

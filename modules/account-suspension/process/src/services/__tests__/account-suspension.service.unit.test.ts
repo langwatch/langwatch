@@ -911,6 +911,68 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given a newer suspension began after an older run's late deactivation", () => {
+    const raced = ({ liftFirst }: { liftFirst: boolean }) => {
+      const world = samsWorld();
+      const service = world.service();
+      const repository = world.repository;
+      let liftOfSecond: Promise<unknown> | undefined;
+      let second: string | undefined;
+      let openFinish = (): void => undefined;
+      const finishGate = new Promise<void>((resolve) => (openFinish = resolve));
+      let reachedFinish = (): void => undefined;
+      const atFinish = new Promise<void>((resolve) => (reachedFinish = resolve));
+      const finishLift = repository.finishLift.bind(repository);
+      repository.finishLift = async (input) => {
+        if (liftFirst && input.id === second) {
+          reachedFinish();
+          await finishGate;
+        }
+        return finishLift(input);
+      };
+      const reopenLift = repository.reopenLift.bind(repository);
+      repository.reopenLift = async (input) => {
+        if (second === undefined) {
+          second = (await suspendOne({ service, reason: "again" })).suspension.id;
+          if (liftFirst) {
+            liftOfSecond = service.unsuspend({
+              userId: SAM,
+              reason: "appeal",
+              operatorUserId: OLIVIA,
+            });
+            await atFinish;
+          }
+        }
+        return reopenLift(input);
+      };
+      world.before.set("deactivate", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+      });
+      return { world, service, openFinish, lifted: () => liftOfSecond };
+    };
+
+    /** @scenario "A newer suspension never counts an older run's late deactivation as a retirement" */
+    it("reactivates Sam when the newer suspension is lifted after the run yields", async () => {
+      const { world, service } = raced({ liftFirst: false });
+
+      await suspendOne({ service });
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+    });
+
+    /** @scenario "A newer suspension never counts an older run's late deactivation as a retirement" */
+    it("reactivates Sam when the newer suspension is being lifted as the run yields", async () => {
+      const { world, service, openFinish, lifted } = raced({ liftFirst: true });
+
+      await suspendOne({ service });
+      openFinish();
+      await lifted();
+
+      expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
+    });
+  });
+
   describe("given an older run hands Sam's hold over after a third suspension took it", () => {
     /** @scenario "A late hand-over never takes the hold from a newer suspension" */
     it("leaves the hold with the third suspension, whose lift releases it", async () => {
