@@ -52,6 +52,12 @@ Feature: Experiment pages stay responsive on large runs and many experiments
     Then the expanded cell still shows row 3's answer, in a single run, a comparison and its groups
 
   @integration
+  Scenario: A live run's results are read again at most every three seconds
+    Given an open run and the runs compared with it
+    When a live run of the project keeps recording results
+    Then each read of a run asks for a gap of three seconds between its refetches
+
+  @integration
   Scenario: A live run's new results redraw the charts without animating them
     Given the charts of a live run
     When a new result arrives

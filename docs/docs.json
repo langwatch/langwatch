@@ -1075,6 +1075,7 @@
               "self-hosting/data-and-telemetry",
               "self-hosting/usage-report-dictionary",
               "hybrid-setup/overview",
+              "hybrid-setup/dashboards",
               "self-hosting/checkup",
               "self-hosting/troubleshooting"
             ]
