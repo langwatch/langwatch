@@ -32,6 +32,7 @@ export class PrismaStaffAccessEventRepository
     errorCode: string | null;
     durationMs: number;
     rowCount?: number;
+    projectId?: string;
   }): Promise<void> {
     await this.database.staffAccessEvent.update({
       where: { id: input.id },
@@ -40,6 +41,7 @@ export class PrismaStaffAccessEventRepository
         errorCode: input.errorCode,
         durationMs: input.durationMs,
         ...(input.rowCount === undefined ? {} : { rowCount: input.rowCount }),
+        ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       },
     });
   }
