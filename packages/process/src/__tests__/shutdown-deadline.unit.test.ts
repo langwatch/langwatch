@@ -2,11 +2,8 @@ import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
 import { processConfig } from "../config.ts";
-import {
-  applicationDrainGraceMs,
-  HTTP_DRAIN_GRACE_MS,
-  processShutdownDeadlineMs,
-} from "../lifecycle/shutdown-deadline.ts";
+import { HTTP_DRAIN_GRACE_MS, processShutdownDeadlineMs } from "../lifecycle/shutdown-deadline.ts";
+import { shutdownBudgetOf } from "../process-server.ts";
 
 /** Resolves the deadline the way ProcessServer.create does, from the parsed env. */
 const deadlineFor = (environment: Record<string, string | undefined>) => {
@@ -49,14 +46,10 @@ describe("process shutdown deadline", () => {
   });
 });
 
-/** Resolves the application drain the way ProcessServer.create does, from the parsed env. */
+/** The application drain ProcessServer.create hands its server, from the parsed env. */
 const drainFor = (environment: Record<string, string | undefined>, ownsProcess?: boolean) => {
   const config = parseProcessConfig({ owners: processConfig([], "api"), environment });
-  return applicationDrainGraceMs({
-    deadlineMs: config.process.shutdownDeadlineMs,
-    queueDrainMs: config.stores.shutdownDrainTimeoutMs,
-    ownsProcess,
-  });
+  return shutdownBudgetOf({ config, ownsProcess }).applicationDrainMs;
 };
 
 const CHART_ENV = { SHUTDOWN_DRAIN_TIMEOUT_MS: "25000", PROCESS_SHUTDOWN_DEADLINE_MS: "45000" };

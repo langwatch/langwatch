@@ -47,6 +47,22 @@ type RunnableApplication = ServedApplication &
 
 type ParsedConfig = Readonly<Record<string, unknown>>;
 
+/** The watchdog deadline and the request drain, from the parsed config: one place for both. */
+export function shutdownBudgetOf({
+  config,
+  ownsProcess,
+}: Readonly<{ config: ParsedConfig; ownsProcess: boolean | undefined }>): Readonly<{
+  shutdownDeadlineMs: number;
+  applicationDrainMs: number;
+}> {
+  const deadlineMs = processSettings.parse(config.process ?? {}).shutdownDeadlineMs;
+  const queueDrainMs = (config.stores as StoresConfig | undefined)?.shutdownDrainTimeoutMs;
+  return {
+    shutdownDeadlineMs: processShutdownDeadlineMs({ deadlineMs, queueDrainMs }),
+    applicationDrainMs: applicationDrainGraceMs({ deadlineMs, queueDrainMs, ownsProcess }),
+  };
+}
+
 export class ProcessServer implements ProcessBoot {
   static create(options: {
     name: string;
@@ -60,23 +76,13 @@ export class ProcessServer implements ProcessBoot {
     idIndexRetention?: IdIndexRetention;
   }): ProcessServer {
     const settings = processSettings.parse(options.config.process ?? {});
-    const queueDrainMs = (options.config.stores as StoresConfig | undefined)
-      ?.shutdownDrainTimeoutMs;
     const server = Server.create({
       name: options.name,
       logger: options.logger,
       ownsProcess: options.ownsProcess,
       healthPort: options.healthPort ?? settings.port,
       ...(options.longRequestBodies ? { longRequestBodies: options.longRequestBodies } : {}),
-      shutdownDeadlineMs: processShutdownDeadlineMs({
-        deadlineMs: settings.shutdownDeadlineMs,
-        queueDrainMs,
-      }),
-      applicationDrainMs: applicationDrainGraceMs({
-        deadlineMs: settings.shutdownDeadlineMs,
-        queueDrainMs,
-        ownsProcess: options.ownsProcess,
-      }),
+      ...shutdownBudgetOf({ config: options.config, ownsProcess: options.ownsProcess }),
     });
     return new ProcessServer({
       server,

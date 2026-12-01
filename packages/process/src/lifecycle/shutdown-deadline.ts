@@ -4,8 +4,11 @@
  * the same slack (langwatch.shutdownEnv in charts/langwatch).
  */
 
+/** The process teardown's share of the close slack: what no drain may eat into. */
+export const TEARDOWN_RESERVE_MS = 15_000;
+
 /** Room above the queue drain for App.close (5s) and process teardown (15s). */
-export const SHUTDOWN_CLOSE_SLACK_MS = 20_000;
+export const SHUTDOWN_CLOSE_SLACK_MS = 5_000 + TEARDOWN_RESERVE_MS;
 
 /** The deadline when neither the deadline nor the drain is configured. */
 export const DEFAULT_SHUTDOWN_DEADLINE_MS = 60_000;
