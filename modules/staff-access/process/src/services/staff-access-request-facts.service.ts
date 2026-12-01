@@ -1,5 +1,6 @@
 import type { EventingCommandSender } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
+import type { OpsApi } from "@langwatch/ops-contract";
 import type { StaffAccessRequestChangedEventData } from "@langwatch/staff-access-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -15,16 +16,21 @@ export type StaffAccessRequestSenders = Readonly<{
   >;
 }>;
 
+type RequestFactsDeps = Readonly<{
+  ops: Pick<OpsApi, "listPlatformOperators">;
+  now: () => Instant;
+}>;
+
 /**
- * Records each step of a request under its owner, so the owner's open agents page rereads. The
- * senders arrive once the pipeline registers. A record that fails never undoes the step.
+ * Records each step of a request under its owner and every operator, whose open agents pages list
+ * it and reread. The senders arrive once the pipeline registers. A failure never undoes the step.
  */
 export class StaffAccessRequestFactsService {
   #senders: StaffAccessRequestSenders | undefined;
 
-  private constructor(private readonly deps: { now: () => Instant }) {}
+  private constructor(private readonly deps: RequestFactsDeps) {}
 
-  static create(deps: { now: () => Instant }): StaffAccessRequestFactsService {
+  static create(deps: RequestFactsDeps): StaffAccessRequestFactsService {
     return new StaffAccessRequestFactsService(deps);
   }
 
@@ -39,16 +45,38 @@ export class StaffAccessRequestFactsService {
     row: Pick<StaffAccessRequestRow, "id" | "ownerUserId">;
     change: StaffAccessRequestChangedEventData["change"];
   }): Promise<void> {
+    const occurredAt = this.deps.now().epochMilliseconds;
+    const step = { requestId: row.id, change, occurredAt };
+    const readers = await this.readersOf({ ownerUserId: row.ownerUserId, step });
+    await Promise.all(readers.map((tenantId) => this.record({ tenantId, ...step })));
+  }
+
+  private async record(
+    command: RecordStaffAccessRequestChangedCommandData & { tenantId: string },
+  ): Promise<void> {
     try {
       if (!this.#senders) throw new Error("staff_access_request is not registered in this process");
-      await this.#senders.recordRequestChanged.send({
-        tenantId: row.ownerUserId,
-        requestId: row.id,
-        change,
-        occurredAt: this.deps.now().epochMilliseconds,
-      });
+      await this.#senders.recordRequestChanged.send(command);
     } catch (error) {
-      logger.warn({ error, requestId: row.id, change }, "a staff access step was not recorded");
+      const { requestId, change } = command;
+      logger.warn({ error, requestId, change }, "a staff access step was not recorded");
+    }
+  }
+
+  /** Every operator's page lists every request; the owner's alone when they cannot be listed. */
+  private async readersOf({
+    ownerUserId,
+    step,
+  }: {
+    ownerUserId: string;
+    step: StaffAccessRequestChangedEventData;
+  }): Promise<string[]> {
+    try {
+      const operators = await this.deps.ops.listPlatformOperators();
+      return [...new Set([ownerUserId, ...operators.map(({ userId }) => userId)])];
+    } catch (error) {
+      logger.warn({ error, ...step }, "a staff access step is recorded for its owner alone");
+      return [ownerUserId];
     }
   }
 }

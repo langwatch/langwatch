@@ -29,7 +29,7 @@ export type StaffAccessRequestChangedEvent = z.infer<typeof staffAccessRequestCh
 const commandDataSchema = withCommandEnvelope(staffAccessRequestChangedEventDataSchema);
 export type RecordStaffAccessRequestChangedCommandData = z.infer<typeof commandDataSchema>;
 
-/** Records one step of a request; one event per request and step, however often it is sent. */
+/** Records one step of a request; one event per reader and step, however often sent. */
 export class RecordStaffAccessRequestChangedCommand implements CommandHandler<
   Command<RecordStaffAccessRequestChangedCommandData>,
   StaffAccessRequestChangedEvent

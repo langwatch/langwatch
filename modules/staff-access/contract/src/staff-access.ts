@@ -28,6 +28,11 @@ export const STAFF_ACCESS_PRINCIPAL = "LangWatch Support" as const;
 /** The operator's preference topic for the push an agent's request sends them. */
 export const STAFF_ACCESS_NOTIFICATION_TOPIC = "staff-access" as const;
 
+/** The approval page of one request, on this installation's origin. */
+export function staffAccessApprovalPath({ requestId }: { requestId: string }): string {
+  return `/ops/agents/approve/${encodeURIComponent(requestId)}`;
+}
+
 export const STAFF_ACCESS_REASON_MAX_LENGTH = 500;
 export const STAFF_ACCESS_MACHINE_MAX_LENGTH = 200;
 export const STAFF_ACCESS_REQUESTER_NAME_MAX_LENGTH = 80;

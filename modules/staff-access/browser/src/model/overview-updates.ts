@@ -55,7 +55,7 @@ export function withRevokedSession<T extends Overview>({
   };
 }
 
-/** The overview once the reader decided a request on its own page. */
+/** The overview once the reader decided a request; a row that moved on past it stays. */
 export function withDecidedSession<T extends Overview>({
   overview,
   decided,
@@ -67,7 +67,7 @@ export function withDecidedSession<T extends Overview>({
   return {
     ...overview,
     sessions: overview.sessions.map((session) =>
-      session.requestId === requestId
+      session.requestId === requestId && session.status === "pending"
         ? { ...session, status, approvedAt, expiresAt, spendApproved }
         : session,
     ),

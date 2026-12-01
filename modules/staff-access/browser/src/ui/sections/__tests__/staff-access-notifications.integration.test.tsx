@@ -246,6 +246,43 @@ describe("given a browser that is set up", () => {
     expect(notification).not.toHaveBeenCalled();
   });
 
+  /** @scenario "A save that outlives its permission does not count" */
+  it("stores it again when the permission was withdrawn during the save", async () => {
+    browserAnswers("granted");
+    let answerFirst = () => {};
+    const first = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    backend.handlers.subscribeWebPush = () =>
+      backend.callsTo("subscribeWebPush").length === 1 ? first : undefined;
+    renderStaffAccess(<AgentsContent />);
+    await waitFor(() => expect(backend.callsTo("subscribeWebPush")).toHaveLength(1));
+
+    browserAnswers("denied");
+    fireEvent.focus(window);
+    await screen.findByTestId("staff-access-notifications-blocked");
+    answerFirst();
+    await first;
+    browserAnswers("granted");
+    fireEvent.focus(window);
+
+    expect(await screen.findByTestId("staff-access-notifications-on")).toBeVisible();
+    expect(backend.callsTo("subscribeWebPush")).toHaveLength(2);
+  });
+
+  /** @scenario "An operator without a passkey can still turn notifications off" */
+  it("can be turned off once the last passkey is gone", async () => {
+    browserAnswers("granted");
+    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+    renderStaffAccess(<AgentsContent />);
+
+    await press("Turn off");
+
+    await waitFor(() => expect(backend.choice).toBe("declined"));
+    expect(screen.getByTestId("staff-access-passkey-required")).toBeVisible();
+    expect(turnOnButton()).toBeNull();
+  });
+
   describe("when the operator turns notifications off", () => {
     /** @scenario "Turning notifications off drops this browser" */
     it("stores the choice and drops this browser", async () => {

@@ -164,6 +164,12 @@ Feature: Web Push delivery
       When the browser's subscription is deleted before the send runs
       Then nothing is sent
 
+    @unit
+    Scenario: A send never reaches the browser's next person
+      Given a send queued for one person's browser
+      When another person subscribes that browser before the send runs
+      Then nothing is sent to it
+
   Rule: Every installation can push without configuration
 
     @unit

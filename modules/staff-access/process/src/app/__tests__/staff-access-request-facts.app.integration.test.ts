@@ -1,11 +1,17 @@
 /**
- * The steps of a request recorded for its owner's open page, over the memory stores.
+ * The steps of a request recorded for the operators' open pages, over the memory stores.
  * @see modules/staff-access/specs/staff-access-pages.feature
  */
 import { describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
-import { OLIVIA, requestBody, staffAccessWorld, VERIFIER } from "./support/staff-access-world.ts";
+import {
+  OLIVIA,
+  PEDRO,
+  requestBody,
+  staffAccessWorld,
+  VERIFIER,
+} from "./support/staff-access-world.ts";
 
 const world = () => staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
 
@@ -26,22 +32,31 @@ async function runToItsEnd(w: World) {
   return requestId;
 }
 
-const changesOf = (w: World) => w.state.steps.map(({ change }) => change);
+const changesOf = (w: World, reader = OLIVIA) =>
+  w.state.steps.filter(({ tenantId }) => tenantId === reader).map(({ change }) => change);
 
 describe("when a request moves through its life", () => {
-  /** @scenario "Each step of a request is recorded once, for its owner" */
-  it("records each step under its owner, with the request's id alone", async () => {
+  /** @scenario "Each step of a request is recorded once for each operator" */
+  it("records each step for the owner and another operator, with the request's id alone", async () => {
     const w = world();
 
     const requestId = await runToItsEnd(w);
 
-    expect(changesOf(w)).toEqual(["requested", "approved", "redeemed", "ended"]);
-    for (const { change: _change, occurredAt: _occurredAt, ...rest } of w.state.steps) {
-      expect(rest).toEqual({ tenantId: OLIVIA, requestId });
+    for (const reader of [OLIVIA, PEDRO]) {
+      expect(changesOf(w, reader)).toEqual(["requested", "approved", "redeemed", "ended"]);
+    }
+    for (const step of w.state.steps) {
+      expect(Object.keys(step).toSorted()).toEqual([
+        "change",
+        "occurredAt",
+        "requestId",
+        "tenantId",
+      ]);
+      expect(step.requestId).toBe(requestId);
     }
   });
 
-  /** @scenario "Each step of a request is recorded once, for its owner" */
+  /** @scenario "Each step of a request is recorded once for each operator" */
   it("records a denied and a withdrawn request", async () => {
     const denied = world();
     const withdrawn = world();
@@ -56,7 +71,7 @@ describe("when a request moves through its life", () => {
 });
 
 describe("when the steps cannot be recorded", () => {
-  /** @scenario "Each step of a request is recorded once, for its owner" */
+  /** @scenario "Each step of a request is recorded once for each operator" */
   it("takes each step all the same", async () => {
     const w = world();
     w.state.stepsRefused = true;

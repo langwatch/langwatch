@@ -108,6 +108,18 @@ Feature: Ops agent access notifications
       Then this browser's subscription is stored again without asking her
 
     @integration
+    Scenario: A save that outlives its permission does not count
+      Given "/ops/agents" is storing this browser's subscription
+      When Olivia blocks notifications, allows them again, and only then the save answers
+      Then this browser's subscription is stored again before the page reads as on
+
+    @integration
+    Scenario: An operator without a passkey can still turn notifications off
+      Given notifications are on in this browser and Olivia removed her last passkey
+      When she opens "/ops/agents"
+      Then she can turn notifications off
+
+    @integration
     Scenario: A dismissed browser prompt leaves the button
       When Olivia presses "Turn on notifications" and dismisses the browser's prompt
       Then nothing is saved and "Turn on notifications" is still offered

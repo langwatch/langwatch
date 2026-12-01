@@ -168,7 +168,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       requesters: repositories.requesters,
       renderer: ReactEmailMailRenderer.create(),
     });
-    this.#facts = StaffAccessRequestFactsService.create({ now });
+    this.#facts = StaffAccessRequestFactsService.create({ ops: dependencies.ops, now });
     this.#availability = StaffAccessAvailabilityService.create({
       ops: dependencies.ops,
       featureFlags: dependencies.featureFlags,

@@ -32,6 +32,7 @@ import {
   WEB_PUSH_PRUNE_INTERVAL_MS,
   WEB_PUSH_SEND_INTENT,
   webPushProcessKey,
+  webPushUserOf,
   webPushProcessStateSchema,
   webPushPruneSchema,
   webPushPruneWake,
@@ -111,7 +112,9 @@ export function buildWebPushPipeline({
       .withProcessManager(WEB_PUSH_PROCESS_NAME, (pm) =>
         pm
           .state(webPushProcessStateSchema, WEB_PUSH_INITIAL_STATE)
-          .intent(WEB_PUSH_SEND_INTENT, webPushSendSchema, (send) => webPush.send(send))
+          .intent(WEB_PUSH_SEND_INTENT, webPushSendSchema, (send, { processKey }) =>
+            webPush.send({ ...send, userId: webPushUserOf(processKey) }),
+          )
           .intent("prune", webPushPruneSchema, async () => {
             await processStore.deleteDispatchedBefore({
               processName: WEB_PUSH_PROCESS_NAME,

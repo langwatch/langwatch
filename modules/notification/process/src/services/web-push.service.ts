@@ -175,13 +175,14 @@ export class WebPushService {
   }
 
   /**
-   * One push to one browser. Returns when the push service took it, when the push expired while
-   * it waited, or when the browser is gone; throws a `DispatchError` the outbox retries or retires.
+   * One push to one browser. Returns when the push service took it, when it expired while it
+   * waited, or when the browser is gone or another person's by now; throws a `DispatchError` the
+   * outbox retries or retires.
    */
-  async send(input: WebPushSend): Promise<void> {
-    const { ttlSeconds, expiresAtMs } = input;
+  async send(input: WebPushSend & { userId: string }): Promise<void> {
+    const { userId, ttlSeconds, expiresAtMs } = input;
     const browser = await this.deps.subscriptions.findById(input.subscriptionId);
-    if (!browser) return;
+    if (browser?.userId !== userId) return;
     const pair = await this.vapidKeyPair();
     // Read after the lookups, which take time of their own.
     const nowMs = this.#now().epochMilliseconds;

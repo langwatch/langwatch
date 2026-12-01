@@ -81,6 +81,12 @@ describe("given a pending request", () => {
   describe("when the operator approves a metadata request", () => {
     /** @scenario "A decided request leaves the waiting list at once" */
     it("signs the server's options and approves with the assertion", async () => {
+      backend.overview = {
+        hasPasskey: true,
+        requesters: [],
+        sessions: [session({ status: "pending" })],
+        awaitingYou: [],
+      };
       renderPage();
       await userEvent.click(screen.getByTestId("staff-access-approve-button"));
 
@@ -94,6 +100,21 @@ describe("given a pending request", () => {
       expect(screen.queryByTestId("staff-access-approve-button")).toBeNull();
       expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["approved"]);
     });
+  });
+
+  /** @scenario "A late answer to an approval never puts a session back" */
+  it("keeps a session that started before the approval answered", async () => {
+    backend.overview = {
+      hasPasskey: true,
+      requesters: [],
+      sessions: [session({ status: "redeemed" })],
+      awaitingYou: [],
+    };
+    renderPage();
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+
+    await screen.findByTestId("staff-access-phase-approved");
+    expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["redeemed"]);
   });
 
   describe("when the operator denies it", () => {

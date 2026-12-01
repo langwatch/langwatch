@@ -164,7 +164,14 @@ Feature: Ops agent access pages
     Given Olivia has "/ops/agents" open
     When her agent asks for access
     Then her browser is hinted to read the page again, and the request shows
+    And Pedro's open page is hinted too
     And the page also reads again when she returns to the tab, and never on a timer
+
+  @integration
+  Scenario: A late answer to an approval never puts a session back
+    Given Olivia approves a request and its agent starts before the answer arrives
+    When "/ops/agents" already shows the session as started
+    Then it still shows it as started once the answer arrives
 
   @unit
   Scenario: The agents page goes stale when a request changes
@@ -173,11 +180,17 @@ Feature: Ops agent access pages
     Then the overview is stale
 
   @integration
-  Scenario: Each step of a request is recorded once, for its owner
+  Scenario: Each step of a request is recorded once for each operator
     Given Olivia's agent asks for access
     When she approves it, the agent starts and she ends the session
-    Then each step is recorded under Olivia, with the request's id and nothing else about it
+    Then each step is recorded for Olivia and for Pedro, with the request's id and nothing else about it
     And a step that cannot be recorded still happens
+
+  @unit
+  Scenario: A step is recorded for its owner when the operators cannot be listed
+    Given the operators cannot be listed
+    When a request of Olivia's agent moves on
+    Then the step is recorded for Olivia
 
   @integration
   Scenario: A failed refresh keeps the page

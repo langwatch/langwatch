@@ -16,11 +16,11 @@ import {
   webPushSubscriptionInputSchema,
 } from "@langwatch/notification-contract";
 import { type Instant, Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { MemoryWebPushGatewayChannel } from "../../channels/memory/memory.web-push-gateway.channel.ts";
 import { OutboxWebPushQueue } from "../../eventing/web-push.pipeline.ts";
-import { WEB_PUSH_PROCESS_NAME } from "../../eventing/web-push.process.ts";
+import { WEB_PUSH_PROCESS_NAME, webPushUserOf } from "../../eventing/web-push.process.ts";
 import { MemoryWebPushVapidKeyRepository } from "../../repositories/memory/memory.notification.repositories.ts";
 import { MemoryWebPushSubscriptionRepository } from "../../repositories/memory/memory.web-push-subscription.repository.ts";
 import {
@@ -104,11 +104,12 @@ function setup(settings: VapidSettings = SETTINGS, now?: () => Instant) {
 
 const FCM = "https://fcm.googleapis.com/fcm/send/";
 
-function sendFor(subscriptionId: string, overrides: Partial<WebPushSend> = {}): WebPushSend {
+function sendFor(subscriptionId: string, overrides: Partial<WebPushSend> = {}) {
   return {
+    userId: "ada",
     subscriptionId,
     topic: webPushTopicHeader("langy:conversation-1"),
-    urgency: "high",
+    urgency: "high" as const,
     ttlSeconds: 86_400,
     message: {
       title: "Langy finished",
@@ -224,7 +225,10 @@ describe("given a person subscribed on two browsers", () => {
     await service.request(request);
     await service.request(request);
     for (const row of await queuedSends(processStore, "ada")) {
-      await service.send(webPushSendSchema.parse(row.payload));
+      await service.send({
+        ...webPushSendSchema.parse(row.payload),
+        userId: webPushUserOf(row.processKey),
+      });
     }
 
     expect(gateway.sent.map((sent) => sent.endpoint).toSorted()).toEqual([
@@ -354,6 +358,18 @@ describe("given a subscribed browser", () => {
     });
   });
 
+  /** @scenario "A send never reaches the browser's next person" */
+  it("sends nothing to a browser another person took over", async () => {
+    const { service, gateway, receiver, subscriptionId } = await subscribed();
+    await service.subscribe({ userId: "grace", subscription: receiver.subscription });
+
+    await service.send(sendFor(subscriptionId));
+    expect(gateway.sent).toEqual([]);
+
+    await service.send({ ...sendFor(subscriptionId), userId: "grace" });
+    expect(gateway.sent).toHaveLength(1);
+  });
+
   /** @scenario "A device deleted before its send is skipped" */
   it("sends nothing to a browser deleted before its send ran", async () => {
     const { service, gateway, subscriptions, subscriptionId } = await subscribed();
@@ -462,13 +478,11 @@ describe("given a push that expires", () => {
     const { service, subscriptions, gateway } = setup(SETTINGS, () => at);
     await service.subscribe({ userId: "ada", subscription: browser(`${FCM}ada`).subscription });
     const [stored] = await subscriptions.findByUser("ada");
-    const findById = subscriptions.findById.bind(subscriptions);
-    vi.spyOn(subscriptions, "findById").mockImplementation((id) => {
-      at = now.add({ milliseconds: lookupMs });
-      return findById(id);
-    });
 
-    await service.send(sendFor(stored!.id, { expiresAtMs: expiring(90_000) }));
+    const sending = service.send(sendFor(stored!.id, { expiresAtMs: expiring(90_000) }));
+    // The send is waiting on its first lookup here; the clock moves on before any answers.
+    at = now.add({ milliseconds: lookupMs });
+    await sending;
 
     expect(gateway.sent.map(({ headers }) => headers.TTL)).toEqual(ttls);
   });

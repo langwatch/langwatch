@@ -24,7 +24,7 @@ export type StaffAccessRequestPipeline = StaticPipelineDefinition<
   { name: "recordRequestChanged"; payload: RecordStaffAccessRequestChangedCommandData }
 >;
 
-/** The api records a request's steps; the framework hints its owner's open agents page (§10). */
+/** The api records a request's steps; the framework hints open agents pages (§10). */
 export function buildStaffAccessRequestPipeline(): StaffAccessRequestPipeline {
   return definePipeline({
     name: STAFF_ACCESS_REQUEST_PIPELINE_NAME,

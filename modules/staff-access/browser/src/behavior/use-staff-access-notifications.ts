@@ -9,7 +9,7 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { isWebPushSupported } from "@langwatch/browser-host/web-push";
 import { forgetWebPushDevice, storeWebPushDevice } from "@langwatch/browser-host/web-push-device";
 import { STAFF_ACCESS_NOTIFICATION_TOPIC } from "@langwatch/staff-access-contract";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { notificationStateOf, type NotificationState } from "../model/notification-state.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
@@ -36,27 +36,37 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
   const dropDevice = staffAccessApi.notification.unsubscribeWebPush.useMutation();
   // Whether the server took this browser since the page opened; null while that is not known.
   const [isStored, setIsStored] = useState<boolean | null>(null);
+  // Counts withdrawn permissions: a save begun under an earlier one proves nothing about this one.
+  const withdrawals = useRef(0);
   const [isBusy, setIsBusy] = useState(false);
 
   const choice = preference.data?.choice ?? null;
   const isWanted = choice === "enabled" && permission === "granted" && isWebPushSupported();
 
-  const store = () =>
-    storeWebPushDevice({
+  /** Stores this browser; false too when the permission it began under was withdrawn meanwhile. */
+  const store = async () => {
+    const begunAt = withdrawals.current;
+    const isTaken = await storeWebPushDevice({
       findPublicKey: () => utils.notification.webPushPublicKey.fetch({}),
       save: (subscription) => saveDevice.mutateAsync(subscription),
     });
+    if (begunAt !== withdrawals.current) return false;
+    setIsStored(isTaken);
+    return isTaken;
+  };
 
   // Stored again on every page load: an endpoint can rotate, and a browser that changed hands
   // moves to whoever turned notifications on in it.
-  const restore = useEffectEvent(async () => setIsStored(await store()));
+  const restore = useEffectEvent(store);
   useEffect(() => {
     if (isWanted && isStored === null) void restore();
   }, [isWanted, isStored]);
 
   // A browser that withdrew its permission dropped the subscription; a new grant stores it again.
   useEffect(() => {
-    if (permission !== "granted") setIsStored(null);
+    if (permission === "granted") return;
+    withdrawals.current += 1;
+    setIsStored(null);
   }, [permission]);
 
   const save = async (next: "enabled" | "declined") => {
@@ -84,9 +94,7 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
     const answer = await request();
     if (answer !== "granted") return;
     await run(async () => {
-      const taken = await store();
-      setIsStored(taken);
-      if (taken) await save("enabled");
+      if (await store()) await save("enabled");
     });
   };
 

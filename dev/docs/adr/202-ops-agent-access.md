@@ -158,9 +158,9 @@ an agent that asked twice left two cards with no way to close one.
   undecided. The owner is emailed when a request arrives, through the same notice path as the
   other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
   the agent's name and nothing about the customer, gone when the request lapses. The push names no
-  project, so its outbox row is the framework's own and never a customer's. `langwatch ops access
-  request` answers at once with the request id; `--wait` polls, and `langwatch ops access redeem
-  <id>` resumes later.
+  project, so its outbox row is the framework's own and never a customer's. The
+  `langwatch ops access request` command answers at once with the request id; `--wait` polls, and
+  `langwatch ops access redeem <id>` resumes later.
 
 ### Consequences
 

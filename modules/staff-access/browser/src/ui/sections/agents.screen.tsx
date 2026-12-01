@@ -162,11 +162,11 @@ function AgentsBody({
           ) : null
         }
       >
+        {(data.hasPasskey || notifications.state === "on") && (
+          <NotificationSetup notifications={notifications} />
+        )}
         {data.hasPasskey ? (
-          <>
-            <NotificationSetup notifications={notifications} />
-            <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />
-          </>
+          <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />
         ) : (
           <AccessState
             kind="permission"
