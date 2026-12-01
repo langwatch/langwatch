@@ -56,6 +56,7 @@ const validPayload = () => ({
   events: [],
   evaluations: [],
   isSpanDetailTruncated: false,
+  imageProxyUrls: {},
 });
 
 /**

@@ -16,6 +16,7 @@ import {
   posted,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
+import { CliDeviceAccessService, type CliAccessSessionRead } from "./cli-device-access.service.ts";
 import {
   type CliDeviceApprovalFrame,
   CliDeviceApprovalService,
@@ -103,6 +104,7 @@ export class CliDeviceFlowService {
   readonly #approvals: CliDeviceApprovalService;
   readonly #exchange: CliDeviceExchangeService;
   readonly #rotation: CliDeviceRotationService;
+  readonly #access: CliDeviceAccessService;
   readonly #approve: CliDeviceApproveService;
 
   private constructor(flow: CliDeviceFlowCollaborators) {
@@ -111,6 +113,7 @@ export class CliDeviceFlowService {
     const keys = CliDeviceKeysService.create({ flow });
     this.#exchange = CliDeviceExchangeService.create({ flow, keys });
     this.#rotation = CliDeviceRotationService.create({ flow });
+    this.#access = CliDeviceAccessService.create({ flow });
     this.#approve = CliDeviceApproveService.create({ flow, keys });
   }
 
@@ -148,7 +151,11 @@ export class CliDeviceFlowService {
   }
 
   getAccessProject(input: { authorization: string }): Promise<CliAccessProject> {
-    return this.#rotation.getAccessProject(input);
+    return this.#access.getAccessProject(input);
+  }
+
+  getAccessSession(input: { authorization: string }): Promise<CliAccessSessionRead> {
+    return this.#access.getAccessSession(input);
   }
 
   lookupDeviceCode(input: CliDeviceCodeLookup): Promise<CliDeviceFlowAnswer> {
@@ -193,9 +200,18 @@ async function startDeviceFlow({
     throw refused("invalid_request", parsed.error.issues[0]?.message ?? "invalid body", 400);
   }
 
+  if (parsed.data.client && parsed.data.credential_type !== "project_api_key") {
+    throw refused(
+      "invalid_request",
+      "client is only valid with credential_type project_api_key",
+      400,
+    );
+  }
+
   const record = await flow.sessions().startDeviceCode({
     credentialType: parsed.data.credential_type,
     management: parsed.data.management,
+    client: parsed.data.client,
   });
   const verificationUri = verificationUriOf(flow);
 
@@ -230,7 +246,14 @@ async function lookupDeviceFlow({
   });
 
   if (expired(record)) {
-    throw refused("expired", "Code has expired — restart `langwatch login`", 410);
+    throw new CliDeviceFlowRefusedError({
+      refusal: {
+        error: "expired",
+        error_description: "Code has expired — restart `langwatch login`",
+        ...(record.client ? { client: record.client } : {}),
+      },
+      httpStatus: 410,
+    });
   }
 
   return answer({
@@ -245,6 +268,8 @@ async function lookupDeviceFlow({
     // The approval screen adds management access to the key's default
     // permissions when the CLI asked for it with `--management`.
     management: record.management === true,
+    // The known app connecting a project, which the approval page names; null for the CLI.
+    client: record.client ?? null,
   });
 }
 

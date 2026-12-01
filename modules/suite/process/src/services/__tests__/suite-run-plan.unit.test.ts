@@ -2,7 +2,7 @@ import type { AgentApi } from "@langwatch/agent-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
-import type { ScenarioApi } from "@langwatch/scenario-contract";
+import { resolveRunParameters, type ScenarioApi } from "@langwatch/scenario-contract";
 import {
   SuiteScopeEmptyError,
   SuiteTargetsRequiredError,
@@ -339,6 +339,238 @@ describe("given a scenario declaring a secret parameter", () => {
 
       expect(findOrCreatePlanByName).not.toHaveBeenCalled();
       expect(executed).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given two agents declaring one parameter with different defaults", () => {
+  const declaringWorld: Partial<AgentApi> = {
+    getReferenceStates: async ({ ids }: { ids: string[] }) =>
+      ids.map((id) => ({
+        id,
+        archivedAt: null,
+        type: "connector" as const,
+        name: id,
+        parameters: [{ name: "world", defaultValue: id === "agent-x" ? "x" : "y" }],
+      })),
+  };
+
+  describe("when the second agent's target overrides it with the first agent's default", () => {
+    /** @scenario "A suite plan keeps an override equal to another agent's default" */
+    it("keeps the override on the stored and the run target", async () => {
+      const executed = vi.fn(async () => ({
+        batchRunId: "batch-1",
+        setId: "suiteset_1",
+        jobCount: 2,
+        skippedArchived: { scenarios: [], targets: [] },
+        items: [],
+      }));
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: declaringWorld,
+        execution: createApiFixture<SuiteExecution>({ execute: executed }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-y",
+        runParameters: { world: "x" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: {
+          ...config,
+          targets: [{ type: "connector", referenceId: "agent-x" }, overridden],
+        },
+        idempotencyKey: "idem-world-1",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: expect.arrayContaining([overridden]) }),
+      );
+      expect(executed).toHaveBeenCalledWith(
+        expect.objectContaining({ activeTargets: expect.arrayContaining([overridden]) }),
+      );
+    });
+  });
+});
+
+describe("given an agent defaulting a parameter the run sets to another value", () => {
+  describe("when the target overrides it back to the agent's default", () => {
+    /** @scenario "A suite plan keeps an override equal to its default when the run sets another" */
+    it("keeps the override, so the target runs with the agent's default", async () => {
+      const executed = vi.fn(async () => ({
+        batchRunId: "batch-1",
+        setId: "suiteset_1",
+        jobCount: 1,
+        skippedArchived: { scenarios: [], targets: [] },
+        items: [],
+      }));
+      const { service } = buildService({
+        agents: {
+          getReferenceStates: async ({ ids }: { ids: string[] }) =>
+            ids.map((id) => ({
+              id,
+              archivedAt: null,
+              type: "connector" as const,
+              name: id,
+              parameters: [{ name: "world", defaultValue: "a" }],
+            })),
+        },
+        execution: createApiFixture<SuiteExecution>({ execute: executed }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-a",
+        runParameters: { world: "a" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, targets: [overridden] },
+        parameters: { world: "b" },
+        idempotencyKey: "idem-world-2",
+      });
+
+      expect(executed).toHaveBeenCalledWith(
+        expect.objectContaining({ activeTargets: [overridden], parameters: { world: "b" } }),
+      );
+    });
+  });
+});
+
+/** An agent declaring "world" with the given declaration, as a connector target reads it. */
+function agentDeclaringWorld(world: Record<string, unknown>): Partial<AgentApi> {
+  return {
+    getReferenceStates: async ({ ids }: { ids: string[] }) =>
+      ids.map((id) => ({
+        id,
+        archivedAt: null,
+        type: "connector" as const,
+        name: id,
+        parameters: [{ name: "world", ...world }],
+      })),
+  };
+}
+
+/** Scenarios read back with the given situation and stored declarations. */
+type RunConfig = Awaited<ReturnType<ScenarioApi["getRunConfigs"]>>[number];
+
+function scenariosDeclaring({
+  situation,
+  parameters,
+}: {
+  situation: string | ((id: string) => string);
+  parameters: RunConfig["parameters"];
+}): Partial<ScenarioApi> {
+  return {
+    getRunConfigs: async ({ ids }: { ids: string[] }) =>
+      ids.map((id): RunConfig => ({
+        id,
+        name: id,
+        version: 1,
+        situation: typeof situation === "string" ? situation : situation(id),
+        criteria: [],
+        parameters,
+      })),
+  };
+}
+
+describe("given a scenario whose situation defaults a parameter its agent defaults too", () => {
+  describe("when the target overrides it with the agent's default", () => {
+    /** @scenario "A suite plan reads a scenario's inline default before dropping an override" */
+    it("keeps the override, since the scenario's inline default would win without it", async () => {
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ defaultValue: "a" }),
+        scenarios: scenariosDeclaring({ situation: "A { world: b } project", parameters: [] }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-a",
+        runParameters: { world: "a" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, targets: [overridden] },
+        idempotencyKey: "idem-world-3",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: [overridden] }),
+      );
+    });
+  });
+});
+
+describe("given a scenario default outside its agent's options", () => {
+  describe("when the target overrides it with that same default", () => {
+    /** @scenario "A suite plan whose canonical target will not hold up stores nothing" */
+    it("refuses the run before the plan is stored", async () => {
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ options: ["busy"] }),
+        scenarios: {
+          ...scenariosDeclaring({
+            situation: "",
+            parameters: [{ name: "world", options: ["empty"], defaultValue: "empty" }],
+          }),
+          resolveRunParametersForScenarios: resolveRunParameters as never,
+        },
+      });
+
+      await expect(
+        service.runPlan({
+          projectId,
+          organizationId: "org-1",
+          name: "Refunds prod-agent",
+          config: {
+            ...config,
+            targets: [
+              { type: "connector", referenceId: "agent-a", runParameters: { world: "empty" } },
+            ],
+          },
+          idempotencyKey: "idem-world-4",
+        }),
+      ).rejects.toMatchObject({ code: "scenario_parameter_option_invalid" });
+      expect(findOrCreatePlanByName).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given two scenarios whose situations default a parameter differently", () => {
+  describe("when the target overrides it with the first scenario's default", () => {
+    /** @scenario "A suite plan keeps an override one of its scenarios would not resolve alike" */
+    it("keeps the override, since the second scenario would resolve another value", async () => {
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ defaultValue: "c" }),
+        scenarios: scenariosDeclaring({
+          situation: (id) =>
+            id === "scenario-1" ? "A { world: a } project" : "A { world: b } project",
+          parameters: [],
+        }),
+      });
+      const overridden = {
+        type: "connector" as const,
+        referenceId: "agent-c",
+        runParameters: { world: "a" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, scenarioIds: ["scenario-1", "scenario-2"], targets: [overridden] },
+        idempotencyKey: "idem-world-5",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: [overridden] }),
+      );
     });
   });
 });

@@ -92,6 +92,7 @@ describe("given a limit failure on a From LangWatch widget", () => {
           boardName="Release check"
           projectId="proj-1"
           projectSlug="test-project"
+          colSpan={4}
           rowSpan={4}
           timeWindow={{ start: 1_000, end: 2_000 }}
           granularitySeconds={3600}
@@ -130,7 +131,13 @@ describe("given a limit failure on a stored board's widget while the board is be
           period={PERIOD}
           periodKey="30d:auto"
           isWriting
-          langy={{ ask: vi.fn(), setUp: vi.fn(), setUpMissing: vi.fn() }}
+          langy={{
+            ask: vi.fn(),
+            setUp: vi.fn(),
+            setUpMissing: vi.fn(),
+            askAbout: vi.fn(),
+            act: vi.fn(),
+          }}
           onEdit={vi.fn()}
           onDuplicate={vi.fn()}
           onDelete={vi.fn()}

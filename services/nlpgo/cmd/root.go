@@ -37,6 +37,9 @@ import (
 // service's own configuration resolved", which is what every deployment uses.
 type Options struct {
 	Addr string
+	// WithoutInternalSecret serves /go/* with no shared secret, the posture of a
+	// per-project studio function, whose environment never carries one (lambdasim).
+	WithoutInternalSecret bool
 }
 
 // Root is the service entrypoint called by cmd/service.
@@ -52,6 +55,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.Addr != "" {
 		cfg.Server.Addr = opts.Addr
+	}
+	if opts.WithoutInternalSecret {
+		cfg.InternalSecret = ""
 	}
 
 	ctx = withPublicServiceName(ctx, &cfg)
@@ -201,24 +207,8 @@ func codeExecutorOptions(engineCfg nlpgo.EngineConfig, getenv func(string) strin
 			engineCfg.LangWatchBaseURL,
 			getenv,
 		),
-		DefaultTimeout:      resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
-		AllowVisibleProcess: allowVisibleProcess(engineCfg.CodeBlockAllowVisibleProcess, getenv, logger),
+		DefaultTimeout: resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
 	}
-}
-
-// allowVisibleProcess honors the setting only on AWS Lambda, the one platform
-// whose seccomp refuses the hide step; elsewhere it is ignored with a warning.
-func allowVisibleProcess(setting bool, getenv func(string) string, logger *zap.Logger) bool {
-	if logger == nil {
-		logger = zap.NewNop()
-	}
-	onLambda := getenv("AWS_LAMBDA_FUNCTION_NAME") != "" && getenv("AWS_LAMBDA_RUNTIME_API") != ""
-	if setting && !onLambda {
-		logger.Warn("nlpgo_code_block_allow_visible_process_ignored",
-			zap.String("setting", codeblock.AllowVisibleProcessSetting),
-			zap.String("hint", "only honored on AWS Lambda; elsewhere the hide step stays required"))
-	}
-	return setting && onLambda
 }
 
 // newHTTPExecutor builds the HTTP-block executor from the operator-facing

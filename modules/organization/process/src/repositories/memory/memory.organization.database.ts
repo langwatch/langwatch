@@ -70,6 +70,9 @@ export interface MemoryOrganizationRow {
   /** The organization's own Instant Evals consent; absent reads as not given. */
   instantEvalsEnabledAt?: Instant | null;
   instantEvalsEnabledByUserId?: string | null;
+  /** An admin's acceptance of the PII Redaction Model's price; absent reads as not given. */
+  piiRedactionModelAcceptedAt?: Instant | null;
+  piiRedactionModelAcceptedByUserId?: string | null;
   /** The private route labels the organization was first seen with; absent reads as none. */
   privateClickHouseLabel?: string | null;
   privateS3Label?: string | null;
@@ -106,6 +109,12 @@ export interface MemoryOrganizationUserRow {
   fullSeatSince?: Instant | null;
   /** Set when admission left the person waiting for a seat. */
   seatPendingSince?: Instant | null;
+  /** A Billing-only member (ADR-205). */
+  billingOnly?: boolean;
+  /** Moved by one on every role write; absent reads as 0. */
+  roleVersion?: number;
+  /** The paid role change the newest role write applied; null or absent for a direct write. */
+  lastRoleChangeId?: string | null;
 }
 
 /** One person, the fields the membership repository joins against. */
@@ -133,6 +142,8 @@ export interface MemoryOrganizationInviteRow {
   subscriptionId: string | null;
   acceptedByUserId: string | null;
   acceptedViaIdentifierId: string | null;
+  /** The Billing grant and no seat (ADR-205). */
+  billingOnly?: boolean;
   createdAt: Instant;
   updatedAt: Instant;
 }

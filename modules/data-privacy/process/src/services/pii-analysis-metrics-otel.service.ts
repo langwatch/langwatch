@@ -19,6 +19,7 @@ export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
 /** The PII redaction model's own label on the duration and status series. */
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
 export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
+export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model_repeats_held";
 
 /** Which analysis service answered a batch; each keeps its own label on the shared series. */
 export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
@@ -35,7 +36,12 @@ export type PiiRedactionModelFallbackReason =
   | "throttled"
   | "error"
   | "breaker_open"
-  | "routing_error";
+  | "routing_error"
+  | "not_licensed"
+  | "busy"
+  | "unplaceable"
+  /** Cloud, priced, and no organization admin accepted the model's price yet. */
+  | "not_accepted";
 
 /** External PII analysis counts and durations, pushed over OTLP. */
 export class PiiAnalysisMetricsOtelService {
@@ -57,39 +63,42 @@ export class PiiAnalysisMetricsOtelService {
         name: PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
         description: "Batches routed to the PII redaction model that went to Presidio, by reason",
       }),
+      modelRepeatsHeld: counter({
+        name: PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
+        description:
+          "Texts the PII redaction model cleared from an earlier answer, in a cleared span",
+      }),
     });
   }
 
-  private readonly checks: CounterHandle;
-  private readonly duration: HistogramHandle;
-  private readonly status: CounterHandle;
-  private readonly modelFallbacks: CounterHandle;
-
-  private constructor(series: {
-    checks: CounterHandle;
-    duration: HistogramHandle;
-    status: CounterHandle;
-    modelFallbacks: CounterHandle;
-  }) {
-    this.checks = series.checks;
-    this.duration = series.duration;
-    this.status = series.status;
-    this.modelFallbacks = series.modelFallbacks;
-  }
+  private constructor(
+    private readonly series: {
+      checks: CounterHandle;
+      duration: HistogramHandle;
+      status: CounterHandle;
+      modelFallbacks: CounterHandle;
+      modelRepeatsHeld: CounterHandle;
+    },
+  ) {}
 
   analysisCalled(method: string): void {
-    this.checks.inc({ method });
+    this.series.checks.inc({ method });
   }
 
   analysisObserved(durationMs: number, method: PiiAnalysisMethod): void {
-    this.duration.observe(durationMs, { evaluator_type: EVALUATOR_TYPE_BY_METHOD[method] });
+    this.series.duration.observe(durationMs, { evaluator_type: EVALUATOR_TYPE_BY_METHOD[method] });
   }
 
   analysisFinished(outcome: PiiAnalysisOutcome, method: PiiAnalysisMethod): void {
-    this.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
+    this.series.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
   }
 
   modelFellBack(reason: PiiRedactionModelFallbackReason): void {
-    this.modelFallbacks.inc({ reason });
+    this.series.modelFallbacks.inc({ reason });
+  }
+
+  /** A span that held none adds nothing, so every cleared span may report its count. */
+  modelRepeatsHeld(texts: number): void {
+    if (texts > 0) this.series.modelRepeatsHeld.inc({}, texts);
   }
 }

@@ -3,6 +3,7 @@ import {
   computeBucketPeriodFloorMs,
   bucketScopeIdFor,
   type GatewayBudget,
+  type GatewayChangeWait,
   type GatewayInternalCodexRefreshResult,
   type GatewayInternalSpendCommandRecord,
   type GatewayGuardrailCheckInput,
@@ -42,7 +43,9 @@ import type { VirtualKeyService } from "../features/virtual-key/services/virtual
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
 import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
 import type { GatewayInternalStoreRepository } from "../repositories/gateway-internal-store.repository.ts";
+import { GatewayChangeFeedWatchService } from "./gateway-change-feed-watch.service.ts";
 import type { GatewayConfigMaterialiserService } from "./gateway-config-materialisation.service.ts";
+import type { GatewayGovernanceEventsService } from "./gateway-governance-events.service.ts";
 import type { GatewayGuardrailEvaluationService } from "./gateway-guardrail-evaluation.service.ts";
 import type { GatewayJwtService } from "./gateway-jwt.service.ts";
 
@@ -87,12 +90,15 @@ export type GatewayInternalProtocolMembers = Readonly<{
   spend: GatewayInternalSpendPipeline | undefined;
   /** Absent with no spend confirmation path; a booked session would then never bill. */
   realtimeSessions: GatewayRealtimeSessionCollaborators | undefined;
+  /** Records a key's first admitted request for nurturing; absent records none. */
+  firstRequests?: Pick<GatewayGovernanceEventsService, "recordVkFirstRequest">;
 }>;
 
 /** Callable boundary for the deployment-internal gateway protocol. */
 export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   #members: GatewayInternalProtocolMembers;
   #spendCommands: GatewaySpendCommandIngestService;
+  #changeWatch: GatewayChangeFeedWatchService | undefined;
 
   private constructor(members: GatewayInternalProtocolMembers) {
     this.#members = members;
@@ -203,6 +209,16 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
 
   currentRevision(organizationId: string): Promise<bigint> {
     return this.#members.changes.currentRevision(organizationId);
+  }
+
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait> {
+    // Built on first wait: one scan per process, started only once a long-poll waits.
+    this.#changeWatch ??= GatewayChangeFeedWatchService.create({ changes: this.#members.changes });
+    return this.#changeWatch.waitForChange(input);
   }
 
   async checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult> {

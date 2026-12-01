@@ -44,6 +44,7 @@ type OrganizationInvitationsCreateInput = Readonly<{
     teamIds?: string;
     teams?: readonly Readonly<{ teamId: string; role: string; customRoleId?: string }>[];
     role: OrganizationUserRole;
+    billingOnly?: boolean;
   }>[];
   /** The user recorded as the sender of every invitation in the batch. */
   requestedBy?: string;
@@ -163,6 +164,10 @@ export interface OrganizationInvitations {
   ): Promise<void>;
   /** The person behind an invited address, when they already have an account. */
   findUserIdByEmail(input: Readonly<{ email: string }>): Promise<string | null>;
+  /** Refuses with `already_organization_member` when any address is already a member here. */
+  assertNotAlreadyMembers(
+    input: Readonly<{ organizationId: string; emails: readonly string[] }>,
+  ): Promise<void>;
 }
 
 /**
@@ -233,6 +238,7 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
         role: invite.role,
         ...(invite.teamIds === undefined ? {} : { teamIds: invite.teamIds }),
         ...(invite.teams === undefined ? {} : { teams: invite.teams.map((team) => ({ ...team })) }),
+        ...(invite.billingOnly ? { billingOnly: true } : {}),
       })),
       ...(input.requestedBy === undefined ? {} : { requestedBy: input.requestedBy }),
       ...(input.user === undefined ? {} : { user: input.user }),
@@ -241,6 +247,15 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
       // accept a batch naming a team outside the organization and answer 201
       // with nothing created.
       validation: input.validation,
+    });
+  }
+
+  assertNotAlreadyMembers(
+    input: Readonly<{ organizationId: string; emails: readonly string[] }>,
+  ): Promise<void> {
+    return this.options.invites.assertNotAlreadyMembers({
+      organizationId: input.organizationId,
+      emails: input.emails.map((email) => email.trim().toLowerCase()),
     });
   }
 

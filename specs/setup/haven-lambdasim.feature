@@ -5,15 +5,23 @@ Feature: lambdasim, a local stand-in for the per-project NLP Lambda fleet
   calls), files its CloudWatch log group, and runs studio streams and
   synchronous runs on it with InvokeWithResponseStream and Invoke. lambdasim
   answers those Lambda and CloudWatch Logs calls and runs every invocation on
-  the stack's own nlpgo, the way the real image's Lambda Web Adapter would, so
+  its own function engine, the way the real image's Lambda Web Adapter would, so
   the per-project path runs with no AWS account. It checks no signature.
 
   # Bound by Go tests in services/sims/lambdasim/lambdasim_test.go,
+  # services/sims/lambdasim/cmd/root_test.go,
   # tools/thuishaven/domain/overlay_lambda_test.go and
   # tools/thuishaven/app/plan_lambda_test.go and tools/thuishaven/cmd/sim_lambda_test.go, by their
   # `// @scenario` annotations, and by apps/sims/src/lambda/__tests__/calls-console.integration.test.tsx.
   # The function's own environment (LANGWATCH_ENDPOINT, CACHE_BUCKET, ...) is
-  # recorded, not applied: the local nlpgo runs with the stack's environment.
+  # recorded, not applied: the function engine runs with the stack's environment,
+  # less the shared engine secret.
+
+  Scenario: A function's invoke runs on an engine that demands no shared secret
+    Given the stack sets LANGWATCH_NLP_INTERNAL_SECRET, so its own nlpgo demands it
+    When the control plane invokes a function with an event that carries no secret header
+    Then the invoke runs on lambdasim's function engine and answers 200
+    # A per-project function's environment never carries the secret (studio-lambda-stream.feature).
 
   Scenario: A project's function is created and read back
     Given lambdasim is running
@@ -85,7 +93,7 @@ Feature: lambdasim, a local stand-in for the per-project NLP Lambda fleet
     Given a worktree that has not said "haven up +lambda"
     Then no lambdasim lane runs and the overlay names no Lambda fleet
     When the worktree says "haven up +lambda"
-    Then lambdasim runs in the sims lane, forwarding to this stack's nlpgo
+    Then lambdasim runs in the sims lane on its own function engine, not this stack's nlpgo
     And the overlay sets LANGWATCH_NLP_LAMBDA_CONFIG to a placeholder fleet
     And it points AWS_ENDPOINT_URL_LAMBDA and AWS_ENDPOINT_URL_CLOUDWATCH_LOGS at lambdasim
     But a LANGWATCH_NLP_LAMBDA_CONFIG the developer named is left alone

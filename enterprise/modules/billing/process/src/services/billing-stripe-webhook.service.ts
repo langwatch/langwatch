@@ -18,13 +18,16 @@ import {
   type LicenseRenewalHandler,
 } from "./billing-license-webhook.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import { BillingSeatInvoicePaidService } from "./billing-seat-invoice-paid.service.ts";
 import type { CheckoutBillingRoles } from "./billing-starter-role.service.ts";
 import {
   BillingSubscriptionLifecycleService,
   type LicenseClearer,
 } from "./billing-subscription-lifecycle.service.ts";
+import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
 import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
+import type { SeatPurchaseService } from "./seat-purchase.service.ts";
 import type { SubscriptionItemCalculatorService } from "./subscription-item-calculator.service.ts";
 
 const logger = createLogger("langwatch:billing:webhookService");
@@ -115,6 +118,10 @@ type WebhookServiceOptions = {
   billingRoles?: CheckoutBillingRoles;
   /** Marks a cancellation into Free with too many members; absent, none is marked. */
   overPlan?: Pick<OverPlanService, "downgraded">;
+  /** Ops hear about a second paid seat checkout; absent, nobody does. */
+  duplicates?: DuplicateSubscriptionAlerts;
+  /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
+  seatPurchases?: Pick<SeatPurchaseService, "settle">;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -128,6 +135,7 @@ export class EEWebhookService implements WebhookService {
   private readonly bestEffort = BestEffortService.create();
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
+  private readonly seatInvoices: BillingSeatInvoicePaidService;
 
   private constructor({
     subscriptionRepository,
@@ -144,6 +152,8 @@ export class EEWebhookService implements WebhookService {
     billingRoles,
     recovery,
     overPlan,
+    duplicates,
+    seatPurchases,
   }: WebhookServiceOptions) {
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
@@ -157,6 +167,11 @@ export class EEWebhookService implements WebhookService {
     this.host = host;
     this.connectedBilling = connectedBilling;
     this.recovery = recovery;
+    this.seatInvoices = BillingSeatInvoicePaidService.create({
+      organizations: organizationRepository,
+      ...(seatPurchases ? { seatPurchases } : {}),
+      ...(announcer ? { announcer } : {}),
+    });
     this.checkout = BillingCheckoutCompletionService.create({
       subscriptionRepository,
       organizationRepository,
@@ -166,6 +181,7 @@ export class EEWebhookService implements WebhookService {
       host,
       ...(announcer ? { announcer } : {}),
       ...(billingRoles ? { billingRoles } : {}),
+      ...(duplicates ? { duplicates } : {}),
     });
     this.lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository,
@@ -188,6 +204,11 @@ export class EEWebhookService implements WebhookService {
       if (event.type === "checkout.session.completed") {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;
+      }
+
+      if (event.type === "checkout.session.expired") {
+        await this.checkout.dispatchCheckoutExpired({ event });
+        return { status: "ok" };
       }
 
       const settled = await this.routeSettledInvoice(event);
@@ -247,6 +268,7 @@ export class EEWebhookService implements WebhookService {
       if (renewal.outcome === "handled") return renewal.result;
       // Both paid events of one invoice arrive; only the write that closes the case mails.
       await this.recovery?.invoicePaid({ invoice: recoveryInvoiceOf(event.data.object) });
+      if (event.type === "invoice.paid") await this.seatInvoices.invoicePaid(event.data.object);
       return event.type === "invoice.paid" ? { status: "ok" } : null;
     }
     if (event.type === "invoice.voided") {

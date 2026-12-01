@@ -52,6 +52,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     return this.database.apiKey.findFirst({
       where: {
         lookupId: input.lookupId,
+        // An ownerless (project or service) key belongs to no person, so only revocation ends it.
         OR: [{ userId: null }, { user: { deactivatedAt: null } }],
       },
     });
@@ -87,6 +88,16 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
         name: { notIn: [...HIDDEN_SYSTEM_KEY_NAMES] },
       },
       orderBy: { createdAt: "desc" },
+    });
+  }
+  findEveryKeyInOrganization(input: {
+    organizationId: string;
+    limit: number;
+  }): Promise<ApiKeyRow[]> {
+    return this.database.apiKey.findMany({
+      where: { organizationId: input.organizationId },
+      orderBy: [{ revokedAt: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }],
+      take: input.limit,
     });
   }
   update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow> {

@@ -4,6 +4,7 @@ import { isConversationalQuerySource, readDeclaredSessionKey } from "@langwatch/
 // compares vendor literals.
 
 import { splitLeadingContextBlocks } from "../leading-context.ts";
+import { CODING_AGENT_ACCOUNT_KEYS } from "./coding-agent-account.ts";
 import type {
   CodingAgent,
   CodingAgentEvent,
@@ -244,6 +245,8 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   "user.email",
   "user.account_uuid",
   "user.account_id",
+  // The subscription account the agent ran on (coding-agent-account.ts).
+  ...CODING_AGENT_ACCOUNT_KEYS,
   "organization.id",
   "app.version",
   "app.entrypoint",
@@ -402,11 +405,22 @@ export function unwrapUserQuery(text: string): string {
 export function deriveSessionTitleFromPrompt(text: string): string | null {
   const trimmed = splitLeadingContextBlocks(unwrapUserQuery(text)).body.trim();
   if (trimmed === "" || trimmed === WITHHELD_PROMPT_TEXT) return null;
-  if (trimmed.startsWith("<")) return null;
   const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? "";
   const collapsed = firstLine.replace(/\s+/g, " ").trim();
-  if (collapsed === "") return null;
+  if (!isUsableSessionTitle(collapsed)) return null;
   return collapsed.slice(0, MAX_PROMPT_TITLE_CHARS);
+}
+
+const NON_HUMAN_TITLE_LEAD = /^(?:<|#{1,6}(?:\s|$)|---|```)/;
+
+/**
+ * Whether a line reads as a person's words. A tag (`<task-notification>`), a markdown
+ * heading (`## Your skills`), front matter or a code fence opens a document the harness
+ * injected, so it never names a session, also when a stored name predates this rule.
+ */
+export function isUsableSessionTitle(title: string | null | undefined): title is string {
+  const trimmed = title?.trim() ?? "";
+  return trimmed !== "" && !NON_HUMAN_TITLE_LEAD.test(trimmed);
 }
 
 /** Declared agent name from companion event (only source), null if unknown. */

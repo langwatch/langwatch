@@ -5,22 +5,22 @@
  * @see specs/identity/sso-signin-error-boundary.feature
  */
 
-/** Better Auth's granular link-account codes, folded to one spelling per failure. */
+/**
+ * Better Auth's link-failure codes, folded to the screen code that has words for them. Pinned to
+ * the installed library by `better-auth-link-error-codes.rules.unit.test.ts`.
+ */
 export const normalizeSignInErrorCode = (error: string | null | undefined): string | null => {
   if (!error) return null;
-  if (
-    error === "email_does_not_match" ||
-    error === "email_doesn't_match" ||
-    error === "LINKING_DIFFERENT_EMAILS_NOT_ALLOWED"
-  ) {
+  // `email_doesn't_match` is what the 1.6 releases redirected with; links from them may linger.
+  if (error === "email_does_not_match" || error === "email_doesn't_match") {
     return "DIFFERENT_EMAIL_NOT_ALLOWED";
   }
-  if (
-    error === "account_already_linked_to_different_user" ||
-    error === "account_not_linked" ||
-    error === "account not linked" ||
-    error === "OAuthAccountNotLinked"
-  ) {
+  // A link from Settings with a provider account another user holds: not a wrong-method sign-in.
+  if (error === "account_already_linked_to_different_user") {
+    return "ACCOUNT_LINKED_TO_ANOTHER_USER";
+  }
+  // The SSO plugin's OIDC callback redirects with the sign-in refusal's raw, spaced string.
+  if (error === "account_not_linked" || error === "account not linked") {
     return "OAuthAccountNotLinked";
   }
   return error;
@@ -45,6 +45,8 @@ export type CutoverSignInErrorCode = (typeof CUTOVER_SIGN_IN_ERROR_CODES)[number
 export const STABLE_AUTH_ERRORS = [
   "OAuthAccountNotLinked",
   "DIFFERENT_EMAIL_NOT_ALLOWED",
+  // The provider account is another user's: only disconnecting it there changes the outcome.
+  "ACCOUNT_LINKED_TO_ANOTHER_USER",
   "SSO_PROVIDER_NOT_ALLOWED",
   // Stable: what has to change is an administrator's decision, not the attempt.
   "LINK_NEEDS_APPROVAL",
@@ -67,6 +69,8 @@ export const STABLE_AUTH_ERRORS = [
   "sso_issuer_mismatch",
   // The installation's sign-up policy does not admit this address: an invitation has to change.
   "auth_sign_up_restricted",
+  // The address is on a disposable email domain: a permanent address has to be used instead.
+  "auth_sign_up_disposable_email",
   // The connection's arrival policy refused or held a newcomer: an administrator has to act.
   "identity_jit_disabled",
   "identity_link_proposed",
@@ -84,6 +88,15 @@ export const STABLE_AUTH_ERRORS = [
 
 export const isStableAuthError = (error: string | null | undefined): boolean =>
   !!error && (STABLE_AUTH_ERRORS as readonly string[]).includes(error);
+
+/** The codes the sign-up policy refuses a new address with; the registry has words for each. */
+export const SIGN_UP_REFUSAL_CODES = [
+  "auth_sign_up_restricted",
+  "auth_sign_up_disposable_email",
+] as const;
+
+export const isSignUpRefusalCode = (code: string | null | undefined): boolean =>
+  !!code && (SIGN_UP_REFUSAL_CODES as readonly string[]).includes(code);
 
 /** The one code every failure we have not written down arrives as. */
 export const GENERIC_SIGN_IN_ERROR_CODE = "sign_in_failed";
