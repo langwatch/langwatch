@@ -417,12 +417,12 @@ Contract `../contract/src/staff-access.trpc.ts:24`, router `src/transport/staff-
 // staffAccess.overview
 // Input: inline, ../contract/src/staff-access.trpc.ts:26
 type Input = unknown;
-type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:136
+type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:141
 
 // staffAccess.enrolOptions
 // Input: inline, ../contract/src/staff-access.trpc.ts:30
 type Input = unknown;
-// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:139
+// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:144
 interface Output {
   challenge: string;
   rpId: string;
@@ -436,8 +436,8 @@ interface Output {
 }
 
 // staffAccess.enrol
-type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:149
-// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:161
+type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:154
+// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:166
 interface Output {
   requesterKey: string;
   requester: {
@@ -451,50 +451,50 @@ interface Output {
 }
 
 // staffAccess.revokeRequester
-// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:169
+// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:174
 interface Input {
   requesterId: string;
 }
-// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:221
+// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:226
 interface Output {
   ok: true;
 }
 
 // staffAccess.getApprovalRequest
-// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:175
+// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:180
 interface Input {
   requestId: string;
 }
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:121
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.approvalOptions
-// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:189
+// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:194
 interface Input {
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
   typedAccountEmail?: string;
 }
-type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:139
+type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:144
 
 // staffAccess.approve
-type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:200
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:121
+type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:205
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.deny
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:175
-type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:121
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:180
+type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:126
 
 // staffAccess.revokeSession
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:175
-type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:221
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:180
+type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:226
 
 // staffAccess.revokeAll
-// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:208
+// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:213
 interface Input {
   confirmation: string;
 }
-// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:218
+// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:223
 interface Output {
   revoked: number;
   failed: number;
