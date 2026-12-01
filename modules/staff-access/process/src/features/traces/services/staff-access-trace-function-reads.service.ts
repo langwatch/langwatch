@@ -17,7 +17,6 @@ import type { Instant } from "@langwatch/time";
 import type { TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { TempoChannel, TempoSpan, TempoSpans } from "../../../channels/tempo.channel.ts";
 import {
-  isoOfMs,
   pageOf,
   type StaffAccessFunctionCall,
   type StaffAccessCalledFunctionRuns,
@@ -38,6 +37,14 @@ import {
   type TraceTenant,
 } from "../rules/trace-tenancy.rules.ts";
 import { TOP_LEVEL_UI_SEGMENTS } from "../rules/trace-vocabulary.rules.ts";
+import {
+  coverageOf,
+  isExpired,
+  retentionOf,
+  sentOf,
+  windowOf,
+  type Window,
+} from "../rules/trace-window.rules.ts";
 import { traceQlOf, type TraceQlQuery } from "../rules/traceql-query.rules.ts";
 import type { StaffAccessTraceSlotsService } from "./staff-access-trace-slots.service.ts";
 import { TraceQlParserService } from "./traceql-parser.service.ts";
@@ -45,8 +52,6 @@ import { TraceQlParserService } from "./traceql-parser.service.ts";
 const LIMITS = STAFF_ACCESS_TRACE_LIMITS;
 /** The most projects one query names. */
 export const MAX_QUERY_PROJECTS = 100;
-/** The address beside the query: its path and the other parameters. */
-const SENT_BESIDE_QUERY = 200;
 const MAX_TRAIL_QUERY_LENGTH = 4_000;
 const PAGE_SIZE = 200;
 const DEFAULT_POINTS = 60;
@@ -62,7 +67,6 @@ type SearchInput = OrgInput | PlatformInput;
 type SpanPage = StaffAccessFunctionOutput<"org.traces">;
 type Coverage = SpanPage["coverage"];
 type Covered = Readonly<{ coverage: Coverage }>;
-type Window = Readonly<{ startSeconds: number; endSeconds: number }>;
 
 type TraceReadsDeps = Readonly<{
   tempo: TempoTarget;
@@ -469,15 +473,6 @@ function assertOwnIds({ query, tenant }: { query: TraceQlQuery; tenant: TraceTen
   }
 }
 
-/** @throws {StaffTraceQueryRefusedError} for a query too long to send as an address */
-function sentOf(q: string): string {
-  const length = new URLSearchParams({ q }).toString().length + SENT_BESIDE_QUERY;
-  if (length <= LIMITS.maxSentLength) return q;
-  throw new StaffTraceQueryRefusedError({
-    reason: "it is too long to send, so write fewer selectors or pass a projectId",
-  });
-}
-
 function pickCanonical(q: string): string | undefined {
   try {
     const query = TraceQlParserService.create({ query: q }).parse();
@@ -489,46 +484,3 @@ function pickCanonical(q: string): string | undefined {
 
 const isStoreFailure = (error: unknown): boolean =>
   error instanceof StaffTraceStoreUnavailableError || error instanceof StaffTraceTooLargeError;
-
-function retentionOf(at: Instant): Window {
-  const endSeconds = Math.ceil(at.epochMilliseconds / 1000);
-  return { startSeconds: endSeconds - LIMITS.retentionHours * 60 * 60, endSeconds };
-}
-
-/** @throws {StaffFunctionBadInputError} when it ends before it starts or spans over the limit */
-function windowOf({
-  input,
-  at,
-  maxSeconds = LIMITS.maxWindowSeconds,
-}: {
-  input: SearchInput;
-  at: Instant;
-  maxSeconds?: number;
-}): Window {
-  const endSeconds = input.end ?? Math.ceil(at.epochMilliseconds / 1000);
-  const startSeconds = input.start ?? endSeconds - LIMITS.defaultWindowSeconds;
-  if (endSeconds <= startSeconds) {
-    throw new StaffFunctionBadInputError({ issues: ["end must be after start"] });
-  }
-  if (endSeconds - startSeconds > maxSeconds) {
-    throw new StaffFunctionBadInputError({
-      issues: [`the window spans at most ${maxSeconds / 3600} hours`],
-    });
-  }
-  return { startSeconds, endSeconds };
-}
-
-function coverageOf({ window, at }: { window?: Window | undefined; at: Instant }): Coverage {
-  const kept = { retentionHours: LIMITS.retentionHours, capped: false, unreadableSpans: 0 };
-  if (!window) return { from: null, until: null, state: "covered", ...kept };
-  const oldest = at.epochMilliseconds / 1000 - LIMITS.retentionHours * 60 * 60;
-  const started = window.startSeconds < oldest ? "partly_expired" : "covered";
-  return {
-    from: isoOfMs(window.startSeconds * 1000),
-    until: isoOfMs(window.endSeconds * 1000),
-    state: window.endSeconds <= oldest ? "expired" : started,
-    ...kept,
-  };
-}
-
-const isExpired = (coverage: Coverage): boolean => coverage.state === "expired";

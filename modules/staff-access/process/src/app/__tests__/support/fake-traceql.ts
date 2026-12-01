@@ -438,16 +438,17 @@ function quantileOf({ p, values }: { p: number; values: readonly number[] }): nu
   return 0;
 }
 
-/** Each point keeps only the highest or lowest series. */
+/** Each point keeps only the highest or lowest series; as in Tempo, a step without one is zero. */
 function limitedBy(series: FakeSeries[], { name, count }: Limit): FakeSeries[] {
   const times = new Set(series.flatMap(({ points }) => [...points.keys()]));
   const kept = new Map(series.map((one) => [one, new Map<number, number>()]));
+  const at = (one: FakeSeries, time: number) => one.points.get(time) ?? 0;
   for (const time of times) {
     const sign = name === "topk" ? -1 : 1;
-    const ranked = series
-      .filter(({ points }) => points.has(time))
-      .toSorted((a, b) => sign * ((a.points.get(time) ?? 0) - (b.points.get(time) ?? 0)));
-    for (const one of ranked.slice(0, count)) kept.get(one)?.set(time, one.points.get(time) ?? 0);
+    const ranked = series.toSorted((a, b) => sign * (at(a, time) - at(b, time)));
+    for (const one of ranked.slice(0, count)) {
+      if (at(one, time) !== 0) kept.get(one)?.set(time, at(one, time));
+    }
   }
   return series
     .map((one) => ({ labels: one.labels, points: kept.get(one) ?? new Map<number, number>() }))

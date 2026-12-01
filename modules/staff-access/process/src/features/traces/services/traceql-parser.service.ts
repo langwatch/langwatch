@@ -207,7 +207,12 @@ export class TraceQlParserService {
     const written: string[] = [];
     do {
       this.take(",");
-      written.push(this.numberText());
+      const token = this.next("a quantile");
+      const value = Number(token.text);
+      if (token.kind !== "number" || !(value >= 0 && value <= 1)) {
+        this.refuse("a quantile is a number from 0 to 1", token);
+      }
+      written.push(token.text);
     } while (this.is(","));
     return written;
   }
@@ -267,16 +272,11 @@ export class TraceQlParserService {
   private count(): string {
     this.take("(");
     const token = this.next("a number");
-    if (token.kind !== "number" || !/^\d+$/.test(token.text)) {
-      this.refuse("a whole number was expected", token);
+    if (token.kind !== "number" || !/^[1-9]\d*$/.test(token.text)) {
+      this.refuse("a whole number above 0 was expected", token);
     }
     this.take(")");
     return token.text;
-  }
-
-  private numberText(): string {
-    const token = this.next("a number");
-    return token.kind === "number" ? token.text : this.refuse("a number was expected", token);
   }
 
   private nested<Answer>(token: TraceQlToken, read: () => Answer): Answer {

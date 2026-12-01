@@ -75,6 +75,15 @@ export class FakeTempo {
     response.writeHead(404).end();
   }
 
+  /** Whether a trace runs in the asked window; Tempo searches whole traces. */
+  private overlaps({ trace, url }: { trace: readonly StoredSpan[]; url: URL }): boolean {
+    const start = Number(url.searchParams.get("start") ?? 0) * 1000;
+    const end = Number(url.searchParams.get("end") ?? Number.MAX_SAFE_INTEGER) * 1000;
+    return trace.some(
+      (span) => span.startMs < end && span.startMs + (span.durationMs ?? 5) >= start,
+    );
+  }
+
   /** The spans that start in the asked window, all of them where none is asked. */
   private spansIn(url: URL): StoredSpan[] {
     const start = Number(url.searchParams.get("start") ?? 0) * 1000;
@@ -92,7 +101,8 @@ export class FakeTempo {
           key: field.replace(/^(span|resource)?\./, ""),
           value: anyValueOf(plainOf({ span, field }) ?? storedOf({ span, field }) ?? "nil"),
         }));
-    const found = groupedBy(this.spansIn(url), (span) => span.traceId)
+    const found = groupedBy(this.spans, (span) => span.traceId)
+      .filter((trace) => this.overlaps({ trace, url }))
       .map((trace) => program.groupsOf(trace))
       .filter((groups) => groups.length > 0)
       .slice(0, Number(url.searchParams.get("limit")));

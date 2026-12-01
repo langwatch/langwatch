@@ -248,6 +248,18 @@ describe("rewriting generated queries", () => {
     expect(traceQlOf({ query, condition: "" })).toBe("{ (false) }");
   });
 
+  it("sends a word up to a chunk long, and refuses a longer one", () => {
+    const of = (pairs: number) =>
+      traceQlOf({
+        query: TraceQlParserService.create({
+          query: `{ duration > ${"0s".repeat(pairs)}1s }`,
+        }).parse(),
+      });
+
+    expect(of(500)).toContain("0s1s");
+    expect(() => of(600)).toThrow(StaffTraceQueryRefusedError);
+  });
+
   it("counts a selector that was not asked for", () => {
     expect(sentSelectorsOf(`{ (${CONDITION}) } || { (${CONDITION}) }`)).toHaveLength(2);
   });

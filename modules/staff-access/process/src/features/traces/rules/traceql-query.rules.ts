@@ -14,7 +14,7 @@ export type TraceQlQuery = Readonly<{
 /**
  * The query as sent: every selector with `condition` beside its own, then the closing stage.
  * Selectors are written nowhere else, so none is sent without the condition.
- * @throws {StaffTraceQueryRefusedError} for text that is not ASCII
+ * @throws {StaffTraceQueryRefusedError} for text that is not ASCII, or a word longer than a chunk
  */
 export function traceQlOf({
   query,
@@ -50,6 +50,10 @@ function laidOut(query: string): string {
     const start = written === "" ? 0 : written.length + 1;
     const quote = word.indexOf('"');
     const end = start + (quote === -1 ? word.length : quote);
+    // A word longer than a chunk crosses an edge wherever it starts.
+    if (end - start > CHUNK - 2 * ROOM) {
+      throw new StaffTraceQueryRefusedError({ reason: "one of its words is too long to send" });
+    }
     const edge = Math.ceil((end + ROOM) / CHUNK - 1) * CHUNK;
     const isOnEdge = quote !== 0 && edge > 0 && edge > start - ROOM;
     written = isOnEdge ? written.padEnd(edge + ROOM) : written.padEnd(start);
