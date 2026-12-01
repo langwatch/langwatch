@@ -50,15 +50,16 @@ function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
   return kept;
 }
 
-/** The run's hook results as the run record may keep them. */
+/** The run's hook results as the run record may keep them; changes come in within their limits. */
 export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
   return {
     ...(hooks.setup ? { setup: capHookResult(hooks.setup) } : {}),
     ...(hooks.teardown ? { teardown: capHookResult(hooks.teardown) } : {}),
+    ...(hooks.calls?.length ? { calls: hooks.calls } : {}),
   };
 }
 
-/** Whether a child's result line carried any hook result worth recording. */
+/** Whether a child's result line carried hook results or call block changes worth recording. */
 export function hasHookResults(hooks: ScenarioRunHooks | undefined): hooks is ScenarioRunHooks {
-  return Boolean(hooks?.setup || hooks?.teardown);
+  return Boolean(hooks?.setup || hooks?.teardown || hooks?.calls?.length);
 }

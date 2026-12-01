@@ -1187,6 +1187,74 @@ describe("the agent client, given a fake platform", () => {
       ).toEqual({});
     });
 
+    /** @scenario "A setup that returns changes and a state sends both" */
+    it("sends a setup's changes beside its state", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => ({
+          changes: ["Created account acct_42"],
+          state: { accountId: "acct_42" },
+        }));
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({
+        state: { accountId: "acct_42" },
+        changes: ["Created account acct_42"],
+      });
+    });
+
+    /** @scenario "A setup that returns only changes sends them with an empty state" */
+    it("sends a setup's changes with an empty state when it returns none", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => ({ changes: ["Seeded the catalogue"] }));
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({
+        state: {},
+        changes: ["Seeded the catalogue"],
+      });
+    });
+
+    /** @scenario "A teardown that returns changes sends them and no state" */
+    it("sends a teardown's changes and no state", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.teardown(async () => ({ changes: ["Deleted account acct_42"] }));
+      });
+
+      expect(
+        await answerTo(connection, { kind: "teardown", state: { accountId: "acct_42" } }),
+      ).toEqual({ changes: ["Deleted account acct_42"] });
+    });
+
+    /** @scenario "A hook answer with other keys beside changes is old-style state" */
+    it("sends an answer with other keys beside changes whole as the state", async () => {
+      const returned = { changes: ["Created account acct_42"], accountId: "acct_42" };
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => returned);
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({
+        state: returned,
+      });
+    });
+
     /** @scenario "A turn receives the state and may update it" */
     it("hands the turn the state and sends its update", async () => {
       const states: unknown[] = [];

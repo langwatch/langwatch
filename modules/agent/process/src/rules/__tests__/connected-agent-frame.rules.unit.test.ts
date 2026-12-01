@@ -102,3 +102,38 @@ describe("checkResultShape()", () => {
     });
   });
 });
+
+describe("a hook's changes (ADR-210)", () => {
+  describe("when a setup result carries changes and no state", () => {
+    /** @scenario "The platform accepts a setup result with changes and no state" */
+    it("is accepted", () => {
+      expect(
+        checkResultShape({ kind: "setup", frame: { changes: ["Seeded the catalogue"] } }),
+      ).toEqual({ complete: true });
+    });
+  });
+
+  describe("when a result's changes break a limit", () => {
+    /** @scenario "The platform refuses changes that break their limits, naming the limit" */
+    it.each([
+      ["over 50 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "50 changes"],
+      ["a line over 500 characters", ["x".repeat(501)], "500 characters"],
+      ["over 16 KiB in all", Array.from({ length: 40 }, () => "x".repeat(450)), "16 KiB"],
+    ])("is an unreadable result naming the limit when %s", (_, changes, limit) => {
+      const read = readSdkFrame(resultFrame({ state: {}, changes }));
+
+      expect(read).toMatchObject({
+        kind: "unreadable_result",
+        callId: "call_1",
+        issue: expect.stringContaining(limit),
+      });
+    });
+
+    it("reads changes within their limits", () => {
+      expect(readSdkFrame(resultFrame({ changes: ["Seeded the catalogue"] }))).toMatchObject({
+        kind: "frame",
+        frame: { changes: ["Seeded the catalogue"] },
+      });
+    });
+  });
+});

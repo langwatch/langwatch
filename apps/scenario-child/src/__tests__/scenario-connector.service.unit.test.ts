@@ -247,14 +247,14 @@ describe("ScenarioConnectorService", () => {
     });
 
     /** @scenario "A connector setup that answers outside the state shape fails setup" */
-    it("fails setup naming the { state, secrets? } shape on a bare object", async () => {
+    it("fails setup naming the { changes?, state?, secrets? } shape on a bare object", async () => {
       const { hooks } = connectorWith({}, { setup: { accountId: "acc_1" } });
 
       const recorded = await recordedHooks(hooks.around(async () => "turns"));
 
       expect(recorded.setup).toMatchObject({
         status: "failed",
-        error: expect.stringContaining("{ state, secrets? }"),
+        error: expect.stringContaining("{ changes?, state?, secrets? }"),
       });
     });
   });
@@ -629,6 +629,122 @@ describe("ScenarioConnectorService", () => {
       expect(posts).toEqual([]);
       expect(recorded.setup).toMatchObject({ status: "failed", error: refusal });
       await expect(connector.callTurn(turn)).rejects.toThrow(refusal);
+    });
+  });
+});
+
+describe("ScenarioConnectorService reporting what changed", () => {
+  describe("when setup returns changes beside its state and secrets", () => {
+    /** @scenario "A connector setup may return changes beside its state and secrets" */
+    it("records setup ok with the changes and the state, and keeps the changes for the judge", async () => {
+      const { connector, hooks } = connectorWith(
+        {},
+        {
+          setup: {
+            changes: ["Created account acc_1"],
+            state: { accountId: "acc_1" },
+            secrets: { ACCOUNT_TOKEN: "acct-token-value" },
+          },
+        },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup).toMatchObject({
+        status: "ok",
+        changes: ["Created account acc_1"],
+        state: { accountId: "acc_1" },
+      });
+      expect(connector.setupChanges).toEqual(["Created account acc_1"]);
+    });
+  });
+
+  describe("when setup returns a state and no changes", () => {
+    /** @scenario "A setup that returns no changes still shows its state to the judge" */
+    it("records the state with no changes, so the run page can hint to return them", async () => {
+      const { connector, hooks } = connectorWith({}, { setup: { state: { accountId: "acc_1" } } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup?.state).toEqual({ accountId: "acc_1" });
+      expect(recorded.setup).not.toHaveProperty("changes");
+      expect(connector.setupChanges).toBeUndefined();
+    });
+  });
+
+  describe("when a block's changes break their shape or a limit", () => {
+    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
+    it.each([
+      ["not a list", "Created account acc_1", "must be a list of strings"],
+      ["a list holding a number", ["Created account acc_1", 42], "must be a list of strings"],
+      ["51 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "at most 50"],
+    ])("fails setup on changes that are %s", async (_, changes, named) => {
+      const { connector, hooks } = connectorWith({}, { setup: { changes, state: {} } });
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining(named),
+      });
+      expect(connector.setupChanges).toBeUndefined();
+    });
+
+    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
+    it("fails the turn on a change over 500 characters", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", changes: ["x".repeat(501)] } },
+      );
+
+      await expect(connector.callTurn(turn)).rejects.toThrow("500 characters");
+      expect(connector.callChanges).toEqual([]);
+    });
+
+    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
+    it("fails teardown on changes over 16 KiB in all", async () => {
+      const changes = Array.from({ length: 40 }, () => "x".repeat(450));
+      const { hooks } = connectorWith({}, { teardown: { changes } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("16 KiB"),
+      });
+    });
+  });
+
+  describe("when a change names a secret the connector holds", () => {
+    /** @scenario "A connector block's changes are scrubbed of secrets" */
+    it("records the change with the secret redacted", async () => {
+      const { connector, hooks } = connectorWith(
+        {},
+        { setup: { changes: ["Signed in with shop-admin-key-value"] } },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup?.changes).toEqual(["Signed in with [redacted]"]);
+      expect(connector.setupChanges).toEqual(["Signed in with [redacted]"]);
+    });
+  });
+
+  describe("when teardown returns changes and another field", () => {
+    /** @scenario "A connector teardown's changes are recorded beside what else it returned" */
+    it("records the changes and the rest as the returned object", async () => {
+      const { hooks } = connectorWith(
+        {},
+        { teardown: { changes: ["Deleted account acc_1"], deleted: 1 } },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "ok",
+        changes: ["Deleted account acc_1"],
+        returned: { deleted: 1 },
+      });
     });
   });
 });

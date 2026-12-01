@@ -987,6 +987,7 @@ class AgentClient:
                 output=answer.output,
                 session=answer.session,
                 state=answer.state,
+                changes=answer.changes,
             )
         except asyncio.TimeoutError:
             result = error_result_frame(

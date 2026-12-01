@@ -153,6 +153,22 @@ class ParameterConflict(ValueError):
         self.parameter = parameter
 
 
+def split_hook_answer(value: Any) -> tuple[Any, list[str] | None]:
+    """A hook's answer as its state and its changes (ADR-210).
+
+    A mapping whose only keys are `changes` and `state`, with `changes` a list,
+    is the new shape; anything else is old-style state. The platform checks
+    each change and its limits.
+    """
+    if (
+        isinstance(value, Mapping)
+        and isinstance(value.get("changes"), list)
+        and set(value.keys()) <= {"changes", "state"}
+    ):
+        return value.get("state"), list(value["changes"])
+    return value, None
+
+
 def coerce_state(value: Any) -> dict[str, Any] | None:
     """The state a call answers with: None, or a JSON object under the cap."""
     if value is None:

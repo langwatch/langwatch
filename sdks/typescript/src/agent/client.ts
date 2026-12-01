@@ -40,7 +40,7 @@ import {
   watchdogDelayMs,
 } from "./reconnect";
 import { AgentParameterError, type ParameterReader } from "./schema";
-import { AgentStateError, checkState } from "./state";
+import { AgentStateError, checkState, splitHookAnswer } from "./state";
 import {
   type AgentTransport,
   defaultSocketFactory,
@@ -69,11 +69,12 @@ export type HookRunner = (input: {
   params: Record<string, AgentParameterValue>;
 }) => Promise<ScenarioState | undefined | void>;
 
-/** What a call answers: a turn's output, or a hook's state alone. */
+/** What a call answers: a turn's output, or a hook's state and changes. */
 interface CallAnswer {
   output?: AgentResult["output"];
   session?: unknown;
   state?: ScenarioState;
+  changes?: string[];
 }
 
 /** Why the instance cannot take a call of this kind, or null when it can. */
@@ -114,9 +115,12 @@ const answerCall = async ({
     const result = await runtime.run(call);
     return { ...result, state: checkState(result.state) };
   }
-  const state = await hook({ run: frame.run, state: frame.state, params: call.params });
+  const answer = splitHookAnswer(
+    await hook({ run: frame.run, state: frame.state, params: call.params }),
+  );
   // The platform needs a setup's state; a setup that only seeds data sends an empty one.
-  return { state: checkState(frame.kind === "setup" ? (state ?? {}) : state) };
+  const state = checkState(frame.kind === "setup" ? (answer.state ?? {}) : answer.state);
+  return { state, ...(answer.changes ? { changes: answer.changes } : {}) };
 };
 
 export interface AgentClientConfig {
@@ -689,6 +693,7 @@ export class AgentClient {
         ...(result.output === undefined ? {} : { output: result.output }),
         ...(result.session === undefined ? {} : { session: result.session }),
         ...(result.state === undefined ? {} : { state: result.state }),
+        ...(result.changes === undefined ? {} : { changes: result.changes }),
       });
     } catch (error) {
       if (entry.cancelled) return;

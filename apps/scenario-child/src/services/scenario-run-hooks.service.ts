@@ -1,25 +1,48 @@
 /**
- * The setup and teardown hooks around a scenario run's turns, as the child calls them (ADR-180).
+ * The setup and teardown hooks around a scenario run's turns, as the child calls them (ADR-180),
+ * and what they and the call blocks report they changed (ADR-210).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
 import type { AgentHooks } from "@langwatch/agent-contract";
 import {
   DEFAULT_HOOK_TIMEOUT_MS,
+  type ScenarioCallChanges,
   type ScenarioHookResult,
   type ScenarioHookStatus,
   type ScenarioRunHooks,
 } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
-import { isSpanContextValid, SpanStatusCode, trace } from "@opentelemetry/api";
+import { isSpanContextValid, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 
 type HookKind = "setup" | "teardown";
 type RunState = Record<string, unknown>;
 
+/** A hook's answer: setup's state or teardown's returned object, and what it changed. */
+export type ScenarioHookAnswer = { state?: RunState; changes?: string[] };
+
 /** The agent the hooks are called on: the connected agent's channel, which holds the state. */
 export interface ScenarioHookCaller {
   readonly runState: RunState | null;
-  callHook(input: { kind: HookKind; timeoutMs: number }): Promise<{ state?: RunState }>;
+  /** What setup said it changed; absent when it reported none, so the judge reads the state. */
+  readonly setupChanges?: readonly string[];
+  /** The turns whose call block reported changes, in turn order. */
+  readonly callChanges?: readonly ScenarioCallChanges[];
+  callHook(input: { kind: HookKind; timeoutMs: number }): Promise<ScenarioHookAnswer>;
+}
+
+/** The span event each reported change is recorded as (ADR-210). */
+export const CHANGE_EVENT_NAME = "scenario.change";
+
+/** Each change as a `scenario.change` event on the span, so traces carry what the run changed. */
+export function recordChangeEvents({
+  span,
+  changes,
+}: {
+  span: Span | undefined;
+  changes: readonly string[] | undefined;
+}): void {
+  for (const summary of changes ?? []) span?.addEvent(CHANGE_EVENT_NAME, { summary });
 }
 
 /** Setup did not answer with a state, so the run plays no turn. */
@@ -61,7 +84,10 @@ function statusOf(error: unknown): ScenarioHookStatus {
   return "failed";
 }
 
-/** Setup's answer is the run's state; teardown's is its returned object, beside the given state. */
+/**
+ * Setup's answer is the run's state; teardown's is its returned object, beside the given state.
+ * Either keeps the changes it reported.
+ */
 function answeredResult({
   kind,
   base,
@@ -69,10 +95,13 @@ function answeredResult({
 }: {
   kind: HookKind;
   base: ScenarioHookResult;
-  answer: { state?: RunState };
+  answer: ScenarioHookAnswer;
 }): ScenarioHookResult {
-  if (!answer.state) return base;
-  return kind === "setup" ? { ...base, state: answer.state } : { ...base, returned: answer.state };
+  const withChanges = answer.changes ? { ...base, changes: answer.changes } : base;
+  if (!answer.state) return withChanges;
+  return kind === "setup"
+    ? { ...withChanges, state: answer.state }
+    : { ...withChanges, returned: answer.state };
 }
 
 /** Calls a run's setup before its turns and its teardown after them, recording each (ADR-180). */
@@ -114,6 +143,8 @@ export class ScenarioRunHooksService {
     } catch (error) {
       throw new ScenarioRunHooksError({ reason: error, hooks });
     } finally {
+      const calls = this.options.caller.callChanges;
+      if (calls?.length) hooks.calls = [...calls];
       if (declared.teardown) hooks.teardown = await this.teardown();
     }
   }
@@ -139,6 +170,7 @@ export class ScenarioRunHooksService {
       });
       try {
         const answer = await caller.callHook({ kind, timeoutMs });
+        recordChangeEvents({ span, changes: answer.changes });
         return answeredResult({ kind, base: base("ok"), answer });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

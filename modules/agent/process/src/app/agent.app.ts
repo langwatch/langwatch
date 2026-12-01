@@ -574,6 +574,7 @@ export class AgentModule implements AgentApi {
       output: outcome.output,
       ...(outcome.session !== void 0 ? { session: outcome.session } : {}),
       ...(outcome.state != null ? { state: outcome.state } : {}),
+      ...(outcome.changes ? { changes: outcome.changes } : {}),
       instance: { hostname: outcome.instance.hostname, label: outcome.instance.label },
       durationMs: outcome.durationMs,
     };

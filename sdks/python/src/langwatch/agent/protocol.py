@@ -138,6 +138,7 @@ class ResultFrame(TypedDict):
     output: NotRequired[str | Message | list[Message]]
     session: NotRequired[Any]
     state: NotRequired[dict[str, Any]]
+    changes: NotRequired[list[str]]
     error: NotRequired[ResultError]
 
 
@@ -177,8 +178,9 @@ def result_frame(
     output: str | Message | list[Message] | None = None,
     session: Any = None,
     state: dict[str, Any] | None = None,
+    changes: list[str] | None = None,
 ) -> ResultFrame:
-    """A result; a hook answers with a state and no output, or with nothing."""
+    """A result; a hook answers with a state and changes and no output, or with nothing."""
     frame: ResultFrame = {
         "type": "result",
         "protocol": PROTOCOL_VERSION,
@@ -190,6 +192,8 @@ def result_frame(
         frame["session"] = session
     if state is not None:
         frame["state"] = state
+    if changes is not None:
+        frame["changes"] = changes
     return frame
 
 

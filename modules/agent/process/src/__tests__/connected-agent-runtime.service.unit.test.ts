@@ -322,6 +322,34 @@ describe("ConnectedAgentDispatchService", () => {
     });
   });
 
+  describe("when an instance answers a setup with changes", () => {
+    /** @scenario "The relay answers a hook's changes to its caller" */
+    it("answers the changes beside the state", async () => {
+      await connectInstance({
+        instanceId: "inst_1",
+        hooks: { setup: true, teardown: true },
+        behavior: async (_, reply) => {
+          await reply.ack();
+          await reply.result({
+            state: { accountId: "acct_42" },
+            changes: ["Created account acct_42"],
+          });
+        },
+      });
+
+      const outcome = await runtime.dispatcher.dispatch({
+        projectId,
+        agent: agent(),
+        call: { ...call(), messages: [], newMessages: [], kind: "setup" },
+      });
+
+      expect(outcome).toMatchObject({
+        state: { accountId: "acct_42" },
+        changes: ["Created account acct_42"],
+      });
+    });
+  });
+
   describe("when the frame never reached the instance", () => {
     /** @scenario "A call the platform proves never arrived runs on another instance" */
     it("dispatches the call again to the other instance", async () => {

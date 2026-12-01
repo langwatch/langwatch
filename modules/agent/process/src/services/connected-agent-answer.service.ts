@@ -71,6 +71,7 @@ export class ConnectedAgentAnswerService {
         output: result.output ?? "",
         session: result.session,
         state: result.state,
+        ...(result.changes ? { changes: result.changes } : {}),
         instance: {
           instanceId: instance.instanceId,
           hostname: instance.hostname,

@@ -62,6 +62,8 @@ type RelayAnswer = {
   output: unknown;
   session?: unknown;
   state?: ConnectedRunState | null;
+  /** What a setup or teardown hook said it changed (ADR-210). */
+  changes?: string[];
   instance: ServedInstance;
 };
 
@@ -94,6 +96,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
   private readonly run: ConnectedCallRun;
   private served: ServedInstance | null = null;
   private state: ConnectedRunState | null = null;
+  private keptSetupChanges: string[] | undefined;
 
   static create(options: {
     config: ConnectedAgentData;
@@ -149,6 +152,11 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
     return this.state;
   }
 
+  /** What setup said it changed; absent when it reported none, so the judge reads the state. */
+  get setupChanges(): readonly string[] | undefined {
+    return this.keptSetupChanges;
+  }
+
   async call(input: AgentInput): Promise<string> {
     const payload = await this.send({
       kind: "turn",
@@ -168,7 +176,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
 
   /**
    * Calls the agent's setup or teardown once, with the run's state and parameters. Setup's state
-   * becomes the run's state; teardown's answer is returned and not kept.
+   * and changes are kept for the turns and the judge; teardown's answer is returned and not kept.
    * @throws ConnectedAgentCallError when the hook fails, times out or cannot be reached.
    */
   async callHook({
@@ -177,7 +185,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
   }: {
     kind: Exclude<CallKind, "turn">;
     timeoutMs: number;
-  }): Promise<{ state?: ConnectedRunState }> {
+  }): Promise<{ state?: ConnectedRunState; changes?: string[] }> {
     const payload = await this.send({
       kind,
       messages: [],
@@ -185,8 +193,12 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
       hookBudgetMs: timeoutMs,
     });
     const state = payload.state ?? undefined;
-    if (kind === "setup") this.state = state ?? null;
-    return state === undefined ? {} : { state };
+    const { changes } = payload;
+    if (kind === "setup") {
+      this.state = state ?? null;
+      this.keptSetupChanges = changes;
+    }
+    return { ...(state === undefined ? {} : { state }), ...(changes ? { changes } : {}) };
   }
 
   private async send({

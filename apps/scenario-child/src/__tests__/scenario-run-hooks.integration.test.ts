@@ -10,7 +10,11 @@ import type { ConnectedAgentData } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import { HttpSerializedConnectedAgentChannel } from "../channels/http/http.serialized-connected-agent.channel.ts";
-import { scenarioChildFailureLine } from "../services/scenario-child-execution.service.ts";
+import { runNoteText } from "../rules/run-note.rules.ts";
+import {
+  runNoteReaderOf,
+  scenarioChildFailureLine,
+} from "../services/scenario-child-execution.service.ts";
 import {
   ScenarioRunHooksError,
   ScenarioRunHooksService,
@@ -317,6 +321,32 @@ describe("ScenarioRunHooksService over the connected channel", () => {
         durationMs: 0,
         state: { orderId: "42" },
       });
+    });
+  });
+});
+
+describe("a connected agent's setup changes (ADR-210)", () => {
+  describe("when setup answers changes beside its state", () => {
+    /** @scenario "A connected agent's setup changes reach the judge's note" */
+    it("records the changes and shows the judge them in place of the state", async () => {
+      const relay = fakeRelay({
+        setup: ok({ state: { accountId: "acct_42" }, changes: ["Created account acct_42"] }),
+      });
+      const channel = channelOver(relay);
+      const readNote = runNoteReaderOf({
+        adapter: channel,
+        hookTarget: { caller: channel },
+        params: {},
+      });
+
+      const { hooks } = await hooksFor(channel).around(twoTurns(channel));
+
+      expect(hooks.setup).toMatchObject({
+        status: "ok",
+        state: { accountId: "acct_42" },
+        changes: ["Created account acct_42"],
+      });
+      expect(readNote && runNoteText(readNote())).toBe("Setup changed: Created account acct_42");
     });
   });
 });

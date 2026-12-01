@@ -382,6 +382,68 @@ def test_teardown_returning_nothing_sends_no_state():
     assert without_envelope(result) == {}
 
 
+# @scenario "A setup that returns changes and a state sends both"
+def test_setup_changes_are_sent_beside_its_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {
+            "changes": ["Created account acct_42"],
+            "state": {"account_id": "acct_42"},
+        }
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {
+        "state": {"account_id": "acct_42"},
+        "changes": ["Created account acct_42"],
+    }
+
+
+# @scenario "A setup that returns only changes sends them with an empty state"
+def test_setup_changes_alone_are_sent_with_an_empty_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"changes": ["Seeded the catalogue"]}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {
+        "state": {},
+        "changes": ["Seeded the catalogue"],
+    }
+
+
+# @scenario "A teardown that returns changes sends them and no state"
+def test_teardown_changes_are_sent_with_no_state():
+    agent = shop_assistant()
+
+    @agent.scenario.teardown
+    def teardown(run, state):
+        return {"changes": ["Deleted account acct_42"]}
+
+    result = answer(agent, call_frame(kind="teardown", state={"account_id": "acct_42"}))
+
+    assert without_envelope(result) == {"changes": ["Deleted account acct_42"]}
+
+
+# @scenario "A hook answer with other keys beside changes is old-style state"
+def test_an_answer_with_other_keys_beside_changes_is_old_style_state():
+    agent = shop_assistant()
+    returned = {"changes": ["Created account acct_42"], "account_id": "acct_42"}
+
+    @agent.scenario.setup
+    async def setup(run):
+        return returned
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": returned}
+
+
 # @scenario "A turn receives the state and may update it"
 def test_a_turn_receives_the_state_and_may_update_it():
     seen: dict[str, Any] = {}

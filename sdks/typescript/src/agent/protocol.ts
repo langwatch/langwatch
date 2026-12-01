@@ -81,6 +81,8 @@ export type ResultFrame =
       output?: unknown;
       session?: unknown;
       state?: ScenarioState;
+      /** What a setup or teardown hook said it changed (ADR-210). */
+      changes?: string[];
     }
   | {
       type: "result";

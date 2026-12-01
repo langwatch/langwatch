@@ -6,8 +6,9 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
   Background: the protocol carries the hooks.
     The register frame declares which hooks an agent has. The call envelope
     carries a kind ("turn", "setup" or "teardown") and the state. The result
-    frame carries the state. State travels in every call, like the session,
-    so no call needs a particular instance. Decided in ADR-180.
+    frame carries the state, and a hook's changes beside it. State travels in
+    every call, like the session, so no call needs a particular instance.
+    Decided in ADR-180; changes in ADR-210.
 
   @unit
   Scenario: An agent with both hooks declares both at register
@@ -93,6 +94,49 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     Given a teardown function that returns nothing
     When the SDK answers a call with kind "teardown"
     Then the result frame carries no state
+
+  # Decided in ADR-210: a hook reports what it changed beside its handoff state.
+  @unit
+  Scenario: A setup that returns changes and a state sends both
+    Given a setup function that returns {"changes": ["Created account acct_42"], "state": {"accountId": "acct_42"}}
+    When the SDK answers a call with kind "setup"
+    Then the result frame carries the changes ["Created account acct_42"] and the state {"accountId": "acct_42"}
+
+  @unit
+  Scenario: A setup that returns only changes sends them with an empty state
+    Given a setup function that returns {"changes": ["Seeded the catalogue"]}
+    When the SDK answers a call with kind "setup"
+    Then the result frame carries the changes ["Seeded the catalogue"] and an empty object as state
+
+  @unit
+  Scenario: A teardown that returns changes sends them and no state
+    Given a teardown function that returns {"changes": ["Deleted account acct_42"]}
+    When the SDK answers a call with kind "teardown"
+    Then the result frame carries the changes ["Deleted account acct_42"] and no state
+
+  @unit
+  Scenario: A hook answer with other keys beside changes is old-style state
+    Given a setup function that returns {"changes": ["Created account acct_42"], "accountId": "acct_42"}
+    When the SDK answers a call with kind "setup"
+    Then the result frame carries that whole dictionary as state and no changes
+
+  @unit
+  Scenario: The platform accepts a setup result with changes and no state
+    Given a result frame for a setup with the changes ["Seeded the catalogue"] and no state
+    When the platform checks it against the setup call
+    Then it is accepted
+
+  @unit
+  Scenario: The platform refuses changes that break their limits, naming the limit
+    Given a result frame whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
+    When the platform reads the frame
+    Then the call fails as a result LangWatch cannot read, naming the limit
+
+  @unit
+  Scenario: The relay answers a hook's changes to its caller
+    Given an instance that answered a setup call with changes and a state
+    When the relay reads the stored result
+    Then its answer carries the changes beside the state
 
   @unit
   Scenario: A turn receives the state and may update it

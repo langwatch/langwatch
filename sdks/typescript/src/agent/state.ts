@@ -23,6 +23,17 @@ export class AgentStateError extends Error {
 const isPlainObject = (value: unknown): value is ScenarioState =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * A hook's answer split into its state and its changes (ADR-210): an object whose only keys are
+ * `changes` and `state`, `changes` a list, is the new shape; anything else is old-style state.
+ * The platform checks each change and its limits.
+ */
+export function splitHookAnswer(value: unknown): { state?: unknown; changes?: string[] } {
+  if (!isPlainObject(value) || !Array.isArray(value.changes)) return { state: value };
+  const isNewShape = Object.keys(value).every((key) => key === "changes" || key === "state");
+  return isNewShape ? { state: value.state, changes: value.changes as string[] } : { state: value };
+}
+
 /** The state to send, undefined for none; throws `AgentStateError` for one the platform refuses. */
 export function checkState(value: unknown): ScenarioState | undefined {
   if (value === undefined || value === null) return undefined;
