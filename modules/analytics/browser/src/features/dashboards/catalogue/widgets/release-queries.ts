@@ -4,7 +4,7 @@
  * production read before and after the newest change.
  */
 
-import { END, inPeriod, START } from "../../templates/model/lwql-period.ts";
+import { END, firstRowOfEachTrace, inPeriod, START } from "../../templates/model/lwql-period.ts";
 import { LAST_CHANGE_AT } from "./change-queries.ts";
 
 /** The evaluators an extraction test run scores fields with, each 0 to 1 per document. */
@@ -207,14 +207,18 @@ const inBefore = (column: string) => `${column} >= before_start AND ${column} < 
 
 /** Production before and after the newest change: traces, errors, p95 and cost per trace. */
 export const ROLLOUT_TRAFFIC_SQL = `WITH ${AROUND_CHANGE}
-SELECT ${inAfter("OccurredAt")} AS after,
+SELECT ${inAfter("at")} AS after,
   count() AS traces,
-  countIf(HasError) / count() AS error_rate,
-  quantileExact(0.95)(TotalDurationMs) AS p95_ms,
-  sum(TotalCost) / count() AS cost_per_trace
-FROM trace_metrics
-WHERE changed_at > toDateTime(0)
-  AND (${inAfter("OccurredAt")} OR ${inBefore("OccurredAt")})
+  countIf(trace_error) / count() AS error_rate,
+  quantileExact(0.95)(trace_ms) AS p95_ms,
+  sum(trace_cost) / count() AS cost_per_trace
+FROM (${firstRowOfEachTrace({
+  columns: { trace_error: "HasError", trace_ms: "TotalDurationMs", trace_cost: "TotalCost" },
+  lookup: `changed_at > toDateTime(0)
+    AND OccurredAt >= subtractSeconds(before_start, dateDiff('second', changed_at, after_end))
+    AND OccurredAt < after_end`,
+  keep: `${inAfter("at")} OR ${inBefore("at")}`,
+})})
 GROUP BY after`;
 
 /**
