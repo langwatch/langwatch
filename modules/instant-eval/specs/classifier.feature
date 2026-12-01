@@ -155,6 +155,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the waits between the five attempts are one, two, four and eight seconds
     And the row is skipped with the failed reason
 
+  @unit @regression
+  Scenario: An answer whose body cannot be read is retried like a failed send
+    Given a classifier answering 200 with a body that is not JSON, or whose body is cut off
+    When a question is asked
+    Then the send is tried again after the usual backoff
+    And if no attempt is readable the row is skipped with the failed reason, never a parser error
+
   @unit
   Scenario: A request gives up after the fifth attempt
     Given a classifier answering 429 to every attempt
