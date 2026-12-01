@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:189`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:196`; nothing else in this package is public.
 
 #### `getById`
 
@@ -462,12 +462,12 @@ The project's active experiments by id and type; those with the slug, when one i
 findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
 ```
 
-#### `findRunTotals`
+#### `readRunTotals`
 
-Run counts of the project's experiments, or of those named; one without runs is absent.
+Run counts of the experiments named, at most 500 of them; one without runs is absent.
 
 ```typescript
-findRunTotals(input: { projectId: string; experimentIds?: readonly string[]; deadlineAtMs: number; }): Promise<ExperimentRunTotals[]>;
+readRunTotals(input: { projectId: string; experimentIds: readonly string[]; asOfMs: number; deadlineAtMs: number; }): Promise<ExperimentRunTotalsRead>;
 ```
 
 #### `findRunSizes`

@@ -8,9 +8,10 @@ import {
   type ExperimentRunSizes,
   type ExperimentRunTotals,
 } from "@langwatch/experiment-contract";
-import type {
-  STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
-  StaffAccessFunctionOutput,
+import {
+  StaffFunctionBadCursorError,
+  type STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
 
 import { isoOfMs } from "./staff-access-function.rules.ts";
@@ -28,10 +29,10 @@ const KSUID = new RegExp(
 const TIME_DIGITS = 16;
 const LATEST_TIME = 8_640_000_000_000_000;
 
-/** An id LangWatch made; a stable hash for one a caller chose, which could be any text. */
+/** An id LangWatch made; a stable digest of one a caller chose, which could be any text. */
 export function answeredIdOf(id: string): string {
   const isOurs = KSUID.test(id) || isHumanReadableId(id);
-  return isOurs ? id : `hash_${createHash("sha256").update(id).digest("hex").slice(0, 16)}`;
+  return isOurs ? id : `other:${createHash("sha256").update(id).digest("hex").slice(0, 16)}`;
 }
 
 /** Whether an experiment is the one named, by its stored id or the id it is answered under. */
@@ -45,25 +46,46 @@ export function isNamedExperiment({
   return kind.id === named || answeredIdOf(kind.id) === named;
 }
 
-/** Sorts the latest run first; an experiment without runs comes after every other. */
-export function lastRunKeyOf({
+/** How a listing is ordered: by the last run as of the moment its first page was read, or by id. */
+export type ExperimentOrder = Readonly<{ by: "lastRun"; asOfMs: number }> | Readonly<{ by: "id" }>;
+
+const CURSOR_KEY = /^(?:id|run:(\d{16}))\/./;
+
+/** @throws {StaffFunctionBadCursorError} for a key no page of experiments ended on */
+export function orderOfKey(key: string): ExperimentOrder {
+  const found = CURSOR_KEY.exec(key);
+  if (!found) throw new StaffFunctionBadCursorError();
+  return found[1] === undefined ? { by: "id" } : { by: "lastRun", asOfMs: Number(found[1]) };
+}
+
+/** Sorts by id, or the latest run first with an experiment without runs after every other. */
+export function orderKeyOf({
   kind,
-  lastRunAt,
+  order,
+  lastRunAt = 0,
 }: {
   kind: ExperimentKind;
-  lastRunAt: number | undefined;
+  order: ExperimentOrder;
+  /** The last run by the order's moment. */
+  lastRunAt?: number | undefined;
 }): string {
-  const age = LATEST_TIME - Math.max(0, lastRunAt ?? 0);
-  return `${String(age).padStart(TIME_DIGITS, "0")}/${answeredIdOf(kind.id)}`;
+  if (order.by === "id") return `id/${answeredIdOf(kind.id)}`;
+  const age = LATEST_TIME - Math.max(0, lastRunAt);
+  return `run:${digitsOf(order.asOfMs)}/${digitsOf(age)}/${answeredIdOf(kind.id)}`;
 }
+
+const digitsOf = (ms: number): string => String(ms).padStart(TIME_DIGITS, "0");
 
 export function experimentAnswerOf({
   kind,
   totals,
+  isCounted,
   sizes,
 }: {
   kind: ExperimentKind;
   totals: ExperimentRunTotals | undefined;
+  /** Whether its runs could be counted at all. */
+  isCounted: boolean;
   sizes: ExperimentRunSizes | undefined;
 }): ExperimentAnswer {
   const runs = sizes?.runs ?? [];
@@ -73,7 +95,7 @@ export function experimentAnswerOf({
     type: kind.type,
     runs: totals?.runs ?? 0,
     measuredRuns: runs.length,
-    capped: sizes?.capped ?? false,
+    capped: !isCounted || (sizes?.capped ?? false),
     unfinishedRuns: totals?.unfinishedRuns ?? 0,
     running: totals?.running ?? false,
     lastRunAt: totals ? isoOfMs(totals.lastRunAt) : null,

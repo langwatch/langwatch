@@ -70,11 +70,11 @@ Feature: Experiment ops functions
     Then it is refused 404 with "staff_function_not_found"
 
   @integration
-  Scenario: org.experiments answers a hash of an id LangWatch did not make
+  Scenario: org.experiments answers a digest of an id LangWatch did not make
     Given an experiment and a run stored under ids a caller chose
     When the agent calls "org.experiments" for that experiment
-    Then both ids are answered as stable hashes
-    And the experiment can be named by its hash
+    Then both ids are answered as stable digests after "other:"
+    And the experiment can be named by its digest
 
   @unit
   Scenario: An empty run does not lower the rows per run
@@ -83,7 +83,32 @@ Feature: Experiment ops functions
     Then its p95 is over the three runs that stored rows
 
   @integration
-  Scenario: The trail names the project a call's input names
+  Scenario: The trail names the project once the call is known to be the organization's
     Given a redeemed "org:metadata" session on ACME naming "org.experiments"
-    When the agent calls "org.experiments" for ACME's project
-    Then the trail row carries that project's id
+    When the agent calls "org.experiments" for ACME's project and for a project of Globex
+    Then the first trail row carries its project's id and the second carries none
+
+  @integration
+  Scenario: org.experiments skips no experiment that runs while it is paged
+    Given ACME's project holds three experiments and the first page was read
+    When the experiment that comes last runs, and the next page is asked for
+    Then the next page still answers it
+
+  @integration
+  Scenario: org.experiments counts only the experiments the project holds
+    Given ACME's project holds two experiments
+    When the agent calls "org.experiments" for that project
+    Then the run counts asked for name those two
+
+  @integration
+  Scenario: org.experiments answers by id when counting the project passes a limit
+    Given run counts of the whole project that pass their limit
+    When the agent calls "org.experiments" and follows the cursor
+    Then the pages come by id and each counts only its own experiments
+    And an experiment whose counts pass the limit too is answered as capped, with empty sizes
+
+  @integration
+  Scenario: org.experiments answers by id when the project holds more than 500 experiments
+    Given ACME's project holds 501 experiments
+    When the agent calls "org.experiments" for that project
+    Then the page comes by id and only its experiments are counted

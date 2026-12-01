@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   answeredIdOf,
   experimentAnswerOf,
-  lastRunKeyOf,
+  orderKeyOf,
+  orderOfKey,
   p95Of,
 } from "../staff-access-experiment.rules.ts";
 
@@ -32,6 +33,7 @@ describe("experimentAnswerOf", () => {
       const answer = experimentAnswerOf({
         kind: { id: "experiment_1", type: "EVALUATIONS_V3" },
         totals: undefined,
+        isCounted: true,
         sizes: {
           experimentId: "experiment_1",
           runs: [run(10), ...Array.from({ length: 60 }, () => run(0)), run(20), run(400)],
@@ -61,20 +63,25 @@ describe("answeredIdOf", () => {
     "jane@acme.test",
     "experiment_V1StGXR8_Z5jdHi6B-myT",
     `${generateHumanReadableId()}-more`,
-  ])("answers a stable hash for %s", (id) => {
-    expect(answeredIdOf(id)).toMatch(/^hash_[0-9a-f]{16}$/);
+  ])("answers a stable digest for %s", (id) => {
+    expect(answeredIdOf(id)).toMatch(/^other:[0-9a-f]{16}$/);
     expect(answeredIdOf(id)).toBe(answeredIdOf(id));
   });
 });
 
-describe("lastRunKeyOf", () => {
-  it("holds the id an experiment is answered under, as a cursor carries it", () => {
-    const id = "ACME churn model, second try";
-    const key = lastRunKeyOf({ kind: { id, type: "EVALUATIONS_V3" }, lastRunAt: 1 });
+describe("orderKeyOf", () => {
+  const kind = { id: "ACME churn model, second try", type: "EVALUATIONS_V3" } as const;
 
-    expect(key).not.toContain("ACME");
-    expect(key.endsWith(`/${answeredIdOf(id)}`)).toBe(true);
-  });
+  it.each([{ by: "id" } as const, { by: "lastRun", asOfMs: 1_700_000_000_000 } as const])(
+    "holds the id an experiment is answered under, and the order is read back: %j",
+    (order) => {
+      const key = orderKeyOf({ kind, order, lastRunAt: 1 });
+
+      expect(key).not.toContain("ACME");
+      expect(key.endsWith(`/${answeredIdOf(kind.id)}`)).toBe(true);
+      expect(orderOfKey(key)).toEqual(order);
+    },
+  );
 });
 
 describe("p95Of", () => {

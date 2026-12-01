@@ -3,6 +3,8 @@ export type ExperimentRunCount = Readonly<{
   runs: number;
   unfinishedRuns: number;
   lastRunAt: number;
+  /** The last run created by the moment asked about; 0 when there was none. */
+  lastRunAtAsOf: number;
   /** When an unfinished run was last written; absent when every run ended. */
   lastUnfinishedUpdateAt?: number;
 }>;
@@ -43,10 +45,11 @@ export type ExperimentRunRead<Row> =
 
 /** How many runs experiments hold and how big they are, computed by the store that keeps them. */
 export abstract class ExperimentRunSizeRepository {
-  /** Every experiment of the project, or those named; one without runs is absent. */
+  /** The experiments named; one without runs is absent. */
   abstract findCounts(input: {
     projectId: string;
-    experimentIds?: readonly string[] | undefined;
+    experimentIds: readonly string[];
+    asOfMs: number;
     timeoutMs: number;
   }): Promise<ExperimentRunRead<ExperimentRunCount>>;
   /** The newest `perExperiment` runs of each experiment, newest first. */
@@ -56,7 +59,7 @@ export abstract class ExperimentRunSizeRepository {
     perExperiment: number;
     timeoutMs: number;
   }): Promise<ExperimentRunRead<ExperimentRunTimes>>;
-  /** Target sizes of the runs of one experiment, each at the write its times name. */
+  /** Target sizes of the runs of one experiment, each at its latest write since it was picked. */
   abstract findTargetSizes(input: {
     projectId: string;
     experimentId: string;

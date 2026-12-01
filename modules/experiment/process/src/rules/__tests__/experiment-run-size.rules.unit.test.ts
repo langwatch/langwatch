@@ -33,6 +33,7 @@ describe("runTotalsOf", () => {
         runs: 3,
         unfinishedRuns: 1,
         lastRunAt: NOW - MINUTE,
+        lastRunAtAsOf: 0,
         lastUnfinishedUpdateAt: NOW - minutesAgo * MINUTE,
       };
 
@@ -42,6 +43,7 @@ describe("runTotalsOf", () => {
         unfinishedRuns: 1,
         running,
         lastRunAt: NOW - MINUTE,
+        lastRunAtAsOf: 0,
       });
     });
   });
@@ -81,10 +83,9 @@ describe("runSizeOf", () => {
       items: 20,
       itemsBytes: 4_000,
     });
-    expect(runSizeOf({ run: run(), target: undefined, result: undefined })).toMatchObject({
+    expect(runSizeOf({ run: run(), target, result: undefined })).toMatchObject({
       rows: 0,
-      targets: 0,
-      targetsBytes: 0,
+      targetsBytes: 900,
       items: 0,
       finishedAt: NOW,
       stoppedAt: null,

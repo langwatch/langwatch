@@ -17,6 +17,7 @@ import {
 
 const NOW_MS = Date.parse("2026-11-02T10:00:00Z");
 const DEADLINE_MS = NOW_MS + 20_000;
+const ASKED = { projectId: "p", experimentIds: ["a"], asOfMs: NOW_MS };
 
 type Batch = Readonly<{ read: "targets" | "results"; runIds: string[]; timeoutMs: number }>;
 
@@ -33,8 +34,8 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
       /** The run counts pass their limit; runs too big to read in one query. */
       countsAreTooBig?: boolean;
       tooBigRunIds?: readonly string[];
-      /** Runs written again after they were picked, so the write named is gone. */
-      rewrittenRunIds?: readonly string[];
+      /** Runs that are gone by the time they are measured. */
+      goneRunIds?: readonly string[];
       /** How long each read takes. */
       readMs?: number;
     },
@@ -65,7 +66,7 @@ class SeededRunSizes extends ExperimentRunSizeRepository {
     runs: readonly ExperimentRunTimes[];
     timeoutMs: number;
   }): Promise<ExperimentRunRead<ExperimentRunTargetSize>> {
-    const kept = input.runs.filter((run) => !this.seed.rewrittenRunIds?.includes(run.runId));
+    const kept = input.runs.filter((run) => !this.seed.goneRunIds?.includes(run.runId));
     return this.serve({
       ...input,
       kept,
@@ -219,15 +220,19 @@ describe("ExperimentRunSizeService", () => {
     });
   });
 
-  describe("given a run written again after it was picked", () => {
-    /** @scenario "A run written again while it is measured is capped, not read as empty" */
-    it("measures the newest run alone, and caps when that one is the one written again", async () => {
+  describe("given a run gone after it was picked", () => {
+    /** @scenario "A run gone by the time it is measured is left out, not read as empty" */
+    it.each([
+      { gone: "old", kept: ["new"] },
+      { gone: "new", kept: ["old"] },
+    ])("measures the other when the $gone one is gone, and caps", async ({ gone, kept }) => {
       const runs = [runOf("a", "new"), runOf("a", "old")];
-      const measured = async (rewritten: string) =>
-        serviceOver(new SeededRunSizes({ runs, rewrittenRunIds: [rewritten] })).find(["a"]);
+      const sizes = new SeededRunSizes({ runs, goneRunIds: [gone] });
 
-      expect(await measured("old")).toMatchObject([{ capped: true, runs: [{ runId: "new" }] }]);
-      expect(await measured("new")).toEqual([{ experimentId: "a", runs: [], capped: true }]);
+      const [size] = await serviceOver(sizes).find(["a"]);
+
+      expect(size?.runs.map((run) => run.runId)).toEqual(kept);
+      expect(size?.capped).toBe(true);
     });
   });
 
@@ -240,9 +245,9 @@ describe("ExperimentRunSizeService", () => {
       expect(await find(["a"], NOW_MS + left)).toEqual([
         { experimentId: "a", runs: [], capped: true },
       ]);
-      await expect(
-        service.findRunTotals({ projectId: "p", deadlineAtMs: NOW_MS + left }),
-      ).rejects.toMatchObject({ code: "clickhouse_overloaded" });
+      expect(await service.readRunTotals({ ...ASKED, deadlineAtMs: NOW_MS + left })).toEqual({
+        capped: true,
+      });
       expect(sizes.served).toEqual([]);
       expect(sizes.picked).toBe(0);
     });
@@ -258,13 +263,13 @@ describe("ExperimentRunSizeService", () => {
   });
 
   describe("when the run counts pass their limit", () => {
-    /** @scenario "Run counts past their limit are refused as overloaded" */
-    it("refuses with clickhouse_overloaded", async () => {
+    /** @scenario "Run counts past their limit answer capped" */
+    it("answers capped and no totals", async () => {
       const { service } = serviceOver(new SeededRunSizes({ countsAreTooBig: true }));
 
-      await expect(
-        service.findRunTotals({ projectId: "p", deadlineAtMs: DEADLINE_MS }),
-      ).rejects.toMatchObject({ code: "clickhouse_overloaded" });
+      expect(await service.readRunTotals({ ...ASKED, deadlineAtMs: DEADLINE_MS })).toEqual({
+        capped: true,
+      });
     });
   });
 });

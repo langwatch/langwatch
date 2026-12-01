@@ -80,7 +80,7 @@ import {
   type ExperimentUsageCount,
   type ExperimentKind,
   type ExperimentRunSizes,
-  type ExperimentRunTotals,
+  type ExperimentRunTotalsRead,
   type ExperimentCopied,
   type ExperimentCopyInput,
   experimentConfig,
@@ -195,7 +195,7 @@ export interface ExperimentAppDependencies {
   /** The SDK's batch result log; absent where a suite builds none. */
   batchLog?: Pick<ExperimentBatchLogService, "assertWithinLimit" | "log">;
   /** How big experiments' runs are; absent where a suite builds none. */
-  runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "findRunTotals" | "findRunSizes">;
+  runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
 }
@@ -379,12 +379,13 @@ export class ExperimentModule implements ExperimentApi {
     return this.#runSizes().findKinds(input);
   }
 
-  findRunTotals(input: {
+  readRunTotals(input: {
     projectId: string;
-    experimentIds?: readonly string[];
+    experimentIds: readonly string[];
+    asOfMs: number;
     deadlineAtMs: number;
-  }): Promise<ExperimentRunTotals[]> {
-    return this.#runSizes().findRunTotals(input);
+  }): Promise<ExperimentRunTotalsRead> {
+    return this.#runSizes().readRunTotals(input);
   }
 
   findRunSizes(input: {

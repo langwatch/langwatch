@@ -1,4 +1,3 @@
-import { TupleParam } from "@clickhouse/client";
 import type { ClickHouseQueryClient, QueryRequest } from "@langwatch/clickhouse-client";
 import { Temporal } from "@langwatch/time";
 
@@ -33,6 +32,7 @@ type CountRow = {
   runs: NumberText;
   unfinishedRuns: NumberText;
   lastRunAt: NumberText;
+  lastRunAtAsOf: NumberText;
   lastUnfinishedUpdateAt: NumberText;
 };
 type TimesRow = {
@@ -78,17 +78,15 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
   async findCounts({
     projectId,
     experimentIds,
+    asOfMs,
     timeoutMs,
   }: {
     projectId: string;
-    experimentIds?: readonly string[] | undefined;
+    experimentIds: readonly string[];
+    asOfMs: number;
     timeoutMs: number;
   }): Promise<ExperimentRunRead<ExperimentRunCount>> {
-    if (experimentIds?.length === 0) return { capped: false, rows: [] };
-    const named = experimentIds
-      ? `AND ExperimentId IN ({experimentIds:Array(String)})
-            {{idBound:experiment_runs.ExperimentId:experimentIds}}`
-      : "";
+    if (experimentIds.length === 0) return { capped: false, rows: [] };
     return this.read<CountRow, ExperimentRunCount>({
       timeoutMs,
       request: {
@@ -99,6 +97,7 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
           count() AS runs,
           countIf(latest.2 = 0) AS unfinishedRuns,
           max(latest.1) AS lastRunAt,
+          maxIf(latest.1, latest.1 <= {asOfMs:Int64}) AS lastRunAtAsOf,
           maxIf(lastWriteAt, latest.2 = 0) AS lastUnfinishedUpdateAt
         FROM (
           SELECT
@@ -114,27 +113,21 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
             ) AS latest
           FROM experiment_runs
           WHERE TenantId = {tenantId:String}
-            ${named}
+            AND ExperimentId IN ({experimentIds:Array(String)})
+            {{idBound:experiment_runs.ExperimentId:experimentIds}}
           GROUP BY ExperimentId, RunId
         )
         GROUP BY ExperimentId
       `,
-        params: {
-          tenantId: projectId,
-          ...(experimentIds ? { experimentIds: [...experimentIds] } : {}),
-        },
-        ...(experimentIds
-          ? { idBound: { fallback: "unbounded" } }
-          : {
-              // The latest run of every experiment can be in any week, and no content is read.
-              SKIP_COLD_SCAN_CHECK: true,
-            }),
+        params: { tenantId: projectId, experimentIds: [...experimentIds], asOfMs },
+        idBound: { fallback: "unbounded" },
       },
       rowOf: (row) => ({
         experimentId: row.experimentId,
         runs: Number(row.runs),
         unfinishedRuns: Number(row.unfinishedRuns),
         lastRunAt: Number(row.lastRunAt),
+        lastRunAtAsOf: Number(row.lastRunAtAsOf),
         ...(Number(row.unfinishedRuns) > 0
           ? { lastUnfinishedUpdateAt: Number(row.lastUnfinishedUpdateAt) }
           : {}),
@@ -215,27 +208,37 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
         sql: `
         SELECT
           RunId AS runId,
-          max(ifNull(JSONArrayLength(Targets), 0)) AS targets,
-          max(length(arrayDistinct(arrayFilter(
-            key -> NOT startsWith(key, {platformPrefix:String}),
-            arrayFlatten(arrayMap(
-              target -> JSONExtractKeys(target, 'metadata'),
-              JSONExtractArrayRaw(Targets)
-            ))
-          )))) AS metadataKeys,
-          max(length(Targets)) AS targetsBytes
+          argMax(
+            tuple(
+              ifNull(JSONArrayLength(Targets), 0),
+              length(arrayDistinct(arrayFilter(
+                key -> NOT startsWith(key, {platformPrefix:String}),
+                arrayFlatten(arrayMap(
+                  target -> JSONExtractKeys(target, 'metadata'),
+                  JSONExtractArrayRaw(Targets)
+                ))
+              ))),
+              length(Targets)
+            ),
+            UpdatedAt
+          ) AS latest,
+          latest.1 AS targets,
+          latest.2 AS metadataKeys,
+          latest.3 AS targetsBytes
         FROM experiment_runs
         WHERE TenantId = {tenantId:String}
           AND RunId IN ({runIds:Array(String)})
           AND ExperimentId = {experimentId:String}
-          AND (RunId, toUnixTimestamp64Milli(UpdatedAt)) IN {writes:Array(Tuple(String, Int64))}
+          AND toUnixTimestamp64Milli(UpdatedAt) >= transform(
+            RunId, {runIds:Array(String)}, {pickedWrites:Array(Int64)}, toInt64(0)
+          )
         GROUP BY RunId
       `,
         params: {
           tenantId: projectId,
           experimentId,
           runIds: runs.map((run) => run.runId),
-          writes: runs.map((run) => new TupleParam([run.runId, run.updatedAt])),
+          pickedWrites: runs.map((run) => run.updatedAt),
           platformPrefix: PLATFORM_METADATA_PREFIX,
         },
       },
@@ -248,6 +251,10 @@ export class ClickHouseExperimentRunSizeRepository extends ExperimentRunSizeRepo
     });
   }
 
+  /**
+   * Measured by the lengths of the stored values. `_size_bytes` adds each column's overhead and
+   * other columns, lacks the domain error, and reads the same columns on parts older than it.
+   */
   async findResultSizes({
     projectId,
     experimentId,

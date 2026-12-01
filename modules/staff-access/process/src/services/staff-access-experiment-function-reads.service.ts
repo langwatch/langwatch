@@ -12,15 +12,21 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import {
   experimentAnswerOf,
   isNamedExperiment,
-  lastRunKeyOf,
+  orderKeyOf,
+  orderOfKey,
   runAnswerOf,
+  type ExperimentOrder,
 } from "../rules/staff-access-experiment.rules.ts";
-import { pageOf, type StaffAccessFunctionRuns } from "../rules/staff-access-function.rules.ts";
+import {
+  keyOfCursor,
+  pageOf,
+  type StaffAccessFunctionRuns,
+} from "../rules/staff-access-function.rules.ts";
 
 type Input = StaffAccessFunctionInput<"org.experiments">;
 type ExperimentReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  experiments: Pick<ExperimentApi, "findKinds" | "findRunTotals" | "findRunSizes">;
+  experiments: Pick<ExperimentApi, "findKinds" | "readRunTotals" | "findRunSizes">;
   now?: () => Instant;
 }>;
 
@@ -37,7 +43,7 @@ export class StaffAccessExperimentFunctionReadsService {
   }
 
   /**
-   * Pages by last run first, so only the page's experiments are measured.
+   * Only the page's experiments are measured.
    * @throws {StaffFunctionNotFoundError} for a project outside the approved organization, or an
    * experiment the project does not hold
    */
@@ -57,19 +63,8 @@ export class StaffAccessExperimentFunctionReadsService {
     const isNamed = input.experimentId !== undefined || input.slug !== undefined;
     const kinds = await this.kindsOf(input);
     if (isNamed && kinds.length === 0) throw new StaffFunctionNotFoundError();
-    const totals = await this.deps.experiments.findRunTotals({
-      projectId,
-      ...(isNamed ? { experimentIds: kinds.map((kind) => kind.id) } : {}),
-      deadlineAtMs,
-    });
-    const totalsById = new Map(totals.map((row) => [row.experimentId, row]));
-    const page = pageOf({
-      rows: kinds,
-      keyOf: (kind) => lastRunKeyOf({ kind, lastRunAt: totalsById.get(kind.id)?.lastRunAt }),
-      name: "org.experiments",
-      limit: input.limit ?? STAFF_ACCESS_EXPERIMENT_LIMITS.defaultPageSize,
-      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-    });
+    const { page, counted } = await this.pageOfExperiments({ input, kinds, now, deadlineAtMs });
+    const totalsById = new Map(counted.totals.map((row) => [row.experimentId, row]));
     const sizes = await this.deps.experiments.findRunSizes({
       projectId,
       experimentIds: page.items.map((kind) => kind.id),
@@ -82,11 +77,65 @@ export class StaffAccessExperimentFunctionReadsService {
         experimentAnswerOf({
           kind,
           totals: totalsById.get(kind.id),
+          isCounted: counted.isCounted,
           sizes: sizesById.get(kind.id),
         }),
       ),
       runs: isNamed ? sizes.flatMap((size) => size.runs.map(runAnswerOf)) : null,
     };
+  }
+
+  /**
+   * By the last run as of the first page, so one that runs meanwhile moves to no other page; by
+   * id when the whole list cannot be counted, where each page counts its own.
+   */
+  private async pageOfExperiments({
+    input,
+    kinds,
+    now,
+    deadlineAtMs,
+  }: {
+    input: Input;
+    kinds: readonly ExperimentKind[];
+    now: () => Instant;
+    deadlineAtMs: number;
+  }) {
+    const { projectId, cursor } = input;
+    const limit = input.limit ?? STAFF_ACCESS_EXPERIMENT_LIMITS.defaultPageSize;
+    const asked = { name: "org.experiments", limit };
+    const order: ExperimentOrder =
+      cursor === undefined
+        ? { by: "lastRun", asOfMs: now().epochMilliseconds }
+        : orderOfKey(keyOfCursor({ cursor, name: asked.name }));
+    const counted = async (experiments: readonly ExperimentKind[], asOfMs: number) => {
+      const read = await this.deps.experiments.readRunTotals({
+        projectId,
+        experimentIds: experiments.map((kind) => kind.id),
+        asOfMs,
+        deadlineAtMs,
+      });
+      return read.capped
+        ? { isCounted: false, totals: [] }
+        : { isCounted: true, totals: read.totals };
+    };
+    const isCountable = kinds.length <= STAFF_ACCESS_EXPERIMENT_LIMITS.maxCounted;
+    if (order.by === "lastRun" && isCountable) {
+      const all = await counted(kinds, order.asOfMs);
+      const lastRuns = new Map(all.totals.map((row) => [row.experimentId, row.lastRunAtAsOf]));
+      const keyOf = (kind: ExperimentKind) =>
+        orderKeyOf({ kind, order, lastRunAt: lastRuns.get(kind.id) });
+      if (all.isCounted) {
+        return { counted: all, page: pageOf({ ...asked, rows: kinds, keyOf, ...given(cursor) }) };
+      }
+    }
+    // A cursor of the other order names no place in this one, so its listing starts again.
+    const page = pageOf({
+      ...asked,
+      rows: kinds,
+      keyOf: (kind) => orderKeyOf({ kind, order: { by: "id" } }),
+      ...given(order.by === "id" ? cursor : undefined),
+    });
+    return { page, counted: await counted(page.items, now().epochMilliseconds) };
   }
 
   private async kindsOf({ projectId, experimentId, slug }: Input): Promise<ExperimentKind[]> {
@@ -99,3 +148,5 @@ export class StaffAccessExperimentFunctionReadsService {
       : kinds.filter((kind) => isNamedExperiment({ kind, named: experimentId }));
   }
 }
+
+const given = (cursor: string | undefined) => (cursor === undefined ? {} : { cursor });

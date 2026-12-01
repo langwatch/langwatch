@@ -55,16 +55,28 @@ Feature: Experiment run sizes
     Then the later targets are counted
 
   @integration
+  Scenario: A run written and merged after it was picked is sized at its later write
+    Given a run picked at one write, written again and merged since
+    When its target sizes are read
+    Then the later targets are counted
+
+  @integration
   Scenario: A read past its limit answers that it was capped
     Given runs holding more bytes than one read may take
     When their result sizes are read
     Then the read answers capped and no rows
 
   @integration
-  Scenario: Run counts cover every experiment of the project, or those named
+  Scenario: Run counts cover the experiments named and no other
     Given two experiments with runs
-    When the run counts are read without naming one, and then naming one
-    Then the first answers both and the second only the one named
+    When the run counts of one are read
+    Then only the one named is answered
+
+  @integration
+  Scenario: A run's last time is also answered as of a moment
+    Given an experiment with a run before a moment and one after it
+    When its run counts are read as of that moment
+    Then both runs are counted and the last run before the moment is answered beside the last one
 
   @integration
   Scenario: A run without a creation time is read in a month before its last write
@@ -115,16 +127,16 @@ Feature: Experiment run sizes
     When the sizes are read
     Then the other experiments are capped without a read
     And each read's time limit ends by the deadline
-    And with less than a second left, nothing is read and counts are refused as overloaded
+    And with less than a second left, nothing is read and the counts answer capped
 
   @unit
-  Scenario: A run written again while it is measured is capped, not read as empty
-    Given a run whose picked write is gone by the time its targets are read
+  Scenario: A run gone by the time it is measured is left out, not read as empty
+    Given one run of two that is gone by the time its targets are read
     When the sizes are read
-    Then the experiment is capped and that run is not answered as zero bytes
+    Then the other run is measured, the experiment is capped and the gone one is not answered
 
   @unit
-  Scenario: Run counts past their limit are refused as overloaded
+  Scenario: Run counts past their limit answer capped
     Given run counts that pass their read limit
     When the totals are read
-    Then they are refused with "clickhouse_overloaded"
+    Then they answer capped and no totals

@@ -55,6 +55,15 @@ async function worldWith(ids: readonly string[]) {
   return { w, call, trail };
 }
 
+async function pageOfCall(call: Promise<{ output: unknown }>) {
+  const { output } = await call;
+  const { items, nextCursor } = output as {
+    items: { experimentId: string }[];
+    nextCursor: string | null;
+  };
+  return { items, ids: items.map((item) => item.experimentId), nextCursor };
+}
+
 describe("org.experiments", () => {
   describe("given an experiment with runs", () => {
     /** @scenario "org.experiments answers the size of each experiment in one project" */
@@ -276,8 +285,8 @@ describe("org.experiments", () => {
       },
     );
 
-    /** @scenario "org.experiments answers a hash of an id LangWatch did not make" */
-    it("answers hashes for chosen ids, and takes the hash as a name", async () => {
+    /** @scenario "org.experiments answers a digest of an id LangWatch did not make" */
+    it("answers digests for chosen ids, and takes the digest as a name", async () => {
       const { w, call } = await worldWith(["ACME churn model"]);
       w.state.experiments.sizes.set("ACME churn model", {
         runs: [runSize({ runId: "monday with jane@acme.test" })],
@@ -288,27 +297,128 @@ describe("org.experiments", () => {
       const [item] = (listed.output as { items: { experimentId: string }[] }).items;
       const named = await call({ projectId: ACME_PROJECT, experimentId: item?.experimentId });
 
-      expect(item?.experimentId).toMatch(/^hash_[0-9a-f]{16}$/);
+      expect(item?.experimentId).toMatch(/^other:[0-9a-f]{16}$/);
       expect(named.output).toMatchObject({
         items: [{ experimentId: item?.experimentId }],
-        runs: [{ runId: expect.stringMatching(/^hash_[0-9a-f]{16}$/) }],
+        runs: [{ runId: expect.stringMatching(/^other:[0-9a-f]{16}$/) }],
       });
       expect(JSON.stringify([listed, named])).not.toMatch(/churn|jane/);
     });
   });
 
   describe("when a call names a project", () => {
-    /** @scenario "The trail names the project a call's input names" */
-    it("records the project on the trail row", async () => {
+    /** @scenario "The trail names the project once the call is known to be the organization's" */
+    it("records the organization's project on the trail row, and no other's", async () => {
       const { call, trail } = await worldWith([KSUID_A]);
 
       await call({ projectId: ACME_PROJECT });
+      await codeOf(call({ projectId: `${GLOBEX.id}_project` }));
 
       const calls = (await trail()).filter((row) => row.functionName !== null);
-      expect(calls.at(-1)).toMatchObject({
-        functionName: "org.experiments",
-        projectId: ACME_PROJECT,
-      });
+      expect(calls.map(({ projectId, status }) => [status, projectId])).toEqual([
+        [200, ACME_PROJECT],
+        [404, null],
+      ]);
+    });
+  });
+
+  describe("when an experiment runs while the list is paged", () => {
+    /** @scenario "org.experiments skips no experiment that runs while it is paged" */
+    it("still answers it on the page it was on", async () => {
+      const { w, call } = await worldWith([KSUID_A, KSUID_B, KSUID_C]);
+      w.state.experiments.totals.set(KSUID_A, totalsAt(RUN_AT));
+      w.state.experiments.totals.set(KSUID_B, totalsAt(RUN_AT - DAY));
+      w.state.experiments.totals.set(KSUID_C, totalsAt(RUN_AT - 2 * DAY));
+      const first = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 2 }));
+      const asOfMs = w.state.experiments.totalAsks[0]?.asOfMs ?? 0;
+      w.state.experiments.runsBefore.set(KSUID_C, RUN_AT - 2 * DAY);
+      w.state.experiments.totals.set(KSUID_C, totalsAt(asOfMs + 1_000));
+
+      const second = await pageOfCall(
+        call({ projectId: ACME_PROJECT, limit: 2, cursor: first.nextCursor }),
+      );
+
+      expect(first.ids).toEqual([KSUID_A, KSUID_B]);
+      expect(second.ids).toEqual([KSUID_C]);
+      expect(w.state.experiments.totalAsks.at(-1)?.asOfMs).toBe(asOfMs);
+    });
+  });
+
+  describe("given two experiments and none named", () => {
+    /** @scenario "org.experiments counts only the experiments the project holds" */
+    it("asks for the counts of those two", async () => {
+      const { w, call } = await worldWith([KSUID_A, KSUID_B]);
+
+      await call({ projectId: ACME_PROJECT });
+
+      expect(w.state.experiments.totalAsks).toMatchObject([{ experimentIds: [KSUID_A, KSUID_B] }]);
+    });
+  });
+
+  describe("when counting the whole project passes a limit", () => {
+    /** @scenario "org.experiments answers by id when counting the project passes a limit" */
+    it("pages by id, counts each page alone and caps one past the limit", async () => {
+      const { w, call } = await worldWith([KSUID_C, KSUID_A, KSUID_B]);
+      w.state.experiments.countedAtMost = 2;
+      w.state.experiments.totals.set(KSUID_B, totalsAt(RUN_AT));
+      w.state.experiments.uncountable.add(KSUID_C);
+
+      const first = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 2 }));
+      const second = await pageOfCall(
+        call({ projectId: ACME_PROJECT, limit: 2, cursor: first.nextCursor }),
+      );
+
+      expect(first.items).toMatchObject([
+        { experimentId: KSUID_A, runs: 0, capped: false },
+        { experimentId: KSUID_B, runs: 1, capped: false, lastRunAt: "2026-11-02T09:00:00.000Z" },
+      ]);
+      expect(second.items).toMatchObject([
+        { experimentId: KSUID_C, runs: 0, capped: true, rowsPerRunMax: 0, lastRunAt: null },
+      ]);
+      expect(second.nextCursor).toBeNull();
+      expect(w.state.experiments.totalAsks.map((ask) => ask.experimentIds.length)).toEqual([
+        3, 2, 1,
+      ]);
+    });
+
+    it("starts again by id when the limit is passed only on a later page", async () => {
+      const { w, call } = await worldWith([KSUID_A, KSUID_B, KSUID_C]);
+      w.state.experiments.totals.set(KSUID_C, totalsAt(RUN_AT));
+      const first = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 1 }));
+      w.state.experiments.countedAtMost = 1;
+
+      const second = await pageOfCall(
+        call({ projectId: ACME_PROJECT, limit: 1, cursor: first.nextCursor }),
+      );
+
+      expect([first.ids, second.ids]).toEqual([[KSUID_C], [KSUID_A]]);
+    });
+
+    it("refuses a cursor whose key no page ended on", async () => {
+      const { call } = await worldWith([KSUID_A]);
+      const cursor = Buffer.from(JSON.stringify({ f: "org.experiments", k: "zzz" }));
+
+      expect(
+        await codeOf(call({ projectId: ACME_PROJECT, cursor: cursor.toString("base64url") })),
+      ).toBe("staff_function_bad_cursor");
+    });
+  });
+
+  describe("given 501 experiments", () => {
+    /** @scenario "org.experiments answers by id when the project holds more than 500 experiments" */
+    it("pages by id and counts only the page", async () => {
+      const ids = Array.from(
+        { length: 501 },
+        (_, index) => `experiment_000000DRmFX26ossOEUKVQ5vlT${String(index).padStart(3, "0")}`,
+      );
+      const { w, call } = await worldWith(ids);
+
+      const page = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 2 }));
+
+      expect(page.ids).toEqual(ids.slice(0, 2));
+      expect(w.state.experiments.totalAsks.map((ask) => ask.experimentIds)).toEqual([
+        ids.slice(0, 2),
+      ]);
     });
   });
 

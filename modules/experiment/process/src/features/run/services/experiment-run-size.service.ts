@@ -2,10 +2,9 @@ import type {
   ExperimentKind,
   ExperimentRunSize,
   ExperimentRunSizes,
-  ExperimentRunTotals,
+  ExperimentRunTotalsRead,
 } from "@langwatch/experiment-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
-import { ClickHouseOverloadedError } from "@langwatch/trace-contract";
 
 import type {
   ExperimentRunSizeRepository,
@@ -39,22 +38,21 @@ export class ExperimentRunSizeService {
     return this.options.experiments.findKinds(input);
   }
 
-  /** @throws {ClickHouseOverloadedError} when the counts pass their limit or the deadline */
-  async findRunTotals({
-    projectId,
-    experimentIds,
+  async readRunTotals({
     deadlineAtMs,
+    ...named
   }: {
     projectId: string;
-    experimentIds?: readonly string[];
+    experimentIds: readonly string[];
+    asOfMs: number;
     deadlineAtMs: number;
-  }): Promise<ExperimentRunTotals[]> {
-    if (this.isPast(deadlineAtMs)) throw new ClickHouseOverloadedError();
+  }): Promise<ExperimentRunTotalsRead> {
+    if (this.isPast(deadlineAtMs)) return { capped: true };
     const timeoutMs = this.timeoutOf(deadlineAtMs);
-    const counts = await this.options.sizes.findCounts({ projectId, experimentIds, timeoutMs });
-    if (counts.capped) throw new ClickHouseOverloadedError();
+    const counts = await this.options.sizes.findCounts({ ...named, timeoutMs });
+    if (counts.capped) return { capped: true };
     const nowMs = this.nowMs();
-    return counts.rows.map((count) => runTotalsOf({ count, nowMs }));
+    return { capped: false, totals: counts.rows.map((count) => runTotalsOf({ count, nowMs })) };
   }
 
   async findRunSizes({
@@ -102,12 +100,13 @@ export class ExperimentRunSizeService {
     const attempts = dated.length > 1 ? [dated, dated.slice(0, 1)] : [dated];
     for (const [index, attempt] of attempts.entries()) {
       const found = await this.measured({ projectId, experimentId, runs: attempt, deadlineAtMs });
-      if (found) return { experimentId, runs: found, capped: index > 0 };
+      const isWhole = index === 0 && found?.length === attempt.length;
+      if (found) return { experimentId, runs: found, capped: !isWhole };
     }
     return { experimentId, runs: [], capped: true };
   }
 
-  /** Undefined when a read passed its limit, or a run was written again since it was picked. */
+  /** Undefined when a read passed its limit; a run gone since it was picked is left out. */
   private async measured({
     projectId,
     experimentId,
@@ -133,15 +132,11 @@ export class ExperimentRunSizeService {
     });
     if (results.capped) return undefined;
     const targetByRun = new Map(targets.rows.map((row) => [row.runId, row]));
-    if (!runs.every((run) => targetByRun.has(run.runId))) return undefined;
     const resultByRun = new Map(results.rows.map((row) => [row.runId, row]));
-    return runs.map((run) =>
-      runSizeOf({
-        run,
-        target: targetByRun.get(run.runId),
-        result: resultByRun.get(run.runId),
-      }),
-    );
+    return runs.flatMap((run) => {
+      const target = targetByRun.get(run.runId);
+      return target ? [runSizeOf({ run, target, result: resultByRun.get(run.runId) })] : [];
+    });
   }
 
   private timeoutOf(deadlineAtMs: number): number {

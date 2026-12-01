@@ -152,7 +152,14 @@ export interface ExperimentRunTotals {
   /** An unfinished run was written within the last five minutes. */
   readonly running: boolean;
   readonly lastRunAt: number;
+  /** The last run created by the moment asked about; 0 when there was none. */
+  readonly lastRunAtAsOf: number;
 }
+
+/** The totals of the experiments named, or none when a read limit or the deadline stopped them. */
+export type ExperimentRunTotalsRead =
+  | { readonly capped: false; readonly totals: readonly ExperimentRunTotals[] }
+  | { readonly capped: true };
 
 /** How big one run is: counts, bytes and epoch-millisecond times, never content. */
 export interface ExperimentRunSize {
@@ -402,12 +409,13 @@ export interface ExperimentApi {
   }): Promise<ExperimentUsageCount>;
   /** The project's active experiments by id and type; those with the slug, when one is named. */
   findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
-  /** Run counts of the project's experiments, or of those named; one without runs is absent. */
-  findRunTotals(input: {
+  /** Run counts of the experiments named, at most 500 of them; one without runs is absent. */
+  readRunTotals(input: {
     projectId: string;
-    experimentIds?: readonly string[];
+    experimentIds: readonly string[];
+    asOfMs: number;
     deadlineAtMs: number;
-  }): Promise<ExperimentRunTotals[]>;
+  }): Promise<ExperimentRunTotalsRead>;
   /**
    * The newest runs of the experiments named, one row each, in the order named. The runs read are
    * shared out over the experiments, and no read starts past the deadline.

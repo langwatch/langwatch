@@ -37,7 +37,8 @@ export function runTotalsOf({
   count: ExperimentRunCount;
   nowMs: number;
 }): ExperimentRunTotals {
-  const { experimentId, runs, unfinishedRuns, lastRunAt, lastUnfinishedUpdateAt } = count;
+  const { experimentId, runs, unfinishedRuns, lastRunAt, lastRunAtAsOf, lastUnfinishedUpdateAt } =
+    count;
   return {
     experimentId,
     runs,
@@ -46,6 +47,7 @@ export function runTotalsOf({
       lastUnfinishedUpdateAt !== undefined &&
       nowMs - lastUnfinishedUpdateAt <= INTERRUPTED_AFTER_MS,
     lastRunAt,
+    lastRunAtAsOf,
   };
 }
 
@@ -56,7 +58,7 @@ export function runSizeOf({
   result,
 }: {
   run: ExperimentRunTimes;
-  target: ExperimentRunTargetSize | undefined;
+  target: ExperimentRunTargetSize;
   result: ExperimentRunResultSize | undefined;
 }): ExperimentRunSize {
   return {
@@ -66,10 +68,10 @@ export function runSizeOf({
     finishedAt: run.finishedAt,
     stoppedAt: run.stoppedAt,
     rows: result?.rows ?? 0,
-    targets: Math.max(target?.targets ?? 0, result?.targets ?? 0),
+    targets: Math.max(target.targets, result?.targets ?? 0),
     evaluators: result?.evaluators ?? 0,
-    metadataKeys: target?.metadataKeys ?? 0,
-    targetsBytes: target?.targetsBytes ?? 0,
+    metadataKeys: target.metadataKeys,
+    targetsBytes: target.targetsBytes,
     items: result?.items ?? 0,
     itemsBytes: result?.itemsBytes ?? 0,
     biggestCellBytes: result?.biggestCellBytes ?? 0,

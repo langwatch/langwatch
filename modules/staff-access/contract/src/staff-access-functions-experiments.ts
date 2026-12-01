@@ -16,13 +16,15 @@ import {
 export const STAFF_ACCESS_EXPERIMENT_LIMITS = {
   defaultPageSize: 10,
   maxPageSize: 50,
+  /** A project with more experiments than this is listed by id. */
+  maxCounted: 500,
   /** The longest one call reads, over all its queries. */
   deadlineMs: 20_000,
 } as const;
 
 const runDefinition = z
   .object({
-    /** The run's id; a hash of it when it is not one LangWatch made. */
+    /** The run's id; a digest of it when it is not one LangWatch made. */
     runId: z.string(),
     createdAt: isoTime,
     updatedAt: isoTime,
@@ -44,14 +46,14 @@ const runDefinition = z
 
 const experimentDefinition = z
   .object({
-    /** The experiment's id; a hash of it when it is not one LangWatch made. */
+    /** The experiment's id; a digest of it when it is not one LangWatch made. */
     experimentId: z.string(),
     type: z.string(),
     /** Every stored run. A DSPy optimisation keeps steps instead, so it counts none. */
     runs: z.number().int(),
     /** The newest runs the sizes below cover; about 200 are shared out over the page. */
     measuredRuns: z.number().int(),
-    /** A read limit or the deadline cut the measured runs short. */
+    /** A read limit or the deadline cut short the runs counted or measured; none counted is 0. */
     capped: z.boolean(),
     /** Runs with no finish or stop, the interrupted ones included. */
     unfinishedRuns: z.number().int(),
@@ -89,7 +91,10 @@ export const STAFF_ACCESS_EXPERIMENT_FUNCTIONS = {
         cursor: pageInput.cursor,
       })
       .strict(),
-    /** Experiments by their last run, the latest first; those without runs come last. */
+    /**
+     * Experiments by their last run, the latest first; those without runs come last. By id in a
+     * project with too many experiments or runs to count in one read.
+     */
     output: staffAccessPageSchema(experimentDefinition).extend({
       /** The measured runs of the one experiment named, newest first; null when none is named. */
       runs: z.array(runDefinition).nullable(),

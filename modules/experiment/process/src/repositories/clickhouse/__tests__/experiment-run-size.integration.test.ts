@@ -135,8 +135,8 @@ const newestRuns = (experimentIds: string[], perExperiment = 50) =>
     repository.findNewestRuns({ projectId, experimentIds, perExperiment, timeoutMs: TIMEOUT_MS }),
   );
 
-const counts = (experimentIds?: string[]) =>
-  rowsOf(repository.findCounts({ projectId, experimentIds, timeoutMs: TIMEOUT_MS }));
+const counts = (experimentIds: string[], asOfMs = AT + 60 * MINUTE) =>
+  rowsOf(repository.findCounts({ projectId, experimentIds, asOfMs, timeoutMs: TIMEOUT_MS }));
 
 /** The result sizes of an experiment's newest runs. */
 async function resultSizes(experimentId: string) {
@@ -279,6 +279,7 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
           runs: 2,
           unfinishedRuns: 1,
           lastRunAt: AT,
+          lastRunAtAsOf: AT,
           lastUnfinishedUpdateAt: AT + 2 * MINUTE,
         },
       ]);
@@ -289,7 +290,7 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
       await seedRun({ experimentId, runId: "run-1" });
 
       expect(await counts([experimentId])).toEqual([
-        { experimentId, runs: 1, unfinishedRuns: 0, lastRunAt: AT },
+        { experimentId, runs: 1, unfinishedRuns: 0, lastRunAt: AT, lastRunAtAsOf: AT },
       ]);
     });
   });
@@ -393,17 +394,71 @@ describe("ClickHouseExperimentRunSizeRepository", () => {
   });
 
   describe("given two experiments with runs", () => {
-    /** @scenario "Run counts cover every experiment of the project, or those named" */
-    it("counts both without a name and only the one named", async () => {
+    /** @scenario "Run counts cover the experiments named and no other" */
+    it("counts only the one named", async () => {
       const [first, second] = [`experiment-${nanoid()}`, `experiment-${nanoid()}`];
       await seedRun({ experimentId: first, runId: "run-1" });
       await seedRun({ experimentId: second, runId: "run-2" });
 
-      const every = (await counts()).map((count) => count.experimentId);
-
-      expect(every).toEqual(expect.arrayContaining([first, second]));
+      expect(await counts([first, second])).toHaveLength(2);
       expect(await counts([second])).toMatchObject([{ experimentId: second, runs: 1 }]);
     });
+  });
+
+  describe("given a run before a moment and one after it", () => {
+    /** @scenario "A run's last time is also answered as of a moment" */
+    it("answers the last run by that moment beside the last one", async () => {
+      const experimentId = `experiment-${nanoid()}`;
+      await seedRun({ experimentId, runId: "before" });
+      await seedRun({ experimentId, runId: "after", createdAt: AT + 10 * MINUTE });
+
+      expect(await counts([experimentId], AT + MINUTE)).toMatchObject([
+        { runs: 2, lastRunAt: AT + 10 * MINUTE, lastRunAtAsOf: AT },
+      ]);
+      expect(await counts([experimentId], AT - MINUTE)).toMatchObject([{ lastRunAtAsOf: 0 }]);
+    });
+  });
+
+  describe("given a run written again and merged after it was picked", () => {
+    /** @scenario "A run written and merged after it was picked is sized at its later write" */
+    it.each([{ merged: true }, { merged: false }])(
+      "counts the later targets, merged: $merged",
+      async ({ merged }) => {
+        const experimentId = `experiment-${nanoid()}`;
+        const other = { experimentId, runId: "run-2", targets: [{ id: "a" }] };
+        await seedRun({ experimentId, runId: "run-1", targets: [{ id: "a" }] });
+        await seedRun(other);
+        const runs = await newestRuns([experimentId]);
+        const later = [{ id: "a" }, { id: "b" }];
+        if (merged) {
+          await client.command({
+            query: `ALTER TABLE experiment_runs DELETE
+              WHERE TenantId = {projectId:String} AND ExperimentId = {experimentId:String}
+                AND RunId = 'run-1' SETTINGS mutations_sync = 2`,
+            query_params: { projectId, experimentId },
+          });
+        }
+        await seedRun({
+          experimentId,
+          runId: "run-1",
+          updatedAt: AT + MINUTE,
+          finishedAt: null,
+          targets: later,
+        });
+
+        const sizes = await rowsOf(
+          repository.findTargetSizes({ projectId, experimentId, runs, timeoutMs: TIMEOUT_MS }),
+        );
+
+        expect(sizes).toHaveLength(2);
+        expect(sizes).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ runId: "run-1", targets: 2 }),
+            expect.objectContaining({ runId: "run-2", targets: 1 }),
+          ]),
+        );
+      },
+    );
   });
 
   describe("given a run created at 0", () => {
