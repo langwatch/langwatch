@@ -108,6 +108,14 @@ Feature: Experiment ops functions
     And an experiment whose counts pass the limit too is answered as capped, with empty sizes
 
   @integration
+  Scenario: org.experiments refuses a last-run cursor once the project cannot be counted
+    Given a first page listed by last run
+    And run counts of the whole project that pass their limit before the next page
+    When the agent follows the cursor
+    Then it is refused 422 with "staff_function_bad_cursor"
+    And called again without a cursor, the pages come by id
+
+  @integration
   Scenario: org.experiments answers by id when the project holds more than 500 experiments
     Given ACME's project holds 501 experiments
     When the agent calls "org.experiments" for that project

@@ -53,7 +53,7 @@ export function experimentPeer(state: ExperimentPeerState): ExperimentApi {
       const totals = ids.flatMap((experimentId) => {
         const found = state.totals.get(experimentId);
         if (!found) return [];
-        const before = state.runsBefore.get(experimentId) ?? found.lastRunAt;
+        const before = state.runsBefore.get(experimentId) ?? 0;
         return [
           {
             experimentId,

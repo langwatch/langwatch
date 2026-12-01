@@ -381,17 +381,19 @@ describe("org.experiments", () => {
       ]);
     });
 
-    it("starts again by id when the limit is passed only on a later page", async () => {
+    /** @scenario "org.experiments refuses a last-run cursor once the project cannot be counted" */
+    it("refuses a last-run cursor once the limit is passed on a later page", async () => {
       const { w, call } = await worldWith([KSUID_A, KSUID_B, KSUID_C]);
       w.state.experiments.totals.set(KSUID_C, totalsAt(RUN_AT));
       const first = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 1 }));
       w.state.experiments.countedAtMost = 1;
 
-      const second = await pageOfCall(
-        call({ projectId: ACME_PROJECT, limit: 1, cursor: first.nextCursor }),
-      );
+      const second = call({ projectId: ACME_PROJECT, limit: 1, cursor: first.nextCursor });
 
-      expect([first.ids, second.ids]).toEqual([[KSUID_C], [KSUID_A]]);
+      expect(first.ids).toEqual([KSUID_C]);
+      expect(await codeOf(second)).toBe("staff_function_bad_cursor");
+      const again = await pageOfCall(call({ projectId: ACME_PROJECT, limit: 1 }));
+      expect(again.ids).toEqual([KSUID_A]);
     });
 
     it("refuses a cursor whose key no page ended on", async () => {

@@ -2,6 +2,7 @@ import type { ExperimentApi, ExperimentKind } from "@langwatch/experiment-contra
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
   STAFF_ACCESS_EXPERIMENT_LIMITS,
+  StaffFunctionBadCursorError,
   StaffFunctionNotFoundError,
   type STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   type StaffAccessFunctionInput,
@@ -128,12 +129,13 @@ export class StaffAccessExperimentFunctionReadsService {
         return { counted: all, page: pageOf({ ...asked, rows: kinds, keyOf, ...given(cursor) }) };
       }
     }
-    // A cursor of the other order names no place in this one, so its listing starts again.
+    // Its place by last run is lost once the project cannot be counted, so the caller starts again.
+    if (order.by === "lastRun" && cursor !== undefined) throw new StaffFunctionBadCursorError();
     const page = pageOf({
       ...asked,
       rows: kinds,
       keyOf: (kind) => orderKeyOf({ kind, order: { by: "id" } }),
-      ...given(order.by === "id" ? cursor : undefined),
+      ...given(cursor),
     });
     return { page, counted: await counted(page.items, now().epochMilliseconds) };
   }
