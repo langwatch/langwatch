@@ -28,14 +28,14 @@ describe("ExternalImage", () => {
     /** @scenario "An anonymous viewer of a public link sees the trace's outside pictures" */
     it("loads it from the signed address", () => {
       renderWithDesignSystem(
-        <SignedImageProxyUrlsProvider value={{ [CAT]: "/api/image-proxy/signed?sig=sealed-cat" }}>
+        <SignedImageProxyUrlsProvider value={{ [CAT]: "/api/share/picture?sig=sealed-cat" }}>
           <ExternalImage src={CAT} alt="a cat" dontLinkify />
         </SignedImageProxyUrlsProvider>,
       );
 
       expect(screen.getByRole("img", { name: "a cat" })).toHaveAttribute(
         "src",
-        "/api/image-proxy/signed?sig=sealed-cat",
+        "/api/share/picture?sig=sealed-cat",
       );
     });
   });

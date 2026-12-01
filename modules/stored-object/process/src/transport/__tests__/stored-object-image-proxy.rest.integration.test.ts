@@ -1,14 +1,12 @@
 /**
  * @vitest-environment node
  * `GET /api/image-proxy` pinned to main's statuses and bodies, cached only privately, for signed-in
- * callers; `GET /api/image-proxy/signed` for a browser with no session holding a share's seal.
+ * callers; and the seals a share page's pictures are relayed by, for share's picture route.
  */
 import type { Authorize } from "@langwatch/api/access";
 import { SessionReader } from "@langwatch/api/hosting";
 import {
-  bindMiddlewareContext,
   BrowserSessionIdentity,
-  callerAddressContext,
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
@@ -75,12 +73,6 @@ function proxy() {
   const hono = runtime.mount(storedObjectImageProxyRest.router(), {
     app: () => app,
     onError: canonicalErrorResponse,
-    // Stands in for the door's resolved address, which an in-process request does not carry.
-    middlewareContext: [
-      bindMiddlewareContext(callerAddressContext, (request) =>
-        request.headers.get("x-test-address"),
-      ),
-    ],
   });
 
   const ask = (query: string, cookie: string | null = SIGNED_IN) =>
@@ -90,22 +82,13 @@ function proxy() {
       }),
     );
 
-  /** A same-origin path as the share page hands it over, asked with no session. */
-  const open = (path: string, address = "203.0.113.9") =>
-    hono.fetch(new Request(`http://api.test${path}`, { headers: { "x-test-address": address } }));
-
-  return Object.assign(ask, { images, app, signer, open });
+  return Object.assign(ask, { images, app, signer });
 }
 
 /** The same seal with one hex digit of its sealed body changed. */
-const altered = (path: string): string => {
-  const url = new URL(path, "http://api.test");
-  const [iv, body = "", tag] = (url.searchParams.get("sig") ?? "").split(":");
-  url.searchParams.set(
-    "sig",
-    [iv, `${body[0] === "0" ? "1" : "0"}${body.slice(1)}`, tag].join(":"),
-  );
-  return `${url.pathname}${url.search}`;
+const altered = (sig: string): string => {
+  const [iv, body = "", tag] = sig.split(":");
+  return [iv, `${body[0] === "0" ? "1" : "0"}${body.slice(1)}`, tag].join(":");
 };
 
 const at = (url: string) => `?url=${encodeURIComponent(url)}`;
@@ -197,16 +180,29 @@ describe("GET /api/image-proxy", () => {
   });
 });
 
-describe("GET /api/image-proxy/signed", () => {
-  describe("given a browser with no session holding the address a share page was handed", () => {
+describe("a share page's picture seals, relayed for share's picture route", () => {
+  const LINK = { shareId: "share_1", projectId: "project_1" };
+  const relay = (app: ReturnType<typeof proxy>["app"], sig: string) =>
+    app.proxySignedImage({ sig });
+  const ADDRESS = "203.0.113.9";
+
+  describe("given the seal a share page was handed", () => {
     /** @scenario "the image proxy serves a share's picture at its signed address to a browser with no session" */
-    it("serves the picture the seal names, cached only privately", async () => {
+    it("names its link and relays the picture, cached only privately", async () => {
       const ask = proxy();
-      const signed = await ask.app.getImageProxyUrls({ shareId: "share_1", urls: [CAT] });
+      const sealed = await ask.app.sealImageProxyAddresses({
+        ...LINK,
+        notAfter: null,
+        urls: [CAT],
+      });
 
-      const response = await ask.open(signed[CAT] ?? "");
+      const owner = await ask.app.openImageProxySeal({
+        sig: sealed[CAT] ?? "",
+        callerAddress: ADDRESS,
+      });
+      const response = await relay(ask.app, sealed[CAT] ?? "");
 
-      expect(signed[CAT]).toMatch(/^\/api\/image-proxy\/signed\?sig=/);
+      expect(owner).toEqual(LINK);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/png");
       expect(response.headers.get("cache-control")).toBe("private, max-age=31536000");
@@ -215,48 +211,34 @@ describe("GET /api/image-proxy/signed", () => {
     });
   });
 
-  describe("given one network address asking past its minute's allowance", () => {
-    /** @scenario "the image proxy limits how often signed addresses are relayed" */
-    it("answers 429 with a Retry-After and fetches nothing more for it", async () => {
-      const ask = proxy();
-      const signed = await ask.app.getImageProxyUrls({ shareId: "share_1", urls: [CAT] });
-      for (let relay = 0; relay < 300; relay += 1) await ask.open(signed[CAT] ?? "");
-
-      const refused = await ask.open(signed[CAT] ?? "");
-      const elsewhere = await ask.open(signed[CAT] ?? "", "198.51.100.7");
-
-      expect(refused.status).toBe(429);
-      expect(refused.headers.get("retry-after")).toMatch(/^\d+$/);
-      expect(elsewhere.status).toBe(200);
-      expect(ask.images.requested).toHaveLength(301);
-    });
-  });
-
-  describe("given a signed address that does not hold", () => {
+  describe("given a seal that does not hold", () => {
     /** @scenario "the image proxy refuses a signed address that was altered or has lapsed" */
     it("refuses an altered seal with 401 and fetches nothing", async () => {
       const ask = proxy();
-      const signed = await ask.app.getImageProxyUrls({ shareId: "share_1", urls: [CAT] });
+      const sealed = await ask.app.sealImageProxyAddresses({
+        ...LINK,
+        notAfter: null,
+        urls: [CAT],
+      });
+      const sig = altered(sealed[CAT] ?? "");
 
-      const response = await ask.open(altered(signed[CAT] ?? ""));
-
-      expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "unauthorized" });
+      await expect(
+        ask.app.openImageProxySeal({ sig, callerAddress: ADDRESS }),
+      ).rejects.toMatchObject({ status: 401 });
+      await expect(relay(ask.app, sig)).rejects.toMatchObject({ status: 401 });
       expect(ask.images.requested).toEqual([]);
     });
 
     /** @scenario "the image proxy refuses a signed address that was altered or has lapsed" */
     it("refuses a seal whose time has passed with 401 and fetches nothing", async () => {
       const ask = proxy();
-      const lapsed = ask.signer.imageProxyPathFor({
+      const lapsed = ask.signer.imageProxySealFor({
         url: CAT,
-        shareId: "share_1",
+        ...LINK,
         expiresAt: nowInstant().subtract({ seconds: 1 }),
       });
 
-      const response = await ask.open(lapsed);
-
-      expect(response.status).toBe(401);
+      await expect(relay(ask.app, lapsed)).rejects.toMatchObject({ status: 401 });
       expect(ask.images.requested).toEqual([]);
     });
 
@@ -270,9 +252,7 @@ describe("GET /api/image-proxy/signed", () => {
       });
       const sig = new URL(read, "http://api.test").searchParams.get("sig") ?? "";
 
-      const response = await ask.open(`/api/image-proxy/signed?sig=${encodeURIComponent(sig)}`);
-
-      expect(response.status).toBe(401);
+      await expect(relay(ask.app, sig)).rejects.toMatchObject({ status: 401 });
       expect(ask.images.requested).toEqual([]);
     });
   });

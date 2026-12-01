@@ -433,6 +433,7 @@ export const APP_ERROR_CODES = [
   "identity_verification_expired",
   "identity_verification_invalid",
   "identity_verification_not_settled",
+  "image_proxy_rate_limited",
   "impersonation_cannot_change_credentials",
   "impersonation_cannot_mint_credential",
   "ingestion_key_not_found",

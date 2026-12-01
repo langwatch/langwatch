@@ -12,7 +12,6 @@ import {
   type ShareApi,
   type ShareViewer,
 } from "@langwatch/share-contract";
-import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import {
   evaluationSchema,
   SHARE_MAX_FULL_SPANS,
@@ -70,9 +69,11 @@ type TraceSharedReadDependencies = Readonly<{
   reads: TraceSharedReads;
   /** Fences the shared trace's reads to its own project: a public read widens through no grant. */
   authorize: FoldReadAuthorizer;
-  share: Pick<ShareApi, "resolveForViewer" | "findCachedPayload" | "cachePayload">;
-  /** Signs one proxy address per outside picture: the plain proxy refuses a no-session viewer. */
-  images: Pick<StoredObjectApi, "getImageProxyUrls">;
+  /** Also serves the page's outside pictures, only while the link is live. */
+  share: Pick<
+    ShareApi,
+    "resolveForViewer" | "findCachedPayload" | "cachePayload" | "getPictureAddresses"
+  >;
   projects: Readonly<{
     findById(
       id: string,
@@ -136,8 +137,9 @@ export class TraceSharedReadService {
     const dto = await this.assemble({ projectId, traceId: share.resourceId, protections });
     const payload: SharedTraceDto = {
       ...dto,
-      imageProxyUrls: await this.deps.images.getImageProxyUrls({
+      imageProxyUrls: await this.deps.share.getPictureAddresses({
         shareId: share.id,
+        projectId,
         urls: sharedTraceImageAddresses(dto),
       }),
       project: {
