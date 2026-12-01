@@ -10352,6 +10352,13 @@
                         }
                       ]
                     },
+                    "changes": {
+                      "description": "What a setup or teardown hook said it changed, one plain sentence per line.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "instance": {
                       "type": "object",
                       "properties": {
@@ -11253,6 +11260,13 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "changes": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "error": {
                               "type": "object",
@@ -123120,7 +123134,7 @@
                             ]
                           },
                           "hooks": {
-                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
                             "type": "object",
                             "properties": {
                               "setup": {
@@ -123156,6 +123170,12 @@
                                       "type": "string"
                                     },
                                     "additionalProperties": {}
+                                  },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
                                   },
                                   "stateTooLarge": {
                                     "type": "boolean"
@@ -123210,6 +123230,12 @@
                                     },
                                     "additionalProperties": {}
                                   },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
                                   "stateTooLarge": {
                                     "type": "boolean"
                                   },
@@ -123228,6 +123254,30 @@
                                   "durationMs"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "calls": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "turn": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changes": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "turn",
+                                    "changes"
+                                  ],
+                                  "additionalProperties": false
+                                }
                               }
                             },
                             "additionalProperties": false
@@ -123602,7 +123652,7 @@
                       ]
                     },
                     "hooks": {
-                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
                       "type": "object",
                       "properties": {
                         "setup": {
@@ -123638,6 +123688,12 @@
                                 "type": "string"
                               },
                               "additionalProperties": {}
+                            },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "stateTooLarge": {
                               "type": "boolean"
@@ -123692,6 +123748,12 @@
                               },
                               "additionalProperties": {}
                             },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "stateTooLarge": {
                               "type": "boolean"
                             },
@@ -123710,6 +123772,30 @@
                             "durationMs"
                           ],
                           "additionalProperties": false
+                        },
+                        "calls": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "turn": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "turn",
+                              "changes"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "additionalProperties": false

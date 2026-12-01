@@ -254,6 +254,39 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
+  describe("when a call block reported changes on the second turn", () => {
+    /** @scenario "A call block's changes show under their turn" */
+    it("shows them under turn 2 and under no other turn", () => {
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[
+            {
+              id: "m1",
+              role: "assistant",
+              trace_id: "trace_1",
+              content: "Hi",
+            } as SimulationMessage,
+            {
+              id: "m2",
+              role: "assistant",
+              trace_id: "trace_2",
+              content: "Done",
+            } as SimulationMessage,
+          ]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          changesOfTurn={(turnNumber) => (turnNumber === 2 ? ["Refunded order ord_7"] : [])}
+        />,
+      );
+
+      const [changes, ...others] = screen.getAllByTestId("turn-changes");
+      expect(others).toEqual([]);
+      expect(changes).toHaveTextContent("Refunded order ord_7");
+      const [, second] = screen.getAllByTestId("run-turn-separator");
+      expect(second?.nextElementSibling).toBe(changes);
+    });
+  });
+
   // ------------------------------------------------------------------------- #4138 —
   // post-extraction `input_audio` URL shape.
   describe("when an assistant audio message arrives in the post-extraction url shape (#4138)", () => {

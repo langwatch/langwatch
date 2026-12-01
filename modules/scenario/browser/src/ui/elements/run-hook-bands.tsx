@@ -1,17 +1,27 @@
 /**
  * The setup band before a run's conversation and the teardown band after it (ADR-180). Each band
- * has one title line (phase, status, time, trace) over a tinted block of state.
+ * has one title line over what the hook changed (ADR-210) and its state.
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
+import { Banner } from "@langwatch/design-system/banner";
 import type { ChipTone } from "@langwatch/design-system/chip";
 import { FieldInfoTooltip } from "@langwatch/design-system/field-info-tooltip";
-import { Box, Button, HStack, Icon, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  Button,
+  Collapsible,
+  HStack,
+  Icon,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import type { ScenarioHookResult } from "@langwatch/scenario-contract";
 import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  ChevronRight,
   CircleSlash,
   Clock,
   DatabaseZap,
@@ -20,7 +30,12 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { formatHookDuration, formatStateValue, type HookTone } from "../../model/run-hooks.ts";
+import {
+  formatHookDuration,
+  formatStateValue,
+  type HookTone,
+  setupAsksForChanges,
+} from "../../model/run-hooks.ts";
 
 const TONE_FG: Record<HookTone, string> = {
   ok: "green.fg",
@@ -77,6 +92,56 @@ function KeyValues({ values, testId }: { values: Record<string, unknown>; testId
         </HStack>
       ))}
     </VStack>
+  );
+}
+
+/** What a hook or a turn's call block said it changed, one sentence per line. */
+export function ChangeList({ changes, testId }: { changes: readonly string[]; testId: string }) {
+  return (
+    <VStack
+      as="ul"
+      align="stretch"
+      gap={0.5}
+      paddingStart={4}
+      listStyleType="disc"
+      fontSize="xs"
+      color="fg"
+      data-testid={testId}
+    >
+      {changes.map((change, index) => (
+        <Text as="li" key={index} wordBreak="break-word">
+          {change}
+        </Text>
+      ))}
+    </VStack>
+  );
+}
+
+/** Setup's state when it also said what it changed: kept out of the way, opened on demand. */
+function HandoffState({ values }: { values: Record<string, unknown> }) {
+  return (
+    <Collapsible.Root lazyMount unmountOnExit>
+      <Collapsible.Trigger asChild>
+        <Button
+          size="2xs"
+          variant="plain"
+          color="fg.muted"
+          paddingX={0}
+          css={{ "&[data-state=open] svg": { transform: "rotate(90deg)" } }}
+        >
+          <Icon as={ChevronRight} boxSize={3} />
+          Handoff state
+        </Button>
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        <VStack align="stretch" gap={1} marginTop={1}>
+          <Note>
+            Passed to each turn and to teardown. The judge and the simulated user do not see it.
+          </Note>
+          <KeyValues values={values} testId="hook-setup-state" />
+        </VStack>
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }
 
@@ -189,6 +254,10 @@ function hasKeys(value: Record<string, unknown> | undefined): value is Record<st
   return value !== undefined && Object.keys(value).length > 0;
 }
 
+function hasChanges(changes: readonly string[] | undefined): changes is readonly string[] {
+  return changes !== undefined && changes.length > 0;
+}
+
 function TooLarge({ what }: { what: string }) {
   return <Note>{what} was over 64 KiB, so the run keeps no copy of it.</Note>;
 }
@@ -216,7 +285,7 @@ const SETUP_FRAME: Record<ScenarioHookResult["status"], BandFrame> = {
   skipped: { icon: CircleSlash, tone: "muted", word: "skipped", timed: false },
 };
 
-/** The setup band: the state the run started from, or why there was none. */
+/** The setup band: what setup changed and the state the run started from, or why there was none. */
 export function SetupBand({
   result,
   onOpenTrace,
@@ -236,7 +305,16 @@ export function SetupBand({
       onOpenTrace={onOpenTrace}
       testId="hook-band-setup"
     >
-      {hasKeys(result.state) && (
+      {hasChanges(result.changes) && (
+        <Box>
+          <BandLabel>Changed by setup</BandLabel>
+          <ChangeList changes={result.changes} testId="hook-setup-changes" />
+        </Box>
+      )}
+      {result.changes !== undefined && hasKeys(result.state) && (
+        <HandoffState values={result.state} />
+      )}
+      {result.changes === undefined && hasKeys(result.state) && (
         <Box>
           <BandLabel>
             {ok ? "State at start" : "State before it stopped"}
@@ -250,9 +328,18 @@ export function SetupBand({
           <KeyValues values={result.state} testId="hook-setup-state" />
         </Box>
       )}
+      {setupAsksForChanges(result) && (
+        <Banner status="warning" data-testid="hook-setup-asks-for-changes">
+          The judge and the simulated user read this state because setup returned no changes. Return
+          changes, a list of what setup did, and the state stays with your turns. The judge stops
+          reading the state in the next major release.
+        </Banner>
+      )}
       {result.stateTooLarge && <TooLarge what="The state" />}
       {!ok && result.error && <HookError error={result.error} />}
-      {ok && !hasKeys(result.state) && !result.stateTooLarge && <Note>No state returned.</Note>}
+      {ok && result.changes === undefined && !hasKeys(result.state) && !result.stateTooLarge && (
+        <Note>No state returned.</Note>
+      )}
     </HookBand>
   );
 }
@@ -308,6 +395,12 @@ export function TeardownBand({
             />
           </BandLabel>
           <KeyValues values={result.returned} testId="hook-teardown-returned" />
+        </Box>
+      )}
+      {hasChanges(result.changes) && (
+        <Box>
+          <BandLabel>Changed by teardown</BandLabel>
+          <ChangeList changes={result.changes} testId="hook-teardown-changes" />
         </Box>
       )}
       {result.returnedTooLarge && <TooLarge what="What teardown returned" />}

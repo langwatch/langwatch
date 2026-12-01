@@ -420,6 +420,32 @@ Feature: Scenario run hooks: setup and teardown
       Then the run keeps the setup's changes and each turn's changes
       And a result line with only call block changes is still recorded
 
+    @unit
+    Scenario: The run shows what setup changed, with the handoff state collapsed
+      Given a setup that returned the changes "Created account acct_42" and "Added order ord_7" and the state accountId "acct_42"
+      When the run is opened
+      Then the Setup band lists "Created account acct_42" and "Added order ord_7"
+      And the state accountId "acct_42" is collapsed under "Handoff state" until it is opened
+
+    @unit
+    Scenario: A setup that returns no changes shows its state and a hint to return changes
+      Given a setup that returned the state accountId "acct_42" and no changes
+      When the run is opened
+      Then the Setup band shows the state accountId "acct_42"
+      And it warns that the judge reads the state until setup returns changes
+
+    @unit
+    Scenario: A call block's changes show under their turn
+      Given a run whose call block reported "Refunded order ord_7" on its second turn
+      When the run is opened
+      Then "Refunded order ord_7" shows under turn 2 and under no other turn
+
+    @unit
+    Scenario: A teardown's changes are shown on the run
+      Given a teardown that returned the changes "Deleted account acct_42"
+      When the run is opened
+      Then the Teardown band lists "Deleted account acct_42"
+
   # Decided in ADR-194: a Scenario Connector agent's blocks are code LangWatch stores and runs.
   Rule: Scenario Connector agents
 

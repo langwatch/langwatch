@@ -6,6 +6,7 @@ import { ConversationThread } from "../../../behavior/lent-trace.tsx";
 import { useSequentialAudioPlayback } from "../../../behavior/use-sequential-audio-playback.ts";
 import type { StreamingMessage } from "../../../behavior/use-simulation-streaming-state.ts";
 import type { NextSpeaker } from "../../elements/next-speaker.ts";
+import { ChangeList } from "../../elements/run-hook-bands.tsx";
 import { TypingBubble } from "../../elements/typing-bubble.tsx";
 import { MediaPart } from "../media-part.tsx";
 import { RunTurnSeparator } from "./run-turn-separator.tsx";
@@ -20,6 +21,8 @@ export interface ScenarioMessageRendererProps {
   typingRole?: NextSpeaker;
   /** A voice run the reader placed themselves, so their turns read as "You". */
   isHumanCaller?: boolean;
+  /** What the call block reported on each turn, numbered from one; shown under its label. */
+  changesOfTurn?: (turnNumber: number) => readonly string[];
 }
 
 /**
@@ -34,6 +37,7 @@ export function ScenarioMessageRenderer({
   projectId,
   typingRole,
   isHumanCaller = false,
+  changesOfTurn,
 }: ScenarioMessageRendererProps) {
   const parts = useMemo(
     () => flattenMessages(overlayPreviews(messages, streamingMessages ?? [])),
@@ -53,9 +57,15 @@ export function ScenarioMessageRenderer({
         renderMediaPart={({ part, projectId: owner, audioPlayback }) => (
           <MediaPart part={part} projectId={owner} audioPlayback={audioPlayback} />
         )}
-        renderTurnSeparator={({ index, traceId }) =>
-          traceId ? <RunTurnSeparator index={index} traceId={traceId} /> : null
-        }
+        renderTurnSeparator={({ index, traceId }) => {
+          const changes = changesOfTurn?.(index) ?? [];
+          return (
+            <>
+              {traceId ? <RunTurnSeparator index={index} traceId={traceId} /> : null}
+              {changes.length > 0 && <ChangeList changes={changes} testId="turn-changes" />}
+            </>
+          );
+        }}
       />
       {typingRole ? (
         <TypingBubble role={typingRole} size={variant === "grid" ? "compact" : "regular"} />

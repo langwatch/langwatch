@@ -1,5 +1,5 @@
 /**
- * How a run's setup and teardown read on its detail view (ADR-180).
+ * How a run's hooks read on its detail view (ADR-180), and what they changed (ADR-210).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
@@ -33,6 +33,18 @@ export interface RunHooksView {
   noHooks: boolean;
   notScored: boolean;
   tag: RunHooksTag | null;
+  /** An old-style setup: it returned a state and no changes, so the judge still reads the state. */
+  asksForChanges: boolean;
+  /** What the call block reported on a turn, numbered from one as the conversation numbers it. */
+  changesOfTurn: (turnNumber: number) => readonly string[];
+}
+
+const NO_CHANGES: readonly string[] = [];
+
+/** Whether setup returned a state and no changes, so the judge reads the state until it does. */
+export function setupAsksForChanges(setup: ScenarioHookResult | null): boolean {
+  if (setup?.status !== "ok" || setup.changes !== undefined) return false;
+  return Object.keys(setup.state ?? {}).length > 0;
 }
 
 function tagOf({
@@ -72,6 +84,10 @@ export function runHooksViewOf({
     noHooks: !setup && !teardown && isAgentTarget && isFinishedRunStatus(status),
     notScored: isRunNotScored(hooks),
     tag: tagOf({ setup, teardown }),
+    asksForChanges: setupAsksForChanges(setup),
+    // The record numbers turns from zero; the conversation numbers them from one.
+    changesOfTurn: (turnNumber) =>
+      hooks?.calls?.find((call) => call.turn === turnNumber - 1)?.changes ?? NO_CHANGES,
   };
 }
 
