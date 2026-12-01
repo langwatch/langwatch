@@ -86,7 +86,6 @@ describe("findHiddenOriginConditions", () => {
   });
 
   describe("given origins to hide and no filter", () => {
-    /** @scenario "Hiding Langy's turns does not read every trace's attributes" */
     it("looks the hidden traces up by their analytics row's origin, never the attributes", () => {
       const where = andFilterConditions(
         findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange }),
@@ -97,6 +96,9 @@ describe("findHiddenOriginConditions", () => {
         "sipHash128(TenantId, TraceId) NOT IN (SELECT sipHash128(TenantId, TraceId) FROM trace_analytics",
       );
       expect(where.sql).toContain(`{{tenantSet}}`);
+      expect(where.sql).toContain(
+        `GROUP BY sipHash128(TenantId, TraceId) HAVING argMax(if(Origin = '', 'application', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)}), UpdatedAt) = 1`,
+      );
       expect(where.sql).toContain(
         `if(Origin = '', 'application', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
       );
@@ -124,7 +126,6 @@ describe("findHiddenOriginConditions", () => {
   });
 
   describe("given a search by when traces were last updated", () => {
-    /** @scenario "A search by last update still hides Langy's turns that occurred earlier" */
     it("keeps Langy's turns that occurred before the window in the lookup", () => {
       const [condition] = findHiddenOriginConditions({
         hiddenOrigins: [LANGY_TRACE_ORIGIN],

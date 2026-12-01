@@ -273,6 +273,75 @@ describe.skipIf(!clickHouseConfigured)("the Explorer's hidden origins on the tra
   });
 });
 
+describe.skipIf(!clickHouseConfigured)(
+  "the hidden origins decided on each trace's latest analytics row",
+  () => {
+    const tenantId = `test-hidden-latest-${nanoid()}`;
+    const movedTraceId = "hl-moved-from-langy";
+    const stillLangyTraceId = "hl-still-langy";
+
+    beforeAll(async () => {
+      // Analytics keeps a trace's older rows until a merge: each trace has an older row and a
+      // newer one, and only the newer one says what the trace's origin is now.
+      const moved = traceRow({ tenantId, traceId: movedTraceId, offset: 0, attributes: {} });
+      const stillLangy = traceRow({
+        tenantId,
+        traceId: stillLangyTraceId,
+        offset: 1,
+        attributes: { "langwatch.origin": LANGY_TRACE_ORIGIN },
+      });
+      await insertTraces([moved, stillLangy]);
+      const versions = [
+        { row: moved, origin: LANGY_TRACE_ORIGIN, updatedBy: 0, occurredBy: 5 },
+        { row: moved, origin: "application", updatedBy: 1_000, occurredBy: 0 },
+        { row: stillLangy, origin: "application", updatedBy: 0, occurredBy: 5 },
+        { row: stillLangy, origin: LANGY_TRACE_ORIGIN, updatedBy: 1_000, occurredBy: 0 },
+      ];
+      // One insert per version, and the older row filed a few ms later (a trace's time only
+      // moves earlier): rows under one sort key would collapse on insert or merge.
+      for (const { row, origin, updatedBy, occurredBy } of versions) {
+        await ch.insert({
+          table: "trace_analytics",
+          values: [
+            {
+              TenantId: row.TenantId,
+              TraceId: row.TraceId,
+              Version: row.Version,
+              OccurredAt: new Date(row.OccurredAt.getTime() + occurredBy),
+              CreatedAt: row.CreatedAt,
+              UpdatedAt: new Date(row.UpdatedAt.getTime() + updatedBy),
+              TraceName: row.TraceName,
+              Origin: origin,
+            },
+          ],
+          format: "JSONEachRow",
+          clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+        });
+      }
+    }, 120_000);
+
+    afterAll(async () => {
+      if (!ch) return;
+      for (const table of ["trace_summaries", "trace_analytics"]) {
+        await ch.exec({
+          query: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
+          query_params: { tenantId },
+        });
+      }
+    });
+
+    describe("given a trace whose origin moved away from Langy and one that moved to Langy", () => {
+      /** @scenario "A trace whose origin moved away from Langy is listed" */
+      it("lists the trace that is no longer Langy's and hides the one that now is", async () => {
+        const page = await listWith({ tenantId, filterWhere: explorerFilter({ query: "" }) });
+
+        expect(page.rows.map((row) => row.traceId)).toEqual([movedTraceId]);
+        expect(page.totalHits).toBe(1);
+      });
+    });
+  },
+);
+
 describe.skipIf(!clickHouseConfigured)("an eval chip on the trace list", () => {
   const tenantId = `test-eval-chip-${nanoid()}`;
   const otherTenantId = `test-eval-chip-other-${nanoid()}`;
