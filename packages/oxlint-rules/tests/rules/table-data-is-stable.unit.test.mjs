@@ -11,19 +11,21 @@ afterAll(() => workspace.cleanup());
 
 const FILE = "modules/agent/browser/src/ui/sections/agent-table.tsx";
 
-function report({ before = "", data, above = "" }) {
-  const code = `${above}\nfunction AgentTable({ rows, run }) {\n${before}\nreturn useReactTable({ ${data}, columns });\n}`;
-
+function reportCode(code) {
   return runRule(tableDataIsStableRule, { code, cwd: workspace.cwd, filename: FILE }).map(
     ({ messageId }) => messageId,
   );
 }
 
-function reportOptions(before) {
-  const code = `function AgentTable({ rows }) {\n${before}\nreturn useReactTable(options);\n}`;
+function report({ before = "", data, above = "" }) {
+  return reportCode(
+    `${above}\nfunction AgentTable({ rows, run }) {\n${before}\nreturn useReactTable({ ${data}, columns });\n}`,
+  );
+}
 
-  return runRule(tableDataIsStableRule, { code, cwd: workspace.cwd, filename: FILE }).map(
-    ({ messageId }) => messageId,
+function reportOptions(before) {
+  return reportCode(
+    `function AgentTable({ rows }) {\n${before}\nreturn useReactTable(options);\n}`,
   );
 }
 
@@ -61,6 +63,40 @@ describe("given a component that calls useReactTable", () => {
       expect(reportOptions("const options = { data: rows.filter(Boolean), columns };")).toEqual([
         "dataBuiltInRender",
       ]);
+    });
+  });
+
+  describe("when its data refers to its own name", () => {
+    it("ends, and still reports an array in another branch", () => {
+      const held = { before: "let held = run ? rows : held;", data: "data: held" };
+      const fallback = { before: "let held = held ? held : run ?? [];", data: "data: held" };
+
+      expect(report(held)).toEqual([]);
+      expect(report(fallback)).toEqual(["dataBuiltInRender"]);
+    });
+  });
+
+  describe("when its data falls back to a default value", () => {
+    /** @scenario "Table data built in render is reported" */
+    it("reports an empty array default of a prop, a parameter or a pattern", () => {
+      const table = "return useReactTable({ data: rows, columns });";
+      const components = [
+        `function T({ rows = [] }) { ${table} }`,
+        `function T(rows = []) { ${table} }`,
+        `const T = ({ run: { rows = [] } }) => { ${table} };`,
+        `function T({ run }) { const { rows = [] } = run; ${table} }`,
+        `function T({ run }) { const { held: rows = run.rows.filter(Boolean) } = run; ${table} }`,
+      ];
+      for (const code of components) expect(reportCode(code)).toEqual(["dataBuiltInRender"]);
+    });
+
+    it("leaves a module constant default and another prop's default alone", () => {
+      const table = "return useReactTable({ data: rows, columns });";
+
+      expect(reportCode(`const NO_ROWS = []; function T({ rows = NO_ROWS }) { ${table} }`)).toEqual(
+        [],
+      );
+      expect(reportCode(`function T({ rows, tags = [] }) { ${table} }`)).toEqual([]);
     });
   });
 

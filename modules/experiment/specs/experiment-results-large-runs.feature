@@ -46,6 +46,12 @@ Feature: Experiment pages stay responsive on large runs and many experiments
     And the expanded cell stays open
 
   @integration
+  Scenario: An expanded cell stays on its row when an earlier row lands
+    Given a live run that holds rows 0, 1 and 3, with row 3's answer expanded
+    When row 2 lands
+    Then the expanded cell still shows row 3's answer, in a single run, a comparison and its groups
+
+  @integration
   Scenario: A live run's new results redraw the charts without animating them
     Given the charts of a live run
     When a new result arrives

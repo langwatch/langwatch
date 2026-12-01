@@ -15,15 +15,37 @@ const PARTS_OF = {
   TSSatisfiesExpression: (node) => [node.expression],
 };
 
-/** The initialiser of a local declared inside a function, the one each render runs again. */
+/** The default `name` takes inside a destructuring pattern, or nothing. */
+function defaultIn({ pattern, name }) {
+  if (pattern?.type === "AssignmentPattern") {
+    return pattern.left.name === name ? pattern.right : defaultIn({ pattern: pattern.left, name });
+  }
+  if (pattern?.type !== "ObjectPattern") return undefined;
+
+  for (const property of pattern.properties) {
+    const found = defaultIn({ pattern: property.value, name });
+    if (found) return found;
+  }
+
+  return undefined;
+}
+
+/** What a name in a function is set from each render: its initialiser, or its default value. */
 function renderedInitOf({ context, identifier }) {
   let scope = context.sourceCode.getScope(identifier);
   while (scope && !scope.set.has(identifier.name)) scope = scope.upper;
   if (!scope || scope.type === "module" || scope.type === "global") return undefined;
-  const declarator = scope.set.get(identifier.name)?.defs[0]?.node;
-  if (declarator?.type !== "VariableDeclarator") return undefined;
+  const { name } = identifier;
+  const definition = scope.set.get(name)?.defs[0];
+  if (definition?.type === "Parameter") {
+    return definition.node.params
+      ?.map((pattern) => defaultIn({ pattern, name }))
+      .find((found) => found !== undefined);
+  }
+  if (definition?.node?.type !== "VariableDeclarator") return undefined;
+  const { id, init } = definition.node;
 
-  return declarator.id.type === "Identifier" ? declarator.init : undefined;
+  return id.type === "Identifier" ? init : defaultIn({ pattern: id, name });
 }
 
 /** What a node stands for once its local names are followed; a prop or module name stays itself. */
@@ -41,14 +63,15 @@ function resolved({ context, node }) {
 }
 
 /** Any call but a hook's counts: what it returns cannot be read here, and a mapper builds anew. */
-function buildsAnArray({ context, node }) {
+function buildsAnArray({ context, node, visited = new Set() }) {
   const value = resolved({ context, node });
-  if (!value) return false;
+  if (!value || visited.has(value)) return false;
+  visited.add(value);
   if (value.type === "ArrayExpression") return true;
   if (value.type === "CallExpression") return !HOOK_NAME.test(hookNameOf(value) ?? "");
 
   return (PARTS_OF[value.type]?.(value) ?? []).some((part) =>
-    buildsAnArray({ context, node: part }),
+    buildsAnArray({ context, node: part, visited }),
   );
 }
 

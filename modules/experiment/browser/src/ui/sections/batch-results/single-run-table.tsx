@@ -191,7 +191,8 @@ const rowNumberColumns = ({
 };
 
 /**
- * Build columns for single run mode
+ * Build columns for single run mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildColumns = ({
   datasetColumns,
@@ -450,6 +451,8 @@ export function SingleRunTable({
     data: heldRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
     // TanStack pages and expands nothing here, and each reset it makes is one more render.
     autoResetAll: false,
   });
@@ -469,12 +472,17 @@ export function SingleRunTable({
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => heldRows[position]?.index ?? position,
+    [heldRows],
+  );
 
   // Set up row virtualization with dynamic measurement
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 10,
     enabled: !!scrollContainer,
     // Enable dynamic measurement - measures actual row heights as they render

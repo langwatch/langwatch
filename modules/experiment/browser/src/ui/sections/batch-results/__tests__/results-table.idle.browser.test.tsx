@@ -190,6 +190,91 @@ describe("an open results table", () => {
   });
 });
 
+/** A live run's one target over `indices`, the dataset rows that have landed so far. */
+const landedRows = ({ runId = "run-1", indices }: { runId?: string; indices: number[] }) => {
+  const run: ExperimentRunWithItems = {
+    experimentId: "experiment-1",
+    runId,
+    projectId: "project-1",
+    repeat: null,
+    targets: [{ id: "target-a", name: "target-a", type: "prompt" }],
+    dataset: indices.map((index) => ({
+      index,
+      targetId: "target-a",
+      entry: { question: `Question of row ${index}`, topic: "refunds" },
+      predicted: { output: `Answer of row ${index}. `.repeat(40) },
+      cost: 0.001,
+      duration: 900,
+    })),
+    evaluations: [],
+    timestamps: { createdAt: 1_000, updatedAt: 2_000 },
+    completeness: {
+      complete: false,
+      dataset: { received: indices.length, expected: 5 },
+      evaluations: { received: 0, expected: null },
+    },
+  };
+  return transformBatchEvaluationData(run);
+};
+
+const landedPage = ({
+  indices,
+  isComparing,
+  groupBy,
+}: {
+  indices: number[];
+  isComparing: boolean;
+  groupBy?: string;
+}) => {
+  const runIds = ["run-1", "run-2"];
+  return (
+    <div style={{ height: 720 }}>
+      <BatchEvaluationResultsTable
+        data={landedRows({ indices })}
+        comparisonData={
+          isComparing
+            ? runIds.map((runId) => ({
+                runId,
+                runName: runId,
+                color: "red",
+                isLoading: false,
+                data: landedRows({ runId, indices }),
+              }))
+            : null
+        }
+        hiddenColumns={HIDDEN_COLUMNS}
+        targetColors={NO_COLORS}
+        groupBy={groupBy ?? null}
+      />
+    </div>
+  );
+};
+
+describe("a live run whose rows land out of order", () => {
+  const expandedText = () =>
+    document.querySelector("[data-testid=expanded-cell-backdrop] + div")?.textContent;
+
+  describe("given the reader has row 3's answer open when row 2 lands", () => {
+    /** @scenario "An expanded cell stays on its row when an earlier row lands" */
+    it.each([
+      { table: "single run", isComparing: false },
+      { table: "comparison", isComparing: true },
+      { table: "grouped comparison", isComparing: true, groupBy: "topic" },
+    ])("keeps the $table table's expanded cell on row 3", async ({ isComparing, groupBy }) => {
+      const pageWith = (indices: number[]) => landedPage({ indices, isComparing, groupBy });
+      const view = renderWithDesignSystem(pageWith([0, 1, 3]));
+      const answers = await view.findAllByText(/Answer of row 3/);
+      answers[0]!.click();
+      await view.findByTestId("expanded-cell-backdrop");
+
+      view.rerender(pageWith([0, 1, 2, 3]));
+      await view.findAllByText(/Answer of row 2/);
+
+      expect(expandedText()).toContain("Answer of row 3");
+    });
+  });
+});
+
 describe("the results charts", () => {
   describe("given a live run whose results keep arriving", () => {
     /** @scenario "A live run's new results redraw the charts without animating them" */

@@ -117,7 +117,8 @@ const mergeRunColumns = (comparisonData: ComparisonRunData[]) => {
 };
 
 /**
- * Build columns for comparison mode
+ * Build columns for comparison mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildComparisonColumns = ({
   comparisonData,
@@ -666,6 +667,8 @@ export function ComparisonTable({
     data: comparisonRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
     // TanStack pages and expands nothing here, and each reset it makes is one more render.
     autoResetAll: false,
   });
@@ -688,6 +691,10 @@ export function ComparisonTable({
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => comparisonRows[position]?.index ?? position,
+    [comparisonRows],
+  );
 
   // Set up row virtualization with dynamic measurement. Virtualization
   // assumes a flat tbody — when grouping is active we render multiple
@@ -696,6 +703,7 @@ export function ComparisonTable({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 5,
     enabled: !!scrollContainer && !groupedRows,
     measureElement:
