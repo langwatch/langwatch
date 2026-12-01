@@ -177,7 +177,7 @@ catalog:
   react-icons: ^5.7.0
   react-markdown: ^10.1.0
   react-resizable-panels: ^2.1.9
-  react-router: ^8.0.1
+  react-router: ^8.5.1
   recharts: ^3.9.1
   rehype-slug: ^6.0.0
   remark-frontmatter: ^5.0.0
