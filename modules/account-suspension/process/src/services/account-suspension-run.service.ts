@@ -71,6 +71,8 @@ export type AccountSuspensionDeps = AccountSuspensionPeers &
   }>;
 
 /** The steps whose scope comes from the person's standing in each organization. */
+/** Reopen tries while no newer suspension owns the account, before the hold is released. */
+const YIELD_ATTEMPTS = 3;
 const ORGANIZATION_STEPS: ReadonlySet<AccountSuspensionStep> = new Set([
   "api_keys",
   "legacy_keys",
@@ -370,10 +372,27 @@ export class AccountSuspensionRunService {
     }
   }
 
+  /** Hands this run's hold to a newer suspension; released again if that one was lifted. */
+  private async handHoldTo({
+    userId,
+    from,
+    to,
+  }: {
+    userId: string;
+    from: string;
+    to: string;
+  }): Promise<void> {
+    await this.deps.users.setSuspensionHold({ id: userId, held: true, suspensionId: to, from });
+    const [after] = await this.deps.suspensions.findById({ id: to });
+    if (after?.liftedAt) {
+      await this.deps.users.setSuspensionHold({ id: userId, held: false, suspensionId: to });
+    }
+  }
+
   /**
    * A lift claimed the row during this run: the lift is reopened and run again, so whatever this
    * run wrote after it is given back. A newer suspension refuses the reopen and is handed the
-   * hold, which this run may have taken over (decisions 15, 18, 19).
+   * hold; one that finished meanwhile lets the reopen through on the next try (decisions 15-19).
    */
   private async yieldToLift({
     user,
@@ -384,29 +403,24 @@ export class AccountSuspensionRunService {
     row: AccountSuspensionRow;
     run: Run;
   }): Promise<AccountSuspensionResult> {
-    if (await this.deps.suspensions.reopenLift({ id: row.id })) {
-      const [current] = await this.deps.suspensions.findById({ id: row.id });
-      await this.lifts.unsuspend({
-        user,
-        reason: current?.liftReason ?? row.reason,
-        operatorUserId: current?.liftedByUserId ?? row.actor.operatorUserId,
-        suspensionId: row.id,
-      });
-      return this.resultOf({ id: row.id, user, run });
-    }
-    const [newer] = await this.deps.suspensions.findUnlifted({ userId: user.id });
-    if (newer && newer.id !== row.id) {
-      const handOver = { id: user.id, held: true, suspensionId: newer.id, from: row.id };
-      await this.deps.users.setSuspensionHold(handOver);
-      const [after] = await this.deps.suspensions.findById({ id: newer.id });
-      if (after?.liftedAt) {
-        await this.deps.users.setSuspensionHold({
-          id: user.id,
-          held: false,
-          suspensionId: newer.id,
+    for (let attempt = 0; attempt < YIELD_ATTEMPTS; attempt++) {
+      if (await this.deps.suspensions.reopenLift({ id: row.id })) {
+        const [current] = await this.deps.suspensions.findById({ id: row.id });
+        await this.lifts.unsuspend({
+          user,
+          reason: current?.liftReason ?? row.reason,
+          operatorUserId: current?.liftedByUserId ?? row.actor.operatorUserId,
+          suspensionId: row.id,
         });
+        return this.resultOf({ id: row.id, user, run });
+      }
+      const [newer] = await this.deps.suspensions.findUnlifted({ userId: user.id });
+      if (newer && newer.id !== row.id) {
+        await this.handHoldTo({ userId: user.id, from: row.id, to: newer.id });
+        return this.resultOf({ id: row.id, user, run });
       }
     }
+    await this.deps.users.setSuspensionHold({ id: user.id, held: false, suspensionId: row.id });
     return this.resultOf({ id: row.id, user, run });
   }
 

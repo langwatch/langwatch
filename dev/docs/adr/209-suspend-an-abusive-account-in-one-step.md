@@ -161,7 +161,8 @@
     (`User.suspensionHeldBy`): setting takes it over, a release clears only its own, so a lift
     that is late can never give sign-in back under a newer suspension; a run whose hold landed
     after a newer suspension began hands the hold to that one, only while this run still holds
-    it, and releases it again for that one when that one was lifted meanwhile. A signed first
+    it, and releases it again for that one when that one was lifted meanwhile; when no newer one is
+    left, the run tries the reopen again, and releases its own hold if that still fails. A signed first
     suspension is
     written only while the person's newest suspension is still the one signed over, in the same
     insert, and one person's suspensions are written one at a time (a per-person lock), so the
@@ -177,7 +178,9 @@
     open; only a lasting refusal (no free seat) is named and lets it finish. Stated limits: an
     attempt stalled across a whole newer lift and suspension may restore one membership or runner
     (never sign-in, which the hold refuses), and a run that crashes between disabling a
-    membership and reopening the lift leaves that membership for an organization administrator.
+    membership and reopening the lift leaves that membership for an organization administrator,
+    and an activation is one statement that re-reads the key's revocation cause after any lock
+    wait, so its cutoff is stale only if that one statement is still running a day after it began.
 
 ## Constants
 

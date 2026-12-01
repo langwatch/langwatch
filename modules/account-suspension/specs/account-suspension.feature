@@ -159,6 +159,12 @@ Feature: Suspending an abusive account
     Then the newer suspension holds the account, and lifting it gives sign-in back
 
   @unit
+  Scenario: A run whose newer suspension was lifted while it yielded gives its hold back
+    Given Olivia's suspension of Sam is about to set his hold
+    When it is lifted, Sam is suspended again, and that lift finishes while the run yields
+    Then the older lift is run again and Sam can sign in
+
+  @unit
   Scenario: A late hand-over never takes the hold from a newer suspension
     Given an older run is about to hand Sam's hold to the suspension it yielded to
     When that suspension is lifted and Sam is suspended a third time first
