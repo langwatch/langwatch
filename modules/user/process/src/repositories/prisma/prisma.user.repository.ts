@@ -729,7 +729,15 @@ export class PrismaUserRepository
     id: string;
     suspensionId: string;
     heldAt: Instant;
+    from?: string;
   }): Promise<void> {
+    if (input.from !== undefined) {
+      await this.prisma.user.updateMany({
+        where: { id: input.id, suspensionHeldAt: { not: null }, suspensionHeldBy: input.from },
+        data: { suspensionHeldBy: input.suspensionId },
+      });
+      return;
+    }
     await this.prisma.user.updateMany({
       where: { id: input.id, suspensionHeldAt: { not: null } },
       data: { suspensionHeldBy: input.suspensionId },

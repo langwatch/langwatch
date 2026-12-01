@@ -159,6 +159,12 @@ Feature: Suspending an abusive account
     Then the newer suspension holds the account, and lifting it gives sign-in back
 
   @unit
+  Scenario: A late hand-over never takes the hold from a newer suspension
+    Given an older run is about to hand Sam's hold to the suspension it yielded to
+    When that suspension is lifted and Sam is suspended a third time first
+    Then the third suspension keeps the hold, and lifting it releases the hold
+
+  @unit
   Scenario: A membership a lift could not give back keeps the lift open
     Given giving back Sam's membership of "Shared org" fails while Olivia lifts his suspension
     Then the lift names "memberships" as not finished and the suspension stays "lifting"
@@ -303,6 +309,12 @@ Feature: Suspending an abusive account
     Given a suspension of Sam in Postgres whose lift is still restoring
     When a new open suspension for Sam is written
     Then the write is refused
+
+  @integration
+  Scenario: Postgres writes one person's suspensions one at a time
+    Given a signed first suspension of Sam is waiting to be written
+    When another suspension of Sam is written and lifted while it waits
+    Then the signed suspension is refused, as its basis changed
 
   @integration
   Scenario: A reopened lift is finished only by the attempt that takes it over

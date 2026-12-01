@@ -160,9 +160,12 @@
 19. **Fences that do not depend on timing.** The hold carries the id of the suspension that set it
     (`User.suspensionHeldBy`): setting takes it over, a release clears only its own, so a lift
     that is late can never give sign-in back under a newer suspension; a run whose hold landed
-    after a newer suspension began hands the hold to that one. A signed first suspension is
+    after a newer suspension began hands the hold to that one, only while this run still holds
+    it, and releases it again for that one when that one was lifted meanwhile. A signed first
+    suspension is
     written only while the person's newest suspension is still the one signed over, in the same
-    insert. Each lift attempt stamps
+    insert, and one person's suspensions are written one at a time (a per-person lock), so the
+    check sees every row written before it. Each lift attempt stamps
     its id on the row; an attempt overtaken by a newer one stops at its next step and cannot mark
     the row `lifted`; reopening a lift clears the attempt, so only the lift that takes it over can
     finish it. A lift and the passkey basis read the person's unlifted row before the

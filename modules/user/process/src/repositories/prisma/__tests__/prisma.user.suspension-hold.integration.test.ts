@@ -58,4 +58,21 @@ describe.skipIf(!databaseUrl)("given an account held by one suspension, then a n
     await users.releaseSuspensionHold({ id: userId, suspensionId: "suspension_b" });
     await expect(users.isSuspensionHeld(userId)).resolves.toBe(false);
   });
+
+  /** @scenario "A hold changes hands only from the suspension holding it" */
+  it("hands the hold over only from the suspension that holds it", async () => {
+    const users = PrismaUserRepository.create({ prisma: connection.client });
+    await users.holdForSuspension({ id: userId, suspensionId: "suspension_c", heldAt: AT });
+
+    const handOver = { id: userId, suspensionId: "suspension_b", heldAt: AT };
+    await users.holdForSuspension({ ...handOver, from: "suspension_a" });
+    await users.releaseSuspensionHold({ id: userId, suspensionId: "suspension_b" });
+    await expect(users.isSuspensionHeld(userId)).resolves.toBe(true);
+
+    await users.holdForSuspension({ ...handOver, from: "suspension_c" });
+    await users.releaseSuspensionHold({ id: userId, suspensionId: "suspension_c" });
+    await expect(users.isSuspensionHeld(userId)).resolves.toBe(true);
+    await users.releaseSuspensionHold({ id: userId, suspensionId: "suspension_b" });
+    await expect(users.isSuspensionHeld(userId)).resolves.toBe(false);
+  });
 });

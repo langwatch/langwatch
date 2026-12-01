@@ -131,8 +131,16 @@ export interface UserRepository {
   /** The database's clock: user's facts are stamped from it, never from one server's. */
   readClock(): Promise<Instant>;
   setDeactivatedAt(input: { id: string; deactivatedAt: Instant | null }): Promise<UserProfile>;
-  /** Holds the account for `suspensionId`, taking over a hold already set; keeps its moment. */
-  holdForSuspension(input: { id: string; suspensionId: string; heldAt: Instant }): Promise<void>;
+  /**
+   * Holds the account for `suspensionId`, taking over a hold already set; keeps its moment. With
+   * `from`, only takes over a hold that suspension `from` owns, in one write.
+   */
+  holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void>;
   /** Clears the hold only while `suspensionId` owns it (ADR-209, decision 19). */
   releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void>;
   isSuspensionHeld(id: string): Promise<boolean>;

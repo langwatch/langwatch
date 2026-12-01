@@ -20,15 +20,17 @@ export class UserSuspensionHoldService {
     id,
     held,
     suspensionId,
+    from,
   }: {
     id: string;
     held: boolean;
     suspensionId: string;
+    from?: string;
   }): Promise<void> {
     if (!(await this.repository.findById(id))) throw new UserNotFoundError(id);
     if (!held) return this.repository.releaseSuspensionHold({ id, suspensionId });
     const heldAt = await this.repository.readClock();
-    await this.repository.holdForSuspension({ id, suspensionId, heldAt });
+    await this.repository.holdForSuspension({ id, suspensionId, heldAt, from });
   }
 
   /** @throws {UserSuspendedError} while a suspension holds the account */

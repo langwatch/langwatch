@@ -250,4 +250,42 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
 contract({ name: "memory", make: () => MemoryAccountSuspensionRepository.create() });
 if (prisma) {
   contract({ name: "Postgres", make: () => PrismaAccountSuspensionRepository.create(prisma) });
+  concurrency({ prisma });
+}
+
+function concurrency({ prisma }: { prisma: PrismaClient }): void {
+  describe("AccountSuspensionRepository on Postgres, two writers at once", () => {
+    /** @scenario "Postgres writes one person's suspensions one at a time" */
+    it("refuses a signed write when a suspension came and went while it waited", async () => {
+      const userId = `user_raced_${randomUUID().slice(0, 8)}`;
+      written.push(userId);
+      const repository = PrismaAccountSuspensionRepository.create(prisma);
+      let waiting: Promise<boolean> | undefined;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`account-suspension:${userId}`}, 0))`;
+        waiting = repository.createOpen(
+          {
+            id: `suspension_signed_${userId}`,
+            userId,
+            reason: "abuse report",
+            actor: ACTOR,
+            wasDeactivated: false,
+            counts: ZERO_COUNTS,
+            suspendedAt: AT,
+          },
+          { newestId: null },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await tx.$executeRaw`
+          INSERT INTO "AccountSuspension" ("id", "userId", "status", "reason", "actor", "counts",
+            "wasDeactivated", "suspendedAt", "liftedAt", "updatedAt")
+          VALUES (${`suspension_between_${userId}`}, ${userId}, 'lifted', 'abuse report',
+            ${JSON.stringify(ACTOR)}::jsonb, ${JSON.stringify(ZERO_COUNTS)}::jsonb, false,
+            now(), now(), now())`;
+      });
+
+      await expect(waiting).resolves.toBe(false);
+    });
+  });
 }

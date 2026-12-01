@@ -396,7 +396,16 @@ export class AccountSuspensionRunService {
     }
     const [newer] = await this.deps.suspensions.findUnlifted({ userId: user.id });
     if (newer && newer.id !== row.id) {
-      await this.deps.users.setSuspensionHold({ id: user.id, held: true, suspensionId: newer.id });
+      const handOver = { id: user.id, held: true, suspensionId: newer.id, from: row.id };
+      await this.deps.users.setSuspensionHold(handOver);
+      const [after] = await this.deps.suspensions.findById({ id: newer.id });
+      if (after?.liftedAt) {
+        await this.deps.users.setSuspensionHold({
+          id: user.id,
+          held: false,
+          suspensionId: newer.id,
+        });
+      }
     }
     return this.resultOf({ id: row.id, user, run });
   }

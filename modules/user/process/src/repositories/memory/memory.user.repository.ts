@@ -479,8 +479,10 @@ export class MemoryUserRepository implements UserRepository {
     id: string;
     suspensionId: string;
     heldAt: Instant;
+    from?: string;
   }): Promise<void> {
     const row = this.#require(input.id);
+    if (input.from !== undefined && (row.suspensionHeldBy ?? null) !== input.from) return;
     this.#database.writeUser({
       ...row,
       suspensionHeldAt: row.suspensionHeldAt ?? input.heldAt,

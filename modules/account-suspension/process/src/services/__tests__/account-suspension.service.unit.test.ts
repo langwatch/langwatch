@@ -834,6 +834,31 @@ describe("AccountSuspensionService.suspend, against what changes under it", () =
     });
   });
 
+  describe("given an older run hands Sam's hold over after a third suspension took it", () => {
+    /** @scenario "A late hand-over never takes the hold from a newer suspension" */
+    it("leaves the hold with the third suspension, whose lift releases it", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.before.set("hold", async () => {
+        await service.unsuspend({ userId: SAM, reason: "mistake", operatorUserId: OLIVIA });
+        await suspendOne({ service, reason: "again" });
+        world.before.set("hold", async () => {
+          const [second] = await world.repository.findUnlifted({ userId: SAM });
+          const lift = { liftedByUserId: OLIVIA, liftReason: "mistake", at: world.now() };
+          await world.repository.claimLift({ ...lift, id: second?.id ?? "", attemptId: "lift_2" });
+          await world.repository.finishLift({ id: second?.id ?? "", attemptId: "lift_2" });
+          await suspendOne({ service, reason: "a third time" });
+        });
+      });
+
+      await suspendOne({ service });
+      expect(world.users.get(SAM)?.held).toBe(true);
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      expect(world.users.get(SAM)?.held).toBe(false);
+    });
+  });
+
   describe("given an earlier lifted suspension sorts ahead of the one still lifting", () => {
     /** @scenario "A lift finds the unfinished lift whatever order its suspensions sort in" */
     it("finishes the lifting one", async () => {

@@ -20,7 +20,7 @@ import type {
   NewAccountSuspension,
 } from "../account-suspension.repository.ts";
 
-type SuspensionDatabase = Pick<PrismaClient, "accountSuspension" | "$executeRaw">;
+type SuspensionDatabase = Pick<PrismaClient, "accountSuspension" | "$executeRaw" | "$transaction">;
 
 export class PrismaAccountSuspensionRepository
   extends PrismaRepository.for("AccountSuspension")
@@ -74,7 +74,10 @@ export class PrismaAccountSuspensionRepository
     row: NewAccountSuspension,
     guard?: { newestId: string | null },
   ): Promise<boolean> {
-    const inserted = await this.database.$executeRaw`
+    // One person's writes queue on this lock, so the guard below sees every row written before.
+    const lock = this.database.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`account-suspension:${row.userId}`}, 0))`;
+    const insert = this.database.$executeRaw`
       ${skipTenantCheck({
         // One person's suspension, platform-wide (ADR-209).
         SKIP_TENANT_CHECK: true,
@@ -90,6 +93,7 @@ export class PrismaAccountSuspensionRepository
              ORDER BY n."suspendedAt" DESC, n."id" DESC LIMIT 1)
             IS NOT DISTINCT FROM ${guard?.newestId ?? null}::text
       ON CONFLICT ("userId") WHERE "status" <> 'lifted' DO NOTHING`;
+    const [, inserted] = await this.database.$transaction([lock, insert]);
     return inserted === 1;
   }
 
