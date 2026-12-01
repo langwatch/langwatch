@@ -7,6 +7,7 @@ import {
   type AccountSuspensionPreviewList,
   AccountSuspensionUserNotFoundError,
 } from "@langwatch/account-suspension-contract";
+import { StaffSuspendSubjectWithoutEmailError } from "@langwatch/staff-access-contract";
 
 /** The refusal a preview answers for an id that names nobody. */
 const USER_NOT_FOUND = new AccountSuspensionUserNotFoundError().code;
@@ -38,9 +39,10 @@ export class StaffAccessSubjectService {
   }
 
   /**
-   * The email (or id) of each person named. An id that names nobody refuses the request; an
-   * operator or the owner is refused when the batch runs, by user id.
+   * The email (or id) of each person named. An id that names nobody, or an account with no email
+   * for the approval to confirm, refuses the request; the run refuses an operator or the owner.
    * @throws {AccountSuspensionUserNotFoundError} when any id names nobody
+   * @throws {StaffSuspendSubjectWithoutEmailError} when a named account has no email
    */
   async emailsOf({
     ownerUserId,
@@ -51,7 +53,12 @@ export class StaffAccessSubjectService {
   }): Promise<string[]> {
     const { accounts } = await this.getPreviews({ ownerUserId, userIds });
     return accounts.map((account) => {
-      if (account.outcome === "previewed") return account.preview.userEmail ?? account.userId;
+      if (account.outcome === "previewed") {
+        const email = account.preview.userEmail;
+        if (email === null)
+          throw new StaffSuspendSubjectWithoutEmailError({ userId: account.userId });
+        return email;
+      }
       if (account.code === USER_NOT_FOUND) throw new AccountSuspensionUserNotFoundError();
       return account.userId;
     });

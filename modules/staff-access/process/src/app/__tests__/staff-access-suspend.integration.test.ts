@@ -33,6 +33,7 @@ const SAM = "user_sam";
 const SAM_EMAIL = "user_sam@langwatch.test";
 const TOM = "user_tom";
 const TOM_EMAIL = "user_tom@langwatch.test";
+const RAVI = "user_ravi";
 
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -156,6 +157,25 @@ function scenarios(backend: Backend): void {
         { userId: TOM, email: TOM_EMAIL },
       ]);
       expect(page.suspendPreviews?.accounts.map((account) => account.userId)).toEqual([SAM, TOM]);
+    });
+
+    /** @scenario "A suspend request naming an account with no email is refused when it is made" */
+    it("refuses a request naming Ravi, who has no email, by his user id, and creates none", async () => {
+      const w = world();
+      w.state.withoutEmail.add(RAVI);
+      const agent = await w.enrol();
+
+      const refusal = await pendingSuspend({ w, agent, subjects: [SAM, RAVI] }).then(
+        () => undefined,
+        (error: unknown) => error as { code?: string; message?: string },
+      );
+
+      expect(refusal?.code).toBe("staff_suspend_subject_without_email");
+      expect(refusal?.message).toContain(RAVI);
+      const since = w.state.at.subtract({ hours: 24 });
+      await expect(
+        w.repositories.requests.countSince({ requesterId: agent.requester.id, since }),
+      ).resolves.toBe(0);
     });
 
     /** @scenario "A batch approval asks for every account's email" */

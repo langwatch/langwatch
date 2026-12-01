@@ -40,6 +40,13 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     And once she types Sam's email the passkey signs and the email travels with the approval
 
   @integration
+  Scenario: A suspend request naming an account with no email is refused when it is made
+    Given Ravi's account has no email
+    When the agent asks to suspend Sam and Ravi
+    Then it is refused with "staff_suspend_subject_without_email" naming Ravi's user id
+    And no request is created, so nobody waits on an approval that could never pass
+
+  @integration
   Scenario: A batch approval asks for every account's email
     Given a pending "account:suspend" request naming Sam and Tom
     When Olivia approves typing only Sam's email

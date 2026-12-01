@@ -935,6 +935,7 @@ export const APP_ERROR_CODES = [
   "staff_function_unknown",
   "staff_spend_not_approved",
   "staff_suspend_subject_mismatch",
+  "staff_suspend_subject_without_email",
   "staff_webhook_not_allowed",
   "staff_write_not_allowed",
   "step_after_cycle",

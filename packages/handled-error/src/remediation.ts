@@ -1537,6 +1537,9 @@ const registry = {
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],
   },
+  staff_suspend_subject_without_email: {
+    tips: ["Suspend this account from Ops: suspensions, where no email is asked for"],
+  },
   user_suspended: {
     tips: ["Lift the suspension on Ops: suspensions"],
   },

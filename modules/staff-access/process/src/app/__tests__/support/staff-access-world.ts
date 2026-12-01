@@ -134,6 +134,8 @@ export function staffAccessWorld({
     suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
     /** People a suspension refuses as platform operators. */
     refusedAsOperators: new Set<string>(),
+    /** People whose account has no email. */
+    withoutEmail: new Set<string>(),
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -468,7 +470,7 @@ export function staffAccessWorld({
             outcome: "previewed" as const,
             preview: {
               userId,
-              userEmail: `${userId}@langwatch.test`,
+              userEmail: state.withoutEmail.has(userId) ? null : `${userId}@langwatch.test`,
               userName: userId,
               ownOrganizations: [
                 { organizationId: "org_own", organizationName: "Own", projects: 1 },

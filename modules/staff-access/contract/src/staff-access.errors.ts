@@ -358,6 +358,20 @@ export class StaffSuspendSubjectMismatchError extends HandledError {
   }
 }
 
+/** A suspend request names an account with no email, which its approval could never confirm. */
+export class StaffSuspendSubjectWithoutEmailError extends HandledError {
+  declare readonly code: "staff_suspend_subject_without_email";
+
+  constructor({ userId }: { userId: string }) {
+    super(
+      "staff_suspend_subject_without_email",
+      `Account ${userId} has no email, so an approval cannot confirm it. Suspend it from Ops instead.`,
+      { httpStatus: 422, fault: "customer", ...remediation("staff_suspend_subject_without_email") },
+    );
+    this.name = "StaffSuspendSubjectWithoutEmailError";
+  }
+}
+
 /** The operator typed another email than the account a suspend request names. */
 export class StaffAccessAccountEmailMismatchError extends HandledError {
   declare readonly code: "account_email_mismatch";

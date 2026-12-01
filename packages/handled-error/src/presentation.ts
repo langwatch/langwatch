@@ -2680,6 +2680,11 @@ const presentations = {
     describe: () =>
       "An approval to suspend an account names one person, and this call names another.",
   },
+  staff_suspend_subject_without_email: {
+    title: "This account has no email",
+    describe: () =>
+      "An approval confirms each account by its email, and this one has none. Suspend it from Ops.",
+  },
   user_suspended: {
     title: "This account is suspended",
     describe: () => "Lift the suspension in Ops to reactivate this account.",
