@@ -37,6 +37,7 @@ import {
   type GatewayBucketSpendInput,
   type GatewayBucketSpendResult,
   type GatewayChangeFeed,
+  type GatewayChangeWait,
   type GatewayCodexRefreshInput,
   type GatewayInternalCodexRefreshResult,
   type GatewayGuardrailCheckInput,
@@ -1639,6 +1640,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   currentRevision(organizationId: string): Promise<bigint> {
     return this.#internalProtocol.currentRevision(organizationId);
+  }
+
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait> {
+    return this.#internalProtocol.awaitChange(input);
   }
 
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult> {

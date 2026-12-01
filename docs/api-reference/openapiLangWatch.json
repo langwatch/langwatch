@@ -5502,7 +5502,7 @@
                               ],
                               "additionalProperties": false
                             },
-                            "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                            "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                           },
                           "owner": {
                             "anyOf": [
@@ -5960,7 +5960,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -6452,6 +6452,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "configId": {
                             "type": "string"
                           },
@@ -6829,6 +6896,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "timeoutMs": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -7113,6 +7247,73 @@
                           "behave_as": {
                             "type": "string",
                             "const": "evaluator"
+                          },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "workflow_id": {
                             "type": "string"
@@ -7539,6 +7740,73 @@
                           "behave_as": {
                             "type": "string",
                             "const": "evaluator"
+                          },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "url": {
                             "type": "string",
@@ -8063,6 +8331,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "call": {
                             "type": "object",
                             "properties": {
@@ -8283,7 +8618,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -8712,7 +9047,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -9167,7 +9502,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -122784,6 +123119,119 @@
                               }
                             ]
                           },
+                          "hooks": {
+                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                            "type": "object",
+                            "properties": {
+                              "setup": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "teardown": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "platformUrl": {
                             "type": "string",
                             "format": "uri"
@@ -123152,6 +123600,119 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "hooks": {
+                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                      "type": "object",
+                      "properties": {
+                        "setup": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "teardown": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "platformUrl": {
                       "type": "string",

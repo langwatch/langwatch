@@ -219,9 +219,9 @@ describe("given the Running costs widgets", () => {
     const { code, queries } = build("cost-waste");
     expect(queries.main).toContain("max(ifNull(ParentSpanId, '') = '' AND StatusCode = 2)");
     expect(queries.main).toContain("if(any(SpanType = 'tool') AND count() >= 3, count() - 1, 0)");
-    // Trace rows and span groups meet in one grouping; each trace_metrics row counts once.
-    expect(queries.main).toContain("GROUP BY trace\n  HAVING rows > 0");
-    expect(queries.main).toContain("sumIf(rows, failed) AS failed_traces");
+    // Trace rows and span groups meet in one grouping, which keeps one entry per trace.
+    expect(queries.main).toContain("GROUP BY trace\n  HAVING max(trace_rows) > 0");
+    expect(queries.main).toContain("countIf(failed) AS failed_traces");
     expect(queries.main).toContain("NOT failed AND repeats = 0 AND retries > 0");
     expect(queries.main).not.toContain("Origin IN");
     expect(code).toContain('" of what your agent cost"');
@@ -261,6 +261,7 @@ describe("given the cost widgets' queries", () => {
   it("adds trace and evaluator cost so the total is null only when neither has a price", () => {
     const { month } = build("cost-verdict").queries;
 
-    expect(month).toContain("coalesce((SELECT sum(TotalCost) FROM trace_metrics");
+    expect(month).toContain("coalesce((SELECT sum(trace_cost) FROM (");
+    expect(month).toContain("SELECT sum(TotalCost) FROM evaluation_metrics");
   });
 });

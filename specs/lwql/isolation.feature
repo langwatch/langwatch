@@ -135,17 +135,26 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then it reads zero rows
 
   # --- An organisation's own reader on its private ClickHouse -------------
-  # The reader is the render task's own definition, applied by statement over the views the
-  # private upgrade creates; its key map reads the organisation's scoped project keys through
-  # lwql_postgres. Production loads that definition as users.d, held to it by the render
-  # task's unit test. Real ClickHouse 26.8 and PostgreSQL 17.
+  # The reader is loaded from the users.d file the render task writes, as infra mounts it, over
+  # the views the private upgrade creates; no statement creates it. Its key map reads the
+  # organisation's scoped project keys through lwql_postgres. Real ClickHouse 26.8 and
+  # PostgreSQL 17.
+
+  @integration
+  Scenario: The private reader is loaded from the users.d file the render task writes
+    Given the render task has written users.d/lwql-access.yaml for the first organisation's reader
+    And that file is mounted in the private ClickHouse's users.d before the upgrade converges the server
+    When the server reloads its configuration
+    Then it holds the reader, its settings profile and every row policy in the users_xml store
+    And the mounted file is byte for byte the one the render task wrote
+    And no statement creates, alters or grants for the reader, so every scenario below runs against the file
 
   @integration
   Scenario: The private reader sees only its own organisation's tenants
     Given a private ClickHouse holding the rows of two tenants in two organisations
-    And the access model the render task defines for the first organisation's reader, over that server's own views
+    And the first organisation's reader loaded from the render task's users.d file, over that server's own views
     And a lwql_postgres collection that signs in as the first organisation's PostgreSQL login
-    When the reader signs in with the password whose sha256 the definition holds, carrying its own project's key hash
+    When the reader signs in with the password whose sha256 the file holds, carrying its own project's key hash
     Then it reads every row of its own tenant and none of the other tenant's
     And the server grants and polices exactly the objects the definition names
 
@@ -185,9 +194,9 @@ Feature: LangWatchQL never answers across a tenant or an instance
   @integration
   Scenario: Detaching a private reader's row policy makes the other tenant's rows visible
     Given the private reader carrying its own project's key hash
-    When its row policy on a source table holding both tenants' rows is detached
+    When its users.d file is rewritten without the row policy on a source table holding both tenants' rows, and the server reloads it
     Then the other tenant's rows become visible to it
-    And applying the definition again hides them
+    And mounting the rendered file again hides them
 
   # --- End to end, on a deployed stack -------------------------------------
 

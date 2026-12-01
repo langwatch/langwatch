@@ -545,6 +545,9 @@ export type GatewayPresentedVirtualKey = GatewayVirtualKeyRecord & {
   presentedPreviousSecret: boolean;
 };
 
+/** How a /changes long-poll's wait ended: the organization's feed moved, or time ran out. */
+export type GatewayChangeWait = { outcome: "moved"; head: bigint } | { outcome: "timed_out" };
+
 export interface GatewayInternalProtocol {
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null>;
   /** Resolves an `lwl_` token by the facts licensing wrote onto its managed key. */
@@ -561,6 +564,12 @@ export interface GatewayInternalProtocol {
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown>;
   listChanges(organizationId: string, since: bigint, limit: number): Promise<GatewayChangeFeed>;
   currentRevision(organizationId: string): Promise<bigint>;
+  /** Waits until the organization's feed passes `after`, or until the deadline. */
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait>;
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult>;
   budgetBucketSpend(input: GatewayBucketSpendInput): Promise<GatewayBucketSpendResult>;
   submitSpendCommands(

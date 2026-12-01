@@ -55,6 +55,8 @@ function testChangeEvents(): GatewayChangeEventsRepository & {
     since,
     append: vi.fn(async () => ({ revision: 42n })),
     currentRevision: vi.fn(async () => 42n),
+    latestRevision: vi.fn(async () => 42n),
+    headsAfter: vi.fn(async () => []),
   };
 }
 

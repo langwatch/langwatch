@@ -59,7 +59,7 @@ const sharedTrace = {
   resources: null,
   evaluations: [],
   isSpanDetailTruncated: false,
-  imageProxyUrls: { "https://pics.test/cat.png": "/api/image-proxy/signed?sig=sealed-cat" },
+  imageProxyUrls: { "https://pics.test/cat.png": "/api/share/picture?sig=sealed-cat" },
 };
 
 function shareTokenLink(): TRPCLink<never> {
@@ -121,7 +121,7 @@ describe("the shared trace page, opened with no session", () => {
 
     expect(await screen.findByRole("img", { name: "a cat" })).toHaveAttribute(
       "src",
-      "/api/image-proxy/signed?sig=sealed-cat",
+      "/api/share/picture?sig=sealed-cat",
     );
   });
 });

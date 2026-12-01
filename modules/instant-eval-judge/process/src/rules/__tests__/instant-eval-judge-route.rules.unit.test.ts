@@ -5,6 +5,7 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   INSTANT_EVAL_JUDGE_MODES,
   type InstantEvalJudgeRouteRequest,
+  instantEvalJudgeRoutePricingSchema,
   instantEvalTextBudget,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
@@ -327,6 +328,31 @@ describe("a routed call's cost", () => {
     expect(cost({ backend: "other", inputTokens: 1, outputTokens: 0 })).toEqual({
       outcome: "unpriced",
     });
+  });
+});
+
+describe("a call's cost past a long-context bound that names no output rate", () => {
+  const pricing = instantEvalJudgeRoutePricingSchema.parse({
+    version: "test",
+    backends: {
+      llm: {
+        usdPerMillionInputTokens: 1.25,
+        usdPerMillionOutputTokens: 10,
+        longContext: { aboveInputTokens: 200_000, usdPerMillionInputTokens: 2.5 },
+      },
+    },
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("bills the output tokens at the base output rate, never at zero", () => {
+    const cost = instantEvalJudgeCallCostOf({
+      backend: "llm",
+      inputTokens: 200_001,
+      outputTokens: 10_000,
+      pricing,
+    });
+    // 200,001 input at 2.5 USD and 10,000 output at 10 USD per million.
+    expect(cost).toEqual({ outcome: "priced", costNanoUsd: 500_002_500 + 100_000_000 });
   });
 });
 

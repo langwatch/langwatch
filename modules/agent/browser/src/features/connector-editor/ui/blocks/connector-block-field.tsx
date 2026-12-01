@@ -12,8 +12,8 @@ const TITLE_BY_KIND: Record<ConnectorBlockKind, string> = {
 
 const HELP_BY_KIND: Record<ConnectorBlockKind, string> = {
   setup: "Runs once before the first turn. Return { state, secrets? }.",
-  call: "Runs every turn: send the message to your API and return { reply }.",
-  teardown: "Runs once after the last turn, with the state setup returned.",
+  call: "Runs every turn: send the message to your API and return { reply, state? }.",
+  teardown: "Runs once after the last turn, with the run's latest state.",
 };
 
 /** One block's code: a preview that opens the editor, or for an optional block an Add control. */

@@ -63,8 +63,8 @@ Feature: Share a trace behind a secret, scoped, expiring link
     Scenario: A shared trace hands its viewer a short-lived signed address for each outside picture
       Given a share link with public visibility for a trace whose content names a picture at an outside address
       When an unauthenticated person opens the link
-      Then the payload carries, for that address, an image proxy address sealed for that address and that share
-      And the sealed address lapses after an hour
+      Then the payload carries, for that address, a share picture address sealed for that address and that share
+      And the sealed address lapses after an hour, or when the link expires if that comes first
 
     @integration
     Scenario: An anonymous viewer of a public link sees the trace's outside pictures
@@ -78,6 +78,29 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Given a share link with public visibility for a trace whose markdown shows a picture with a title
       When an unauthenticated person opens the link
       Then the picture is drawn from the signed image proxy address for its source alone
+
+    @integration
+    Scenario: A turned-off link's outside pictures stop loading at once
+      Given a share link whose page handed its viewer a picture address
+      When the link is revoked, either trace sharing switch is turned off with the links kept paused, or its project is archived
+      Then the picture address answers 401 "unauthorized" on its next ask
+      And the outside picture is not relayed
+      And the link's page hands out no picture address
+
+    @integration
+    Scenario: An expired link's outside pictures stop loading at once
+      Given a share link that expires in ten minutes, whose page handed its viewer a picture address
+      When the link expires
+      Then the picture address answers 401 "unauthorized" from that moment
+      And every picture address the page hands out lapses no later than the link
+
+    @integration
+    Scenario: A share picture asked past its allowance is refused before the link is read
+      Given a picture address a share page handed its viewer
+      When one network address, or all callers of that link together, ask for it past the minute's allowance
+      Then the picture address answers 429 "image_proxy_rate_limited" with a Retry-After header
+      And the link is not read and the outside picture is not relayed
+      And each ask is counted against the network address the door resolved for it
 
   Rule: Links expire by time or by view count
 

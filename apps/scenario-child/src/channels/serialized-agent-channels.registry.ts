@@ -75,6 +75,8 @@ export type AgentAdapterBuildInput = {
   logger?: Logger;
   /** The scenario run a connected agent's calls belong to; absent outside a scenario run. */
   run?: ConnectedCallRun;
+  /** The conversation id the scenario plays its turns under, which a connector's hooks get too. */
+  threadId?: string;
 };
 
 /**
@@ -232,6 +234,7 @@ export const SERIALIZED_AGENT_RUNTIMES = {
           projectApiKey: input.projectApiKey,
           parameters: input.parameters,
           run: input.run,
+          threadId: input.threadId,
         }),
       });
     },

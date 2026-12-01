@@ -11,9 +11,9 @@ Stored objects: uploads and stored bytes, their metadata, and how each is delive
 | Classification | core (`modules/catalogue.json`)                                                                                              |
 | Subjects       | stored-object                                                                                                                |
 | Halves         | [contract](contract) · [process](process/README.md)                                                                          |
-| Api token      | `StoredObjectApi` = `moduleApi<StoredObjectApi>()("stored-object")`, `contract/src/stored-object.api.ts:215` (20 operations) |
+| Api token      | `StoredObjectApi` = `moduleApi<StoredObjectApi>()("stored-object")`, `contract/src/stored-object.api.ts:232` (22 operations) |
 | Other token    | `StoredObjectFileApi`, `process/src/transport/stored-object-file.rest.ts:30`                                                 |
-| Other token    | `StoredObjectImageProxyApi`, `process/src/transport/stored-object-image-proxy.rest.ts:33`                                    |
+| Other token    | `StoredObjectImageProxyApi`, `process/src/transport/stored-object-image-proxy.rest.ts:16`                                    |
 | Installed by   | api, worker, tasks (process)                                                                                                 |
 
 ## What stored-object owns
@@ -36,6 +36,6 @@ Anything else stored-object needs belongs to another module and is reached throu
 
 ## Who depends on stored-object
 
-[dataset](../dataset/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [ops](../ops/README.md), [trace](../trace/README.md), [user](../user/README.md) (as a peer).
+[dataset](../dataset/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [ops](../ops/README.md), [share](../share/README.md), [trace](../trace/README.md), [user](../user/README.md) (as a peer).
 
 <!-- readme:generated:end -->

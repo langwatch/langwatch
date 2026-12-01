@@ -7,6 +7,7 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
+  instantEvalJudgeRoutePricingSchema,
   instantEvalJudgeRouteSlotsOf,
   instantEvalJudgeRouteTableSchema,
   isInstantEvalJudgeEntryEnabled,
@@ -629,6 +630,37 @@ describe("spent cost", () => {
       routedInputTokens: 20_000,
     });
     expect(costUsd).toBe(0);
+  });
+});
+
+describe("judge route pricing, given a long-context tier", () => {
+  const priceOf = (longContext: Record<string, unknown>) =>
+    instantEvalJudgeRoutePricingSchema.parse({
+      version: "test",
+      backends: {
+        llm: {
+          usdPerMillionInputTokens: 1.25,
+          usdPerMillionOutputTokens: 10,
+          longContext: { aboveInputTokens: 200_000, ...longContext },
+        },
+      },
+    }).backends.llm?.longContext;
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the base output rate when the tier sets only an input rate", () => {
+    expect(priceOf({ usdPerMillionInputTokens: 2.5 })).toEqual({
+      aboveInputTokens: 200_000,
+      usdPerMillionInputTokens: 2.5,
+      usdPerMillionOutputTokens: 10,
+    });
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the tier's own output rate when it sets one", () => {
+    expect(
+      priceOf({ usdPerMillionInputTokens: 2.5, usdPerMillionOutputTokens: 15 })
+        ?.usdPerMillionOutputTokens,
+    ).toBe(15);
   });
 });
 
