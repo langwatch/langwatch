@@ -581,6 +581,15 @@ describe("the limits of a trace read", () => {
     expect(idsOf((await platformTraces({ q: "{}", ...window })).items)).toEqual([inside.spanId]);
   });
 
+  it("answers a trace that starts at the end of the window, and none after it", async () => {
+    const atEnd = stored({ startMs: NOW_MS });
+    stored({ startMs: NOW_MS + 1_000 });
+
+    const page = await platformTraces({ q: "{}", start: NOW - HOUR, end: NOW });
+
+    expect(idsOf(page.items)).toEqual([atEnd.spanId]);
+  });
+
   it("answers every span of a trace that runs into the window", async () => {
     const before = stored({ startMs: NOW_MS - HOUR * 1000 - 1_000 });
     const after = stored({ traceId: before.traceId, startMs: NOW_MS - HOUR * 1000 + 1_000 });

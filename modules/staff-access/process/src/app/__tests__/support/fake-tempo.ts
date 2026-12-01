@@ -80,7 +80,7 @@ export class FakeTempo {
     const start = Number(url.searchParams.get("start") ?? 0) * 1000;
     const end = Number(url.searchParams.get("end") ?? Number.MAX_SAFE_INTEGER) * 1000;
     return trace.some(
-      (span) => span.startMs < end && span.startMs + (span.durationMs ?? 5) >= start,
+      (span) => span.startMs <= end && span.startMs + (span.durationMs ?? 5) >= start,
     );
   }
 

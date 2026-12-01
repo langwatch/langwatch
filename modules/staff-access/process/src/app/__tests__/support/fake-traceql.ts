@@ -447,7 +447,7 @@ function limitedBy(series: FakeSeries[], { name, count }: Limit): FakeSeries[] {
     const sign = name === "topk" ? -1 : 1;
     const ranked = series.toSorted((a, b) => sign * (at(a, time) - at(b, time)));
     for (const one of ranked.slice(0, count)) {
-      if (at(one, time) !== 0) kept.get(one)?.set(time, at(one, time));
+      if (one.points.has(time)) kept.get(one)?.set(time, at(one, time));
     }
   }
   return series
