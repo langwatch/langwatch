@@ -26,11 +26,12 @@ export function canonicalPlanTargets({
   namedTargets: SuiteTarget[];
   activeTargets: SuiteTarget[];
   targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
-  /** The run's own values, which a target override would otherwise replace. */
+  /** The run's own values: a name the run supplies always keeps its override. */
   parameters: SuiteRunPlanInput["parameters"];
 }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-  // An override is dropped only when every scenario resolves the same value without it: the
-  // run's own value, else that scenario's default (stored or inline), else the agent's.
+  // The plan stores targets without the run's values, so an override is dropped only when every
+  // scenario resolves it from declarations alone: its default (stored or inline), else the agent's.
+  const suppliedNames = new Set(Object.keys(parameters ?? {}));
   const perScenario = scenarioConfigs.map(
     (scenario) => declaredScenarioParameters(scenario).definitions,
   );
@@ -38,13 +39,14 @@ export function canonicalPlanTargets({
     valuesEveryScenarioAgreesOn(
       (perScenario.length > 0 ? perScenario : [[]]).map(
         (scenarioDefinitions) =>
-          new Map([
-            ...declaredDefaults([
-              ...scenarioDefinitions,
-              ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
-            ]),
-            ...Object.entries(parameters ?? {}),
-          ]),
+          new Map(
+            [
+              ...declaredDefaults([
+                ...scenarioDefinitions,
+                ...(targetDeclarations.get(target.referenceId)?.targetDefinitions ?? []),
+              ]),
+            ].filter(([name]) => !suppliedNames.has(name)),
+          ),
       ),
     );
   const canonical = (targets: readonly SuiteTarget[]) =>

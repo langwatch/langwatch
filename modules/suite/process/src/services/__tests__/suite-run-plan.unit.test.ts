@@ -479,6 +479,43 @@ function scenariosDeclaring({
   };
 }
 
+type ExecuteInput = Parameters<SuiteExecution["execute"]>[0];
+
+/**
+ * An execution that records each hand-off, and resolves "world" per scenario as the real one does.
+ */
+function recordingExecution() {
+  const inputs: ExecuteInput[] = [];
+  const execution = createApiFixture<SuiteExecution>({
+    execute: async (input: ExecuteInput) => {
+      inputs.push(input);
+      return {
+        batchRunId: "batch-1",
+        setId: `suiteset_${input.suiteId}`,
+        jobCount: input.activeScenarioIds.length * input.activeTargets.length,
+        skippedArchived: input.skippedArchived,
+        items: [],
+      };
+    },
+  });
+  const executedWorlds = () =>
+    Promise.all(
+      inputs.flatMap((input) =>
+        input.activeTargets.map(async (target) => {
+          const resolved = await resolveRunParameters({
+            scenarios: input.scenarioConfigs,
+            values: { ...input.parameters, ...target.runParameters },
+            ...input.targetDeclarations?.get(target.referenceId),
+          });
+          return Object.fromEntries(
+            [...resolved].map(([id, { parameters }]) => [id, parameters.world]),
+          );
+        }),
+      ),
+    );
+  return { execution, inputs, executedWorlds };
+}
+
 describe("given a scenario whose situation defaults a parameter its agent defaults too", () => {
   describe("when the target overrides it with the agent's default", () => {
     /** @scenario "A suite plan reads a scenario's inline default before dropping an override" */
@@ -546,6 +583,7 @@ describe("given two scenarios whose situations default a parameter differently",
   describe("when the target overrides it with the first scenario's default", () => {
     /** @scenario "A suite plan keeps an override one of its scenarios would not resolve alike" */
     it("keeps the override, since the second scenario would resolve another value", async () => {
+      const { execution, executedWorlds } = recordingExecution();
       const { service, findOrCreatePlanByName } = buildService({
         agents: agentDeclaringWorld({ defaultValue: "c" }),
         scenarios: scenariosDeclaring({
@@ -553,6 +591,7 @@ describe("given two scenarios whose situations default a parameter differently",
             id === "scenario-1" ? "A { world: a } project" : "A { world: b } project",
           parameters: [],
         }),
+        execution,
       });
       const overridden = {
         type: "connector" as const,
@@ -571,6 +610,69 @@ describe("given two scenarios whose situations default a parameter differently",
       expect(findOrCreatePlanByName).toHaveBeenCalledWith(
         expect.objectContaining({ targets: [overridden] }),
       );
+      expect(await executedWorlds()).toEqual([{ "scenario-1": "a", "scenario-2": "a" }]);
+    });
+  });
+});
+
+describe("given an agent defaulting a parameter no scenario declares", () => {
+  describe("when the target overrides it with that same default", () => {
+    /** @scenario "A suite plan drops an override every scenario resolves alike without it" */
+    it("drops the override from the stored and the run target", async () => {
+      const { execution, inputs, executedWorlds } = recordingExecution();
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ defaultValue: "a" }),
+        execution,
+      });
+      const plain = { type: "connector" as const, referenceId: "agent-a" };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, targets: [{ ...plain, runParameters: { world: "a" } }] },
+        idempotencyKey: "idem-world-6",
+      });
+
+      expect(findOrCreatePlanByName).toHaveBeenCalledWith(
+        expect.objectContaining({ targets: [plain] }),
+      );
+      expect(inputs.map((input) => input.activeTargets)).toEqual([[plain]]);
+      expect(await executedWorlds()).toEqual([{ "scenario-1": "a" }]);
+    });
+  });
+});
+
+describe("given a run supplying a value for a parameter its agent defaults", () => {
+  describe("when one target overrides it with the run's value and another with a third", () => {
+    /** @scenario "A suite plan keeps an override equal to the run's own value" */
+    it("keeps both overrides on the stored targets", async () => {
+      const { service, findOrCreatePlanByName } = buildService({
+        agents: agentDeclaringWorld({ defaultValue: "a" }),
+      });
+      const runsB = {
+        type: "connector" as const,
+        referenceId: "agent-a",
+        runParameters: { world: "b" },
+      };
+      const runsC = {
+        type: "connector" as const,
+        referenceId: "agent-a",
+        runParameters: { world: "c" },
+      };
+
+      await service.runPlan({
+        projectId,
+        organizationId: "org-1",
+        name: "Refunds prod-agent",
+        config: { ...config, targets: [runsB, runsC] },
+        parameters: { world: "b" },
+        idempotencyKey: "idem-world-7",
+      });
+
+      const stored = findOrCreatePlanByName.mock.calls[0]?.[0].targets;
+      expect(stored).toHaveLength(2);
+      expect(stored).toEqual(expect.arrayContaining([runsB, runsC]));
     });
   });
 });
