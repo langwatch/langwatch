@@ -73,6 +73,9 @@ func TestModelRetired(t *testing.T) {
 		{"a model the key has no access to", 404, `{"error":{"type":"not_found_error","message":"model: claude-x"}}`, false},
 		{"bedrock unknown model id", 400, `{"message":"The provided model identifier is invalid."}`, false},
 		{"end of life on a 5xx", 503, `{"message":"` + bedrockEndOfLife + `"}`, false},
+		{"a key refusal that mentions a retired key", 401, `{"error":{"message":"This API key was retired."}}`, false},
+		{"a forbidden call that mentions end of life", 403, `{"message":"` + bedrockEndOfLife + `"}`, false},
+		{"a model gone for good", 410, `{"message":"` + bedrockEndOfLife + `"}`, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

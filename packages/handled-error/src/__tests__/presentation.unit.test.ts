@@ -667,6 +667,18 @@ describe("explainHandledError", () => {
       );
     });
 
+    it("gives a refused key one diagnosis, title and body alike, whatever else the chain holds", () => {
+      const { title, description } = explainHandledError(
+        shape({
+          code: "llm_upstream_error",
+          reasons: [reason("upstream_unauthorized"), reason("llm_provider_model_retired")],
+        }),
+      );
+
+      expect(title).toBe("This provider rejected the API key");
+      expect(description).toMatch(/^The model provider refused this key/);
+    });
+
     /** @scenario "A provider rate limit gets its own remediation copy" */
     it("explains an upstream_rate_limited reason as a wait-and-retry", () => {
       const { description } = explainHandledError(

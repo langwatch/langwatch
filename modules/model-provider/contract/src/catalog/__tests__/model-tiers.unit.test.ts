@@ -26,6 +26,44 @@ describe("pickNewestChatModel", () => {
     });
   });
 
+  describe("given an older main-tier model beside a newer fast-tier one", () => {
+    it("picks the newer generation, so an old Opus never beats a current Sonnet", () => {
+      expect(
+        pickNewestChatModel({
+          models: [
+            "bedrock/us.anthropic.claude-opus-4-20250514-v1:0",
+            "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          ],
+        }),
+      ).toBe("bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0");
+    });
+  });
+
+  describe("given a model saved as its inference-profile ARN", () => {
+    it("reads the id inside the ARN, so the newer model still wins", () => {
+      expect(
+        pickNewestChatModel({
+          models: [
+            "bedrock/anthropic.claude-sonnet-4-20250514-v1:0",
+            "bedrock/arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-4-6-v1",
+          ],
+        }),
+      ).toBe(
+        "bedrock/arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-4-6-v1",
+      );
+    });
+  });
+
+  describe("given a main-tier and a fast-tier model of one generation", () => {
+    it("picks the main-tier one", () => {
+      expect(
+        pickNewestChatModel({
+          models: ["anthropic/claude-sonnet-4-6", "anthropic/claude-opus-4-6"],
+        }),
+      ).toBe("anthropic/claude-opus-4-6");
+    });
+  });
+
   describe("given only fast-tier models", () => {
     it("picks the newest of them", () => {
       expect(

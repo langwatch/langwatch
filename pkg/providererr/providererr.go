@@ -5,6 +5,7 @@ package providererr
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -74,10 +75,14 @@ var retiredModelPhrases = []string{"end of its life", "end of life", "end-of-lif
 // bodies, Bedrock's native `message` and the AWS SDK's `Message` included.
 var retiredModelMessagePaths = []string{"error.message", "error.error.message", "message", "Message"}
 
+// retiredModelStatuses are the answers a model id gets, never a key's: a 401 or
+// 403 that says "retired" is about the credential, so it keeps that diagnosis.
+var retiredModelStatuses = []int{http.StatusBadRequest, http.StatusNotFound, http.StatusGone}
+
 // ModelRetired reports whether the provider refused the call because the model
 // itself was retired: a terminal 4xx that another model fixes, never a retry.
 func ModelRetired(status int, body []byte) bool {
-	if status >= http.StatusInternalServerError {
+	if !slices.Contains(retiredModelStatuses, status) {
 		return false
 	}
 	if gjson.GetBytes(body, "error.code").String() == "model_decommissioned" {

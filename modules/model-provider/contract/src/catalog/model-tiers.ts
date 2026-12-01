@@ -134,15 +134,19 @@ export function deriveChatModelRank({
 
 const VARIANTS_BEST_FIRST: readonly ModelVariant[] = ["main", "fast"];
 
-/** A served id as the grammar reads it: Bedrock's envelope and a trailing release date gone. */
+/** An ARN's resource path, e.g. `arn:aws:bedrock:<region>:<account>:inference-profile/`. */
+const BEDROCK_ARN_PATH = /^bedrock\/arn:aws[\w-]*:bedrock:[^/]*\//i;
+
+/** A served id as the grammar reads it: Bedrock's envelope, ARN and release date gone. */
 function rankableModelId(model: string): string {
-  const unwrapped = /^bedrock\//i.test(model) ? normalizeBedrockModelId(model) : model;
+  const id = model.replace(BEDROCK_ARN_PATH, "bedrock/");
+  const unwrapped = /^bedrock\//i.test(id) ? normalizeBedrockModelId(id) : id;
   return unwrapped.replace(/-\d{8}$/, "");
 }
 
 /**
- * The model a fallback should land on: the newest main-tier one in `models`, else the newest
- * fast-tier one, else the first. A provider's own list order says nothing about which is current.
+ * The model a fallback should land on: the newest generation `models` holds, main tier before
+ * fast within it, else the first. A provider's own list order says nothing about which is current.
  */
 export function pickNewestChatModel({ models }: { models: readonly string[] }): string | null {
   const ranked = models.flatMap((model) => {
@@ -154,6 +158,12 @@ export function pickNewestChatModel({ models }: { models: readonly string[] }): 
     }
     return [];
   });
-  ranked.sort((a, b) => a.variantOrder - b.variantOrder || compareModelSortKeys(a.key, b.key));
+  // Generation first: an old main-tier model must not beat a newer fast-tier one.
+  ranked.sort(
+    (a, b) =>
+      compareModelSortKeys({ ...a.key, rank: 0 }, { ...b.key, rank: 0 }) ||
+      a.variantOrder - b.variantOrder ||
+      compareModelSortKeys(a.key, b.key),
+  );
   return ranked[0]?.model ?? models[0] ?? null;
 }

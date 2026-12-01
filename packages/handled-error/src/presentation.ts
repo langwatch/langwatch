@@ -6900,11 +6900,12 @@ const presentations = {
       if (hasReasonCode(error.reasons, PROVIDER_ALLOWANCE_REASONS)) {
         return "This provider account is out of credit";
       }
-      if (hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)) {
-        return "The model provider retired this model";
+      // Same order as `describe`: a refused key outranks a retired model.
+      if (hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)) {
+        return "This provider rejected the API key";
       }
-      return hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)
-        ? "This provider rejected the API key"
+      return hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)
+        ? "The model provider retired this model"
         : undefined;
     },
     describe: (error) => {
