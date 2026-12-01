@@ -1,0 +1,230 @@
+---
+title: Scenario Connector
+sidebarTitle: Scenario Connector
+keywords: langwatch, agent simulations, scenario connector, setup, call, teardown, no-code, test data, run parameters, state, code runner
+description: Test an agent through your own API with three short code blocks that LangWatch stores and runs for you: setup, call and teardown. No server of your own to host.
+---
+
+## What is a Scenario Connector
+
+A Scenario Connector is an agent type made of up to three code blocks that LangWatch stores and runs in its code runner:
+
+- **Setup** makes the test data a run needs and returns the state the run starts with.
+- **Call** runs once per turn. It sends the simulated user's message to your API and returns the reply.
+- **Teardown** removes what setup made.
+
+A run goes in this order: setup, then the turns, then teardown. Only the call block is required.
+
+Use it when you have no code of your own to host. If your agent already runs in your process, the [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) of the SDK are the better fit, because they run next to your database and secrets.
+
+<Note>
+  Blocks are written in Python. Each block's code is at most 64 KiB.
+</Note>
+
+## Turn it on
+
+Scenario Connector is behind a release flag, `release_scenario_connector_steps`. It is off by default, on cloud and self-hosted.
+
+- Turn it on for one project or organisation with a targeting rule.
+- Turn it on for a whole install with the environment variable `RELEASE_SCENARIO_CONNECTOR_STEPS`.
+
+With the flag on, the **Scenario Connector** card shows in the new-agent list. With it off, the card is hidden. A run of a connector agent then records that connector steps are not released for the project, ends as an error and is not scored. No block runs.
+
+## The three blocks
+
+Every block is a Python class named `Code` with a `__call__` method. LangWatch calls it with one dictionary, `input`, and the block returns a dictionary.
+
+```python title="The shape of every block"
+class Code:
+    def __call__(self, input: dict):
+        return {}
+```
+
+### What `input` holds
+
+| Key | In setup | In call | In teardown |
+|---|---|---|---|
+| `kind` | `"setup"` | `"call"` | `"teardown"` |
+| `run` | `scenarioRunId`, `scenarioName`, `batchRunId` | same | same |
+| `threadId` | The conversation id of the run | same | same |
+| `idempotencyKey` | Unique per run attempt and block | Unique per turn too | Unique per run attempt and block |
+| `params` | The [run parameters](/agent-testing/run-parameters) | same | same |
+| `rows` | Rows of the fixtures dataset, if the agent has one | same | same |
+| `state` | Not sent | The run's current state | The run's current state |
+| `message` | Not sent | The user's message this turn | Not sent |
+| `history` | Not sent | The whole conversation, this message included, as `{ role, content }` items | Not sent |
+
+The run ids and `threadId` are absent outside a scenario run. `threadId` is the same for every block of one run, so use it as the conversation id when you call your API, and the turns of the run share one conversation. Send `idempotencyKey` with your request so a retried turn is not applied twice.
+
+A secret the agent names reads as `secrets.NAME`. Only the secrets the agent names reach its blocks, up to 50.
+
+### What each block returns
+
+| Block | Return | Notes |
+|---|---|---|
+| Setup | `{ "state": {...}, "secrets": {...} }` | Both keys are optional. Any other key fails setup. `state` must be a JSON object of at most 64 KiB. |
+| Call | `{ "reply": ... }`, and optionally `"state"` | `reply` is required. A text reply is used as it is; any other value is turned into JSON text. |
+| Teardown | Any dictionary | The run only shows it. Return `{}` to show nothing. |
+
+Setup's `secrets` are secrets that exist for this run only, for example an API key for the project setup just made. Each name is capital letters, digits and underscores, starting with a letter, and may not be the name of a project secret. All values together are at most 64 KiB. Call and teardown read them as `secrets.NAME`.
+
+LangWatch removes every secret value it knows from the replies, the state and the errors it shows, so a leaked key appears as a placeholder.
+
+## How state moves through a run
+
+1. Setup returns `state`. The run keeps it.
+2. Every call block receives it as `input["state"]`. Before setup returns, or when setup returns none, it is an empty dictionary.
+3. A call block that returns a `state` **replaces the whole state**. It does not merge. Return setup's state with your changes merged in, or the keys you leave out are gone.
+4. A call block that returns no `state` leaves it unchanged.
+5. Teardown receives the latest state, so it can delete what setup made.
+
+The simulated user and the judge see the current state too, so they can check the agent's answers against the real test data.
+
+If setup fails, the state it did return is still kept and given to teardown, so a half-made project can be cleaned up.
+
+## Run parameters
+
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is a `world` parameter that picks which test data setup builds. A world preset is not a special feature. It is one run parameter with a list of `options`.
+
+See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
+
+## Example: a throwaway project
+
+This agent tests an assistant that answers questions about a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another.
+
+Declare a `world` parameter with the options `no-recent-traces` and `busy-project`, as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+
+Every block is its own code, so each block below repeats the small `call_api` helper.
+
+**Setup** creates the project, which comes with a service key. It then seeds traces over OpenTelemetry. The first key of its state is a plain one-line summary, which is the first thing a reader of the run sees.
+
+```python title="Setup"
+import json
+import time
+import urllib.request
+
+BASE = "https://app.langwatch.ai"
+
+
+def call_api(method, path, key, body=None):
+    request = urllib.request.Request(
+        BASE + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+        method=method,
+    )
+    return json.load(urllib.request.urlopen(request))
+
+
+def span(number, started):
+    return {
+        "traceId": f"{number + 1:032x}",
+        "spanId": f"{number + 1:016x}",
+        "name": f"seed-{number}",
+        "kind": 1,
+        "startTimeUnixNano": str(started),
+        "endTimeUnixNano": str(started + 1_000_000_000),
+    }
+
+
+class Code:
+    def __call__(self, input: dict):
+        world = input["params"].get("world", "no-recent-traces")
+        run_id = input["run"].get("scenarioRunId", "local")
+
+        project = call_api("POST", "/api/v1/projects", secrets.ADMIN_API_KEY, {
+            "name": f"throwaway-{run_id}",
+            "teamId": "your-team-id",
+            "language": "python",
+            "framework": "other",
+        })
+
+        count, hours_old = (5, 7) if world == "no-recent-traces" else (200, 0)
+        started = int((time.time() - hours_old * 3600) * 1e9)
+        call_api("POST", "/api/otel/v1/traces", project["serviceApiKey"], {
+            "resourceSpans": [{"scopeSpans": [{"spans": [span(n, started) for n in range(count)]}]}]
+        })
+
+        return {
+            "state": {
+                "about": f"World {world}: seeded {count} traces named seed-*, newest {hours_old} h old",
+                "projectId": project["id"],
+                "serviceApiKeyId": project["serviceApiKeyId"],
+            },
+            "secrets": {"THROWAWAY_KEY": project["serviceApiKey"]},
+        }
+```
+
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
+
+```python title="Call"
+import json
+import urllib.request
+
+
+class Code:
+    def __call__(self, input: dict):
+        request = urllib.request.Request(
+            "https://your-agent.example.com/chat",
+            data=json.dumps({
+                "conversationId": input["threadId"],
+                "message": input["message"],
+            }).encode(),
+            headers={"Content-Type": "application/json", "Idempotency-Key": input["idempotencyKey"]},
+            method="POST",
+        )
+        answer = json.load(urllib.request.urlopen(request))
+        state = {**input["state"], "turns": input["state"].get("turns", 0) + 1}
+        return {"reply": answer["reply"], "state": state}
+```
+
+**Teardown** archives the project and revokes the key. It runs even if setup failed halfway, so it checks what the state holds first.
+
+```python title="Teardown"
+# Add the same imports, BASE and call_api helper as in setup.
+class Code:
+    def __call__(self, input: dict):
+        state = input["state"]
+        if not state.get("projectId"):
+            return {}
+        call_api("DELETE", f"/api/v1/projects/{state['projectId']}", secrets.ADMIN_API_KEY)
+        call_api("DELETE", f"/api/v1/api-keys/{state['serviceApiKeyId']}", secrets.ADMIN_API_KEY)
+        return {"archivedProject": state["projectId"]}
+```
+
+## Where to see what a block did
+
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what world the run started in before the ids. If setup fails, the band shows **State before it stopped** instead.
+
+Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
+
+## Limits and errors
+
+| Limit | Value |
+|---|---|
+| Call block time, per turn | `timeoutMs` in the agent's config: at least 6 seconds, at most 300 seconds. Without one, a turn gets 120 seconds. |
+| Setup and teardown time | 60 seconds each, unless the scenario's hook timeout says otherwise |
+| Block code | 64 KiB |
+| State, and fixture rows | 64 KiB each |
+| Run-scoped secrets from setup | 64 KiB together |
+| Project secrets the agent names | 50 |
+
+The code runner stops a block 5 seconds before its budget runs out, so it can report why. That is why a call timeout is never under 6 seconds.
+
+What happens when something breaks:
+
+| Situation | What happens |
+|---|---|
+| Setup fails, times out or returns the wrong shape | The run ends in an error and is not scored. Teardown still runs with the state setup kept. |
+| A call block fails, times out, or returns no `reply` | The turn fails with the block's error. |
+| A call block returns a `state` that is not an object, or is over 64 KiB | The turn fails. |
+| Teardown fails or times out | The score does not change. The run shows the error. |
+| The connector is refused before any block runs | Setup records the refusal and the run is not scored. Teardown shows as not run. |
+| The flag is off | The run ends as an error and is not scored. No block runs. |
+
+A timeout reads `The <block> block did not finish within <n> s.` An error message shows at most what fits the run page, with secrets and internal addresses removed.
+
+## Related
+
+- [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host yourself.
+- [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.

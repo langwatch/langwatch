@@ -128,7 +128,8 @@
                   "agent-testing/test-suites",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
-                  "agent-testing/setup-and-teardown-hooks"
+                  "agent-testing/setup-and-teardown-hooks",
+                  "agent-testing/scenario-connector"
                 ]
               },
               {

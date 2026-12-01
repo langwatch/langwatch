@@ -13,6 +13,8 @@ Both hooks run in your own process, the one that already answers the agent's tur
 
 A run goes in this order: setup, then the turns, then teardown.
 
+No code of your own to host? See [Scenario Connector](/agent-testing/scenario-connector).
+
 <Note>
   Hooks work on agents you connect with `connectAgent` (TypeScript) or `@langwatch.connect_agent` (Python), and only on scenario runs. HTTP agents, code agents, experiments, the Test button and `langwatch agent run` never call them.
 </Note>
