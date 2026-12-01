@@ -292,13 +292,14 @@ describe.skipIf(!clickHouseConfigured)(
       });
       await insertTraces([moved, stillLangy]);
       const versions = [
-        { row: moved, origin: LANGY_TRACE_ORIGIN, updatedBy: 0 },
-        { row: moved, origin: "application", updatedBy: 1_000 },
-        { row: stillLangy, origin: "application", updatedBy: 0 },
-        { row: stillLangy, origin: LANGY_TRACE_ORIGIN, updatedBy: 1_000 },
+        { row: moved, origin: LANGY_TRACE_ORIGIN, updatedBy: 0, occurredBy: 5 },
+        { row: moved, origin: "application", updatedBy: 1_000, occurredBy: 0 },
+        { row: stillLangy, origin: "application", updatedBy: 0, occurredBy: 5 },
+        { row: stillLangy, origin: LANGY_TRACE_ORIGIN, updatedBy: 1_000, occurredBy: 0 },
       ];
-      // One insert per version: one insert would collapse same-key rows on the way in.
-      for (const { row, origin, updatedBy } of versions) {
+      // One insert per version, and the older row filed a few ms later (a trace's time only
+      // moves earlier): rows under one sort key would collapse on insert or merge.
+      for (const { row, origin, updatedBy, occurredBy } of versions) {
         await ch.insert({
           table: "trace_analytics",
           values: [
@@ -306,7 +307,7 @@ describe.skipIf(!clickHouseConfigured)(
               TenantId: row.TenantId,
               TraceId: row.TraceId,
               Version: row.Version,
-              OccurredAt: row.OccurredAt,
+              OccurredAt: new Date(row.OccurredAt.getTime() + occurredBy),
               CreatedAt: row.CreatedAt,
               UpdatedAt: new Date(row.UpdatedAt.getTime() + updatedBy),
               TraceName: row.TraceName,
