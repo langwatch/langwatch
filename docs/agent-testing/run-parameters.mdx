@@ -151,15 +151,14 @@ Today you set them through the API, with the agent's create or update call. For 
     "runParameters": [
       {
         "name": "trace_count",
-        "description": "How many traces setup seeds",
+        "description": "How many traces setup seeds, one hour apart. 1 to 100.",
         "type": "number",
         "defaultValue": 5
       },
       {
         "name": "newest_trace_age_hours",
-        "description": "How old the newest seeded trace is, in hours",
+        "description": "How many hours old the newest seeded trace is. 0 to 2160.",
         "type": "number",
-        "options": [0, 1, 7, 24],
         "defaultValue": 7
       }
     ]

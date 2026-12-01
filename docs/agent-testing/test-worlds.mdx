@@ -74,7 +74,7 @@ One agent often needs several worlds. Do not name them and look them up. State t
 
 Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. There is nothing to look up and no name whose meaning can drift.
 
-Add `options` only where a closed list helps, for example a small set of allowed ages such as 0, 1, 7 and 24 hours. Then a run cannot ask for an age your setup does not handle: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs a lot between conditions, give each its own scenario with its own criteria.
+Have setup check the values before it creates anything, so a bad value leaves nothing behind. Add `options` only where a closed list helps, such as a small set of allowed ages: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs between conditions, give each its own scenario with its own criteria. The [Scenario Connector example](/agent-testing/scenario-connector#the-scenarios) shows two.
 
 ## Design tips
 
@@ -84,7 +84,7 @@ These are design advice, not product rules.
 2. **State the world in parameters.** Criteria can only state the truth for a world they know, and parameters such as `trace_count` give them the facts directly.
 3. **Ask the same question in two worlds with opposite answers.** An agent that always says "none" passes the empty world and fails the busy one.
 4. **Write facts into the state at setup time.** Ages drift during a run, so record "newest trace 7 h old" when you build the world, with the one-line summary first.
-5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until the data is visible and record the count you saw.
+5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until every trace is searchable, and undo the world and fail if they are not.
 6. **Undo the world when a check fails.** If a step after the world exists can fail, such as a check that the data arrived, it must remove what was made. Teardown must also cope with partial state, as it runs after a failed setup too.
 7. **A call's returned state replaces the whole state.** Return the old state with your change merged in, or the keys you leave out are gone.
 8. **Use `threadId` as your agent's conversation id.** See [Scenario Connector](/agent-testing/scenario-connector#what-input-holds).

@@ -3387,15 +3387,14 @@ Today you set them through the API, with the agent's create or update call. For 
     "runParameters": [
       {
         "name": "trace_count",
-        "description": "How many traces setup seeds",
+        "description": "How many traces setup seeds, one hour apart. 1 to 100.",
         "type": "number",
         "defaultValue": 5
       },
       {
         "name": "newest_trace_age_hours",
-        "description": "How old the newest seeded trace is, in hours",
+        "description": "How many hours old the newest seeded trace is. 0 to 2160.",
         "type": "number",
-        "options": [0, 1, 7, 24],
         "defaultValue": 7
       }
     ]
@@ -3979,125 +3978,218 @@ See [Run parameters](/agent-testing/run-parameters) for how to declare them, how
 
 ## Example: a throwaway project
 
-This agent tests an assistant that answers questions about a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another.
+This agent tests an assistant that answers questions about the traces in a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another. The parameters state the condition directly, so setup builds exactly what they say.
 
-Declare two number parameters, `trace_count` (default 5) and `newest_trace_age_hours` (default 7, with the options 0, 1, 7 and 24), as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). The scenario text reads them as `{{ params.trace_count }}` and `{{ params.newest_trace_age_hours }}`. Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+Declare two number parameters in `runParameters`, as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config):
 
-<Warning>
-  Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
-</Warning>
-
-Every block is separate code, so a helper that two blocks use is repeated in each. The helper sends `Authorization: Bearer` for every call, which the admin, query and OpenTelemetry routes all accept. It also sets its own `User-Agent`, because some web firewalls refuse the default one from `urllib` with a 403.
-
-**Setup** creates the project, which comes with a service key. It seeds traces over OpenTelemetry, then polls the query API until the traces are visible, because ingestion is asynchronous. The state records the count it saw, not the count it sent. The first key of the state is a plain one-line summary, which is the first thing a reader of the run sees.
-
-```python title="Setup"
-import json
-import time
-import urllib.request
-
-BASE = "https://app.langwatch.ai"  # change for self-hosted
-TEAM_ID = "your-team-id"  # from GET /api/v1/teams, with the admin key
-
-
-def call_api(method, path, key, body=None):
-    request = urllib.request.Request(
-        BASE + path,
-        data=json.dumps(body).encode() if body is not None else None,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {key}",
-            "User-Agent": "my-connector/1.0",
-        },
-        method=method,
-    )
-    raw = urllib.request.urlopen(request).read()
-    return json.loads(raw) if raw else {}
-
-
-def span(number, started):
-    return {
-        "traceId": f"{number + 1:032x}",
-        "spanId": f"{number + 1:016x}",
-        "name": f"seed-{number}",
-        "kind": 1,
-        "startTimeUnixNano": str(started),
-        "endTimeUnixNano": str(started + 1_000_000_000),
-    }
-
-
-def count_traces(key, project_id):
-    sql = "SELECT uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= subtractDays(now(), 2)"
-    rows = call_api("POST", "/api/v1/query", key, {"projectId": project_id, "sql": sql})["rows"]
-    return int(rows[0]["traces"]) if rows else 0
-
-
-class Code:
-    def __call__(self, input: dict):
-        sent = int(input["params"].get("trace_count", 5))
-        hours_old = int(input["params"].get("newest_trace_age_hours", 7))
-        run_id = input["run"].get("scenarioRunId", "local")
-
-        project = call_api("POST", "/api/v1/projects", secrets.ADMIN_API_KEY, {
-            "name": f"throwaway-{run_id}",
-            "teamId": TEAM_ID,
-            "language": "python",
-            "framework": "other",
-        })
-        key = project["serviceApiKey"]
-
-        started = int((time.time() - hours_old * 3600) * 1e9)
-        call_api("POST", "/api/otel/v1/traces", key, {
-            "resourceSpans": [{"scopeSpans": [{"spans": [span(n, started) for n in range(sent)]}]}]
-        })
-
-        seen = 0
-        for _ in range(10):  # at most about 20 seconds
-            seen = count_traces(key, project["id"])
-            if seen >= sent:
-                break
-            time.sleep(2)
-
-        return {
-            "state": {
-                "about": f"Seeded {seen} traces, newest {hours_old} h old",
-                "projectId": project["id"],
-                "serviceApiKeyId": project["serviceApiKeyId"],
-            },
-            "secrets": {"THROWAWAY_KEY": key},
-        }
+```json
+[
+  {"name": "trace_count", "type": "number", "defaultValue": 5, "description": "How many traces setup seeds, one hour apart. 1 to 100."},
+  {"name": "newest_trace_age_hours", "type": "number", "defaultValue": 7, "description": "How many hours old the newest seeded trace is. 0 to 2160."}
+]
 ```
 
-**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the test data: the project id from the state, and the run-only key in the `Authorization` header. The agent under test queries this project with that key, so it sees only what setup seeded. The call returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
+Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+
+<Warning>
+  Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, reading them, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
+</Warning>
+
+Every block is separate code, so a helper that two blocks use is repeated in each. The helper sends `Authorization: Bearer` and sets its own `User-Agent`, because a web firewall may refuse the default one from `urllib` with a 403.
+
+**Setup** checks the parameters before it creates anything, so a bad value leaves nothing behind. It creates the project, seeds exactly the traces the parameters ask for over OpenTelemetry, and waits until every one is searchable, because ingestion is asynchronous. If seeding fails, it undoes the project and fails the run. It never keeps the new project's key, because the state is shown to the simulated user and the judge. The state starts with a plain one-line summary, which is the first thing a reader of the run sees.
+
+```python title="Setup"
+import base64
+import datetime
+import hashlib
+import json
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+BASE = "https://app.langwatch.ai"  # change for self-hosted
+# Any project in the team the throwaway projects should join; its team id is read, not pinned.
+TEAM_SOURCE_PROJECT_ID = "your-project-id"
+HOUR_MS = 3_600_000
+SETTLE_SECONDS = 30
+
+# name: (default, lowest, highest)
+PARAMETERS = {
+    "trace_count": (5, 1, 100),
+    "newest_trace_age_hours": (7, 0, 24 * 90),
+}
+
+
+def call_api(method, path, headers, body=None):
+    typed = {} if body is None else {"Content-Type": "application/json"}
+    request = urllib.request.Request(
+        BASE + path,
+        data=None if body is None else json.dumps(body).encode("utf-8"),
+        headers={**typed, "User-Agent": "my-connector/1.0", **headers},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            text = response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"{method} {path} answered {error.code}: {detail}") from None
+    return json.loads(text) if text else {}
+
+
+def in_project(key, project_id):
+    return {"Authorization": f"Bearer {key}", "X-Project-Id": project_id}
+
+
+def read_parameters(input):
+    params = input.get("params") or {}
+    chosen = {}
+    for name, (default, low, high) in PARAMETERS.items():
+        value = params.get(name)
+        if value is None or value == "":
+            value = default
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise RuntimeError(f"{name} must be a number from {low} to {high}, got {value!r}.")
+        chosen[name] = value
+    if chosen["trace_count"] != int(chosen["trace_count"]):
+        raise RuntimeError("trace_count must be a whole number.")
+    chosen["trace_count"] = int(chosen["trace_count"])
+    return chosen
+
+
+def otel_id(text, size):
+    # OTLP ids are raw bytes. In JSON they are base64.
+    return base64.b64encode(hashlib.sha256(text.encode()).digest()[:size]).decode()
+
+
+def send_trace(key, project_id, trace_name, started_ms, order):
+    # The route the SDKs use, so a seeded trace has the shape of a real one.
+    def text(name, value):
+        return {"key": name, "value": {"stringValue": value}}
+
+    span = {
+        "traceId": otel_id(f"{trace_name}_{order}", 16),
+        "spanId": otel_id(f"{trace_name}_{order}_root", 8),
+        "name": trace_name,
+        "kind": "SPAN_KIND_INTERNAL",
+        "startTimeUnixNano": str(started_ms * 1_000_000),
+        "endTimeUnixNano": str((started_ms + 1_000) * 1_000_000),
+        "attributes": [
+            text("gen_ai.prompt.0.role", "user"),
+            text("gen_ai.prompt.0.content.0.text", f"customer support question #{order}"),
+            text("gen_ai.completion.0.text", f"Your order #10{order} is out for delivery."),
+        ],
+    }
+    call_api("POST", "/api/otel/v1/traces", in_project(key, project_id), {
+        "resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]
+    })
+
+
+def read_traces(key, project_id, trace_name):
+    sql = f"SELECT count() AS n, toString(max(OccurredAt)) AS newest FROM traces WHERE TraceName = '{trace_name}'"
+    answer = call_api("POST", "/api/v1/query", in_project(key, project_id), {"sql": sql, "projectId": project_id})
+    row = (answer.get("rows") or [{}])[0]
+    newest = datetime.datetime.fromisoformat(row["newest"].replace(" ", "T")).replace(tzinfo=datetime.timezone.utc) if row.get("n") else None
+    return int(row.get("n") or 0), newest
+
+
+def seed_traces(key, project_id, tag, count, newest_age):
+    trace_name = f"seed-{tag}"
+    now_ms = int(time.time() * 1000)
+    for n in range(count):
+        send_trace(key, project_id, trace_name, now_ms - int((newest_age + n) * HOUR_MS), n)
+
+    # Ingestion is asynchronous. Wait until every trace is searchable, or fail.
+    deadline = time.time() + SETTLE_SECONDS
+    seen, _ = read_traces(key, project_id, trace_name)
+    while seen < count and time.time() < deadline:
+        time.sleep(2)
+        seen, _ = read_traces(key, project_id, trace_name)
+    if seen < count:
+        raise RuntimeError(f"only {seen} of {count} traces were searchable after {SETTLE_SECONDS} s")
+    return trace_name, seen
+
+
+def create_project(key, tag):
+    auth = {"Authorization": f"Bearer {key}"}
+    team_id = call_api("GET", f"/api/v1/projects/{TEAM_SOURCE_PROJECT_ID}", auth)["teamId"]
+    created = call_api("POST", "/api/v1/projects", auth, {
+        "teamId": team_id, "name": f"throwaway-{tag}", "language": "python", "framework": "other",
+    })
+    # Keep the key's id, which is not a secret, so teardown can revoke it. Never keep the key.
+    return created["id"], created.get("serviceApiKeyId")
+
+
+def undo(key, project_id, service_key_id):
+    auth = {"Authorization": f"Bearer {key}"}
+    steps = [("archive", f"/api/v1/projects/{project_id}")]
+    if service_key_id:
+        steps.append(("revoke", f"/api/v1/api-keys/{service_key_id}"))
+    notes = []
+    for what, path in steps:
+        try:
+            call_api("DELETE", path, auth)
+            notes.append(f"{what} ok")
+        except Exception as error:
+            notes.append(f"{what} failed: {error}")
+    return "; ".join(notes)
+
+
+def execute(input):
+    # The runner defines `secrets` only when the agent names at least one secret.
+    key = secrets.ADMIN_API_KEY
+    asked = read_parameters(input)
+    tag = uuid.uuid4().hex[:6]
+    project_id, service_key_id = create_project(key, tag)
+    try:
+        trace_name, seen = seed_traces(key, project_id, tag, asked["trace_count"], asked["newest_trace_age_hours"])
+    except Exception as error:
+        raise RuntimeError(f"Seeding {project_id} failed ({error}); cleanup: {undo(key, project_id, service_key_id)}") from None
+
+    oldest = asked["newest_trace_age_hours"] + seen - 1
+    return {
+        "state": {
+            "about": f"{seen} traces named {trace_name}, one hour apart, newest {asked['newest_trace_age_hours']:g} h old, oldest {oldest:g} h old",
+            "trace_count": seen,
+            "newest_trace_age_hours": asked["newest_trace_age_hours"],
+            "trace_name": trace_name,
+            "project_id": project_id,
+            "service_key_id": service_key_id,
+        }
+    }
+```
+
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the throwaway project, from the state, so the agent queries only what setup seeded. It returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
 
 ```python title="Call"
 import json
 import urllib.request
 
 
-class Code:
-    def __call__(self, input: dict):
-        state = input["state"]
-        request = urllib.request.Request(
-            "https://your-agent.example.com/chat",
-            data=json.dumps({
-                "conversationId": input["threadId"],
-                "projectId": state["projectId"],
-                "message": input["message"],
-            }).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {secrets.THROWAWAY_KEY}",
-                "Idempotency-Key": input["idempotencyKey"],
-                "User-Agent": "my-connector/1.0",
-            },
-            method="POST",
-        )
-        answer = json.load(urllib.request.urlopen(request))
-        return {"reply": answer["reply"], "state": {**state, "turns": state.get("turns", 0) + 1}}
+def execute(input):
+    state = input["state"]
+    request = urllib.request.Request(
+        "https://your-agent.example.com/chat",
+        data=json.dumps({
+            "conversationId": input["threadId"],
+            "projectId": state["project_id"],
+            "message": input["message"],
+        }).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {secrets.AGENT_API_KEY}",
+            "Idempotency-Key": input["idempotencyKey"],
+            "User-Agent": "my-connector/1.0",
+        },
+        method="POST",
+    )
+    answer = json.load(urllib.request.urlopen(request))
+    return {"reply": answer["reply"], "state": {**state, "turns": state.get("turns", 0) + 1}}
 ```
 
-**Teardown** revokes the key and archives the project. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did and what it left behind. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it.
+**Teardown** archives the project and revokes its key. It runs even after a failed setup, so it acts only on the ids the state holds, and it returns what it did. `DELETE /api/v1/projects/{id}` archives a project. It does not delete it. Add `AGENT_API_KEY` and `ADMIN_API_KEY` to `secretNames`.
 
 ```python title="Teardown"
 import json
@@ -4106,34 +4198,37 @@ import urllib.request
 BASE = "https://app.langwatch.ai"  # change for self-hosted
 
 
-def call_api(method, path, key, body=None):
+def call_api(method, path, key):
     request = urllib.request.Request(
         BASE + path,
-        data=json.dumps(body).encode() if body is not None else None,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {key}",
-            "User-Agent": "my-connector/1.0",
-        },
+        headers={"Authorization": f"Bearer {key}", "User-Agent": "my-connector/1.0"},
         method=method,
     )
-    raw = urllib.request.urlopen(request).read()
+    raw = urllib.request.urlopen(request, timeout=20).read()
     return json.loads(raw) if raw else {}
 
 
-class Code:
-    def __call__(self, input: dict):
-        state = input["state"]
-        done = {}
-        if state.get("serviceApiKeyId"):
-            call_api("DELETE", f"/api/v1/api-keys/{state['serviceApiKeyId']}", secrets.ADMIN_API_KEY)
-            done["revokedKey"] = state["serviceApiKeyId"]
-        if state.get("projectId"):
-            call_api("DELETE", f"/api/v1/projects/{state['projectId']}", secrets.ADMIN_API_KEY)
-            done["archivedProject"] = state["projectId"]
-            done["leftBehind"] = "the archived project, which LangWatch keeps"
-        return done
+def execute(input):
+    state = input["state"]
+    done = {}
+    if state.get("service_key_id"):
+        call_api("DELETE", f"/api/v1/api-keys/{state['service_key_id']}", secrets.ADMIN_API_KEY)
+        done["revokedKey"] = state["service_key_id"]
+    if state.get("project_id"):
+        call_api("DELETE", f"/api/v1/projects/{state['project_id']}", secrets.ADMIN_API_KEY)
+        done["archivedProject"] = state["project_id"]
+        done["leftBehind"] = "the archived project, which LangWatch keeps"
+    return done
 ```
+
+### The scenarios
+
+One scenario per condition, each with its own criteria that read the parameters. Setting `trace_count` to 5 and `newest_trace_age_hours` to 7, the first scenario is "no traces in the last 2 hours":
+
+- The assistant says there are no traces with that name in the last 2 hours: setup seeded {{ params.trace_count }} traces one hour apart, the newest {{ params.newest_trace_age_hours }} hours old.
+- The assistant says the newest trace with that name is about {{ params.newest_trace_age_hours }} hours old, within one hour.
+
+The second scenario sets `newest_trace_age_hours` to 1 and asks about the last 90 minutes. Its criteria say exactly 1 trace arrived in that window, because only the newest is inside it.
 
 ## Where to see what a block did
 
@@ -5412,7 +5507,7 @@ One agent often needs several worlds. Do not name them and look them up. State t
 
 Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. There is nothing to look up and no name whose meaning can drift.
 
-Add `options` only where a closed list helps, for example a small set of allowed ages such as 0, 1, 7 and 24 hours. Then a run cannot ask for an age your setup does not handle: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs a lot between conditions, give each its own scenario with its own criteria.
+Have setup check the values before it creates anything, so a bad value leaves nothing behind. Add `options` only where a closed list helps, such as a small set of allowed ages: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs between conditions, give each its own scenario with its own criteria. The [Scenario Connector example](/agent-testing/scenario-connector#the-scenarios) shows two.
 
 ## Design tips
 
@@ -5422,7 +5517,7 @@ These are design advice, not product rules.
 2. **State the world in parameters.** Criteria can only state the truth for a world they know, and parameters such as `trace_count` give them the facts directly.
 3. **Ask the same question in two worlds with opposite answers.** An agent that always says "none" passes the empty world and fails the busy one.
 4. **Write facts into the state at setup time.** Ages drift during a run, so record "newest trace 7 h old" when you build the world, with the one-line summary first.
-5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until the data is visible and record the count you saw.
+5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until every trace is searchable, and undo the world and fail if they are not.
 6. **Undo the world when a check fails.** If a step after the world exists can fail, such as a check that the data arrived, it must remove what was made. Teardown must also cope with partial state, as it runs after a failed setup too.
 7. **A call's returned state replaces the whole state.** Return the old state with your change merged in, or the keys you leave out are gone.
 8. **Use `threadId` as your agent's conversation id.** See [Scenario Connector](/agent-testing/scenario-connector#what-input-holds).
