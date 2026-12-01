@@ -3377,7 +3377,7 @@ A secret parameter stays on the scenario, so a declaration marked `secret` is re
 
 When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
 
-Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
+Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds the project the parameters describe:
 
 ```json title="PATCH /api/agents/{id}"
 {
@@ -3386,17 +3386,24 @@ Today you set them through the API, with the agent's create or update call. For 
     "setup": { "language": "python", "code": "..." },
     "runParameters": [
       {
-        "name": "world",
-        "description": "Which project state the run starts from",
-        "options": ["no-recent-traces", "busy-project"],
-        "defaultValue": "no-recent-traces"
+        "name": "trace_count",
+        "description": "How many traces setup seeds",
+        "type": "number",
+        "defaultValue": 5
+      },
+      {
+        "name": "newest_trace_age_hours",
+        "description": "How old the newest seeded trace is, in hours",
+        "type": "number",
+        "options": [0, 1, 7, 24],
+        "defaultValue": 7
       }
     ]
   }
 }
 ```
 
-The setup, call and teardown blocks read the value as `input["params"]["world"]`, and the scenario text reads it as `{{ params.world }}`. See [Scenario Connector](/agent-testing/scenario-connector) for the blocks themselves. An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
+The setup, call and teardown blocks read the values as `input["params"]["trace_count"]` and `input["params"]["newest_trace_age_hours"]`, and the scenario text reads them as `{{ params.trace_count }}` and `{{ params.newest_trace_age_hours }}`. See [Scenario Connector](/agent-testing/scenario-connector) for the blocks themselves. An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
 
 ### How the run dialog offers them
 
@@ -3966,7 +3973,7 @@ If setup fails, the state it did return is still kept and given to teardown, so 
 
 ## Run parameters
 
-Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is a `world` parameter that picks which test data setup builds. A world preset is not a special feature. It is one run parameter with a list of `options`.
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
 
 See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
 
@@ -3974,7 +3981,7 @@ See [Run parameters](/agent-testing/run-parameters) for how to declare them, how
 
 This agent tests an assistant that answers questions about a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another.
 
-Declare a `world` parameter with the options `no-recent-traces` and `busy-project`, as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+Declare two number parameters, `trace_count` (default 5) and `newest_trace_age_hours` (default 7, with the options 0, 1, 7 and 24), as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). The scenario text reads them as `{{ params.trace_count }}` and `{{ params.newest_trace_age_hours }}`. Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
 
 <Warning>
   Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
@@ -4027,7 +4034,8 @@ def count_traces(key, project_id):
 
 class Code:
     def __call__(self, input: dict):
-        world = input["params"].get("world", "no-recent-traces")
+        sent = int(input["params"].get("trace_count", 5))
+        hours_old = int(input["params"].get("newest_trace_age_hours", 7))
         run_id = input["run"].get("scenarioRunId", "local")
 
         project = call_api("POST", "/api/v1/projects", secrets.ADMIN_API_KEY, {
@@ -4038,7 +4046,6 @@ class Code:
         })
         key = project["serviceApiKey"]
 
-        sent, hours_old = (5, 7) if world == "no-recent-traces" else (200, 0)
         started = int((time.time() - hours_old * 3600) * 1e9)
         call_api("POST", "/api/otel/v1/traces", key, {
             "resourceSpans": [{"scopeSpans": [{"spans": [span(n, started) for n in range(sent)]}]}]
@@ -4053,7 +4060,7 @@ class Code:
 
         return {
             "state": {
-                "about": f"World {world}: seeded {seen} traces, newest {hours_old} h old",
+                "about": f"Seeded {seen} traces, newest {hours_old} h old",
                 "projectId": project["id"],
                 "serviceApiKeyId": project["serviceApiKeyId"],
             },
@@ -4061,7 +4068,7 @@ class Code:
         }
 ```
 
-**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the world: the project id from the state, and the run-only key in the `Authorization` header. The agent under test queries this project with that key, so it sees only what setup seeded. The call returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the test data: the project id from the state, and the run-only key in the `Authorization` header. The agent under test queries this project with that key, so it sees only what setup seeded. The call returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
 
 ```python title="Call"
 import json
@@ -4130,7 +4137,7 @@ class Code:
 
 ## Where to see what a block did
 
-Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what world the run started in before the ids. If setup fails, the band shows **State before it stopped** instead.
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
 
 Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
 
@@ -4164,7 +4171,7 @@ A timeout reads `The <block> block did not finish within <n> s.` An error messag
 
 - [Test worlds](/agent-testing/test-worlds): the theory and strategy behind setup, state and teardown.
 - [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host yourself.
-- [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.
+- [Run parameters](/agent-testing/run-parameters): declare `trace_count` and other parameters.
 
 ---
 
@@ -5383,7 +5390,7 @@ See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) and [Sce
 
 Setup returns state. The state is shown on the run page, passed to every call and shown to the simulated user and the judge.
 
-- Put a plain one-line summary first, for example `about: "World no-recent-traces: seeded 5 traces, newest 7 h old"`. The run page lists keys in the order you returned them, so a reader sees the world before the ids.
+- Put a plain one-line summary first, for example `about: "Seeded 5 traces, newest 7 h old"`. The run page lists keys in the order you returned them, so a reader sees the world before the ids.
 - Keep ids and counts in it. The state goes into model prompts and is stored on the run.
 - Keep credentials out of it. Put them in run-only secrets, which are never recorded and never shown to the simulated user or the judge.
 - State is capped at 64 kilobytes.
@@ -5401,16 +5408,18 @@ Keep the window's edge well away from every trace's age. With traces at 1 hour a
 
 ## Vary the world
 
-One agent often needs several worlds. Declare a `world` run parameter with a closed list of options, such as `no-recent-traces` and `busy-project`, and let setup read it ([Run parameters](/agent-testing/run-parameters)). When the right answer differs between worlds, give each world its own scenario with its own criteria.
+One agent often needs several worlds. Do not name them and look them up. State the condition directly as plain run parameters, such as `trace_count` and `newest_trace_age_hours`, both numbers. Declare them in the agent's `runParameters`, read them in setup as `input["params"]["trace_count"]`, and use them in the scenario text as `{{ params.trace_count }}`. Setup builds exactly what the parameters say, and the state records what it built.
 
-A closed list is a set of **named worlds**: safe, reviewable and repeatable, because a run can only ask for a world someone built and agreed. An **open spec** is a free-text description of the world that setup reads: flexible, but a run can ask for anything. A parameter with closed `options` refuses any other value with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)), so it takes preset names only. Start with presets, and add an open spec only when you have more worlds than you can name and you trust whoever starts the runs.
+Plain parameters beat a name such as `busy-project` because the scenario and its criteria read the facts directly: `There are {{ params.trace_count }} traces, the newest {{ params.newest_trace_age_hours }} hours old`. There is nothing to look up and no name whose meaning can drift.
+
+Add `options` only where a closed list helps, for example a small set of allowed ages such as 0, 1, 7 and 24 hours. Then a run cannot ask for an age your setup does not handle: a value outside the list is refused with `scenario_parameter_option_invalid` ([Run parameters](/agent-testing/run-parameters#a-value-outside-the-options-is-refused)). Parameters take strings, numbers and booleans, up to 20 per agent. When the right answer differs a lot between conditions, give each its own scenario with its own criteria.
 
 ## Design tips
 
 These are design advice, not product rules.
 
 1. **A pass without a world can be luck.** "Any traces in the last 2 hours?" passes when the newest trace happens to be 7 hours old. Build the world, so the pass is earned.
-2. **Prefer named worlds.** Criteria can only state the truth for a world they know. When you reshape a world, keep the old preset name as an alias for the same world instead of changing what the name means, or old scenarios silently test something else.
+2. **State the world in parameters.** Criteria can only state the truth for a world they know, and parameters such as `trace_count` give them the facts directly.
 3. **Ask the same question in two worlds with opposite answers.** An agent that always says "none" passes the empty world and fails the busy one.
 4. **Write facts into the state at setup time.** Ages drift during a run, so record "newest trace 7 h old" when you build the world, with the one-line summary first.
 5. **Seed data the way production sends it.** For traces, that is OpenTelemetry, so the run also tests that ingestion works. The [Scenario Connector example](/agent-testing/scenario-connector#example-a-throwaway-project) creates a project, then posts spans to the OpenTelemetry endpoint with the project's key. Ingestion is asynchronous, so wait until the data is visible and record the count you saw.
@@ -5433,7 +5442,7 @@ If the model that plays the simulated user or the judge answers with no text, th
 
 - [Scenario Connector](/agent-testing/scenario-connector): the full reference for blocks, state and limits.
 - [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host.
-- [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.
+- [Run parameters](/agent-testing/run-parameters): declare `trace_count` and other parameters.
 - [Scenarios](/agent-testing/scenarios): write the criteria.
 
 ---

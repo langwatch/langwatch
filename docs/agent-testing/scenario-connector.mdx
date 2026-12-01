@@ -135,7 +135,7 @@ If setup fails, the state it did return is still kept and given to teardown, so 
 
 ## Run parameters
 
-Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is a `world` parameter that picks which test data setup builds. A world preset is not a special feature. It is one run parameter with a list of `options`.
+Declare run parameters in the agent's `runParameters`, and every block reads them as `input["params"]`. A common use is to state the test data directly, such as `trace_count` and `newest_trace_age_hours`, so setup builds exactly what the parameters say. See [Test worlds](/agent-testing/test-worlds#vary-the-world).
 
 See [Run parameters](/agent-testing/run-parameters) for how to declare them, how the run dialog offers the options, and how a value outside the list is refused.
 
@@ -143,7 +143,7 @@ See [Run parameters](/agent-testing/run-parameters) for how to declare them, how
 
 This agent tests an assistant that answers questions about a LangWatch project. Each run gets a fresh project, so one run never sees the traces of another.
 
-Declare a `world` parameter with the options `no-recent-traces` and `busy-project`, as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
+Declare two number parameters, `trace_count` (default 5) and `newest_trace_age_hours` (default 7, with the options 0, 1, 7 and 24), as shown in [Run parameters](/agent-testing/run-parameters#declared-in-the-agents-config). The scenario text reads them as `{{ params.trace_count }}` and `{{ params.newest_trace_age_hours }}`. Also add a project secret named `ADMIN_API_KEY` to the agent's `secretNames`. It is an organization API key that you create under **Settings > API Keys**, and it can create and archive projects and revoke keys.
 
 <Warning>
   Use a dedicated key with only the rights setup and teardown need: creating and archiving projects, and revoking the keys it mints. Anyone who can edit this agent can run code with that key, so editing access to the agent is, in effect, holding the key.
@@ -196,7 +196,8 @@ def count_traces(key, project_id):
 
 class Code:
     def __call__(self, input: dict):
-        world = input["params"].get("world", "no-recent-traces")
+        sent = int(input["params"].get("trace_count", 5))
+        hours_old = int(input["params"].get("newest_trace_age_hours", 7))
         run_id = input["run"].get("scenarioRunId", "local")
 
         project = call_api("POST", "/api/v1/projects", secrets.ADMIN_API_KEY, {
@@ -207,7 +208,6 @@ class Code:
         })
         key = project["serviceApiKey"]
 
-        sent, hours_old = (5, 7) if world == "no-recent-traces" else (200, 0)
         started = int((time.time() - hours_old * 3600) * 1e9)
         call_api("POST", "/api/otel/v1/traces", key, {
             "resourceSpans": [{"scopeSpans": [{"spans": [span(n, started) for n in range(sent)]}]}]
@@ -222,7 +222,7 @@ class Code:
 
         return {
             "state": {
-                "about": f"World {world}: seeded {seen} traces, newest {hours_old} h old",
+                "about": f"Seeded {seen} traces, newest {hours_old} h old",
                 "projectId": project["id"],
                 "serviceApiKeyId": project["serviceApiKeyId"],
             },
@@ -230,7 +230,7 @@ class Code:
         }
 ```
 
-**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the world: the project id from the state, and the run-only key in the `Authorization` header. The agent under test queries this project with that key, so it sees only what setup seeded. The call returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
+**Call** posts the user's message to the agent under test. It passes `threadId` as the conversation id, so every turn of the run is one conversation. It also hands the agent the test data: the project id from the state, and the run-only key in the `Authorization` header. The agent under test queries this project with that key, so it sees only what setup seeded. The call returns the reply, and the state with its own change merged in, because a returned state replaces the whole state.
 
 ```python title="Call"
 import json
@@ -299,7 +299,7 @@ class Code:
 
 ## Where to see what a block did
 
-Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what world the run started in before the ids. If setup fails, the band shows **State before it stopped** instead.
+Open the run in **Agent Testing** or in **Simulations**. The setup band shows the state as key and value lines, in the order your block returned them, under **State at start**. Put the plain summary first, as `about` does above, so the reader sees what the run started with before the ids. If setup fails, the band shows **State before it stopped** instead.
 
 Teardown's band shows the dictionary it returned under **Returned by teardown**. If teardown fails, the band shows the error and the state it was given.
 
@@ -333,4 +333,4 @@ A timeout reads `The <block> block did not finish within <n> s.` An error messag
 
 - [Test worlds](/agent-testing/test-worlds): the theory and strategy behind setup, state and teardown.
 - [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks): the same lifecycle for an agent you host yourself.
-- [Run parameters](/agent-testing/run-parameters): declare `world` and other parameters.
+- [Run parameters](/agent-testing/run-parameters): declare `trace_count` and other parameters.
