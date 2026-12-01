@@ -23,6 +23,7 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     Given a change to an oxlint configuration or the module catalogue
     When lint:changed runs without --types
     Then oxlint is given the whole tree
+    And a module manifest or the published OpenAPI document counts whole, even where the key hashes a part
 
   Scenario: A lint run whose every path is ignored has no problems
     Given oxlint is given only paths its ignore patterns exclude
@@ -96,6 +97,25 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     And the projects Nx did not replay are linted in one oxlint run, each failing only on findings in its own files
     And an oxlint process that could not run fails every project in the run, printing its output once
     And the plain lint does not wait for typecheck
+
+  Scenario: A module's dependency edit relints that module and its dependants only
+    Given a module package.json whose dependencies, devDependencies, scripts or description change
+    When the lint:types keys are computed
+    Then the keys of that package and of its dependants change, through their own inputs
+    And every other project replays
+    But a change to any other field, or an added or removed manifest, relints every project
+
+  Scenario: No lint rule reads what its key does not hash
+    Given one project of each kind, linted with the plugin rules
+    Then every file the rules read is the project's, its dependencies' or a lint global
+    And no rule reads the dependencies, devDependencies, scripts or description of another project's manifest
+
+  Scenario: An OpenAPI edit relints only when it changes the published routes
+    Given the published OpenAPI document, whose methods and paths rest-route reads
+    When a schema or a description in it changes
+    Then the lint keys are unchanged
+    And an added or removed route changes every lint key
+    And a document that cannot be read never gives the same key twice
 
   Scenario: A nightly run checks the cache keys against an uncached run for a month
     Given the nightly workflow on the default branch

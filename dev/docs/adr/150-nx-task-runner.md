@@ -75,8 +75,9 @@ Oxlint is a per-project `lint` target and type-aware oxlint a `lint:types` one
 member and `lint:types` for every TypeScript one;
 `lint` takes `["default", "^production", "lintGlobals"]`, where `lintGlobals` also names
 what the cross-file rules read outside a project (`modules/catalogue.json`, module
-`package.json` files, the published OpenAPI document, the plugin config), so editing
-one of them re-lints every project and editing a file re-lints its project and dependents.
+`package.json` files, the published OpenAPI document, the plugin config; the manifests and
+the document in part, amendment 2026-12-01), so editing what they read
+re-lints every project and editing a file re-lints its project and dependents.
 The root `pnpm lint` is `dev/nx/lint.mjs`: `nx run-many -t lint` plus one oxlint run over
 the files outside every project. A project with a `lint` script of its own (the
 architecture enforcer, the SDK's eslint) keeps it, because Nx lets a package.json script
@@ -575,3 +576,29 @@ sources (`default`, `^production`), and the CI `lint-types` job no longer reruns
 typecheck the `typecheck` job already gates. In CI that step took 2 min 38 s to 3 min
 46 s whenever typecheck missed (runs 46188620841, 46391369959, 46396820816) and about
 16 s when it replayed.
+
+## Amendment, 2026-12-01: lint globals hash what the rules read
+
+Of the last 300 commits on main (2026-11-18 to 2026-12-01), 56 changed a `lintGlobals`
+file and so re-linted every project: 40 touched a module `package.json`, 17 the OpenAPI
+document. Most changed nothing a rule reads from another project, so two inputs narrow:
+
+- **Module manifests** are Nx JSON inputs without `dependencies`, `devDependencies`,
+  `scripts` and `description`. Across projects the rules read `name` and the keys of
+  `exports` (`modulePackages`). `package-boundaries` reads dependency names only from the
+  linted file's own manifest, which `default` hashes whole, as `^production` hashes those
+  of the dependency closure, where module resolution reads. It is an exclusion list: a
+  field added later re-lints everything.
+- **The OpenAPI document** is the `METHOD /path` list `dev/nx/published-routes.mjs` prints
+  with the reader `rest-route` itself uses. A failing reader prints random bytes: a miss.
+
+Replayed over those commits, 42 of the 56 no longer change a global. By the project graph,
+10 of them now re-lint 70 of the 273 projects or fewer and 7 re-lint 138 to 190; the other
+25 also edit the SDK or `handled-error`, which 258 projects depend on.
+`dev/nx/__tests__/lint-inputs.unit.test.mjs` lints one project of each kind with file reads
+traced, and fails when a rule reads an excluded field of another project or a file no
+input names. A rule that needs one takes it off the list or adds an input.
+
+`nx show projects --affected` sees neither JSON nor runtime inputs, so `lint:changed` (with
+or without `--types`) still counts both files whole, and `lint:types:affected` is gone:
+`pnpm lint:types` replays what did not change.
