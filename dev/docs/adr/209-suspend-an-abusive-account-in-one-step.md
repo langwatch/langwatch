@@ -183,7 +183,10 @@
     (never sign-in, which the hold refuses), and a run that crashes between disabling a
     membership and reopening the lift leaves that membership for an organization administrator,
     and an activation is one statement that re-reads the key's revocation cause after any lock
-    wait, so its cutoff is stale only if that one statement is still running a day after it began.
+    wait, so its cutoff is stale only if that one statement is still running a day after it began. A run
+    stalled across a newer suspension's whole lift (or across a lift and a third suspension) may
+    leave the account deactivated with no hold; that fails closed, sign-in stays refused, and an
+    operator reactivates the account by hand.
 
 ## Constants
 
