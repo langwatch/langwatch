@@ -4358,7 +4358,7 @@ description: Create the test data a scenario needs before its first turn and rem
 
 ## What are setup and teardown hooks
 
-Setup and teardown hooks are two optional functions you declare on a connected agent, which LangWatch calls around each scenario run. **Setup** runs before the first turn and returns the state the run starts with, such as the id of a test customer with a loyalty tier. **Teardown** runs after the last turn and gets that state, so it can delete what setup made.
+Setup and teardown hooks are two optional functions you declare on a connected agent, which LangWatch calls around each scenario run. **Setup** runs before the first turn. It returns a list of what it changed, such as "Created customer cus_42 on the gold tier", and the state the run starts with, such as the customer's id. **Teardown** runs after the last turn and gets that state, so it can delete what setup made.
 
 Both hooks run in your own process, the one that already answers the agent's turns, so they can use your database, your secrets and your internal APIs the same way the agent does. LangWatch calls them over the connection the SDK already holds open.
 
@@ -4395,14 +4395,17 @@ shopAssistant.scenario.setup(async (run, params) => {
     tier: params.loyalty_tier,
     label: run.scenarioRunId,
   });
-  return { customerId: customer.id };
+  return {
+    changes: [`Created customer ${customer.id} on the ${params.loyalty_tier} tier`],
+    state: { customerId: customer.id },
+  };
 });
 
 shopAssistant.scenario.teardown(async (run, state, params) => {
   // Setup may have failed before it made the customer
   if (!state?.customerId) return;
   await deleteTestCustomer(state.customerId as string);
-  return { deletedCustomer: state.customerId };
+  return { changes: [`Deleted customer ${state.customerId}`] };
 });
 ```
 
@@ -4419,7 +4422,10 @@ async def shop_assistant(messages: list[dict], state: dict | None = None) -> str
 @shop_assistant.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, loyalty_tier: str = "none") -> dict:
     customer = await create_test_customer(tier=loyalty_tier, label=run.scenario_run_id)
-    return {"customerId": customer.id}
+    return {
+        "changes": [f"Created customer {customer.id} on the {loyalty_tier} tier"],
+        "state": {"customerId": customer.id},
+    }
 
 
 @shop_assistant.scenario.teardown
@@ -4429,7 +4435,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None, loyalty
     if not customer_id:
         return None
     await delete_test_customer(customer_id)
-    return {"deletedCustomer": customer_id}
+    return {"changes": [f"Deleted customer {customer_id}"]}
 ```
 
 </CodeGroup>
@@ -4439,12 +4445,27 @@ The hook arguments:
 | Argument | What it is |
 |---|---|
 | `run` | The run the hook is called for: `scenarioRunId`, `scenarioName` and `batchRunId` in TypeScript, `scenario_run_id`, `scenario_name` and `batch_run_id` in Python. |
-| `state` | A JSON object. Setup returns it, every turn receives the latest version, and teardown receives it last. |
+| `state` | A JSON object. Setup returns it, every turn of your agent receives the latest version, and teardown receives it last. |
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run, with the same values the agent and the scenario read. In Python, declare the parameters a hook uses as keyword arguments with defaults, as `loyalty_tier` above. |
 
 A turn can update the state by returning `{ output, state }` in TypeScript or `langwatch.AgentReply(output, state=...)` in Python. LangWatch keeps the newest state, and a turn that returns none leaves it unchanged. A setup that returns no value starts the run with an empty state.
 
-Teardown's return value is optional. If it returns an object, the run shows it under **Returned by teardown**.
+Teardown's return value is optional. If it returns `changes`, the run shows them under **Changed by teardown**. If it returns any other object, the run shows it under **Returned by teardown**.
+
+## Return what changed
+
+A hook answers with an object of two optional keys:
+
+| Key | What it is |
+|---|---|
+| `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
+| `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
+
+An object with any other key beside `changes` counts as the state itself, as hooks returned it before `changes` existed.
+
+The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit fails, naming the limit. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+
+Each change is also recorded as a `scenario.change` event, with the change as its `summary`, on the hook's span in the run's trace.
 
 In Python, a hook's keyword arguments join the agent's run parameters. If the agent and a hook declare the same name with a different type or default, the SDK logs a `parameters_invalid` warning and does not register the agent. In TypeScript, the hooks receive the parameters you declare in `connectAgent`.
 
@@ -4454,7 +4475,18 @@ In Python, a hook's keyword arguments join the agent's run parameters. If the ag
 
 ## What do the simulated user and the judge see
 
-The simulated user and the judge get the current state on every turn, as a system message that starts with `Current test state:`, so they can check the agent's answers against the real test data. That message is part of their prompts, which means the state costs tokens and is sent to your model provider.
+On every turn, the simulated user and the judge get a short system note with the run parameters and what setup changed:
+
+```text
+Parameters: loyalty_tier=gold
+Setup changed: Created customer cus_42 on the gold tier
+```
+
+They can then check the agent's answers against the real test data. The note is part of their prompts, so it costs tokens and is sent to your model provider. The state stays out of it: it is a private handoff between setup, your agent and teardown.
+
+<Warning>
+  A setup that returns a state and no `changes` keeps the older behaviour: the note carries the whole state, as `Current test state:` followed by the JSON. The run shows a warning asking for `changes`. This fallback ends in the next major release, after which the judge stops reading the state.
+</Warning>
 
 ## What happens when a hook fails
 
@@ -4466,6 +4498,7 @@ The simulated user and the judge get the current state on every turn, as a syste
 | Teardown fails, times out, or does not run | The score does not change. The run shows the error, the state teardown was given, and "Test data may be left behind." |
 | Live instances of the agent exist, but none declared the hook | The call fails with `hook_not_declared`, and the agent function does not run. |
 | A state, or teardown's returned object, is over 64 kilobytes | The call fails with `agent_payload_too_large`. The cap applies to a turn's state update too. |
+| A hook's `changes` break a limit | The hook fails, naming the limit. After setup, teardown still gets the state setup returned. |
 
 Each hook has a 60 second timeout. The agent's per-turn timeout does not apply to hooks, and you cannot change the hook timeout per scenario.
 
@@ -4473,7 +4506,9 @@ A failed setup is not scored because a fault in your test data is not the agent 
 
 ## Where to see what a hook did
 
-Open the run in **Agent Testing** or in **Simulations**. For each hook, the run shows its status (`ok`, `failed`, `timed_out`, `skipped` or `not_run`), duration, state or returned object, and error, with a **Trace** button for the hook's own trace. The run keeps the first 1,000 characters of an error, and keeps no copy of a state over 64 kilobytes.
+Open the run in **Agent Testing** or in **Simulations**. For each hook, the run shows its status (`ok`, `failed`, `timed_out`, `skipped` or `not_run`), duration, changes, and error, with a **Trace** button for the hook's own trace. Setup's changes show under **Changed by setup**, with its state folded away under **Handoff state**. Teardown's show under **Changed by teardown**.
+
+The run keeps the first 1,000 characters of an error, and keeps no copy of a state over 64 kilobytes.
 
 ### Rerun and keep the test data
 
@@ -4490,19 +4525,21 @@ To inspect the data a run made, open the run in **Simulations** and choose **Rer
 
 **Create test data in setup and remove it in teardown.** Data made anywhere else, such as inside a turn, is not in the state, so teardown cannot know about it.
 
-**Return references, not data.** Put ids and URLs in the state, never whole records or secrets. The state goes into every call, into the prompts of the simulated user and the judge, and into the run record, and it is capped at 64 kilobytes.
+**Return changes from every hook.** Write each change as a sentence a reviewer would understand, with the ids in it. The judge reads setup's changes, so it can tell a right answer from a wrong one, and the run shows each hook's changes.
+
+**Return references, not data.** Put ids and URLs in the state, never whole records or secrets. The state goes into every call of your agent and into the run record, and it is capped at 64 kilobytes.
 
 **Name all test data with the run id.** Use `run.scenarioRunId` (`run.scenario_run_id` in Python) in a name or a tag, as the setup above does with `label`. Runs of a suite can overlap, so a unique name keeps one run's data apart from another's, and lets you find leftovers by name if a teardown is missed.
 
 **Make teardown safe to run twice and safe on partial state.** Teardown runs after a failed setup too, so the state it gets can be missing or incomplete. Check that each id exists before you delete it, treat "already gone" as success, and remove everything you can.
 
-**Return what teardown did.** Return what you deleted and what you left behind, so the run shows whether anyone needs to clean up by hand. If setup made something you have no way to delete, say so in the returned object.
+**Return what teardown did.** Return what you deleted and what you left behind as `changes`, so the run shows whether anyone needs to clean up by hand. If setup made something you have no way to delete, say so in a change.
 
 **Keep hooks fast.** A hook that runs past 60 seconds counts as failed. Seed slow data once, ahead of time, and have setup pick from it instead of building it on every run.
 
 **Throw in setup when the data cannot be made.** The run is then marked **Not scored** and stays out of the pass rate. If setup catches the error and returns an empty state instead, the agent is graded against data that does not exist.
 
-**Keep secrets out of the state and the returned object.** Read credentials from your own process's environment, because the state and the returned object are stored on the run and sent to the model provider.
+**Keep secrets out of the changes, the state and the returned object.** Read credentials from your own process's environment, because all three are stored on the run, and setup's changes are sent to the model provider.
 
 **Use run parameters to pick the test data.** For example, one scenario can cover several loyalty tiers when setup reads the `loyalty_tier` parameter and the scenario text reads the same value as `{{ params.loyalty_tier }}`. See [Run parameters](/agent-testing/run-parameters).
 
@@ -52172,12 +52209,16 @@ The decorated agent has a `scenario` attribute whose two decorators declare the 
 ```python
 @my_agent.scenario.setup
 async def setup(run, plan: str = "free") -> dict:
-    return {"customer_id": "cus_123"}  # the state the run starts with
+    return {
+        "changes": ["Created customer cus_123"],  # what the judge and the run page read
+        "state": {"customer_id": "cus_123"},  # the state the run starts with
+    }
 
 
 @my_agent.scenario.teardown
 async def teardown(run, state, plan: str = "free") -> dict | None:
-    return {"deleted": (state or {}).get("customer_id")}  # shown on the run
+    customer_id = (state or {}).get("customer_id")
+    return {"changes": [f"Deleted customer {customer_id}"]}  # shown on the run
 ```
 
 | Argument | Type | Value |
@@ -52186,7 +52227,9 @@ async def teardown(run, state, plan: str = "free") -> dict | None:
 | `state` | `dict \| None` | Teardown only, the second positional argument: the latest state |
 | keyword arguments | | Run parameters, read from the signature as on the agent function |
 
-A hook's keyword arguments join the agent's run parameters. A name declared with a different type or default by the agent and a hook logs a `parameters_invalid` warning, and the agent is not registered. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
+A hook's keyword arguments join the agent's run parameters. A name declared with a different type or default by the agent and a hook logs a `parameters_invalid` warning, and the agent is not registered.
+
+A hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes. A dict with keys other than `changes` and `state` is sent as the state itself. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
 
 ### `langwatch.agent.serve()`
 
@@ -61390,11 +61433,14 @@ The object `connectAgent` returns has a `scenario` property that declares the ho
 
 ```typescript
 agent.scenario.setup(async (run, params) => {
-  return { customerId: "cus_123" }; // the state the run starts with
+  return {
+    changes: ["Created customer cus_123"], // what the judge and the run page read
+    state: { customerId: "cus_123" }, // the state the run starts with
+  };
 });
 
 agent.scenario.teardown(async (run, state, params) => {
-  return { deleted: state?.customerId }; // shown on the run
+  return { changes: [`Deleted customer ${state?.customerId}`] }; // shown on the run
 });
 ```
 
@@ -61404,7 +61450,7 @@ agent.scenario.teardown(async (run, state, params) => {
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 
-Each hook returns a JSON object, up to 64 kilobytes, or no value. Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
+Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes. An object with keys other than `changes` and `state` is sent as the state itself. Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
 
 ### Lifecycle
 

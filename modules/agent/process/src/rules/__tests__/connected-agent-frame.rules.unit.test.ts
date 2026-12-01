@@ -114,18 +114,26 @@ describe("a hook's changes (ADR-210)", () => {
   });
 
   describe("when a result's changes break a limit", () => {
-    /** @scenario "The platform refuses changes that break their limits, naming the limit" */
+    /** @scenario "Changes over their limits reach the run with the state beside them" */
     it.each([
-      ["over 50 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "50 changes"],
-      ["a line over 500 characters", ["x".repeat(501)], "500 characters"],
-      ["over 16 KiB in all", Array.from({ length: 40 }, () => "x".repeat(450)), "16 KiB"],
-    ])("is an unreadable result naming the limit when %s", (_, changes, limit) => {
-      const read = readSdkFrame(resultFrame({ state: {}, changes }));
+      ["over 50 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`)],
+      ["a line over 500 characters", ["x".repeat(501)]],
+      ["over 16 KiB in all", Array.from({ length: 40 }, () => "x".repeat(450))],
+    ])("reads the frame and its state when %s", (_, changes) => {
+      const read = readSdkFrame(resultFrame({ state: { accountId: "acct_42" }, changes }));
 
       expect(read).toMatchObject({
+        kind: "frame",
+        frame: { state: { accountId: "acct_42" }, changes },
+      });
+    });
+
+    /** @scenario "Changes over their limits reach the run with the state beside them" */
+    it("is an unreadable result when the changes are not a list of strings", () => {
+      expect(readSdkFrame(resultFrame({ state: {}, changes: [42] }))).toMatchObject({
         kind: "unreadable_result",
         callId: "call_1",
-        issue: expect.stringContaining(limit),
+        issue: expect.stringContaining("changes"),
       });
     });
 

@@ -1,8 +1,8 @@
 /**
- * The child calls a connected agent's setup and teardown around the run's turns, over the real
- * relay channel against a fake relay route (ADR-180).
+ * A connected agent's hooks around the run's turns, over the real channel and a fake relay.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature
+ * @see modules/agent/specs/scenario-hooks-protocol.feature
  */
 
 import { createLogger } from "@langwatch/observability";
@@ -230,6 +230,26 @@ describe("ScenarioRunHooksService over the connected channel", () => {
       expect(line.error).toContain("no such customer");
       expect(line.hooks?.setup).toMatchObject({ status: "failed" });
       expect(line.hooks?.teardown).toMatchObject({ status: "ok" });
+    });
+  });
+
+  describe("when setup answers a state and changes over their limit", () => {
+    /** @scenario "A setup whose changes break a limit fails, and teardown still gets its state" */
+    it("fails setup naming the limit, runs no turn and hands teardown the state", async () => {
+      const changes = Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`);
+      const relay = fakeRelay({ setup: ok({ state: { accountId: "acct_42" }, changes }) });
+      const channel = channelOver(relay);
+
+      const error = await hooksFor(channel)
+        .around(twoTurns(channel))
+        .catch((caught: unknown) => caught);
+
+      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
+      expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
+      const line = scenarioChildFailureLine(error);
+      expect(line.error).toContain("At most 50 changes");
+      expect(line.hooks?.setup).toMatchObject({ status: "failed" });
+      expect(line.hooks?.teardown).toMatchObject({ state: { accountId: "acct_42" } });
     });
   });
 

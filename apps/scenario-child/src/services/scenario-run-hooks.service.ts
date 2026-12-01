@@ -4,7 +4,7 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import type { AgentHooks } from "@langwatch/agent-contract";
+import { type AgentHooks, changesSchema } from "@langwatch/agent-contract";
 import {
   DEFAULT_HOOK_TIMEOUT_MS,
   type ScenarioCallChanges,
@@ -70,7 +70,9 @@ export class ScenarioRunHooksError extends Error {
   }
 }
 
-const tracer = trace.getTracer("langwatch-scenario-child");
+// Looked up per call: a tracer taken at import keeps the first provider it served, even after the
+// global provider is replaced.
+const TRACER_NAME = "langwatch-scenario-child";
 
 function codeOf(error: unknown): unknown {
   return typeof error === "object" && error !== null && "code" in error ? error.code : null;
@@ -102,6 +104,22 @@ function answeredResult({
   return kind === "setup"
     ? { ...withChanges, state: answer.state }
     : { ...withChanges, returned: answer.state };
+}
+
+/** A hook that threw: its span marked failed, its status read from the error's code. */
+function failedResult({
+  error,
+  span,
+  base,
+}: {
+  error: unknown;
+  span: Span;
+  base: (status: ScenarioHookStatus) => ScenarioHookResult;
+}): ScenarioHookResult {
+  const message = error instanceof Error ? error.message : String(error);
+  span.setStatus({ code: SpanStatusCode.ERROR, message });
+  const refused = codeOf(error) === "hook_refused";
+  return { ...base(statusOf(error)), error: message, ...(refused ? { refused } : {}) };
 }
 
 /** Calls a run's setup before its turns and its teardown after them, recording each (ADR-180). */
@@ -160,7 +178,7 @@ export class ScenarioRunHooksService {
     const { caller, timeoutMs = DEFAULT_HOOK_TIMEOUT_MS } = this.options;
     const given = kind === "teardown" ? caller.runState : null;
     const startedAt = nowInstant().epochMilliseconds;
-    return tracer.startActiveSpan(`scenario.${kind}`, async (span) => {
+    return trace.getTracer(TRACER_NAME).startActiveSpan(`scenario.${kind}`, async (span) => {
       const spanContext = span.spanContext();
       const base = (status: ScenarioHookStatus): ScenarioHookResult => ({
         status,
@@ -170,13 +188,16 @@ export class ScenarioRunHooksService {
       });
       try {
         const answer = await caller.callHook({ kind, timeoutMs });
+        // The caller kept setup's state already, so teardown still gets it.
+        const checked = changesSchema.safeParse(answer.changes);
+        if (!checked.success) {
+          const limit = checked.error.issues[0]?.message ?? "a limit";
+          throw new Error(`The ${kind} hook's changes break a limit: ${limit}.`);
+        }
         recordChangeEvents({ span, changes: answer.changes });
         return answeredResult({ kind, base: base("ok"), answer });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        span.setStatus({ code: SpanStatusCode.ERROR, message });
-        const refused = codeOf(error) === "hook_refused";
-        return { ...base(statusOf(error)), error: message, ...(refused ? { refused } : {}) };
+        return failedResult({ error, span, base });
       } finally {
         span.end();
       }

@@ -9,8 +9,7 @@ import * as ScenarioRunner from "@langwatch/scenario";
 import type { ConnectorAgentData } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { trace } from "@opentelemetry/api";
-import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import type { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import type { ConnectorBlockChannel } from "../channels/connector-block.channel.ts";
@@ -23,6 +22,7 @@ import {
   type ScenarioHookCaller,
   ScenarioRunHooksService,
 } from "../services/scenario-run-hooks.service.ts";
+import { registerInMemoryTracing } from "./support/in-memory-tracing.ts";
 
 const block = { language: "python" as const, code: "def execute(input):\n    return {}\n" };
 const config: ConnectorAgentData = {
@@ -83,17 +83,15 @@ function agentInput(text: string): ScenarioRunner.AgentInput {
 }
 
 describe("reported changes", () => {
-  let provider: NodeTracerProvider;
   let exporter: InMemorySpanExporter;
+  let release: () => Promise<void>;
 
   beforeAll(() => {
-    exporter = new InMemorySpanExporter();
-    provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
-    provider.register();
+    ({ exporter, release } = registerInMemoryTracing());
   });
 
   afterAll(async () => {
-    await provider.shutdown();
+    await release();
   });
 
   afterEach(() => {

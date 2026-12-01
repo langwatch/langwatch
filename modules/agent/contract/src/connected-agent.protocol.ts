@@ -66,6 +66,14 @@ const changesSchemaDefinition = z
 export interface ChangesSchema extends Named<typeof changesSchemaDefinition> {}
 export const changesSchema: ChangesSchema = changesSchemaDefinition;
 
+/**
+ * Changes as they travel: their limits are judged where the run uses the answer, so a setup that
+ * breaks one fails with its state kept, and teardown can still clean up what it made.
+ */
+const changeListSchemaDefinition = z.array(z.string()).optional();
+export interface ChangeListSchema extends Named<typeof changeListSchemaDefinition> {}
+export const changeListSchema: ChangeListSchema = changeListSchemaDefinition;
+
 /** What one call asks of the instance; an envelope without it is a turn. */
 export const CALL_KINDS = ["turn", "setup", "teardown"] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
@@ -273,7 +281,7 @@ const resultFrameSchemaDefinition = z
     /** Setup's state, a turn's update, or teardown's returned object. */
     state: stateSchema,
     /** What a setup or teardown hook said it changed. */
-    changes: changesSchema,
+    changes: changeListSchema,
     error: resultErrorSchema.optional(),
   })
   // A hook answers without an output, and a teardown may answer with nothing at all.

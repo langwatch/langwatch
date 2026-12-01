@@ -127,10 +127,18 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     Then it is accepted
 
   @unit
-  Scenario: The platform refuses changes that break their limits, naming the limit
+  Scenario: Changes over their limits reach the run with the state beside them
     Given a result frame whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
     When the platform reads the frame
-    Then the call fails as a result LangWatch cannot read, naming the limit
+    Then it reads the frame, its state included
+    And a frame whose changes are not a list of strings is a result LangWatch cannot read
+
+  @integration
+  Scenario: A setup whose changes break a limit fails, and teardown still gets its state
+    Given a connected agent whose setup answers the state {"accountId": "acct_42"} and 51 changes
+    When the run calls setup
+    Then setup fails naming the limit, and no turn runs
+    And teardown gets the state {"accountId": "acct_42"}
 
   @unit
   Scenario: The relay answers a hook's changes to its caller
