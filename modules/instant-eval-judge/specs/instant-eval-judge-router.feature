@@ -321,6 +321,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own decision model still bills nothing to LangWatch
     And a call with no route is still priced from its input tokens alone, as before
 
+  @unit @regression
+  Scenario: A long-context tier that names no output rate keeps the base output rate
+    Given a backend priced at ten dollars per million output tokens, with a long-context tier that sets only an input rate
+    When a leg past the tier's bound reports output tokens
+    Then its output tokens are billed at ten dollars per million, never at zero
+    And a tier that sets its own output rate is billed at that rate
+
   @unit
   Scenario: Every judgement a routed call returns carries its cost
     Given a call that carries a route but asks a question the router does not route
