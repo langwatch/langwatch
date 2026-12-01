@@ -1,4 +1,4 @@
-import { type Instant, Temporal } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 
 import type {
   AccountSuspensionRepository,
@@ -57,7 +57,9 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
     this.#rows.set(row.id, {
       ...row,
       suspendedAt:
-        after && Temporal.Instant.compare(after, row.suspendedAt) > 0 ? after : row.suspendedAt,
+        after && after.epochMilliseconds > row.suspendedAt.epochMilliseconds
+          ? after
+          : row.suspendedAt,
       status: "suspending",
       failedSteps: [],
       retries: 0,
