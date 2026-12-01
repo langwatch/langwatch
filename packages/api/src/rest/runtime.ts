@@ -172,6 +172,7 @@ import {
 } from "./staff-access.ts";
 
 const outputLogger = createLogger("langwatch:api:output-validation");
+const refusalLogger = createLogger("langwatch:api:refusal-report");
 
 /** The logger a failed give-back of confirmation clicks is reported through. */
 const confirmationLogger = createLogger("langwatch:api:confirmation");
@@ -1711,6 +1712,7 @@ function refusalReporter({
     const error = thrown ?? context.error;
     if (error !== undefined && route.access?.kind !== "public") {
       const request = context.req.raw;
+      // A report never changes the answer: whatever it throws is logged, and the refusal stands.
       await reportRefusal({
         door: doorOf({ credential, ports }),
         gate: ports.staffAccess,
@@ -1719,6 +1721,8 @@ function refusalReporter({
         sentStatus: thrown === undefined ? context.res.status : undefined,
         ...staffRequestInput({ route, credential, request, family, input: undefined }),
         scope: null,
+      }).catch((failure: unknown) => {
+        refusalLogger.warn({ error: failure }, "a refused request could not be reported");
       });
     }
     if (thrown !== undefined) throw thrown;
@@ -1742,6 +1746,8 @@ function staffRequestInput({
   family: string;
   input: unknown;
 }) {
+  // Unread input asks no route predicate: they read the caller's input, never a stand-in.
+  const known = input !== undefined;
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   const confirmation = route.confirmation;
 
@@ -1753,9 +1759,9 @@ function staffRequestInput({
     route: {
       spends: route.spends === true,
       writes: routeWrites(route),
-      confirms: confirmation !== undefined && (confirmation.when?.(fields) ?? true),
+      confirms: known && confirmation !== undefined && (confirmation.when?.(fields) ?? true),
       servesContent: route.servesContent === true,
-      sendsToUrl: route.sendsToUrl?.when(fields) === true,
+      sendsToUrl: known && route.sendsToUrl?.when(fields) === true,
     },
   } as const;
 }

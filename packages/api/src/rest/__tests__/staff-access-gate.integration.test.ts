@@ -55,6 +55,7 @@ interface ItemsApi {
   results(): Promise<unknown>;
   notify(): Promise<unknown>;
   toggle(): Promise<unknown>;
+  guarded(): Promise<unknown>;
 }
 
 const ItemsApi = moduleApi<ItemsApi>()("evaluator");
@@ -193,6 +194,26 @@ const router = defineRestRouter(ItemsApi)
     await app.results();
     return { items: [] };
   })
+  .post("/guarded", "guarded")
+  .withAudit("items.guarded")
+  .withInput(z.object({ target: z.object({ kind: z.string() }) }))
+  .withConfirmation({
+    resource: "item",
+    action: "delete",
+    idParam: "target",
+    // Reads a nested field, as a route may; it throws on an input it never saw.
+    when: (input) => {
+      if (!("target" in input)) throw new Error("the predicate read a nested field");
+      return true;
+    },
+    name: async () => null,
+  })
+  .withPermission("secrets:view")
+  .withOutput(z.object({ removed: z.boolean() }))
+  .handle(async ({ app }) => {
+    await app.guarded();
+    return { removed: true };
+  })
   .get("/secrets", "secrets")
   .withPermission("secrets:view")
   .withOutput(z.object({ items: z.array(z.string()) }))
@@ -230,6 +251,7 @@ const app: ItemsApi = {
   results: async () => void order.push("handler"),
   notify: async () => void order.push("handler"),
   toggle: async () => void order.push("handler"),
+  guarded: async () => void order.push("handler"),
   list: async () => void order.push("handler"),
   run: async () => {
     order.push("handler");
@@ -545,6 +567,18 @@ describe("the staff access gate", () => {
 
       expect(order).toEqual(["admit"]);
       expect(refusals).toEqual([]);
+    });
+
+    it("keeps the refusal and its report when a route's predicate cannot read the input", async () => {
+      const answer = await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/guarded",
+        body: { target: { kind: "item" } },
+      });
+
+      expect(answer).toMatchObject({ status: 403, body: { code: "api_key_permission_denied" } });
+      expect(refusals).toMatchObject([{ operation: "items.guarded", status: 403 }]);
     });
 
     it("reports no refusal for a key that is no staff key", async () => {
