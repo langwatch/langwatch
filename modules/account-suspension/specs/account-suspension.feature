@@ -371,6 +371,13 @@ Feature: Suspending an abusive account
     Then the preview shows Sam and Tom, and Priya as refused
     When she confirms with her passkey
     Then the page lists Sam and Tom as suspended and names Priya as refused
+    And the dialog's heading says 2 of the 3 accounts were suspended
+
+  @integration
+  Scenario: The Ops page says when a suspension finished only part way
+    Given Olivia suspends Sam and taking his memberships away fails
+    Then the dialog's heading says the account was suspended part way
+    And it says what was switched off and names the step that did not finish
 
   @integration
   Scenario: The Ops page shows a suspension that failed, with the step that failed

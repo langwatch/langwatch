@@ -14,7 +14,7 @@ import { HandledErrorAlert } from "@langwatch/error-views";
 import { useState } from "react";
 
 import { useSuspensionPreview } from "../../behavior/use-suspensions.ts";
-import { userIdsIn } from "../../model/suspension-copy.ts";
+import { suspendResultTitle, userIdsIn } from "../../model/suspension-copy.ts";
 import { SuspensionPreview } from "../blocks/suspension-preview.tsx";
 import { SuspendedSummary } from "../elements/suspended-summary.tsx";
 import { SuspensionPasskeyFailure } from "../elements/suspension-passkey-failure.tsx";
@@ -81,7 +81,7 @@ export function SuspendAccountDialog({
       <Dialog
         open={open}
         onClose={close}
-        title={done.outcomes.length === 1 ? "Account suspended" : "Accounts suspended"}
+        title={suspendResultTitle(done)}
         size="md"
         cancelLabel={null}
         primaryAction={{ label: "Done", onClick: close, "data-testid": "suspension-done" }}

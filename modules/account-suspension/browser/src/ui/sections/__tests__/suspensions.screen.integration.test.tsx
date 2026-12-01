@@ -232,6 +232,7 @@ describe("given an operator with a passkey", () => {
     await userEvent.click(within(dialog).getByTestId("suspension-submit"));
 
     expect(await screen.findAllByTestId("suspension-summary")).toHaveLength(2);
+    expect(screen.getByText("2 of 3 accounts suspended")).toBeVisible();
     expect(screen.getByTestId("suspension-refused")).toHaveTextContent("user_priya");
     expect(backend.callsTo("decisionOptions")).toEqual([
       {
@@ -241,6 +242,36 @@ describe("given an operator with a passkey", () => {
       },
     ]);
     expect(passkey.startAuthentication).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "The Ops page says when a suspension finished only part way" */
+  it("heads the result as part way and names what did and did not finish", async () => {
+    const unfinished = suspension({ status: "suspending", failedSteps: ["memberships"] });
+    backend.handlers.decide = () => ({
+      action: "suspend",
+      outcomes: [
+        {
+          userId: "user_sam",
+          outcome: "suspended",
+          result: { suspension: unfinished, changed: unfinished.counts },
+        },
+      ],
+    });
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    await within(dialog).findByTestId("suspension-preview-own");
+    await userEvent.type(within(dialog).getByTestId("suspension-reason-input"), "abuse report");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    expect(await screen.findByText("Account suspended part way")).toBeVisible();
+    expect(screen.queryByText("Account suspended")).toBeNull();
+    const summary = screen.getByTestId("suspension-summary");
+    expect(summary).toHaveTextContent("Switched off for sam@example.test: Sign-in");
+    expect(summary).toHaveTextContent("Some steps did not finish");
+    expect(summary).toHaveTextContent("Memberships");
   });
 
   /** @scenario "The Ops page shows a suspension that failed, with the step that failed" */

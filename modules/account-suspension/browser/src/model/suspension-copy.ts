@@ -2,6 +2,7 @@
 
 import type {
   ACCOUNT_SUSPENSION_STAYS_OFF,
+  AccountSuspensionBatchResult,
   AccountSuspensionCounts,
   AccountSuspensionStatus,
   AccountSuspensionStep,
@@ -55,6 +56,20 @@ export function changedLine(counts: AccountSuspensionCounts): string {
     counts.memberships > 0 ? plural(counts.memberships, "membership", "memberships") : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? "Sign-in only" : `Sign-in, ${parts.join(", ")}`;
+}
+
+/** The result's heading: how many were suspended, and whether any finished only part way. */
+export function suspendResultTitle({ outcomes }: AccountSuspensionBatchResult): string {
+  const suspended = outcomes.filter((outcome) => outcome.outcome === "suspended");
+  const partWay = suspended.some((outcome) => outcome.result.suspension.failedSteps.length > 0);
+  const one = outcomes.length === 1;
+  if (suspended.length === 0) return one ? "Account not suspended" : "No accounts suspended";
+  if (suspended.length < outcomes.length) {
+    const count = `${suspended.length} of ${outcomes.length} accounts suspended`;
+    return partWay ? `${count}, some part way` : count;
+  }
+  if (partWay) return one ? "Account suspended part way" : "Accounts suspended, some part way";
+  return one ? "Account suspended" : "Accounts suspended";
 }
 
 /** Why a row needs attention: a run that failed for good, or one the sweep is still finishing. */

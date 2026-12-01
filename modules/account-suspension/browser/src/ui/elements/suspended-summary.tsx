@@ -9,7 +9,7 @@ export function SuspendedSummary({ result }: { result: AccountSuspensionResult }
   const { suspension, changed } = result;
   return (
     <VStack align="stretch" gap={3} data-testid="suspension-summary">
-      <Text>{`${suspension.userEmail ?? suspension.userId}: ${changedLine(changed)}.`}</Text>
+      <Text>{`Switched off for ${suspension.userEmail ?? suspension.userId}: ${changedLine(changed)}.`}</Text>
       {suspension.needsHuman.length > 0 && (
         <Alert.Root status="warning">
           <Alert.Indicator />
