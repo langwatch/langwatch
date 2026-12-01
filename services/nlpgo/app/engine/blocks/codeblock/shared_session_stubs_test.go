@@ -40,19 +40,15 @@ func loadSharedSessionExample(t *testing.T) string {
 	return string(code)
 }
 
-// sharedSessionExec builds an executor whose interpreter can import the two
-// packages this example needs, `requests` and `langwatch`, and which injects
-// the run's credential against the given cache endpoint.
-//
-// The langwatch build under test is the one in this repository, not the one on
-// PyPI, because the example calls SDK methods that ship with the next release.
-// `LANGWATCH_CODEBLOCK_PYTHON` names an interpreter directly; otherwise the
-// virtualenv `uv sync` creates under sdks/python is used, which holds the SDK
-// as an editable install of the workspace source.
-func sharedSessionExec(t *testing.T, endpoint string) *codeblock.Executor {
-	t.Helper()
-
+// sharedSessionPython finds an interpreter that can import the two packages this
+// example needs, `requests` and `langwatch`, or answers "". The langwatch build
+// under test is this repository's, since the example calls SDK methods that ship
+// with the next release. Resolved once, before any execution starts: a teardown
+// claims a child of the engine that no execution is running.
+var sharedSessionPython = sync.OnceValue(func() string {
 	candidates := []string{}
+	// Names an interpreter directly; otherwise the virtualenv `uv sync` creates
+	// under sdks/python is used, with the SDK as an editable install.
 	if override := os.Getenv("LANGWATCH_CODEBLOCK_PYTHON"); override != "" {
 		candidates = append(candidates, override)
 	}
@@ -60,26 +56,30 @@ func sharedSessionExec(t *testing.T, endpoint string) *codeblock.Executor {
 		filepath.Join("..", "..", "..", "..", "..", "..", "sdks", "python", ".venv", "bin", "python"),
 		"python3",
 	)
-
 	for _, candidate := range candidates {
 		resolved, err := exec.LookPath(candidate)
 		if err != nil {
 			continue
 		}
 		//nolint:gosec // the interpreter path comes from this test's own list or from the operator's env var
-		if err := exec.Command(resolved, "-c", "import requests, langwatch").Run(); err != nil {
-			continue
+		if err := exec.Command(resolved, "-c", "import requests, langwatch").Run(); err == nil {
+			return resolved
 		}
-		e, err := codeblock.New(codeblock.Options{
-			Python:          resolved,
-			SandboxEndpoint: endpoint,
-		})
-		require.NoError(t, err)
-		return e
 	}
+	return ""
+})
 
-	t.Skip("no interpreter with `requests` and the workspace `langwatch`; run `uv sync` in sdks/python")
-	return nil
+// sharedSessionExec builds an executor on that interpreter, which injects the
+// run's credential against the given cache endpoint.
+func sharedSessionExec(t *testing.T, endpoint string) *codeblock.Executor {
+	t.Helper()
+	python := sharedSessionPython()
+	if python == "" {
+		t.Skip("no interpreter with `requests` and the workspace `langwatch`; run `uv sync` in sdks/python")
+	}
+	e, err := codeblock.New(codeblock.Options{Python: python, SandboxEndpoint: endpoint})
+	require.NoError(t, err)
+	return e
 }
 
 type loginRequest struct {
