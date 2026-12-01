@@ -1722,7 +1722,7 @@ function refusalReporter({
         ...staffRequestInput({ route, credential, request, family, input: undefined }),
         scope: null,
       }).catch((failure: unknown) => {
-        refusalLogger.warn({ error: failure }, "a refused request could not be reported");
+        refusalLogger.error({ error: failure }, "a refused request could not be reported");
       });
     }
     if (thrown !== undefined) throw thrown;

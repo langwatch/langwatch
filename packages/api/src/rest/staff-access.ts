@@ -250,7 +250,7 @@ export async function reportRefusal({
       permissions: input.permissions,
     })
     .catch((failure: unknown) => {
-      logger.warn({ error: failure }, "a door could not record a refused request");
+      logger.error({ error: failure }, "a door could not record a refused request");
     });
 }
 
