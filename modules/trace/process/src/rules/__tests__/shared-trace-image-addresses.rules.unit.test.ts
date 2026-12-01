@@ -46,6 +46,18 @@ describe("sharedTraceImageAddresses", () => {
       );
     });
 
+    /** @scenario "A message's picture whose address holds brackets keeps its signed address" */
+    it("spends the last slot under the cap on the whole bracketed address, not its cut-off start", () => {
+      const bracketed = "https://pics.test/Cat_(sleeping).png";
+      const others = Array.from({ length: 99 }, (_, index) => `https://pics.test/${index}.png`);
+
+      const addresses = sharedTraceImageAddresses([bracketed, ...others]);
+
+      expect(addresses).toHaveLength(100);
+      expect(addresses).toContain(bracketed);
+      expect(addresses).not.toContain("https://pics.test/Cat_");
+    });
+
     it("names no relative, data or other-scheme address", () => {
       const payload = ["/api/files/x", "data:image/png;base64,AAAA", "ftp://pics.test/cat.png"];
 
