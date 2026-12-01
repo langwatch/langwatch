@@ -205,6 +205,25 @@ export const TRACE_USAGE_SYNC_WINDOW_MS = 15 * 60_000;
  */
 const KEYED_FOLD_OPTIONS = { refoldOnOutOfOrder: false } as const;
 
+/**
+ * Nor can a keyed fold be rebuilt from one aggregate, so a missed hand-off retires dead unless the
+ * fold takes the one event re-sent; only a fold that a repeat leaves unchanged may. Spec: "A usage
+ * lane that missed a fact gets the one fact re-sent, not a rebuild".
+ */
+const RESEND_ON_REDELIVERY = { resendOnRedelivery: true } as const;
+
+/**
+ * The owners whose usage comes out the same however often and in whatever order a fact lands: a
+ * maximum, a set and a flag with its days. A prompt or evaluator re-sent after its deletion would
+ * count it again, so those folds keep the dead letter.
+ */
+const RESENDS_ON_REDELIVERY: Readonly<Record<NurturingProjectUsageOwner, boolean>> = {
+  prompt: false,
+  evaluator: false,
+  scenario: true,
+  simulation: true,
+};
+
 /** Each owner pipeline's facts, each parsed by its owner contract's own schema. */
 export const nurturingProjectUsagePeerEvents = {
   prompt: [
@@ -303,7 +322,9 @@ export function nurturingProjectUsagePeerFold<Owner extends NurturingProjectUsag
       key: (event) => projectIdOf(event as NurturingProjectUsagePeerEvent),
       store: store.forOwner(owner),
       LastEventOccurredAtKey: "LastEventOccurredAt",
-      options: KEYED_FOLD_OPTIONS,
+      options: RESENDS_ON_REDELIVERY[owner]
+        ? { ...KEYED_FOLD_OPTIONS, ...RESEND_ON_REDELIVERY }
+        : KEYED_FOLD_OPTIONS,
     },
   };
 }
@@ -447,7 +468,8 @@ export function nurturingTraceDaySpansFold(
 /**
  * One project's failed traces per UTC day of append, from trace's own trace_failed fact, in rows
  * of its own beside the spans fold's. Sample and Langy failures mint no job, and apply skips any a
- * replay hands it.
+ * replay hands it. Its rows keep every fact they counted (the failures store), so a missed
+ * hand-off re-sends its one fact and a fact already counted is skipped.
  */
 export function nurturingTraceDayFailuresFold(
   store: FoldProjectionStore<NurturingTraceDay>,
@@ -472,6 +494,7 @@ export function nurturingTraceDayFailuresFold(
       LastEventOccurredAtKey: NO_LAST_EVENT_OCCURRED_AT,
       options: {
         ...KEYED_FOLD_OPTIONS,
+        ...RESEND_ON_REDELIVERY,
         enqueue: { filter: ({ data }) => isCustomerOrigin(data.origin) },
       },
     },

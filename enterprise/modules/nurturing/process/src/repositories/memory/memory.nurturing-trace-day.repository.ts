@@ -10,7 +10,10 @@ import {
   type NurturingTraceDaySource,
   traceDayOfKey,
 } from "../../rules/nurturing-trace-day.rules.ts";
-import type { NurturingTraceDayRepository } from "../nurturing-trace-day.repository.ts";
+import {
+  type NurturingTraceDayRepository,
+  storedAppliedEventIds,
+} from "../nurturing-trace-day.repository.ts";
 
 type StoredTraceDay = Readonly<{
   day: NurturingTraceDay;
@@ -51,7 +54,11 @@ export class MemoryNurturingTraceDayRepository implements NurturingTraceDayRepos
         const { projectId, day, stored } = rowKey(context.key ?? context.aggregateId);
         rows.set(stored, {
           day: { ...state, projectId, day },
-          appliedEventIds: [...(context.appliedEventIds ?? [])],
+          appliedEventIds: storedAppliedEventIds({
+            source,
+            stored: rows.get(stored)?.appliedEventIds ?? [],
+            applied: context.appliedEventIds ?? [],
+          }),
         });
       },
     };

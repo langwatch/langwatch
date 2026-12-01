@@ -15,6 +15,7 @@ import {
 import {
   NURTURING_TRACE_DAY_PROJECTION_VERSION,
   type NurturingTraceDayRepository,
+  storedAppliedEventIds,
 } from "../nurturing-trace-day.repository.ts";
 
 type NurturingTraceDayDatabase = Pick<
@@ -56,9 +57,10 @@ const countsAnything = (day: NurturingTraceDay) => day.traceCount > 0 || day.err
 
 /**
  * The trace-day folds' Postgres rows (`NurturingProjectTraceDayCount`): one per project, UTC day
- * and source, native counts beside the event ids of the last delivery folded in. A row of another
- * projection version reads as undecodable, so the executor throws rather than fold over it, and
- * the organization's read leaves it out.
+ * and source, native counts beside applied event ids: a spans row's last delivery, a failures
+ * row's every fact (`storedAppliedEventIds`). A row of another projection version reads as
+ * undecodable, so the executor throws rather than fold over it, and the organization's read
+ * leaves it out.
  */
 export class PrismaNurturingTraceDayRepository
   extends PrismaRepository.for("NurturingProjectTraceDayCount")
@@ -105,16 +107,29 @@ export class PrismaNurturingTraceDayRepository
       async store(state: NurturingTraceDay, context: ProjectionStoreContext) {
         if (!countsAnything(state)) return;
         const { projectId, day } = traceDayOfKey(context.key ?? context.aggregateId);
+        const where = { projectId_day_source: { projectId, day, source } };
+        // Only a failures row keeps the ids it held; the fold's ordered lane is its one writer.
+        const stored =
+          source === "failures"
+            ? await database.nurturingProjectTraceDayCount.findUnique({
+                where,
+                select: { appliedEventIds: true },
+              })
+            : null;
         const columns = {
           traceCount: state.traceCount,
           errorCount: state.errorCount,
           lastTraceAt: dateOf(state.lastTraceAt),
           lastFailedTraceAt: dateOf(state.lastFailedTraceAt),
-          appliedEventIds: [...(context.appliedEventIds ?? [])],
+          appliedEventIds: storedAppliedEventIds({
+            source,
+            stored: stored?.appliedEventIds ?? [],
+            applied: context.appliedEventIds ?? [],
+          }),
           projectionVersion: NURTURING_TRACE_DAY_PROJECTION_VERSION,
         };
         await database.nurturingProjectTraceDayCount.upsert({
-          where: { projectId_day_source: { projectId, day, source } },
+          where,
           create: { projectId, day, source, ...columns },
           update: columns,
         });

@@ -150,6 +150,37 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
         repository.forSource("failures").getWithApplied?.(key, context),
       ).resolves.toMatchObject({ appliedEventIds: ["failed-event"], state: { errorCount: 1 } });
     });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps every fact a failures row counted, and only a spans row's last delivery", async () => {
+      const key = traceDayKeyOf({ projectId: otherProjectId, day: "2026-12-04" });
+      const context = { aggregateId: key, tenantId: createTenantId(otherProjectId), key };
+      const day = { projectId: otherProjectId, day: "2026-12-04" };
+      const spans = { ...day, errorCount: 0, lastFailedTraceAt: null, lastTraceAt: NOON };
+      const failures = { ...day, traceCount: 0, lastTraceAt: null, lastFailedTraceAt: NOON };
+      for (const [errorCount, ids] of [
+        [1, ["failed-1"]],
+        [2, ["failed-2"]],
+        [2, ["failed-1", "failed-2"]],
+      ] as const) {
+        await repository
+          .forSource("failures")
+          .store({ ...failures, errorCount }, { ...context, appliedEventIds: ids });
+      }
+      await repository
+        .forSource("spans")
+        .store({ ...spans, traceCount: 1 }, { ...context, appliedEventIds: ["span-1"] });
+      await repository
+        .forSource("spans")
+        .store({ ...spans, traceCount: 2 }, { ...context, appliedEventIds: ["span-2"] });
+
+      await expect(
+        repository.forSource("failures").getWithApplied?.(key, context),
+      ).resolves.toMatchObject({ appliedEventIds: ["failed-1", "failed-2"] });
+      await expect(
+        repository.forSource("spans").getWithApplied?.(key, context),
+      ).resolves.toMatchObject({ appliedEventIds: ["span-2"] });
+    });
   });
 
   describe("when a project traces before nurturing copied its placement", () => {

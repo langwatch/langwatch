@@ -14,6 +14,25 @@ import type {
  */
 export const NURTURING_TRACE_DAY_PROJECTION_VERSION = "2026-11-23" as const;
 
+/**
+ * The applied event ids a source's row keeps after a write. A spans row keeps its last delivery's,
+ * so a redelivered batch folds once; a day's spans are too many to keep each. A failures row keeps
+ * every fact it counted, so a missed hand-off's re-sent fact, which may have landed before its
+ * staging failed, is counted once (project-usage.feature, "A usage fact re-sent after it already
+ * folded is counted once").
+ */
+export function storedAppliedEventIds({
+  source,
+  stored,
+  applied,
+}: Readonly<{
+  source: NurturingTraceDaySource;
+  stored: readonly string[];
+  applied: readonly string[];
+}>): string[] {
+  return source === "failures" ? [...new Set([...stored, ...applied])] : [...applied];
+}
+
 /** The read and retention of the per-project, per-day trace counts: no write. */
 export interface NurturingTraceDayReadRepository {
   /** The projects' days after `afterDay`, one row per source of a day; a read sums them. */
