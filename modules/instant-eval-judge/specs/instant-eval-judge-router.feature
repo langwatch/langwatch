@@ -31,6 +31,17 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the deployment boots
     Then the configuration is refused, naming the slot
 
+  @unit @regression
+  Scenario: The route table refuses an entry that can never answer as written
+    Given a route table with one of these
+      | a pair whose second backend is its primary            |
+      | an escalation to its own primary                      |
+      | a threshold with neither an escalation nor a gate     |
+      | a yes-or-no slot key that is not a bucket or the arithmetic slot |
+    When the deployment boots
+    Then the configuration is refused, naming the slot
+    And a stray slot key's own entries are checked as every other slot's are
+
   @unit
   Scenario: A decision-model backend names its model in the table
     Given a route table with a Decisions backend that names no model
