@@ -223,7 +223,11 @@ export function createBrowserUiAnalytics({
     if (posthogClient) destinations.push(postHogDestination(posthogClient));
     if (!isDevelopment) {
       destinations.push(LINKEDIN_DESTINATION);
-      resumeLinkedInSignUp();
+      try {
+        resumeLinkedInSignUp();
+      } catch {
+        console.error("analytic provider linkedin failed to resume a sign-up");
+      }
     }
   }
 

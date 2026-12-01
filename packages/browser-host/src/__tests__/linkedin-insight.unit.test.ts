@@ -199,6 +199,23 @@ describe("the LinkedIn sign-up conversion", () => {
       });
     });
 
+    describe("when the tag throws on the next page", () => {
+      /** @scenario "A LinkedIn tag that fails never breaks the sign-up" */
+      it("still composes the analytics and tracks other events", () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
+        window.lintrk = () => {
+          throw new Error("insight tag broke");
+        };
+        const capture = vi.fn();
+
+        const analytics = analyticsFor({ isSaaS: true, isDevelopment: false, capture });
+        analytics.track({ name: "signed_in" });
+
+        expect(capture).toHaveBeenCalledWith("signed_in", expect.any(Object));
+      });
+    });
+
     describe("when the next page belongs to a self-hosted deployment", () => {
       it("does not load the Insight Tag", () => {
         window.sessionStorage.setItem(LINKEDIN_PENDING_SIGN_UP_KEY, "1");
