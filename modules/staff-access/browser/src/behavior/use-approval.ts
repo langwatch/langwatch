@@ -27,8 +27,10 @@ export function useApproval({ requestId }: { requestId: string }) {
   const [signing, setSigning] = useState(false);
 
   /** The answer lands on this page and on the agents page's list, which may be cached. */
-  const showDecision = (view: StaffAccessApprovalView) => {
+  const showDecision = async (view: StaffAccessApprovalView) => {
     utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+    // A list read already on its way would put the request back as it was.
+    await utils.staffAccess.overview.cancel();
     utils.staffAccess.overview.setData(
       void 0,
       (overview) => overview && withDecidedSession({ overview, decided: view }),
@@ -61,7 +63,7 @@ export function useApproval({ requestId }: { requestId: string }) {
       const assertionOptions = await options.mutateAsync(choice);
       const assertion = await signWithPasskey(assertionOptions);
       const view = await approve.mutateAsync({ ...choice, assertion });
-      showDecision(view);
+      await showDecision(view);
     } catch (error) {
       await settle(error);
     } finally {
@@ -73,7 +75,7 @@ export function useApproval({ requestId }: { requestId: string }) {
     setFailure(null);
     try {
       const view = await deny.mutateAsync({ requestId });
-      showDecision(view);
+      await showDecision(view);
     } catch (error) {
       await settle(error);
     }

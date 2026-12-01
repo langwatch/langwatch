@@ -50,7 +50,9 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
+import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
@@ -155,6 +157,9 @@ export function staffAccessWorld({
     mail: [] as SendEmailCommand[],
     pushes: [] as RequestWebPushDeliveryCommand[],
     pushRefused: false,
+    /** Every step of a request recorded for its owner's open page. */
+    steps: [] as RecordStaffAccessRequestChangedCommandData[],
+    stepsRefused: false,
     /** Each person's staff access notification choice; absent means they never chose. */
     notificationChoices: new Map<string, "enabled" | "declined">(),
     notificationChoicesRefused: false,
@@ -534,6 +539,8 @@ export function staffAccessWorld({
     ipAddress: AGENT_IP,
     userAgent: "langwatch-cli",
   });
+
+  app.connectRequestFacts({ recordRequestChanged: { send: stepRecorder(state) } });
 
   /** Olivia enrols an agent through the passkey ceremony; answers its key and session. */
   async function enrol({ userId = OLIVIA, name = "laptop agent" } = {}) {
@@ -926,5 +933,16 @@ function pushRecorder(state: {
     if (state.pushRefused) throw new Error("push queue unavailable");
     state.pushes.push(command);
     return { queued: 1 };
+  };
+}
+
+/** Records each step of a request, refused while its command queue is down. */
+function stepRecorder(state: {
+  stepsRefused: boolean;
+  steps: RecordStaffAccessRequestChangedCommandData[];
+}): StaffAccessRequestSenders["recordRequestChanged"]["send"] {
+  return async (command) => {
+    if (state.stepsRefused) throw new Error("command queue unavailable");
+    state.steps.push(command);
   };
 }

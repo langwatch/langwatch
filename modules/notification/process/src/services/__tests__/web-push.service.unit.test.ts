@@ -16,7 +16,7 @@ import {
   webPushSubscriptionInputSchema,
 } from "@langwatch/notification-contract";
 import { type Instant, Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryWebPushGatewayChannel } from "../../channels/memory/memory.web-push-gateway.channel.ts";
 import { OutboxWebPushQueue } from "../../eventing/web-push.pipeline.ts";
@@ -451,5 +451,25 @@ describe("given a push that expires", () => {
   /** @scenario "A push that expired while it waited is not sent" */
   it.each([0, -1])("sends nothing with %i ms left", async (msLeft) => {
     await expect(send(expiring(msLeft))).resolves.toEqual([]);
+  });
+
+  /** @scenario "The lookups before a push count against its expiry" */
+  it.each([
+    { lookupMs: 60_000, ttls: ["30"] },
+    { lookupMs: 90_000, ttls: [] },
+  ])("counts $lookupMs ms spent on lookups", async ({ lookupMs, ttls }) => {
+    let at = now;
+    const { service, subscriptions, gateway } = setup(SETTINGS, () => at);
+    await service.subscribe({ userId: "ada", subscription: browser(`${FCM}ada`).subscription });
+    const [stored] = await subscriptions.findByUser("ada");
+    const findById = subscriptions.findById.bind(subscriptions);
+    vi.spyOn(subscriptions, "findById").mockImplementation((id) => {
+      at = now.add({ milliseconds: lookupMs });
+      return findById(id);
+    });
+
+    await service.send(sendFor(stored!.id, { expiresAtMs: expiring(90_000) }));
+
+    expect(gateway.sent.map(({ headers }) => headers.TTL)).toEqual(ttls);
   });
 });

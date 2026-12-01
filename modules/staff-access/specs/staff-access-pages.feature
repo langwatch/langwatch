@@ -163,7 +163,21 @@ Feature: Ops agent access pages
   Scenario: A new request shows without reloading the page
     Given Olivia has "/ops/agents" open
     When her agent asks for access
-    Then the request shows on the next read, every 15 seconds or when she returns to the tab
+    Then her browser is hinted to read the page again, and the request shows
+    And the page also reads again when she returns to the tab, and never on a timer
+
+  @unit
+  Scenario: The agents page goes stale when a request changes
+    Given the agents page's overview is cached
+    When one of its operator's requests changes
+    Then the overview is stale
+
+  @integration
+  Scenario: Each step of a request is recorded once, for its owner
+    Given Olivia's agent asks for access
+    When she approves it, the agent starts and she ends the session
+    Then each step is recorded under Olivia, with the request's id and nothing else about it
+    And a step that cannot be recorded still happens
 
   @integration
   Scenario: A failed refresh keeps the page

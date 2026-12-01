@@ -122,6 +122,8 @@ class FakeStaffAccessBackend {
   choice: "enabled" | "declined" | null = null;
   /** Another feature's notifications are on for the reader. */
   otherTopicOn = false;
+  /** Answers an overview read still on its way; none once it was cancelled. */
+  landOverviewRead: (() => void) | undefined;
   /** How many times a screen asked to read the overview again. */
   refetches = 0;
   readonly calls: { procedure: Mutation; input: unknown }[] = [];
@@ -141,6 +143,7 @@ class FakeStaffAccessBackend {
     this.approvalError = null;
     this.choice = null;
     this.otherTopicOn = false;
+    this.landOverviewRead = undefined;
     this.calls.length = 0;
     this.refetches = 0;
     this.handlers = {};
@@ -203,22 +206,18 @@ class FakeStaffAccessBackend {
 
 export const backend = new FakeStaffAccessBackend();
 
-type QueryOptions = { refetchInterval?: number; refetchOnWindowFocus?: boolean | "always" };
+type QueryOptions = { refetchOnWindowFocus?: boolean | "always" };
 
 function useQuery<T>(
   read: () => { data: T | undefined; error: unknown },
-  { refetchInterval, refetchOnWindowFocus }: QueryOptions = {},
+  { refetchOnWindowFocus }: QueryOptions = {},
 ) {
   useSyncExternalStore(backend.subscribe, backend.snapshot);
   useEffect(() => {
     const reread = () => backend.changed();
-    const timer = refetchInterval ? setInterval(reread, refetchInterval) : undefined;
     if (refetchOnWindowFocus) window.addEventListener("focus", reread);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", reread);
-    };
-  }, [refetchInterval, refetchOnWindowFocus]);
+    return () => window.removeEventListener("focus", reread);
+  }, [refetchOnWindowFocus]);
   const { data, error } = read();
   // As in the app, a failed reread keeps what was read before it.
   const lastRead = useRef<T | undefined>(undefined);
@@ -261,6 +260,9 @@ export const fakeStaffAccessApi = {
     notification: { webPushPublicKey: { fetch: async () => ({ publicKey: "vapid-key" }) } },
     staffAccess: {
       overview: {
+        cancel: async () => {
+          backend.landOverviewRead = undefined;
+        },
         setData: (
           _input: unknown,
           update: (current: StaffAccessOverview | undefined) => StaffAccessOverview | undefined,

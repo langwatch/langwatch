@@ -29,6 +29,7 @@ import {
   STAFF_ACCESS_REQUEST_TTL_MS,
 } from "../rules/staff-access.rules.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 
 const logger = createLogger("langwatch:staff-access:session");
@@ -45,6 +46,7 @@ type SessionDeps = Readonly<{
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
 }>;
 
@@ -242,6 +244,7 @@ export class StaffAccessSessionService {
   }): Promise<boolean> {
     const at = this.deps.now();
     if (!(await this.deps.requests.revoke({ id: row.id, at, byUserId, cause }))) return false;
+    await this.deps.facts.changed({ row, change: "ended" });
     const [current] = await this.deps.requests.findById({ id: row.id });
     const ended = current ?? {
       ...row,

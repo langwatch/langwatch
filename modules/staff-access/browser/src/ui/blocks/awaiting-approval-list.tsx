@@ -3,9 +3,11 @@
 import { Link } from "@langwatch/browser-host/link";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Button, Text } from "@langwatch/design-system/primitives";
-import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
+import {
+  type StaffAccessSessionView,
+  staffAccessApprovalPath,
+} from "@langwatch/staff-access-contract";
 
-import { approvalHref } from "../../model/approval-view.ts";
 import { ScopeBadges } from "../elements/scope-list.tsx";
 import { SessionDeadline } from "../elements/session-deadline.tsx";
 
@@ -50,7 +52,7 @@ export function AwaitingApprovalList({
             </ListTable.Cell>
             <ListTable.Cell>
               <Button asChild size="sm" colorPalette="accent">
-                <Link href={approvalHref({ requestId: request.requestId })}>Review</Link>
+                <Link href={staffAccessApprovalPath({ requestId: request.requestId })}>Review</Link>
               </Button>
             </ListTable.Cell>
           </ListTable.Row>

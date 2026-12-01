@@ -4,10 +4,13 @@ import { Link } from "@langwatch/browser-host/link";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Badge, Button, HStack, Text } from "@langwatch/design-system/primitives";
-import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
+import {
+  type StaffAccessSessionView,
+  staffAccessApprovalPath,
+} from "@langwatch/staff-access-contract";
 import { ShieldCheck } from "lucide-react";
 
-import { approvalHref, isApprovable, isRevocable } from "../../model/approval-view.ts";
+import { isApprovable, isRevocable } from "../../model/approval-view.ts";
 import { STATUS_LABEL } from "../../model/staff-access-copy.ts";
 import { ScopeBadges } from "../elements/scope-list.tsx";
 import { SessionDeadline } from "../elements/session-deadline.tsx";
@@ -87,7 +90,7 @@ export function SessionsTable({
                 {isApprovable({ session, nowMs }) ? (
                   <Button asChild size="sm" colorPalette="accent">
                     <Link
-                      href={approvalHref({ requestId: session.requestId })}
+                      href={staffAccessApprovalPath({ requestId: session.requestId })}
                       data-testid="staff-access-approve-link"
                     >
                       Approve

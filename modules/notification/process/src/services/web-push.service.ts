@@ -180,11 +180,12 @@ export class WebPushService {
    */
   async send(input: WebPushSend): Promise<void> {
     const { ttlSeconds, expiresAtMs } = input;
-    const nowMs = this.#now().epochMilliseconds;
-    if (isWebPushExpired({ expiresAtMs, nowMs })) return;
     const browser = await this.deps.subscriptions.findById(input.subscriptionId);
     if (!browser) return;
     const pair = await this.vapidKeyPair();
+    // Read after the lookups, which take time of their own.
+    const nowMs = this.#now().epochMilliseconds;
+    if (isWebPushExpired({ expiresAtMs, nowMs })) return;
     const details = webpush.generateRequestDetails(
       { endpoint: browser.endpoint, keys: { p256dh: browser.p256dh, auth: browser.auth } },
       JSON.stringify(input.message),

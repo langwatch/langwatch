@@ -25,6 +25,7 @@ import {
   StaffAccessNotConfiguredError,
   StaffAccessRateLimitedError,
   StaffAccessRequestNotPendingError,
+  staffAccessApprovalPath,
   StaffCopySameOrganizationError,
   type StaffAccessApprovalView,
   type StaffAccessRedeemed,
@@ -41,7 +42,6 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { functionsFor } from "../rules/staff-access-function.rules.ts";
-import { approvalPathOf } from "../rules/staff-access-notice.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
@@ -60,6 +60,7 @@ import {
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
 import { StaffAccessRedemptionService } from "./staff-access-redemption.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 import { StaffAccessSubjectService } from "./staff-access-subject.service.ts";
@@ -75,6 +76,7 @@ type RequestDeps = Readonly<{
   users: Pick<UserApi, "findById">;
   accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   sessions: StaffAccessSessionService;
   /** Null when the deployment has none: requests are then refused, since no link can be built. */
   publicBaseUrl: string | null;
@@ -164,7 +166,7 @@ export class StaffAccessRequestService {
       at,
     });
     await this.deps.requests.create(row);
-    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}${approvalPathOf({ requestId: row.id })}`;
+    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}${staffAccessApprovalPath({ requestId: row.id })}`;
     const emailed = this.deps.notices.tellOwner({
       ownerUserId,
       subject: "Your agent is waiting for your approval",
@@ -182,7 +184,8 @@ export class StaffAccessRequestService {
       ],
       idempotencyKey: `staff-access-requested:${row.id}`,
     });
-    await Promise.all([emailed, this.deps.notices.pushToOwner({ row })]);
+    const recorded = this.deps.facts.changed({ row, change: "requested" });
+    await Promise.all([emailed, recorded, this.deps.notices.pushToOwner({ row })]);
     return { requestId: row.id, approvalUrl, expiresAt: isoText(row.expiresAt) };
   }
 
@@ -203,6 +206,7 @@ export class StaffAccessRequestService {
     if (!(await this.deps.requests.withdraw({ id: row.id, requesterId, at }))) {
       await this.throwUndecidable({ id: row.id });
     }
+    await this.deps.facts.changed({ row, change: "withdrawn" });
     return { withdrawn: true };
   }
 
@@ -285,6 +289,7 @@ export class StaffAccessRequestService {
       throw new StaffAccessAuditUnavailableError();
     }
 
+    await this.deps.facts.changed({ row, change: "approved" });
     await this.deps.notices.tellOtherOperators({
       actingUserId: userId,
       subject: "An operator approved staff access",
@@ -317,6 +322,7 @@ export class StaffAccessRequestService {
     if (!(await this.deps.requests.deny({ id: row.id, at: this.deps.now() }))) {
       await this.throwUndecidable({ id: row.id });
     }
+    await this.deps.facts.changed({ row, change: "denied" });
     return this.approvalViewOf(await this.rowOf({ id: row.id }));
   }
 
@@ -364,6 +370,7 @@ export class StaffAccessRequestService {
       await this.deps.sessions.endSession({ row, byUserId: null, cause: "mint_failed" });
       throw error;
     }
+    await this.deps.facts.changed({ row, change: "redeemed" });
     await this.deps.notices.tellOtherOperators({
       actingUserId: row.ownerUserId,
       subject: "An agent started a staff access session",

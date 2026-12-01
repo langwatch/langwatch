@@ -114,6 +114,26 @@ describe("given a pending request", () => {
       expect(backend.overview?.sessions.map(({ status }) => status)).toEqual(["denied"]);
       expect(backend.overview?.awaitingYou).toEqual([]);
     });
+
+    /** @scenario "A decided request leaves the waiting list at once" */
+    it("keeps it denied when a list read from before the decision answers late", async () => {
+      const waiting = session({ status: "pending" });
+      const before = {
+        hasPasskey: true,
+        requesters: [],
+        sessions: [waiting],
+        awaitingYou: [waiting],
+      };
+      backend.overview = before;
+      backend.landOverviewRead = () => void (backend.overview = before);
+      renderPage();
+      await userEvent.click(screen.getByTestId("staff-access-deny-button"));
+
+      await screen.findByTestId("staff-access-phase-denied");
+      await waitFor(() => expect(backend.overview?.awaitingYou).toEqual([]));
+      backend.landOverviewRead?.();
+      expect(backend.overview.awaitingYou).toEqual([]);
+    });
   });
 });
 

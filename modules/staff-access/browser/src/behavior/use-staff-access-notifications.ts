@@ -54,6 +54,11 @@ export function useStaffAccessNotifications(): StaffAccessNotifications {
     if (isWanted && isStored === null) void restore();
   }, [isWanted, isStored]);
 
+  // A browser that withdrew its permission dropped the subscription; a new grant stores it again.
+  useEffect(() => {
+    if (permission !== "granted") setIsStored(null);
+  }, [permission]);
+
   const save = async (next: "enabled" | "declined") => {
     const saved = await saveChoice.mutateAsync({ topic: TOPIC, choice: next });
     utils.user.getNotificationPreference.setData(

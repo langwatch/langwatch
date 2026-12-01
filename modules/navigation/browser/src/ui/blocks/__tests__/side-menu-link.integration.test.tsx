@@ -3,6 +3,7 @@
  * Spec: modules/navigation/specs/product-sidebars.feature
  */
 
+import { system } from "@langwatch/design-system/system";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen } from "@testing-library/react";
 import { LuSettings } from "react-icons/lu";
@@ -33,6 +34,15 @@ function ownRulesFor({ element }: { element: HTMLElement }): string {
     .split("}")
     .filter((rule) => classes.some((name) => rule.trim().startsWith(`.${name}{`)))
     .join("}");
+}
+
+/** What a colour token resolves to in one mode: its own value there, or the one both share. */
+function shownColour({ token, mode }: { token: string; mode: "light" | "dark" }): string {
+  const found = system.tokens.getByName(token);
+  const { conditions } = found?.extensions ?? {};
+  const value = String(conditions?.[`_${mode}`] ?? conditions?.base ?? found?.value);
+  const [, alias] = /^\{(.+)\}$/.exec(value) ?? [];
+  return alias ? shownColour({ token: alias, mode }) : value;
 }
 
 afterEach(() => {
@@ -67,6 +77,12 @@ describe("a sidebar entry", () => {
       const css = ownRulesFor({ element: screen.getByText("3") });
       expect(css).toContain(";color:var(--chakra-colors-green-contrast);");
       expect(css).toContain(";background-color:var(--chakra-colors-green-700);");
+    });
+
+    /** @scenario "A count in the sidebar reads in white" */
+    it.each(["light", "dark"] as const)("reads white on deep green in %s mode", (mode) => {
+      expect(shownColour({ token: "colors.green.contrast", mode })).toBe("white");
+      expect(shownColour({ token: "colors.green.700", mode })).toBe("#276749");
     });
   });
 });

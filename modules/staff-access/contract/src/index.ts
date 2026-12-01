@@ -1,4 +1,6 @@
 export * from "./staff-access.ts";
+export * from "./staff-access.events.ts";
+export * from "./staff-access-paths.ts";
 export * from "./staff-access-rest.schemas.ts";
 export * from "./staff-access-functions.ts";
 export * from "./staff-access.errors.ts";

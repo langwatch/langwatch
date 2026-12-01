@@ -344,15 +344,16 @@ describe("given requests waiting for approval", () => {
   });
 
   /** @scenario "A new request shows without reloading the page" */
-  it("shows a new request on the next read, and when the operator returns to the tab", () => {
+  it("shows a new request when hinted or when the operator returns, and reads on no timer", () => {
     vi.useFakeTimers();
     try {
       show();
       renderStaffAccess(<AgentsContent />);
 
       show(waiting());
+      act(() => void vi.advanceTimersByTime(60_000));
       expect(screen.queryByTestId("staff-access-session-row")).toBeNull();
-      act(() => void vi.advanceTimersByTime(15_000));
+      act(() => backend.changed());
       expect(screen.getAllByTestId("staff-access-session-row")).toHaveLength(1);
 
       show(waiting(), waiting({ requestId: "sar_2" }));

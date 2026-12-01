@@ -4,7 +4,7 @@
  */
 
 import type * as webPushModule from "@langwatch/browser-host/web-push";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -227,6 +227,23 @@ describe("given a browser that is set up", () => {
     expect(await screen.findByTestId("staff-access-notifications-on")).toBeVisible();
     expect(backend.callsTo("subscribeWebPush")).toHaveLength(1);
     expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A browser allowed again is stored again" */
+  it("stores it again after its permission was withdrawn and given back", async () => {
+    const notification = browserAnswers("granted");
+    renderStaffAccess(<AgentsContent />);
+    await screen.findByTestId("staff-access-notifications-on");
+
+    browserAnswers("denied");
+    fireEvent.focus(window);
+    await screen.findByTestId("staff-access-notifications-blocked");
+    browserAnswers("granted");
+    fireEvent.focus(window);
+
+    expect(await screen.findByTestId("staff-access-notifications-on")).toBeVisible();
+    expect(backend.callsTo("subscribeWebPush")).toHaveLength(2);
+    expect(notification).not.toHaveBeenCalled();
   });
 
   describe("when the operator turns notifications off", () => {

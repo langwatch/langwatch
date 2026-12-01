@@ -100,6 +100,13 @@ Feature: Web Push delivery
       Then nothing is sent and the send is done
 
     @unit
+    Scenario: The lookups before a push count against its expiry
+      Given a push that expires in 90 seconds
+      When looking up its browser and the key takes 60 seconds
+      Then the push service is asked to keep it 30 seconds
+      And nothing is sent when the lookups take it past its expiry
+
+    @unit
     Scenario: A person with no device queues nothing
       Given a person who never subscribed a browser
       When a producer requests a push to that person

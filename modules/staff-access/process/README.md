@@ -6,7 +6,7 @@ The server half of [staff-access](../README.md). It enrols an operator's coding 
 
 ## Installation
 
-`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing)`, `src/staff-access.module.ts:15`.
+`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:16`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -398,7 +398,7 @@ type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/s
 
 ### `staffAccess`
 
-Contract `../contract/src/staff-access.trpc.ts:23`, router `src/transport/staff-access.trpc.ts:14`.
+Contract `../contract/src/staff-access.trpc.ts:24`, router `src/transport/staff-access.trpc.ts:14`.
 
 | Procedure                        | Kind     | Gate                             | Input                               | Output                              |
 | -------------------------------- | -------- | -------------------------------- | ----------------------------------- | ----------------------------------- |
@@ -415,12 +415,12 @@ Contract `../contract/src/staff-access.trpc.ts:23`, router `src/transport/staff-
 
 ```typescript
 // staffAccess.overview
-// Input: inline, ../contract/src/staff-access.trpc.ts:25
+// Input: inline, ../contract/src/staff-access.trpc.ts:26
 type Input = unknown;
 type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:136
 
 // staffAccess.enrolOptions
-// Input: inline, ../contract/src/staff-access.trpc.ts:29
+// Input: inline, ../contract/src/staff-access.trpc.ts:30
 type Input = unknown;
 // Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:139
 interface Output {
@@ -514,6 +514,14 @@ Declared at `src/eventing/staff-access-expiry.pipeline.ts:31`.
 | Kind            | Name                | Handles                                                                   | Declared at                                       |
 | --------------- | ------------------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
 | process manager | `staffAccessExpiry` | every 1 min (`STAFF_ACCESS_EXPIRY_INTERVAL_MS`); intents `sweep` (outbox) | `src/eventing/staff-access-expiry.pipeline.ts:36` |
+
+### Pipeline `staff_access_request` (aggregate `staff_access_request`)
+
+Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAccessRequestChangedEventSchema`.
+
+| Kind    | Name                   | Handles | Declared at                                        |
+| ------- | ---------------------- | ------- | -------------------------------------------------- |
+| command | `recordRequestChanged` | –       | `src/eventing/staff-access-request.pipeline.ts:34` |
 
 ## Configuration
 

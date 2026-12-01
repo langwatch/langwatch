@@ -102,6 +102,12 @@ Feature: Ops agent access notifications
       Then this browser's subscription is stored again without asking her
 
     @integration
+    Scenario: A browser allowed again is stored again
+      Given "/ops/agents" is open in a browser that is set up
+      When Olivia blocks notifications in the browser's settings and allows them again
+      Then this browser's subscription is stored again without asking her
+
+    @integration
     Scenario: A dismissed browser prompt leaves the button
       When Olivia presses "Turn on notifications" and dismisses the browser's prompt
       Then nothing is saved and "Turn on notifications" is still offered

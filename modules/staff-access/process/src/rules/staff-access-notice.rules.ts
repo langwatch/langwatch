@@ -1,11 +1,7 @@
 /** What a waiting request tells its owner, and where they open it. */
 import type { RequestWebPushDeliveryCommand } from "@langwatch/notification-contract";
+import { staffAccessApprovalPath } from "@langwatch/staff-access-contract";
 import type { Instant } from "@langwatch/time";
-
-/** The approval page of one request, on this installation's origin. */
-export function approvalPathOf({ requestId }: { requestId: string }): string {
-  return `/ops/agents/approve/${encodeURIComponent(requestId)}`;
-}
 
 /** Shown when the agent's own name cannot be read. */
 const UNNAMED_AGENT = "Your agent";
@@ -39,7 +35,7 @@ export function requestPushOf({
     message: {
       title: `${name} asks for access`,
       body: "Open the request to read it, then approve or deny it.",
-      url: approvalPathOf({ requestId }),
+      url: staffAccessApprovalPath({ requestId }),
       tag,
     },
   };

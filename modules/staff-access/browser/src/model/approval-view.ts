@@ -126,11 +126,6 @@ export function isUnderway(session: Pick<StaffAccessSessionView, "status">): boo
   );
 }
 
-/** Where the operator reads a request and approves it with their passkey. */
-export function approvalHref({ requestId }: { requestId: string }): string {
-  return `/ops/agents/approve/${encodeURIComponent(requestId)}`;
-}
-
 /**
  * What a request or session is running out of: the time to approve it, the time its agent has to
  * pick the key up, or the hour of access.
