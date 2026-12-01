@@ -6,6 +6,7 @@ import type {
   ExperimentRunSizeRepository,
 } from "../../../../repositories/experiment-run-size.repository.ts";
 import { MemoryExperimentRunSizeRepository } from "../../../../repositories/memory/memory.experiment-run-size.repository.ts";
+import { MemoryExperimentRepository } from "../../../../repositories/memory/memory.experiment.repository.ts";
 import {
   ExperimentRunSizeService,
   MEASURED_RUNS_PER_EXPERIMENT,
@@ -16,7 +17,7 @@ const NOW = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
 function serviceOver(sizes: ExperimentRunSizeRepository) {
   return ExperimentRunSizeService.create({
-    experiments: { findKinds: async () => [{ id: "experiment_1", type: "EVALUATIONS_V3" }] },
+    experiments: MemoryExperimentRepository.create(),
     sizes,
     now: () => NOW,
   });
@@ -61,24 +62,23 @@ describe("ExperimentRunSizeService", () => {
       }));
       const asked: number[][] = [];
       const newestAsks: number[] = [];
-      const service = serviceOver({
-        findTotals: async () => [],
-        findNewestRuns: async ({ perExperiment }) => {
-          newestAsks.push(perExperiment);
-          return runs;
-        },
-        findResultSizes: async ({ runs: batch }) => {
-          asked.push(batch.map((run) => run.createdAt));
-          return batch.map(({ experimentId, runId, createdAt }) => ({
-            experimentId,
-            runId,
-            rows: createdAt + 1,
-            targets: 1,
-            evaluators: 0,
-            biggestCellBytes: 0,
-          }));
-        },
+      const sizes: ExperimentRunSizeRepository = MemoryExperimentRunSizeRepository.create();
+      vi.spyOn(sizes, "findNewestRuns").mockImplementation(async ({ perExperiment }) => {
+        newestAsks.push(perExperiment);
+        return runs;
       });
+      vi.spyOn(sizes, "findResultSizes").mockImplementation(async ({ runs: batch }) => {
+        asked.push(batch.map((run) => run.createdAt));
+        return batch.map(({ experimentId, runId, createdAt }) => ({
+          experimentId,
+          runId,
+          rows: createdAt + 1,
+          targets: 1,
+          evaluators: 0,
+          biggestCellBytes: 0,
+        }));
+      });
+      const service = serviceOver(sizes);
 
       const [size] = await service.findRunSizes({
         projectId: "p",
