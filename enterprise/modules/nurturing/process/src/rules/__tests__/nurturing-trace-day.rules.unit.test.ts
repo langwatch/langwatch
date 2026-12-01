@@ -3,6 +3,7 @@
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/project-usage.feature
  */
+import { MAX_APPLIED_EVENT_IDS } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -167,9 +168,17 @@ describe("storedAppliedEventIds", () => {
     ]);
   });
 
-  it("keeps every fact's id once for a failures row", () => {
+  it("keeps each fact's id once for a failures row", () => {
     expect(
       storedAppliedEventIds({ source: "failures", stored: ["a", "b"], applied: ["b", "c"] }),
     ).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps only a failures row's newest MAX_APPLIED_EVENT_IDS ids", () => {
+    const stored = Array.from({ length: MAX_APPLIED_EVENT_IDS }, (_, i) => `stored-${i}`);
+
+    const kept = storedAppliedEventIds({ source: "failures", stored, applied: ["fresh"] });
+
+    expect(kept).toEqual([...stored.slice(1), "fresh"]);
   });
 });

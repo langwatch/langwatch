@@ -28,7 +28,7 @@ import {
   TRACE_FAILED_EVENT_TYPE,
   TRACE_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { MemoryNurturingMilestonesRepository } from "../../repositories/memory/memory.nurturing-milestones.repository.ts";
@@ -48,6 +48,8 @@ const PROJECT = "project-1";
 const NOON = Date.UTC(2026, 10, 20, 12);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VERSION = "2026-11-01";
+/** Above vitest's 1s default: a re-drive runs the outbox, then the lane's own job. */
+const WAIT = { timeout: 10_000 } as const;
 
 /** trace's, scenario's and simulation's own pipeline names, as the peer lanes find them. */
 const OWNERS = {
@@ -135,6 +137,12 @@ function ownerPipeline(owner: Owner, eventTypes: readonly string[]) {
     .build();
 }
 
+/** Every worker a test started, closed after it whether it passed or not. */
+const running: EventSourcing[] = [];
+afterEach(async () => {
+  await Promise.all(running.splice(0).map((eventSourcing) => eventSourcing.close()));
+});
+
 /**
  * A worker of this release with the hand-off outbox: scenario's, simulation's and trace's
  * pipelines as stand-ins, the scenario and simulation usage folds, the failed-trace fold and the
@@ -177,6 +185,7 @@ function handoffWorker() {
       .build(),
   );
   eventSourcing.startConsumers();
+  running.push(eventSourcing);
   // Held until the test has set the scene, so the re-drive runs exactly when it says.
   eventSourcing.processRuntime.pause();
 
@@ -224,7 +233,7 @@ function handoffWorker() {
   const redrive = async (fact: OwnerFact) => {
     eventSourcing.processRuntime.resume();
     eventSourcing.notifyOutbox(HANDOFF_PROCESS_NAME);
-    await vi.waitFor(async () => expect((await handoffOf(fact))?.status).not.toBe("pending"));
+    await vi.waitFor(async () => expect((await handoffOf(fact))?.status).not.toBe("pending"), WAIT);
     return (await handoffOf(fact))?.status;
   };
   const usageOf = async (owner: "scenario" | "simulation") => {
@@ -271,10 +280,10 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       expect(await worker.usageOf("scenario")).toBeNull();
 
       expect(await worker.redrive(fact)).toBe("dispatched");
-      await vi.waitFor(async () =>
-        expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual(["set-1"]),
+      await vi.waitFor(
+        async () => expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual(["set-1"]),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
 
     /** @scenario "A usage lane that missed a fact gets the one fact re-sent, not a rebuild" */
@@ -287,13 +296,14 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       expect((await worker.handoffOf(fact))?.status).toBe("pending");
 
       expect(await worker.redrive(fact)).toBe("dispatched");
-      await vi.waitFor(async () =>
-        expect(await worker.usageOf("simulation")).toMatchObject({
-          hasScenarioRun: true,
-          activeDays: ["2026-11-20"],
-        }),
+      await vi.waitFor(
+        async () =>
+          expect(await worker.usageOf("simulation")).toMatchObject({
+            hasScenarioRun: true,
+            activeDays: ["2026-11-20"],
+          }),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
 
     /** @scenario "A usage lane that missed a fact gets the one fact re-sent, not a rebuild" */
@@ -307,10 +317,11 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       expect((await worker.failuresOf()).errorCount).toBe(0);
 
       expect(await worker.redrive(fact)).toBe("dispatched");
-      await vi.waitFor(async () =>
-        expect(await worker.failuresOf()).toEqual({ errorCount: 1, lastFailedTraceAt: NOON }),
+      await vi.waitFor(
+        async () =>
+          expect(await worker.failuresOf()).toEqual({ errorCount: 1, lastFailedTraceAt: NOON }),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
 
     // Not this defect: a map's hand-off re-stages the event, it never asks for a rebuild.
@@ -323,10 +334,11 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       expect((await worker.handoffOf(fact))?.status).toBe("pending");
 
       expect(await worker.redrive(fact)).toBe("dispatched");
-      await vi.waitFor(async () =>
-        expect(await worker.milestones.findLastTraceAt({ organizationId: "org-1" })).toBe(NOON),
+      await vi.waitFor(
+        async () =>
+          expect(await worker.milestones.findLastTraceAt({ organizationId: "org-1" })).toBe(NOON),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
   });
 
@@ -338,22 +350,25 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       worker.failNextStaging({ lane: SCENARIO_LANE, staged: true });
       await worker.record(lost);
       await worker.record(simulationSetCreated({ id: "set-created-2", setId: "set-2" }));
-      await vi.waitFor(async () =>
-        expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual(["set-1", "set-2"]),
+      await vi.waitFor(
+        async () =>
+          expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual(["set-1", "set-2"]),
+        WAIT,
       );
 
       expect(await worker.redrive(lost)).toBe("dispatched");
       // Same project, so the same ordered group: it folds after the re-sent fact.
       await worker.record(simulationSetCreated({ id: "set-created-3", setId: "set-3" }));
 
-      await vi.waitFor(async () =>
-        expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual([
-          "set-1",
-          "set-2",
-          "set-3",
-        ]),
+      await vi.waitFor(
+        async () =>
+          expect((await worker.usageOf("scenario"))?.simulationSetIds).toEqual([
+            "set-1",
+            "set-2",
+            "set-3",
+          ]),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
 
     /** @scenario "A usage fact re-sent after it already folded is counted once" */
@@ -363,21 +378,23 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       worker.failNextStaging({ lane: SIMULATION_LANE, staged: true });
       await worker.record(lost);
       await worker.record(scenarioRunFinished({ id: "run-2", at: NOON + DAY_MS }));
-      await vi.waitFor(async () =>
-        expect((await worker.usageOf("simulation"))?.activeDays).toHaveLength(2),
+      await vi.waitFor(
+        async () => expect((await worker.usageOf("simulation"))?.activeDays).toHaveLength(2),
+        WAIT,
       );
 
       expect(await worker.redrive(lost)).toBe("dispatched");
       await worker.record(scenarioRunFinished({ id: "run-3", at: NOON + 2 * DAY_MS }));
 
-      await vi.waitFor(async () =>
-        expect((await worker.usageOf("simulation"))?.activeDays).toEqual([
-          "2026-11-20",
-          "2026-11-21",
-          "2026-11-22",
-        ]),
+      await vi.waitFor(
+        async () =>
+          expect((await worker.usageOf("simulation"))?.activeDays).toEqual([
+            "2026-11-20",
+            "2026-11-21",
+            "2026-11-22",
+          ]),
+        WAIT,
       );
-      await worker.eventSourcing.close();
     });
 
     /** @scenario "A usage fact re-sent after it already folded is counted once" */
@@ -387,18 +404,18 @@ describe("given nurturing's keyed usage lanes on a worker with the hand-off outb
       worker.failNextStaging({ lane: FAILURES_LANE, staged: true });
       await worker.record(lost);
       await worker.record(traceFailed({ traceId: "trace-2", at: NOON + 1000 }));
-      await vi.waitFor(async () => expect((await worker.failuresOf()).errorCount).toBe(2));
+      await vi.waitFor(async () => expect((await worker.failuresOf()).errorCount).toBe(2), WAIT);
 
       expect(await worker.redrive(lost)).toBe("dispatched");
       // Same project and day, so the same ordered group: it folds after the re-sent fact.
       await worker.record(traceFailed({ traceId: "trace-3", at: NOON + 2000 }));
 
       // Waits for trace-3, which folds after the re-sent fact, before reading the count.
-      await vi.waitFor(async () =>
-        expect((await worker.failuresOf()).lastFailedTraceAt).toBe(NOON + 2000),
+      await vi.waitFor(
+        async () => expect((await worker.failuresOf()).lastFailedTraceAt).toBe(NOON + 2000),
+        WAIT,
       );
       expect((await worker.failuresOf()).errorCount).toBe(3);
-      await worker.eventSourcing.close();
     });
   });
 });

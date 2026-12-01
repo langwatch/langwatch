@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
-import { createTenantId } from "@langwatch/eventing";
+import { createTenantId, MAX_APPLIED_EVENT_IDS } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -161,7 +161,7 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
       for (const [errorCount, ids] of [
         [1, ["failed-1"]],
         [2, ["failed-2"]],
-        [2, ["failed-1", "failed-2"]],
+        [3, ["failed-3"]],
       ] as const) {
         await repository
           .forSource("failures")
@@ -176,10 +176,42 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
 
       await expect(
         repository.forSource("failures").getWithApplied?.(key, context),
-      ).resolves.toMatchObject({ appliedEventIds: ["failed-1", "failed-2"] });
+      ).resolves.toMatchObject({ appliedEventIds: ["failed-1", "failed-2", "failed-3"] });
       await expect(
         repository.forSource("spans").getWithApplied?.(key, context),
       ).resolves.toMatchObject({ appliedEventIds: ["span-2"] });
+    });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps a failures row's newest ids up to the cap, and none of another version's row", async () => {
+      const key = traceDayKeyOf({ projectId: otherProjectId, day: "2026-12-05" });
+      const context = { aggregateId: key, tenantId: createTenantId(otherProjectId), key };
+      const failures = repository.forSource("failures");
+      const state = {
+        projectId: otherProjectId,
+        day: "2026-12-05",
+        traceCount: 0,
+        errorCount: 1,
+        lastTraceAt: null,
+        lastFailedTraceAt: NOON,
+      };
+      const full = Array.from({ length: MAX_APPLIED_EVENT_IDS }, (_, i) => `failed-${i}`);
+      await failures.store(state, { ...context, appliedEventIds: full });
+      await failures.store(state, { ...context, appliedEventIds: ["fresh"] });
+
+      await expect(failures.getWithApplied?.(key, context)).resolves.toMatchObject({
+        appliedEventIds: [...full.slice(1), "fresh"],
+      });
+
+      await connection.client.nurturingProjectTraceDayCount.updateMany({
+        where: { projectId: otherProjectId, day: "2026-12-05" },
+        data: { projectionVersion: "an-older-version" },
+      });
+      await failures.store(state, { ...context, appliedEventIds: ["rebuilt"] });
+
+      await expect(failures.getWithApplied?.(key, context)).resolves.toMatchObject({
+        appliedEventIds: ["rebuilt"],
+      });
     });
   });
 

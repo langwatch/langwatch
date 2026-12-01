@@ -466,10 +466,9 @@ export function nurturingTraceDaySpansFold(
 }
 
 /**
- * One project's failed traces per UTC day of append, from trace's own trace_failed fact, in rows
- * of its own beside the spans fold's. Sample and Langy failures mint no job, and apply skips any a
- * replay hands it. Its rows keep every fact they counted (the failures store), so a missed
- * hand-off re-sends its one fact and a fact already counted is skipped.
+ * One project's failed traces per UTC day of append, from trace_failed, in rows beside the spans
+ * fold's; sample and Langy failures mint no job and fold to nothing. A missed hand-off re-sends its
+ * one fact: project-usage.feature, "A usage fact re-sent after it already folded is counted once".
  */
 export function nurturingTraceDayFailuresFold(
   store: FoldProjectionStore<NurturingTraceDay>,

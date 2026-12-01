@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type {
-  FoldProjectionStore,
-  FoldStateRead,
-  ProjectionStoreContext,
+import {
+  MAX_APPLIED_EVENT_IDS,
+  type FoldProjectionStore,
+  type FoldStateRead,
+  type ProjectionStoreContext,
 } from "@langwatch/eventing";
 import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -56,11 +57,9 @@ const PRUNE_MAX_BATCHES = 20;
 const countsAnything = (day: NurturingTraceDay) => day.traceCount > 0 || day.errorCount > 0;
 
 /**
- * The trace-day folds' Postgres rows (`NurturingProjectTraceDayCount`): one per project, UTC day
- * and source, native counts beside applied event ids: a spans row's last delivery, a failures
- * row's every fact (`storedAppliedEventIds`). A row of another projection version reads as
- * undecodable, so the executor throws rather than fold over it, and the organization's read
- * leaves it out.
+ * The trace-day folds' rows (`NurturingProjectTraceDayCount`), one per project, UTC day and
+ * source, counts beside applied ids (`storedAppliedEventIds`). A row of another projection version
+ * reads as undecodable: the executor throws rather than fold over it, and the read skips it.
  */
 export class PrismaNurturingTraceDayRepository
   extends PrismaRepository.for("NurturingProjectTraceDayCount")
@@ -107,32 +106,38 @@ export class PrismaNurturingTraceDayRepository
       async store(state: NurturingTraceDay, context: ProjectionStoreContext) {
         if (!countsAnything(state)) return;
         const { projectId, day } = traceDayOfKey(context.key ?? context.aggregateId);
-        const where = { projectId_day_source: { projectId, day, source } };
-        // Only a failures row keeps the ids it held; the fold's ordered lane is its one writer.
-        const stored =
-          source === "failures"
-            ? await database.nurturingProjectTraceDayCount.findUnique({
-                where,
-                select: { appliedEventIds: true },
-              })
-            : null;
-        const columns = {
-          traceCount: state.traceCount,
-          errorCount: state.errorCount,
-          lastTraceAt: dateOf(state.lastTraceAt),
-          lastFailedTraceAt: dateOf(state.lastFailedTraceAt),
-          appliedEventIds: storedAppliedEventIds({
-            source,
-            stored: stored?.appliedEventIds ?? [],
-            applied: context.appliedEventIds ?? [],
-          }),
-          projectionVersion: NURTURING_TRACE_DAY_PROJECTION_VERSION,
-        };
-        await database.nurturingProjectTraceDayCount.upsert({
-          where,
-          create: { projectId, day, source, ...columns },
-          update: columns,
-        });
+        const applied = context.appliedEventIds ?? [];
+        // `storedAppliedEventIds` in one statement, so no write lands between a read and the
+        // upsert: a failures row of this version keeps its other ids, then this write's, capped.
+        await database.$executeRaw`
+          INSERT INTO "NurturingProjectTraceDayCount" AS known
+            ("projectId", "day", "source", "traceCount", "errorCount", "lastTraceAt",
+             "lastFailedTraceAt", "appliedEventIds", "projectionVersion")
+          VALUES (${projectId}, ${day}, ${source}, ${state.traceCount}, ${state.errorCount},
+                  (${dateOf(state.lastTraceAt)}::timestamptz AT TIME ZONE 'UTC')::timestamp(3),
+                  (${dateOf(state.lastFailedTraceAt)}::timestamptz
+                    AT TIME ZONE 'UTC')::timestamp(3),
+                  ${storedAppliedEventIds({ source, stored: [], applied })}::text[],
+                  ${NURTURING_TRACE_DAY_PROJECTION_VERSION})
+          ON CONFLICT ("projectId", "day", "source") DO UPDATE SET
+            "traceCount" = EXCLUDED."traceCount",
+            "errorCount" = EXCLUDED."errorCount",
+            "lastTraceAt" = EXCLUDED."lastTraceAt",
+            "lastFailedTraceAt" = EXCLUDED."lastFailedTraceAt",
+            "appliedEventIds" = CASE
+                WHEN known."source" = 'failures'
+                 AND known."projectionVersion" = EXCLUDED."projectionVersion"
+                  THEN (SELECT merged.ids[
+                            GREATEST(cardinality(merged.ids) - ${MAX_APPLIED_EVENT_IDS} + 1, 1):]
+                          FROM (SELECT ARRAY(SELECT kept.id
+                                               FROM unnest(known."appliedEventIds")
+                                                    WITH ORDINALITY AS kept (id, ord)
+                                              WHERE kept.id <> ALL (EXCLUDED."appliedEventIds")
+                                              ORDER BY kept.ord)
+                                       || EXCLUDED."appliedEventIds" AS ids) AS merged)
+                ELSE EXCLUDED."appliedEventIds" END,
+            "projectionVersion" = EXCLUDED."projectionVersion"
+        `;
       },
     };
   }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { mergeAppliedEventIds } from "@langwatch/eventing";
 
 /**
  * One project's traces on one UTC day of append time, as nurturing counts them from trace's facts:
@@ -130,11 +131,9 @@ export function traceCountsOf({
 }
 
 /**
- * The applied event ids a source's row keeps after a write. A spans row keeps its last delivery's,
- * so a redelivered batch folds once; a day's spans are too many to keep each. A failures row keeps
- * every fact it counted, so a missed hand-off's re-sent fact, which may have landed before its
- * staging failed, is counted once (project-usage.feature, "A usage fact re-sent after it already
- * folded is counted once").
+ * A row's applied ids after a write: a spans row's last delivery, a failures row's newest
+ * MAX_APPLIED_EVENT_IDS facts, so a re-sent fact among them counts once (project-usage.feature,
+ * "A usage fact re-sent after it already folded is counted once").
  */
 export function storedAppliedEventIds({
   source,
@@ -145,5 +144,5 @@ export function storedAppliedEventIds({
   stored: readonly string[];
   applied: readonly string[];
 }>): string[] {
-  return source === "failures" ? [...new Set([...stored, ...applied])] : [...applied];
+  return source === "failures" ? mergeAppliedEventIds({ previous: stored, applied }) : [...applied];
 }

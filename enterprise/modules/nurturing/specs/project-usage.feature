@@ -12,7 +12,7 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
   error), so nurturing keeps no copy of that rule. Sample and Langy traces are left out, as trace
   leaves them out of a project's first trace. Each fold keeps its own row per project and UTC day
   of append (NurturingProjectTraceDayCount, keyed by project, day and source), with the event ids
-  of its last delivery (a failures row: of every fact it counted), so a redelivered batch folds
+  of its last delivery (a failures row: of its newest 1,000 facts), so a redelivered batch folds
   once; a root span stored again under a new event id (a re-emitted span_received) still counts
   again, accepted (owner decision, issue 9378). Every usage fold is keyed across owner aggregates,
   so none rebuilds from one aggregate's log: a fact whose staging failed is re-sent, alone, by the
@@ -262,8 +262,8 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     Given a fact whose staging landed but reported failure, and later facts folded into its row
     When the hand-off outbox re-sends it
     Then the row is as if it had been delivered once: its set, its days and its failed-trace count
-    # A failures row keeps every fact it counted for this; a spans row keeps only its last
-    # delivery, so the spans fold does not take a re-send.
+    # A failures row keeps its newest 1,000 facts' ids (MAX_APPLIED_EVENT_IDS) for this; a spans
+    # row keeps only its last delivery, so the spans fold does not take a re-send.
 
   @unit @integration
   Scenario: A trace of a project with no placement copy yet is counted, and syncs once the copy lands
