@@ -2227,13 +2227,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:459
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:461
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:476
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:478
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2246,7 +2246,7 @@ interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:499
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:501
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2259,7 +2259,7 @@ interface Output {
 
 // organization.listHeldSeats
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:522
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:524
 interface Output {
   heldSeats: {
     userId: string;
@@ -2322,13 +2322,14 @@ type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/
 
 // organization.getDirectoryCounts
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:330
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:332
 interface Output {
   members: number;
   openInvites: number;
   joinRequests: number;
   groups: number;
   teams: number;
+  personalWorkspaces: number;
 }
 
 // organization.getMemberById
@@ -2337,7 +2338,7 @@ type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src
 
 // organization.getInvitedMemberIds
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:434
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:436
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
@@ -2376,7 +2377,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:344
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:346
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2460,7 +2461,7 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:397
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:399
 ```
 
 ### `personalWorkspaceFeatures`

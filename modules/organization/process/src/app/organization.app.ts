@@ -2330,7 +2330,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       this.listPendingInvitations({ organizationId }),
       this.#joinRequests.pendingForOrganization({ organizationId }),
       this.listGroups({ organizationId, page: 1, limit: 1 }),
-      this.#dependencies.organizations.countTeams({ organizationId }),
+      this.#dependencies.organizations.teamService.countTeams({ organizationId }),
     ]);
 
     return {

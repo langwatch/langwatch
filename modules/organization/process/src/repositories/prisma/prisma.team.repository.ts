@@ -128,16 +128,7 @@ export class PrismaTeamRepository extends TeamRepository {
       where: {
         organizationId: input.organizationId,
         archivedAt: null,
-        ...(input.shouldSkipPersonal
-          ? { isPersonal: false }
-          : input.visibleToUserId
-            ? {
-                OR: [
-                  { isPersonal: false },
-                  { isPersonal: true, ownerUserId: input.visibleToUserId },
-                ],
-              }
-            : {}),
+        ...personalTeamFilter(input),
       },
       select: teamSelect,
       orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -320,4 +311,16 @@ export class PrismaTeamRepository extends TeamRepository {
       return team;
     }, MEMBERSHIP_FENCE_TRANSACTION);
   }
+}
+
+/** Which personal teams a read keeps: none, the reader's own, or all of them. */
+function personalTeamFilter(input: {
+  visibleToUserId?: string;
+  shouldSkipPersonal?: boolean;
+}): Prisma.TeamWhereInput {
+  if (input.shouldSkipPersonal) return { isPersonal: false };
+  if (!input.visibleToUserId) return {};
+  return {
+    OR: [{ isPersonal: false }, { isPersonal: true, ownerUserId: input.visibleToUserId }],
+  };
 }
