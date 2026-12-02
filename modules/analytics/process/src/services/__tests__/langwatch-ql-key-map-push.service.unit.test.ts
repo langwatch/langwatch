@@ -3,6 +3,8 @@
  * @see specs/lwql/isolation.feature
  * @vitest-environment node
  */
+import { createHash } from "node:crypto";
+
 import type * as Observability from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -415,6 +417,155 @@ describe("LwqlKeyMapPushService", () => {
 
       expect(outcome).toEqual({ kind: "failed" });
       expect(table.heldRows()).toEqual([]);
+    });
+  });
+
+  describe("given a project archived between two pages of the read", () => {
+    /** @scenario "A project archived while its organisation's projects are paged is never skipped" */
+    it("when the organisation is pushed, then every project still live at the end has its row", async () => {
+      const everyProject = Array.from({ length: 600 }, (_, index) => ({
+        id: `p${String(index).padStart(5, "0")}`,
+        organizationId: "org-a",
+        lwqlKey: `key-${index}`,
+      }));
+      let live = everyProject;
+      let reads = 0;
+      const paged = projectsOf(everyProject);
+      const projects = createApiFixture<ProjectApi>({
+        findLwqlKeysByOrganization: async (input) => {
+          const page = await paged.findLwqlKeysByOrganization(input);
+          const visible = page.filter((row) => live.some((project) => project.id === row.id));
+          reads += 1;
+          if (reads === 1) live = live.filter((project) => project.id !== "p00550");
+          return reads === 1 ? page : visible;
+        },
+        findOrganizationId: async () => "org-a",
+      });
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects,
+        targets: targetsOf({
+          tables: new Map(everyProject.map(({ id }) => [id, table])),
+          servers: new Map(everyProject.map(({ id }) => [id, "https://a.example/db"])),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      const held = new Set(table.heldRows().map((row) => row.TenantId));
+      expect(live).toHaveLength(599);
+      expect(live.filter((project) => !held.has(project.id))).toEqual([]);
+    });
+  });
+
+  describe("given one project with a key", () => {
+    /** @scenario "A pushed row carries a project id and an organisation-bound hash only" */
+    it("when it is pushed, then the row holds TenantId and the bound hash only, and nothing logged holds the key", async () => {
+      logCalls.length = 0;
+      const lwqlKey = "secret-lwql-key";
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey }]),
+        targets: targetsOf({
+          tables: new Map([["p1", table]]),
+          servers: new Map([["p1", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+      const [row] = table.heldRows();
+      expect(table.heldRows()).toHaveLength(1);
+      expect(Object.keys(row ?? {}).toSorted((a, b) => a.localeCompare(b))).toEqual([
+        "KeyHash",
+        "TenantId",
+      ]);
+      expect(row?.KeyHash).toBe(sha256(`lwql:org:v1:org-a:${lwqlKey}`));
+      expect(row?.KeyHash).not.toBe(sha256(lwqlKey));
+      const logged = JSON.stringify(logCalls);
+      expect(logged).not.toContain(lwqlKey);
+      expect(logged).not.toMatch(/[0-9a-f]{64}/);
+    });
+  });
+
+  describe("given two reconciles of one organisation running at once", () => {
+    /** @scenario "Overlapping reconciles of one organisation leave a correct map" */
+    it("when both finish, then every live project has a correct row and none has a wrong one", async () => {
+      const projects = Array.from({ length: 5 }, (_, index) => ({
+        id: `p${index}`,
+        organizationId: "org-a",
+        lwqlKey: `key-${index}`,
+      }));
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({
+          tables: new Map(projects.map(({ id }) => [id, table])),
+          servers: new Map(projects.map(({ id }) => [id, "https://a.example/db"])),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      const outcomes = await Promise.all([
+        service.push({ organizationId: "org-a", onFailure: "throw" }),
+        service.push({ organizationId: "org-a", onFailure: "throw" }),
+      ]);
+
+      const held = table.heldRows();
+      expect(outcomes.map((outcome) => outcome.kind)).toEqual(["pushed", "pushed"]);
+      for (const project of projects) {
+        const correct = hashOf({ organizationId: "org-a", lwqlKey: project.lwqlKey });
+        const rows = held.filter((row) => row.TenantId === project.id);
+        expect(rows.length).toBeGreaterThanOrEqual(1);
+        expect(rows.filter((row) => row.KeyHash !== correct)).toEqual([]);
+      }
+    });
+  });
+
+  describe("given a cleared conflict whose foreign row is still on the server", () => {
+    const create = () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [{ TenantId: "pb", KeyHash: "foreign-hash" }],
+      });
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf([
+          { id: "pa", organizationId: "org-a", lwqlKey: "ka" },
+          { id: "pb", organizationId: "org-b", lwqlKey: "kb" },
+        ]),
+        targets: targetsOf({
+          tables: new Map([["pa", table]]),
+          servers: new Map([
+            ["pa", "https://a.example/db"],
+            ["pb", "https://b.example/db"],
+          ]),
+        }),
+        conflicts,
+        keyMapModeOf: () => PUSHED,
+      });
+      return { table, conflicts, service };
+    };
+
+    /** @scenario "Clearing a conflict holds only once the foreign row is gone" */
+    it("when the next push runs, then the marker is written again, and once the row is deleted a clear holds", async () => {
+      const { table, conflicts, service } = create();
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+      await conflicts.clear({ organizationId: "org-a" });
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual([]);
+
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a"]);
+
+      table.deleteRowsAsCustomerAdmin({ tenantId: "pb" });
+      await conflicts.clear({ organizationId: "org-a" });
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual([]);
     });
   });
 });

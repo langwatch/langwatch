@@ -764,6 +764,8 @@ export class AnalyticsModule
         accessModel: lwqlAccessModelProbe({ admin, connection }),
         privateAccessModel: lwqlPrivateAccessModelProbe({ router }),
         answers: setup.repositories.lwqlAccessModelAnswer,
+        conflicts: setup.repositories.lwqlKeyMapConflicts,
+        keyMapModeOf: keyMapModeOfOrganisation,
       }),
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
       hydration,

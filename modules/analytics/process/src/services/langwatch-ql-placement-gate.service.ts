@@ -8,13 +8,20 @@ import type {
   LangWatchQLAccessModelAnswer,
   LangWatchQLAccessModelAnswerRepository,
 } from "../repositories/langwatch-ql-access-model-answer.repository.ts";
+import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import type {
   LangWatchQLPlacement,
   LangWatchQLPlacementRepository,
 } from "../repositories/langwatch-ql-placement.repository.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
+import type { LwqlKeyMapModeResult } from "../rules/lwql-private-key-map-mode.rules.ts";
 
 const logger = createLogger("langwatch:analytics:lwql:placement-gate");
+
+/** Message B (ADR-200): names no URL, login, hash or other organisation. */
+const KEY_MAP_CONFLICT_MESSAGE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse holds a " +
+  "project of another organisation. Contact LangWatch support.";
 
 /** Whether config names a server to hold the access model, and the probe asking that server. */
 type LangWatchQLAccessModelProbe = Readonly<{
@@ -34,6 +41,9 @@ type LangWatchQLPlacementGateDeps = Readonly<{
   /** Asks a private server, as its own reader login, whether its access model is in place. */
   privateAccessModel: LangWatchQLPrivateAccessModelProbe;
   answers: LangWatchQLAccessModelAnswerRepository;
+  /** Organisations whose pushed key map holds another organisation's project. */
+  conflicts: Pick<LwqlKeyMapConflictRepository, "findMarkedOrganizationIds">;
+  keyMapModeOf(input: { organizationId: string }): LwqlKeyMapModeResult;
 }>;
 
 /** The private servers' probe: one organisation's server, reached through its own route. */
@@ -85,6 +95,7 @@ export class LangWatchQLPlacementGateService {
       logger.warn({ projectIds }, "LangWatchQL refused: the data is not on one LangWatchQL server");
       throw new LangWatchQLNotProvisionedError();
     }
+    await this.#refuseConflict({ projectIds, placedOn });
     const answer = await this.#accessModelAnswer({ projectIds, placedOn });
     if (answer === "not_provisioned") {
       logger.warn({ projectIds }, "LangWatchQL refused: no access model is provisioned");
@@ -127,6 +138,27 @@ export class LangWatchQLPlacementGateService {
       return null;
     }
     return { kind: "private", origin, organizationId };
+  }
+
+  /** A pushed organisation with a conflict marker is refused; an unreadable marker refuses too. */
+  async #refuseConflict({
+    projectIds,
+    placedOn,
+  }: {
+    projectIds: readonly string[];
+    placedOn: LangWatchQLPlacedOn;
+  }): Promise<void> {
+    if (placedOn.kind !== "private") return;
+    const { organizationId } = placedOn;
+    const mode = this.deps.keyMapModeOf({ organizationId });
+    if (mode.kind !== "mode" || mode.mode !== "pushed") return;
+    const marked = await this.#decide({
+      projectIds,
+      read: () => this.deps.conflicts.findMarkedOrganizationIds(),
+    });
+    if (!marked.includes(organizationId)) return;
+    logger.warn({ organizationId }, "LangWatchQL refused: the key map holds another organisation");
+    throw new LangWatchQLUnavailableError({ message: KEY_MAP_CONFLICT_MESSAGE });
   }
 
   /** Config decides where it can; otherwise the fleet's answer, probing once it has expired. */
