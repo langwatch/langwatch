@@ -1,11 +1,9 @@
-import fs from "node:fs";
-
 import { PiiApiService, PiiSession, type PiiLevel } from "@/client-sdk/services/pii";
 
 import { resolveCredentials } from "../../utils/apiKey.ts";
 import { commandValidationError, reportCommandError } from "../../utils/errorOutput.ts";
 import type { CommandResult } from "../../utils/output.ts";
-import { readMappingFile, readStdin } from "./mapping-file.ts";
+import { type PiiMappingFile, readMappingFile, readStdin, writeMappingFile } from "./mapping-file.ts";
 
 export interface PiiRedactOptions {
   text?: string;
@@ -18,8 +16,9 @@ const LEVELS: readonly PiiLevel[] = ["essential", "strict"];
 
 /**
  * Redacts text from `--text` or stdin with numbered placeholders. A mapping
- * file passed with `--mapping` keeps earlier numbering; `--mapping-out`
- * writes the full mapping for `langwatch pii restore`.
+ * file passed with `--mapping` sends its mapping and `mappingId` back, so the
+ * numbering and the id carry across calls; `--mapping-out` writes both for
+ * the next call and for `langwatch pii restore`.
  */
 export const piiRedactCommand = async (
   options: PiiRedactOptions,
@@ -33,9 +32,9 @@ export const piiRedactCommand = async (
     process.exit(1);
   }
 
-  let mapping: Record<string, string> | undefined;
+  let mappingFile: PiiMappingFile | undefined;
   try {
-    mapping = options.mapping ? readMappingFile(options.mapping) : undefined;
+    mappingFile = options.mapping ? readMappingFile(options.mapping) : undefined;
   } catch (error) {
     reportCommandError({ error: commandValidationError((error as Error).message) });
     process.exit(1);
@@ -52,7 +51,8 @@ export const piiRedactCommand = async (
   const credentials = await resolveCredentials();
   const session = new PiiSession({
     level,
-    mapping,
+    mapping: mappingFile?.mapping,
+    mappingId: mappingFile?.mappingId,
     service: new PiiApiService({
       apiKey: credentials.apiKey,
       endpoint: credentials.endpoint,
@@ -70,8 +70,9 @@ export const piiRedactCommand = async (
 
   const redacted = result.texts?.[0] ?? "";
   if (options.mappingOut) {
-    fs.writeFileSync(options.mappingOut, `${JSON.stringify(result.mapping, null, 2)}\n`, {
-      mode: 0o600,
+    writeMappingFile(options.mappingOut, {
+      ...(session.mappingId ? { mappingId: session.mappingId } : {}),
+      mapping: result.mapping,
     });
   }
 
@@ -79,6 +80,7 @@ export const piiRedactCommand = async (
     data: {
       text: redacted,
       entities: result.entities,
+      ...(session.mappingId ? { mappingId: session.mappingId } : {}),
       ...(options.mappingOut ? { mappingFile: options.mappingOut } : { mapping: result.mapping }),
     },
     table: () => {

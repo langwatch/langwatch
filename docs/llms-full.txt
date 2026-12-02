@@ -61524,7 +61524,16 @@ echo "Done, [NAME_1] has it" | langwatch pii restore --mapping mapping.json
 # Done, Alice has it
 ```
 
-Pass `--mapping mapping.json` to `pii redact` to keep the numbering of an earlier call. `pii restore` runs locally and keeps JSON input valid.
+`mapping.json` holds the mapping and its id:
+
+```json
+{
+  "mappingId": "pii_map_...",
+  "mapping": { "[NAME_1]": "Alice", "[EMAIL_1]": "alice@acme.com" }
+}
+```
+
+Pass `--mapping mapping.json` to `pii redact` to send both back, so the numbering and the id carry across calls. `pii restore` runs locally, keeps JSON input valid, and with `--mapping-id <id>` refuses a file saved under another id. Files with only the plain mapping still work.
 
 ## Streaming
 
