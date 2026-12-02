@@ -10,8 +10,11 @@ export const PII_REDACT_MAX_ITEMS = 1_000;
 /** At most this many characters (UTF-16 code units) to redact across one request. */
 export const PII_REDACT_MAX_CHARACTERS = 100_000;
 
-/** A numbered placeholder: `[NAME_1]`, `[EMAIL_12]`. */
-export const PII_PLACEHOLDER_PATTERN = /^\[([A-Z][A-Z0-9_]*)_([1-9][0-9]*)\]$/;
+/**
+ * A numbered placeholder: `[NAME_1]`, `[EMAIL_12]`. At most 9 digits, so every number and the
+ * next one stay exact integers.
+ */
+export const PII_PLACEHOLDER_PATTERN = /^\[([A-Z][A-Z0-9_]*)_([1-9][0-9]{0,8})\]$/;
 
 export const piiRedactLevelSchema = z.enum(["essential", "strict"]);
 export type PiiRedactLevel = z.infer<typeof piiRedactLevelSchema>;
@@ -20,7 +23,7 @@ const placeholderSchema = z
   .string()
   .regex(
     PII_PLACEHOLDER_PATTERN,
-    "A placeholder looks like [NAME_1]: a type in capitals, _, a number from 1",
+    "A placeholder looks like [NAME_1]: a type in capitals, _, a number from 1 with at most 9 digits",
   );
 
 export const piiRedactMappingSchema = z.record(placeholderSchema, z.string());

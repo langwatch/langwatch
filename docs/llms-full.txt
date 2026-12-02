@@ -70741,7 +70741,11 @@ The answer reads `Also invite [NAME_2] and [NAME_1]`, and the mapping holds both
 
 Replace each placeholder with its value. Do it in the provider's answer before you show it, and in each tool call's arguments before you run the tool, so the tool gets the real email address and not `[EMAIL_1]`.
 
-Text in your input that already looks like a placeholder comes back escaped: if a person types `[ADDRESS_1]`, the answer holds `[ADDRESS_1_LITERAL]`. It never matches the mapping, so a person cannot make a tool call carry someone else's address by typing a placeholder. Restoring takes one `_LITERAL` off again and gives back the text as it was typed. Always send the original text, never text that was already redacted.
+Text in your input that already looks like a placeholder comes back escaped: if a person types `[ADDRESS_1]`, the answer holds `[ADDRESS_1_LITERAL]`. It never matches the mapping, so typing an exact placeholder cannot make a tool call carry someone else's address.
+
+Only exact placeholders are escaped: a model that rebuilds one from looser text, such as `ADDRESS_1` without brackets, can still produce it, so check what a tool call does before you run it.
+
+Restoring takes one `_LITERAL` off again and gives back the text as it was typed. Always send the original text, never text that was already redacted.
 
 ```typescript
 function restore(text: string, mapping: Record<string, string>): string {
@@ -70757,8 +70761,21 @@ function restore(text: string, mapping: Record<string, string>): string {
 const reply = await openai.chat.completions.create({ model, messages: redacted.messages });
 const message = reply.choices[0].message;
 
+// Parse the arguments first, then restore each string in them, so a value holding
+// a quote, a backslash or a line break never breaks the JSON.
+function restoreValues(value: unknown, mapping: Record<string, string>): unknown {
+  if (typeof value === "string") return restore(value, mapping);
+  if (Array.isArray(value)) return value.map((item) => restoreValues(item, mapping));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restoreValues(item, mapping)]),
+    );
+  }
+  return value;
+}
+
 for (const call of message.tool_calls ?? []) {
-  const args = JSON.parse(restore(call.function.arguments, redacted.mapping));
+  const args = restoreValues(JSON.parse(call.function.arguments), redacted.mapping);
   await runTool(call.function.name, args);
 }
 const answer = restore(message.content ?? "", redacted.mapping);
@@ -70773,10 +70790,10 @@ Keep the tool result redacted when you send it back to the provider: send it thr
 | `texts` | `string[]` | Texts to redact. Send this or `messages`. |
 | `messages` | `object[]` | Chat messages to redact. Each needs a `role`. Send this or `texts`. |
 | `level` | `"essential"` or `"strict"` | `strict` (default) redacts names and street addresses too. `essential` redacts identifiers only: emails, phone numbers, card numbers, IBANs, IP addresses and national ids. |
-| `mapping` | `object` | The mapping of an earlier call, to keep its numbers. |
+| `mapping` | `object` | The mapping of an earlier call, to keep its numbers. Placeholder numbers have at most 9 digits. |
 | `mappingId` | `string` | The `mappingId` of an earlier call, to keep it. Without it, a new one is issued. |
 
-One request takes up to 1,000 texts or messages and up to 100,000 characters to redact. A text longer than one model call takes (8,000 characters) is cut into pieces at a blank line, a line break or the end of a sentence where it can be, and the pieces go to the model in parallel. The findings are placed back on the whole text, so a value that appears in two pieces gets one placeholder.
+One request takes up to 1,000 texts or messages and up to 100,000 characters to redact. A text longer than one model call takes (8,000 characters) is cut into pieces at a blank line, a line break, the end of a sentence, a space or JSON punctuation where it can be, and the pieces go to the model in parallel. The findings are placed back on the whole text, so a value that appears in two pieces gets one placeholder.
 
 ## Response
 
@@ -70798,6 +70815,7 @@ Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, an
 | 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
 | 402 | `pii_redaction_paid_plan_required` | The organization is on the Free plan. Upgrade under **Settings > Subscription** to use the API |
 | 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |
+| 502 | `pii_redaction_unplaceable_answer` | The model's answer for a text could not be placed on that text. The request is not billed, and the same text fails again, so do not retry it |
 | 503 | `pii_redaction_model_unavailable` | The model could not be reached or did not answer in time. The request is not billed; retry |
 
 The API runs only on the LangWatch PII Redaction Model. It never falls back to Presidio or any other rule-based detector, so after an error your agent should not send the messages on: they are not redacted.

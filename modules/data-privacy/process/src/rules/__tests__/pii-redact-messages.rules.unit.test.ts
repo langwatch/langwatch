@@ -113,6 +113,14 @@ describe("piecesOf", () => {
 
     expect(pieces.map((p) => p.text)).toEqual(["Hi there. ", "Bob Jones"]);
   });
+
+  it("cuts compact JSON at its punctuation, keeping an email whole", () => {
+    const text = '{"id":1,"to":"alice@acme.com"}';
+
+    const pieces = piecesOf({ texts: [text], limit: 24 });
+
+    expect(pieces.map((p) => p.text)).toEqual(['{"id":1,"to":"', 'alice@acme.com"}']);
+  });
 });
 
 describe("batchesOf", () => {

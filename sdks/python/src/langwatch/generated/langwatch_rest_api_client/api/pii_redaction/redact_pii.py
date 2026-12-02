@@ -48,6 +48,10 @@ def _parse_response(
         response_403 = cast(Any, None)
         return response_403
 
+    if response.status_code == 502:
+        response_502 = cast(Any, None)
+        return response_502
+
     if response.status_code == 503:
         response_503 = cast(Any, None)
         return response_503

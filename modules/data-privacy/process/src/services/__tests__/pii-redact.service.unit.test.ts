@@ -2,6 +2,7 @@ import {
   PII_MAPPING_ID_PATTERN,
   PiiRedactInvalidTextError,
   PiiRedactRequestTooLargeError,
+  PiiRedactUnplaceableAnswerError,
   PiiRedactionModelNotAvailableError,
   PiiRedactionModelUnavailableError,
   PiiRedactionPaidPlanRequiredError,
@@ -23,7 +24,14 @@ function setup({
   routing = { kind: "model", organizationId: "org-1", priced: true },
   fail = false,
   routingFails = false,
-}: { routing?: Routing; fail?: boolean; routingFails?: boolean } = {}) {
+  answer,
+}: {
+  routing?: Routing;
+  fail?: boolean;
+  routingFails?: boolean;
+  /** The model's answer in place of the fixture's. */
+  answer?: (input: PiiDetectionRequest) => ReturnType<typeof modelAnswerTo>;
+} = {}) {
   const batches: PiiDetectionRequest[] = [];
   const recorded: Recorded[] = [];
   const calls = { inFlight: 0, most: 0 };
@@ -40,7 +48,7 @@ function setup({
           error.name = "AbortError";
           throw error;
         }
-        return modelAnswerTo(input);
+        return answer ? answer(input) : modelAnswerTo(input);
       },
     },
     metrics: { analysisCalled: () => {}, analysisObserved: () => {}, analysisFinished: () => {} },
@@ -66,6 +74,22 @@ function setup({
     service.redact({ ...piiRedactInputSchema.parse(body), projectId: "project-1" });
   return { redact, batches, recorded, calls };
 }
+
+describe("piiRedactInputSchema", () => {
+  /** @scenario "A placeholder number past 9 digits is refused" */
+  it("refuses a placeholder number past 9 digits, which would not stay an exact integer", () => {
+    expect(
+      piiRedactInputSchema.safeParse({
+        texts: ["a"],
+        mapping: { "[NAME_9007199254740992]": "Alice" },
+      }).success,
+    ).toBe(false);
+    expect(
+      piiRedactInputSchema.safeParse({ texts: ["a"], mapping: { "[NAME_999999999]": "Alice" } })
+        .success,
+    ).toBe(true);
+  });
+});
 
 describe("PiiRedactService", () => {
   describe("given texts", () => {
@@ -269,6 +293,38 @@ describe("PiiRedactService", () => {
       await redact({ texts: ["Alice"] });
 
       expect(recorded.map(({ priced }) => priced)).toEqual([false]);
+    });
+
+    /** @scenario "An answer that does not read the whole text is refused, never passed through" */
+    it.each([
+      [
+        "a skipped answer",
+        () => ({ status: "skipped" as const, details: "Input and output are both empty" }),
+        PiiRedactionModelUnavailableError,
+      ],
+      [
+        "an answer without its masked text",
+        () => ({ status: "processed" as const, raw_response: { results: [] } }),
+        PiiRedactionModelUnavailableError,
+      ],
+      [
+        "no findings with a masked text of another text",
+        () => ({
+          status: "processed" as const,
+          raw_response: { results: [], anonymized: "something else" },
+        }),
+        PiiRedactUnplaceableAnswerError,
+      ],
+    ])("refuses %s for a text with a name, billing nothing", async (_, reply, error) => {
+      const { redact, recorded } = setup({
+        answer: (input) =>
+          ({ kind: "detected", results: input.texts.map(() => reply()) }) as ReturnType<
+            typeof modelAnswerTo
+          >,
+      });
+
+      await expect(redact({ texts: ["Alice"] })).rejects.toThrow(error);
+      expect(recorded).toEqual([]);
     });
 
     /** @scenario "A model failure is a retryable error and nothing is billed" */

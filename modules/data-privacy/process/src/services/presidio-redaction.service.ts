@@ -109,7 +109,8 @@ export class PresidioRedactionService {
 
   /**
    * The service's findings and own masked text per text, for a caller that places them itself.
-   * Texts must fit the analysis budget; a skipped text has no findings, a failed one throws.
+   * Texts must fit the analysis budget and hold more than whitespace. Anything but a processed
+   * answer carrying both its findings and its masked text throws, so no text passes unread.
    */
   async detections(input: {
     texts: readonly string[];
@@ -127,14 +128,19 @@ export class PresidioRedactionService {
       if (!result) throw new Error(`the PII analysis returned no result for text ${i}`);
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
       if (result.status === "error") throw new Error(result.details);
-      const response =
-        result.status === "processed" && typeof result.raw_response === "object"
-          ? (result.raw_response ?? {})
-          : {};
-      return {
-        findings: "results" in response ? response.results : [],
-        masked: "anonymized" in response ? response.anonymized : null,
-      };
+      if (result.status !== "processed") {
+        throw new Error(`the PII analysis answered ${result.status} for text ${i}`);
+      }
+      const response = result.raw_response;
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        !("results" in response) ||
+        !("anonymized" in response)
+      ) {
+        throw new Error(`the PII analysis answered no findings or masked text for text ${i}`);
+      }
+      return { findings: response.results, masked: response.anonymized };
     });
   }
 

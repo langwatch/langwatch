@@ -76,4 +76,12 @@ describe("placeFindings", () => {
   it("answers no findings for a text the model found nothing in", () => {
     expect(placeFindings({ text: "hello", findings: [], masked: "hello" })).toEqual([]);
   });
+
+  it("refuses no findings whose masked text is missing or of another text", () => {
+    expect(placeFindings({ text: "Alice", findings: [], masked: null })).toBe("unplaceable");
+    expect(placeFindings({ text: "Alice", findings: [], masked: "Bob" })).toBe("unplaceable");
+    expect(placeFindings({ text: "Alice", findings: undefined, masked: "Alice" })).toBe(
+      "unplaceable",
+    );
+  });
 });

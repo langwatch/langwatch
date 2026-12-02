@@ -49,6 +49,11 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
           "The PII redaction model is not available to this project (pii_redaction_model_not_available); error.meta.reason is not_enabled, not_accepted or not_licensed",
       },
       {
+        status: 502,
+        description:
+          "The model's answer for a text could not be placed on it; not billed, and the same text fails again (pii_redaction_unplaceable_answer)",
+      },
+      {
         status: 503,
         description:
           "The model could not be reached or did not answer in time; the request is not billed and a retry may pass (pii_redaction_model_unavailable)",

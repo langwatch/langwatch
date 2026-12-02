@@ -14,6 +14,7 @@ import {
   PiiRedactInvalidTextError,
   type PiiRedactOutput,
   PiiRedactRequestTooLargeError,
+  PiiRedactUnplaceableAnswerError,
   PiiRedactionModelNotAvailableError,
   PiiRedactionModelUnavailableError,
   PiiRedactionPaidPlanRequiredError,
@@ -203,7 +204,7 @@ export class PiiRedactService {
             { organizationId, projectId, outcome: "unplaceable" },
             "PII redact API call failed",
           );
-          throw new PiiRedactionModelUnavailableError();
+          throw new PiiRedactUnplaceableAnswerError();
         }
         findings[piece.slot]?.push(
           ...placed.map((finding) => ({

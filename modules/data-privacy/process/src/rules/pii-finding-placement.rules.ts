@@ -95,7 +95,8 @@ function looksLikeJson(content: string): boolean {
 
 /**
  * The findings on the sent text, or `unplaceable` when neither reading rebuilds the model's masked
- * text: the caller then refuses the request rather than answer with a value left in.
+ * text, an empty list of findings included: the caller then refuses the request rather than
+ * answer with a value left in.
  */
 export function placeFindings({
   text,
@@ -106,9 +107,9 @@ export function placeFindings({
   findings: unknown;
   masked: unknown;
 }): PlacedFinding[] | "unplaceable" {
-  const parsed = presidioFindingsSchema.safeParse(findings ?? []);
+  const parsed = presidioFindingsSchema.safeParse(findings);
   if (!parsed.success) return "unplaceable";
-  if (parsed.data.length === 0) return [];
+  // Checked even with no findings: an answer is trusted only when its masked text is this text.
   if (typeof masked !== "string") return "unplaceable";
 
   const plain = analysedTextOf({ text, unfold: false });

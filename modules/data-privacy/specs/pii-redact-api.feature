@@ -83,10 +83,17 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
       Then the finding covers "Alice" in the escaped text
 
     @unit
+    Scenario: An answer that does not read the whole text is refused, never passed through
+      Given the model answers skipped, without its masked text, or with no findings and a masked text of another text
+      When a request with a name is redacted
+      Then it is refused and nothing is billed
+      And no text comes back unread
+
+    @unit
     Scenario: Findings that do not rebuild the model's own masked text are refused
       Given findings whose masked text does not match the model's
       When they are placed
-      Then the request fails rather than answer with a value left in
+      Then the request fails with the non-retryable pii_redaction_unplaceable_answer (502) rather than answer with a value left in
 
   Rule: Texts or chat messages, never both
 
@@ -97,6 +104,11 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
       Then roles, ids and tool names come back as sent
       And the message text, the tool call arguments and the tool result are redacted
       And each entity names its message index and the path of the string it was found in
+
+    @unit
+    Scenario: A placeholder number past 9 digits is refused
+      When a mapping holds [NAME_9007199254740992]
+      Then the request is refused as invalid, so every number stays an exact integer
 
     @unit
     Scenario: Sending both texts and messages is refused
@@ -121,6 +133,7 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
       Given a text over the limit with a line break or a sentence end near it
       When it is cut into pieces
       Then the cut falls after the line break or the sentence end, not inside a name
+      And compact JSON with no whitespace is cut after its punctuation, keeping an email whole
 
   Rule: Only the PII redaction model answers, for paid plans, billed as trace redaction
 

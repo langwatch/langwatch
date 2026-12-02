@@ -14,10 +14,11 @@ export type PiiRedactPiece = Readonly<{ slot: number; offset: number; text: stri
 const CUT_LOOKBACK = 1_000;
 
 /**
- * Boundaries a cut prefers, safest first: a blank line, a line break, the end of a sentence, then
- * any whitespace. Each matches the characters a cut may follow.
+ * Boundaries a cut prefers, safest first: a blank line, a line break, the end of a sentence, any
+ * whitespace, then JSON punctuation for compact tool arguments (never `.`, `@` or `-`, which sit
+ * inside emails and names). Each matches the characters a cut may follow.
  */
-const BOUNDARIES: readonly RegExp[] = [/\n\s*\n$/, /\n$/, /[.!?]\s$/, /\s$/];
+const BOUNDARIES: readonly RegExp[] = [/\n\s*\n$/, /\n$/, /[.!?]\s$/, /\s$/, /[",;{}[\]]$/];
 
 /**
  * Where to cut `text` at or before `limit`: after the safest boundary within the look-back, never

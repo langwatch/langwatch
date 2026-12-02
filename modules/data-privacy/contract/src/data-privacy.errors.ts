@@ -171,3 +171,20 @@ export class PiiRedactionPaidPlanRequiredError extends HandledError {
     this.name = "PiiRedactionPaidPlanRequiredError";
   }
 }
+
+/**
+ * The model answered, but its findings could not be placed on the text as sent. The same text
+ * fails the same way, so this is not retryable; nothing was billed.
+ */
+export class PiiRedactUnplaceableAnswerError extends HandledError {
+  declare readonly code: "pii_redaction_unplaceable_answer";
+
+  constructor() {
+    super(
+      "pii_redaction_unplaceable_answer",
+      "The PII redaction model's answer for one of the texts could not be placed on it, so the request was refused and not billed. Sending the same text again fails the same way; contact support with the request time.",
+      { httpStatus: 502 },
+    );
+    this.name = "PiiRedactUnplaceableAnswerError";
+  }
+}
