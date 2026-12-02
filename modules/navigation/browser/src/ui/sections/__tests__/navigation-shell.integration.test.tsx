@@ -53,6 +53,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
   },
 }));
 
+import type { NavigationHistoryAction } from "../../../model/navigation-host.ts";
 import { SHELL_SIDEBAR_WIDTH_EXPANDED } from "../../../model/shell-layout.ts";
 import { WithStubNavigationHost, type StubNavigationReadings } from "../../../testing.tsx";
 import { NavigationShell } from "../navigation-shell.tsx";
@@ -1325,9 +1326,10 @@ describe("the organization's Dashboards library at /dashboards", () => {
   });
 
   describe("when a draft made here is stored as a board homed elsewhere", () => {
-    const tree = (pathname: string) => (
+    /** The shell at an address, reached by a new entry unless told; storing replaces in place. */
+    const tree = (pathname: string, historyAction: NavigationHistoryAction = "push") => (
       <WithStubNavigationHost
-        readings={{ ...BASE_READINGS, ...libraryReadings, pathname }}
+        readings={{ ...BASE_READINGS, ...libraryReadings, pathname, historyAction }}
         actions={{ rememberScope: rememberScopeMock }}
       >
         <NavigationShell>
@@ -1346,7 +1348,7 @@ describe("the organization's Dashboards library at /dashboards", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
       const page = screen.getByTestId("page-body");
 
-      rerender(tree("/dashboards/board_1"));
+      rerender(tree("/dashboards/board_1", "replace"));
 
       expect(screen.getByTestId("page-body")).toBe(page);
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
@@ -1371,7 +1373,7 @@ describe("the organization's Dashboards library at /dashboards", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
       const page = screen.getByTestId("page-body");
 
-      rerender(tree("/dashboards/board_1"));
+      rerender(tree("/dashboards/board_1", "replace"));
 
       expect(screen.getByTestId("page-body")).toBe(page);
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
@@ -1390,7 +1392,16 @@ describe("the organization's Dashboards library at /dashboards", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/board_1"));
       rerender(tree("/dashboards/new"));
 
-      rerender(tree("/dashboards/board_1"));
+      rerender(tree("/dashboards/board_1", "pop"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    it("still opens it in its own product when the draft was reloaded before Back", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+
+      rerender(tree("/dashboards/board_1", "pop"));
 
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
     });

@@ -4,9 +4,18 @@
  * the ops host reads `asPath()` from here instead.
  */
 
-import { useLocation } from "react-router";
+import { NavigationType, useLocation, useNavigationType } from "react-router";
 
 export function useUiAddress(): string {
   const location = useLocation();
   return `${location.pathname}${location.search}${location.hash}`;
+}
+
+/** How the reader reached this address: a new entry, one replaced in place, or Back/Forward. */
+export type UiHistoryAction = "push" | "replace" | "pop";
+
+export function useUiHistoryAction(): UiHistoryAction {
+  const type = useNavigationType();
+  if (type === NavigationType.Replace) return "replace";
+  return type === NavigationType.Pop ? "pop" : "push";
 }

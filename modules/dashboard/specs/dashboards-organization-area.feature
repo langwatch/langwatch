@@ -1056,7 +1056,7 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: Back from a new board's draft opens an older board in its own product
     Given I had a board homed in another product open, then opened a new board's draft
-    When I go back to the older board
+    When I go back to the older board, with or without reloading the draft first
     Then it opens in its own product, as before this change
     # Evidence: the chrome after Back
 

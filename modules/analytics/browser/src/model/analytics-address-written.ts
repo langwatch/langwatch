@@ -26,6 +26,20 @@ export function addressNow({
   return { params: reading.params, query: written.query };
 }
 
+/**
+ * Once a render has drawn an address other than the one the write came from, the write has been
+ * drawn (or overtaken) and retires, so a later Back to that address is read as it is.
+ */
+export function retireDrawnWrite({
+  cell,
+  drawn,
+}: {
+  cell: WrittenQueryCell;
+  drawn: AnalyticsRouteReading;
+}): void {
+  if (cell.last && !isSameReading(cell.last.from, drawn)) cell.last = null;
+}
+
 function isSameReading(a: AnalyticsRouteReading, b: AnalyticsRouteReading): boolean {
   return JSON.stringify([a.params, a.query]) === JSON.stringify([b.params, b.query]);
 }

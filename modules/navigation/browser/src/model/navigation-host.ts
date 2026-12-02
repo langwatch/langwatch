@@ -21,6 +21,8 @@ export function showsDevelopmentIndicator(deployment: NavigationDeployment): boo
 }
 
 /** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
+export type NavigationHistoryAction = "push" | "replace" | "pop";
+
 export type NavigationCommandBar = {
   shortcut: string;
   open: () => void;
@@ -163,6 +165,11 @@ export abstract class NavigationHost {
   /** Router matched pattern; project switcher reads it to drop trailing dynamic segments */
   routePattern(): string | undefined {
     return void 0;
+  }
+
+  /** How the reader reached the address: a replace tells a stored draft from Back (ADR-002). */
+  historyAction(): NavigationHistoryAction {
+    return "push";
   }
 
   /**

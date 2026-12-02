@@ -17,9 +17,13 @@ import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { useLentOperations } from "@langwatch/browser-host/lent";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { LangyAskToken, type LangyAsk } from "@langwatch/langy-client";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { addressNow, type WrittenQueryCell } from "../model/analytics-address-written.ts";
+import {
+  addressNow,
+  retireDrawnWrite,
+  type WrittenQueryCell,
+} from "../model/analytics-address-written.ts";
 import {
   AnalyticsHostApi,
   AnalyticsHostProvider,
@@ -303,5 +307,9 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
       written,
     ],
   );
+  // A committed render that draws another address retires the write it was waiting on.
+  useEffect(() => {
+    retireDrawnWrite({ cell: written, drawn: host.route() });
+  }, [written, host]);
   return <AnalyticsHostProvider value={host}>{children}</AnalyticsHostProvider>;
 }
