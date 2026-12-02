@@ -1,103 +1,127 @@
-/**
- * @unit
- * @scenario "Peer APIs stay open until tracked application handlers settle during shutdown"
- */
-import { describe, expect, it } from "vitest";
+import type { AddressInfo } from "node:net";
 
+import { createTestLogger } from "@langwatch/test-harness";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { FeatureApiUnavailableError } from "../boot-errors.ts";
 import {
+  handlerBarrierMs,
   HTTP_CLOSE_PHASE_MS,
   HTTP_DRAIN_GRACE_MS,
   httpClosePhaseMs,
   httpDrainGraceMs,
+  SHUTDOWN_CLOSE_SLACK_MS,
 } from "../lifecycle/shutdown-deadline.ts";
 import { LocalFeatureApis } from "../local-feature-api.ts";
-import { createLogger } from "../logger.ts";
 import { Server } from "../server.ts";
 
-describe("graceful shutdown peer APIs", () => {
-  it("derives httpClosePhaseMs and httpDrainGraceMs from queueDrainMs when positive, falling back to defaults", () => {
-    expect(httpClosePhaseMs(undefined)).toBe(HTTP_CLOSE_PHASE_MS);
-    expect(httpClosePhaseMs(0)).toBe(HTTP_CLOSE_PHASE_MS);
-    expect(httpClosePhaseMs(25_000)).toBe(25_000);
+const QUEUE_DRAIN_MS = 2_100;
+const { logger, lines } = createTestLogger();
 
-    expect(httpDrainGraceMs(undefined)).toBe(HTTP_DRAIN_GRACE_MS);
-    expect(httpDrainGraceMs(0)).toBe(HTTP_DRAIN_GRACE_MS);
-    expect(httpDrainGraceMs(25_000)).toBe(23_000);
+afterEach(() => {
+  lines.length = 0;
+});
+
+/** A server whose one request outlives its cut response, beside a peer API a component closes. */
+async function serverWithPeer({ held, barrierMs }: { held: Promise<void>; barrierMs: number }) {
+  const apis = new LocalFeatureApis();
+  const token = { name: "scenario" } as const;
+  apis.declare(token);
+  apis.bind(token, { ping: () => "pong" });
+  apis.ready();
+  const peer = apis.reference(token) as { ping: () => string };
+
+  const server = Server.create({
+    name: "test-server",
+    logger,
+    ownsProcess: false,
+    queueDrainMs: QUEUE_DRAIN_MS,
+    shutdownDeadlineMs: QUEUE_DRAIN_MS + SHUTDOWN_CLOSE_SLACK_MS + barrierMs,
+  });
+  server.with({ name: "peers", stop: () => apis.close() });
+
+  const outcomes: unknown[] = [];
+  let entered: () => void = () => undefined;
+  const handlerEntered = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  await server.serve({
+    name: "app",
+    start: () => undefined,
+    stop: () => undefined,
+    handler: async () => {
+      entered();
+      await held;
+      try {
+        outcomes.push(peer.ping());
+      } catch (error) {
+        outcomes.push(error);
+      }
+    },
+  });
+  const { port } = server.healthAddress as AddressInfo;
+  const cut = fetch(`http://localhost:${port}/`).catch(() => undefined);
+  await handlerEntered;
+  return { server, peer, outcomes, cut };
+}
+
+describe("graceful shutdown", () => {
+  describe("given a handler that outlives the drain and its unwind", () => {
+    describe("when the server closes", () => {
+      /** @scenario "Peer APIs stay open until tracked application handlers settle during shutdown" */
+      it("keeps the peer APIs open until the handler settles", async () => {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const { server, peer, outcomes, cut } = await serverWithPeer({ held, barrierMs: 8_000 });
+
+        const closing = server.close();
+        // Past the drain phase's own ceiling, so only the barrier still holds the teardown.
+        setTimeout(release, QUEUE_DRAIN_MS + 400);
+        await closing;
+        await cut;
+
+        expect(outcomes).toEqual(["pong"]);
+        expect(() => peer.ping()).toThrow(FeatureApiUnavailableError);
+      }, 15_000);
+    });
   });
 
-  it("keeps feature APIs accessible until close() is called", () => {
-    const apis = new LocalFeatureApis();
-    const token = { name: "scenario" } as const;
-    apis.declare(token);
-    apis.bind(token, { ping: () => "pong" });
-    apis.ready();
+  describe("given a handler that never settles", () => {
+    describe("when the server closes", () => {
+      /** @scenario "A handler that never settles holds teardown only as long as the deadline allows" */
+      it("stops the components once the barrier runs out", async () => {
+        const held = new Promise<void>(() => undefined);
+        const { server, peer, outcomes, cut } = await serverWithPeer({ held, barrierMs: 200 });
 
-    const ref = apis.reference<{ ping: () => string }>(token);
-    expect(ref.ping()).toBe("pong");
+        await server.close();
+        await cut;
 
-    apis.close();
-    expect(() => ref.ping()).toThrow(/while the process is closed/);
+        expect(outcomes).toEqual([]);
+        expect(() => peer.ping()).toThrow(FeatureApiUnavailableError);
+        expect(lines.findLine("warn", "outlived the shutdown barrier")).toBeDefined();
+      }, 15_000);
+    });
   });
 
-  it("keeps component-owned feature API bindings open until tracked handlers settle", async () => {
-    const apis = new LocalFeatureApis();
-    const token = { name: "scenario" } as const;
-    apis.declare(token);
-    apis.bind(token, { ping: () => "pong" });
-    apis.ready();
-    const ref = apis.reference<{ ping: () => string }>(token);
+  describe("given a queue drain", () => {
+    describe("when the shutdown clocks are derived from it", () => {
+      /** @scenario "The application drain follows the configured queue drain" */
+      it("widens the drain and its phase, and falls back without one", () => {
+        expect(httpClosePhaseMs(undefined)).toBe(HTTP_CLOSE_PHASE_MS);
+        expect(httpClosePhaseMs(0)).toBe(HTTP_CLOSE_PHASE_MS);
+        expect(httpClosePhaseMs(25_000)).toBe(25_000);
+        expect(httpDrainGraceMs(undefined)).toBe(HTTP_DRAIN_GRACE_MS);
+        expect(httpDrainGraceMs(25_000)).toBe(23_000);
+      });
 
-    let releaseHandler!: () => void;
-    const handlerGate = new Promise<void>((resolve) => {
-      releaseHandler = resolve;
+      /** @scenario "A handler that never settles holds teardown only as long as the deadline allows" */
+      it("leaves the barrier only what the deadline has over the drain and the close slack", () => {
+        expect(handlerBarrierMs({ deadlineMs: undefined, queueDrainMs: undefined })).toBe(0);
+        expect(handlerBarrierMs({ deadlineMs: 60_000, queueDrainMs: undefined })).toBe(32_500);
+        expect(handlerBarrierMs({ deadlineMs: 45_000, queueDrainMs: 25_000 })).toBe(0);
+      });
     });
-    let handlerStarted!: () => void;
-    const startedPromise = new Promise<void>((resolve) => {
-      handlerStarted = resolve;
-    });
-
-    const server = Server.create({
-      name: "peer-api-shutdown-test",
-      logger: createLogger("peer-api-shutdown-test"),
-      ownsProcess: false,
-      queueDrainMs: 2_500,
-    });
-
-    server.with({
-      name: "feature-apis",
-      start: async () => void 0,
-      stop: async () => {
-        apis.close();
-      },
-    });
-
-    server.serve(async (_req, res) => {
-      handlerStarted();
-      await handlerGate;
-      expect(ref.ping()).toBe("pong");
-      res.statusCode = 200;
-      res.end("ok");
-    });
-
-    await server.start();
-    const port = server.healthPort;
-    expect(port).toBeDefined();
-
-    const responsePromise = fetch(`http://127.0.0.1:${port}/`);
-    await startedPromise;
-
-    const shutdownPromise = server.graceful.run("SIGTERM");
-    // Give shutdown a tick to enter drainApplication and reach the handler barrier.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    // Peer API must still be open while the tracked handler is unsettled.
-    expect(ref.ping()).toBe("pong");
-
-    releaseHandler();
-    const response = await responsePromise;
-    expect(response.status).toBe(200);
-
-    await shutdownPromise;
-    expect(() => ref.ping()).toThrow(/while the process is closed/);
   });
 });

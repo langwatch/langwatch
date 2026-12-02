@@ -31,8 +31,8 @@ import {
   type LongRequestBody,
 } from "./lifecycle/request-body-deadline.ts";
 import {
-  DEFAULT_SHUTDOWN_DEADLINE_MS,
   HANDLER_UNWIND_MS,
+  handlerBarrierMs,
   HTTP_CLOSE_PHASE_MS,
   HTTP_DRAIN_GRACE_MS,
   httpClosePhaseMs,
@@ -145,7 +145,10 @@ export class Server {
     server.requestBodyTimeoutMs = options.requestBodyTimeoutMs ?? REQUEST_BODY_TIMEOUT_MS;
     server.httpClosePhaseMs = httpClosePhaseMs(options.queueDrainMs);
     server.httpDrainGraceMs = httpDrainGraceMs(options.queueDrainMs);
-    server.shutdownDeadlineMs = options.shutdownDeadlineMs ?? DEFAULT_SHUTDOWN_DEADLINE_MS;
+    server.handlerBarrierMs = handlerBarrierMs({
+      deadlineMs: options.shutdownDeadlineMs,
+      queueDrainMs: options.queueDrainMs,
+    });
     // Hosted first, so it stops LAST: the health door outlives every drain
     // phase, and a probe during shutdown still sees the process as alive.
     server.health = server.createHealthComponent(options.healthPort);
@@ -176,7 +179,7 @@ export class Server {
   private requestBodyTimeoutMs = REQUEST_BODY_TIMEOUT_MS;
   private httpClosePhaseMs = HTTP_CLOSE_PHASE_MS;
   private httpDrainGraceMs = HTTP_DRAIN_GRACE_MS;
-  private shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS;
+  private handlerBarrierMs = 0;
   /** Set by `run`: a process with no HTTP surface answers liveness off its main loop. */
   private livenessOffLoop = false;
   private livenessThread: LivenessThread | undefined;
@@ -529,19 +532,16 @@ export class Server {
   }
 
   private async whenAllHandlersSettled(): Promise<void> {
-    if (this.handlers.size === 0) return;
+    if (this.handlers.size === 0 || this.handlerBarrierMs === 0) return;
     const outcome = await Promise.race([
       Promise.allSettled(this.handlers).then(() => "settled" as const),
-      delay(this.shutdownDeadlineMs, "timed_out" as const, { ref: false }),
+      delay(this.handlerBarrierMs, "timed_out" as const, { ref: false }),
     ]);
     if (outcome === "timed_out") {
-      this.logger.warn(
-        {
-          handlers: this.handlers.size,
-          shutdownDeadlineMs: this.shutdownDeadlineMs,
-        },
-        `${this.name}: tracked handlers outlived the shutdown barrier, proceeding with teardown`,
-      );
+      const fields = { barrierMs: this.handlerBarrierMs, handlers: this.handlers.size };
+      const line = `${this.name}: tracked handlers outlived the shutdown barrier, proceeding`;
+      if (this.logger.warn) this.logger.warn(fields, line);
+      else this.logger.info(fields, line);
     }
   }
 
@@ -714,11 +714,11 @@ export class Server {
       run: () => this.drainApplication(),
       timeoutMs: this.httpClosePhaseMs,
     });
-    // Wait for any remaining tracked handlers to settle before components close feature API bindings.
+    // A handler that outlived its cut still calls peers: none closes before it settles.
     this.graceful.phase({
       name: `${this.name} handler barrier`,
       run: () => this.whenAllHandlersSettled(),
-      timeoutMs: this.shutdownDeadlineMs,
+      timeoutMs: this.handlerBarrierMs + HANDLER_UNWIND_MS,
     });
     // After the drain, so a store that stops reconnecting does so once no request still needs it.
     this.graceful.phase({
@@ -735,10 +735,7 @@ export class Server {
         ...(component.timeoutMs === undefined ? {} : { timeoutMs: component.timeoutMs }),
       });
     }
-    this.graceful.phase({
-      name: `${this.name} resources`,
-      run: () => this.resources.close(),
-    });
+    this.graceful.phase({ name: `${this.name} resources`, run: () => this.resources.close() });
     this.started = true;
   }
 

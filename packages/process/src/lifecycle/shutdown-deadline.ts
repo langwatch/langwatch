@@ -43,5 +43,17 @@ export function httpDrainGraceMs(queueDrainMs: number | undefined): number {
   return Math.max(phaseMs - 2_000, 0);
 }
 
+/**
+ * How long teardown still waits for a handler that ignored its cut: what the deadline leaves
+ * after the http phase and the close slack. Without a deadline nothing bounds it, so it is zero.
+ */
+export function handlerBarrierMs({
+  deadlineMs,
+  queueDrainMs,
+}: Readonly<{ deadlineMs: number | undefined; queueDrainMs: number | undefined }>): number {
+  if (deadlineMs === undefined) return 0;
+  return Math.max(deadlineMs - httpClosePhaseMs(queueDrainMs) - SHUTDOWN_CLOSE_SLACK_MS, 0);
+}
+
 /** After a cut, what a handler gets to unwind before the stores close; half the 2s above. */
 export const HANDLER_UNWIND_MS = 1_000;
