@@ -37,6 +37,12 @@ type Backend = Readonly<{ name: string; repositories: () => StaffAccessRepositor
 type Organization = typeof ACME;
 type Agent = Awaited<ReturnType<StaffAccessWorld["enrol"]>>;
 
+const CODE_CONFIG = {
+  code: 'class Code:\n    def __call__(self, output: str):\n        return {"passed": True}\n',
+  inputs: [{ identifier: "output", type: "str" }],
+  outputs: [{ identifier: "passed", type: "bool" }],
+};
+
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise;
@@ -589,6 +595,132 @@ function scenarios(backend: Backend): void {
           expect.objectContaining({ kind: "evaluator", reason: "workflow_evaluator" }),
           expect.objectContaining({ kind: "monitor", reason: "experiment_monitor" }),
         ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("points a code check at the copied evaluator and keeps a stale check off the copy", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const code = w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Python check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs the python check",
+          evaluatorId: code.id,
+          checkType: `code/${code.id}`,
+        });
+        const builtIn = w.copy.addEvaluator({ projectId: project.id, name: "Exact match" });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Moved to exact match",
+          evaluatorId: builtIn.id,
+          checkType: "code/evaluator_gone",
+        });
+        const { source, target } = await pairedApprovals(w);
+
+        await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [project.id] },
+        });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        const madeCode = made.evaluators.find((evaluator) => evaluator.name === "Python check");
+        expect(madeCode?.id).not.toBe(code.id);
+        expect(made.monitors.map((monitor) => [monitor.name, monitor.checkType])).toEqual([
+          ["Runs the python check", `code/${madeCode?.id}`],
+          ["Moved to exact match", "langevals/exact_match"],
+        ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("points a later monitor at the code evaluator an earlier run copied", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const code = w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Python check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Added later",
+          evaluatorId: code.id,
+          checkType: `code/${code.id}`,
+        });
+
+        const rerun = await w.app.copyOrganization({ session: target.session, body });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        expect(rerun.items.map((item) => [item.kind, item.outcome])).toEqual([
+          ["project", "already_copied"],
+          ["evaluator", "already_copied"],
+          ["monitor", "copied"],
+        ]);
+        expect(made.monitors.map((monitor) => monitor.checkType)).toEqual([
+          `code/${made.evaluators[0]?.id}`,
+        ]);
+      });
+
+      /** @scenario "A check that names something the copy cannot carry is skipped with a reason" */
+      it("skips evaluators and monitors whose check names a workflow or another evaluator", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "wrappers" });
+        const gone = w.copy.addEvaluator({ projectId: project.id, name: "Archived check" });
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(gone)] = {
+          ...gone,
+          archivedAt: new Date("2026-11-02T00:00:00Z"),
+        };
+        w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Wraps a workflow",
+          config: { evaluatorType: "custom/workflow_source", settings: {} },
+        });
+        w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Wraps a code check",
+          config: { evaluatorType: `code/${gone.id}`, settings: {} },
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs a workflow",
+          evaluatorId: null,
+          checkType: "custom/workflow_source",
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs an archived code check",
+          evaluatorId: null,
+          checkType: `code/${gone.id}`,
+        });
+        const { source, target } = await pairedApprovals(w);
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [project.id] },
+        });
+
+        expect(
+          report.items
+            .filter((item) => item.kind !== "project")
+            .map((item) => [item.name, item.outcome, item.reason]),
+        ).toEqual([
+          ["Wraps a workflow", "skipped", "evaluator_names_another_check"],
+          ["Wraps a code check", "skipped", "evaluator_names_another_check"],
+          ["Runs a workflow", "skipped", "workflow_not_copied"],
+          ["Runs an archived code check", "skipped", "evaluator_not_copied"],
+        ]);
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        expect(w.copy.inProject(copied?.id ?? "").monitors).toEqual([]);
       });
 
       /** @scenario "A copy writes both trails and both organizations' audit logs before it copies" */

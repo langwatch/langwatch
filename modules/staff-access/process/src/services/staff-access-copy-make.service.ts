@@ -4,6 +4,7 @@ import {
   type DatasetSummary,
 } from "@langwatch/dataset-contract";
 import {
+  CODE_EVALUATOR_CHECK_PREFIX,
   evaluatorConfigSchema,
   newEvaluatorId,
   type Evaluator,
@@ -22,7 +23,12 @@ import type {
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 
-import { copyKeyOf, promptFields } from "../rules/staff-access-copy.rules.ts";
+import {
+  checkRuns,
+  copyKeyOf,
+  monitorCheck,
+  promptFields,
+} from "../rules/staff-access-copy.rules.ts";
 
 const logger = createLogger("langwatch:staff-access:copy");
 
@@ -180,11 +186,13 @@ export class StaffAccessCopyMakeService {
       ? placed.get(copyKeyOf("evaluator", monitor.evaluatorId))?.targetId
       : undefined;
     if (monitor.evaluatorId && !evaluatorId) return { skipped: "evaluator_not_copied" };
+    const checkType = this.copiedCheck({ monitor, projectId, placed });
+    if (checkType === null) return { skipped: "evaluator_not_copied" };
     const created = await this.deps.monitors.create(
       monitorCreateInputSchema.parse({
         projectId,
         name: monitor.name,
-        checkType: monitor.checkType,
+        checkType,
         preconditions: monitor.preconditions,
         parameters: monitor.parameters,
         ...(monitor.mappings ? { mappings: monitor.mappings } : {}),
@@ -197,6 +205,24 @@ export class StaffAccessCopyMakeService {
       }),
     );
     return { targetId: created.id, targetProjectId: projectId };
+  }
+
+  /** The check the monitor runs, with a code evaluator's id moved to its copy in this project. */
+  private copiedCheck({
+    monitor,
+    projectId,
+    placed,
+  }: {
+    monitor: MonitorWithEvaluator;
+    projectId: string;
+    placed: ReadonlyMap<string, CopyPlaced>;
+  }): string | null {
+    const check = monitorCheck(monitor);
+    const runs = checkRuns(check);
+    if (runs.kind !== "evaluator") return check;
+    const copy = placed.get(copyKeyOf("evaluator", runs.id));
+    if (copy?.targetProjectId !== projectId) return null;
+    return `${CODE_EVALUATOR_CHECK_PREFIX}${copy.targetId}`;
   }
 
   /**

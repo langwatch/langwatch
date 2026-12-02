@@ -4,6 +4,13 @@
  */
 import type { AuthzPermission } from "@langwatch/authorization";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
+import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
+import {
+  getCodeEvaluatorId,
+  isCodeEvaluatorCheckType,
+  type Evaluator,
+} from "@langwatch/evaluator-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
 import type {
   StaffAccessCopyItem,
@@ -30,6 +37,40 @@ export const COPY_KIND_PERMISSIONS: Readonly<
 /** The ledger key of one source object: `${kind}:${sourceId}`. */
 export const copyKeyOf = (kind: StaffAccessCopyKind, sourceId: string): string =>
   `${kind}:${sourceId}`;
+
+const WORKFLOW_CHECK_PREFIX = "custom/";
+
+/** What a check runs that lives in a project, read from its id: a code evaluator or a workflow. */
+export type CheckRuns = { kind: "evaluator" | "workflow"; id: string } | { kind: "built_in" };
+
+export function checkRuns(check: string): CheckRuns {
+  if (isCodeEvaluatorCheckType(check)) return { kind: "evaluator", id: getCodeEvaluatorId(check) };
+  if (check.startsWith(WORKFLOW_CHECK_PREFIX)) {
+    return { kind: "workflow", id: check.slice(WORKFLOW_CHECK_PREFIX.length) };
+  }
+  return { kind: "built_in" };
+}
+
+/** The check a monitor runs: its evaluator's engine when it names one, else its own check type. */
+export const monitorCheck = (monitor: MonitorWithEvaluator): string =>
+  resolveEvaluatorEngine({ config: monitor.evaluator?.config, checkType: monitor.checkType });
+
+/** Whether an evaluator is copied: one that runs a workflow or another check names a source id. */
+export function evaluatorCopyDecision(
+  evaluator: Pick<Evaluator, "type" | "config">,
+): "copy" | "workflow_evaluator" | "evaluator_names_another_check" {
+  if (evaluator.type === "workflow") return "workflow_evaluator";
+  const engine = resolveEvaluatorEngine({ config: evaluator.config, checkType: "" });
+  return checkRuns(engine).kind === "built_in" ? "copy" : "evaluator_names_another_check";
+}
+
+/** Whether a monitor is copied: an experiment's is not, nor one whose check runs a workflow. */
+export function monitorCopyDecision(
+  monitor: MonitorWithEvaluator,
+): "copy" | "experiment_monitor" | "workflow_not_copied" {
+  if (monitor.experimentId) return "experiment_monitor";
+  return checkRuns(monitorCheck(monitor)).kind === "workflow" ? "workflow_not_copied" : "copy";
+}
 
 /** Whether the target's signed grant covers making an item of this kind. */
 export function withinGrant({

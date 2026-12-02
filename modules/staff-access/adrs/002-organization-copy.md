@@ -75,6 +75,15 @@ The copy is an ops operation of the `staff-access` module:
   project's, an evaluator resolves the target project's models, and a monitor
   pinned to an evaluator label runs its copied evaluator's only version,
   since the source's labelled versions are not copied.
+  A copied monitor holds the check it runs (its evaluator's engine when that
+  evaluator names one), with a code evaluator's id moved to its copy in the
+  same target project; a monitor whose code evaluator was not copied there is
+  skipped `evaluator_not_copied`. Workflows are not copied, so a monitor whose
+  check runs a workflow is skipped `workflow_not_copied`, and an evaluator
+  whose config runs a workflow or another evaluator is skipped
+  `evaluator_names_another_check`: no copied check names a source object.
+  Free-text monitor settings (preconditions, mappings, parameters) are copied
+  as written; the copy cannot tell an id in them from text.
 - **Owners' APIs only.** Each kind is read and created through its owner's
   `*Api` (`ProjectApi`, `EvaluatorApi`, `MonitorApi`, `PromptApi`,
   `DatasetApi`, `OrganizationApi`). The copy uses plain create operations, not

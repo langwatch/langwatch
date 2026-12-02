@@ -90,10 +90,12 @@ export function copyCatalog() {
     projectId,
     name,
     type = "evaluator",
+    config = { evaluatorType: "langevals/exact_match", settings: {} },
   }: {
     projectId: string;
     name: string;
     type?: Evaluator["type"];
+    config?: Evaluator["config"];
   }) {
     const evaluator: Evaluator = {
       id: fresh("evaluator"),
@@ -101,7 +103,7 @@ export function copyCatalog() {
       name,
       slug: name.toLowerCase().replace(/\s+/g, "-"),
       type,
-      config: { evaluatorType: "langevals/exact_match", settings: {} },
+      config,
       workflowId: type === "workflow" ? fresh("workflow") : null,
       copiedFromEvaluatorId: null,
       archivedAt: null,
@@ -117,18 +119,20 @@ export function copyCatalog() {
     name,
     evaluatorId,
     experimentId = null,
+    checkType = "langevals/exact_match",
   }: {
     projectId: string;
     name: string;
     evaluatorId: string | null;
     experimentId?: string | null;
+    checkType?: string;
   }) {
     const monitor = {
       id: fresh("monitor"),
       projectId,
       experimentId,
       evaluatorId,
-      checkType: "langevals/exact_match",
+      checkType,
       name,
       slug: name.toLowerCase().replace(/\s+/g, "-"),
       executionMode: "ON_MESSAGE",
@@ -141,7 +145,7 @@ export function copyCatalog() {
       threadIdleTimeout: null,
       createdAt: AT,
       updatedAt: AT,
-      evaluator: null,
+      evaluator: data.evaluators.find((evaluator) => evaluator.id === evaluatorId) ?? null,
     } as MonitorWithEvaluator;
     data.monitors.push(monitor);
     return monitor;
@@ -301,6 +305,7 @@ export function copyCatalog() {
         projectId: input.projectId,
         name: input.name,
         evaluatorId: input.evaluatorId ?? null,
+        checkType: input.checkType,
       });
       const monitor = { ...made, enabled: input.enabled ?? true };
       data.monitors[data.monitors.indexOf(made)] = monitor;
