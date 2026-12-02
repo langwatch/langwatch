@@ -15,6 +15,7 @@ import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { BILLING_ONLY_SEAT, type InviteSeat } from "../../model/member-invite-form.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
 import { OrganizationUserRole } from "../../model/prisma-types.ts";
+import { sharedTeams } from "../../model/shared-teams.ts";
 import { AddMembersForm } from "./add-members-form.tsx";
 
 const INVITE_FORM_ID = "invite-members-form";
@@ -61,7 +62,7 @@ export function InviteMemberDrawer({
         }
       : undefined;
   const liteRefused = freePlan !== undefined && seat === OrganizationUserRole.EXTERNAL;
-  const teamOptions = (organization?.teams ?? []).map((team) => ({
+  const teamOptions = sharedTeams(organization?.teams ?? []).map((team) => ({
     label: team.name,
     value: team.id,
   }));

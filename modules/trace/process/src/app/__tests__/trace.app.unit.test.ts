@@ -1,5 +1,8 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { PLATFORM_DEFAULT_DATA_PRIVACY, type DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  type DataPrivacyApi,
+} from "@langwatch/data-privacy-contract";
 import { planSchema, type PlanProvider } from "@langwatch/entitlement-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -84,9 +87,7 @@ function planProtections({ overPlanSinceMs }: { overPlanSinceMs: number | null }
     free: false,
     visibilityDays: null,
     overPlan:
-      overPlanSinceMs === null
-        ? null
-        : { sinceMs: overPlanSinceMs, members: 5, maxMembers: 2 },
+      overPlanSinceMs === null ? null : { sinceMs: overPlanSinceMs, members: 5, maxMembers: 2 },
     maxMessagesPerMonth: 0,
     maxMembers: 0,
     maxMembersLite: 0,

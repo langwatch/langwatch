@@ -392,6 +392,7 @@ export class EvaluationExecutionService {
         workflowId,
         evaluatorVersion,
         parentCausalityDepth,
+        signal,
       });
     }
 

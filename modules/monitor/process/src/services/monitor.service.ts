@@ -147,6 +147,7 @@ export class MonitorService {
       ...monitor,
       checkType: resolveEvaluatorEngine({ config: record, checkType: monitor.checkType }),
       parameters: settings ?? monitor.parameters,
+      workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
       evaluatorVersion: evaluator.version ?? null,
     });
   }

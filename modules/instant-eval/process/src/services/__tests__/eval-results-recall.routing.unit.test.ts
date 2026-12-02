@@ -230,9 +230,7 @@ describe("a monitor's judgment kept in eval_results", () => {
 
       expect(kept.findAll().map((row) => row.JudgeModel)).toEqual([UNROUTED]);
       await expect(
-        monitor.findJudgments(
-          judgment({ kind: "langwatch_routed", route: { job: "llm_judge" } }),
-        ),
+        monitor.findJudgments(judgment({ kind: "langwatch_routed", route: { job: "llm_judge" } })),
       ).resolves.toEqual([]);
     });
   });

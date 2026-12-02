@@ -101,6 +101,31 @@ describe("EvaluatorCodeService execute", () => {
       expect(result.traceback?.[0]).toContain("Traceback");
     });
   });
+
+  describe("when the caller has already stopped waiting", () => {
+    /** @scenario "the caller's cancellation reaches the evaluator" */
+    it("starts no run and answers an error result", async () => {
+      const started: StudioClientEvent[] = [];
+      const service = buildService({
+        execute: async ({ event }) => {
+          started.push(event);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+      const caller = new AbortController();
+      caller.abort();
+
+      const result = await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "boom" },
+        signal: caller.signal,
+      });
+
+      expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+      expect(started).toEqual([]);
+    });
+  });
 });
 
 /** The code each run sent to the sandbox, read off the ephemeral workflow. */
