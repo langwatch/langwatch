@@ -4,7 +4,7 @@
  */
 import type { AuthzPermission } from "@langwatch/authorization";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
-import type { VersionedPrompt } from "@langwatch/prompt-contract";
+import { hoistSystemMessage, type VersionedPrompt } from "@langwatch/prompt-contract";
 import type {
   StaffAccessCopyItem,
   StaffAccessCopyKind,
@@ -167,11 +167,8 @@ const PLAIN_PROMPT_SETTINGS = [
 ] as const satisfies readonly (keyof VersionedPrompt)[];
 type PlainPromptSetting = (typeof PLAIN_PROMPT_SETTINGS)[number];
 type PromptSetting = PlainPromptSetting | "promptingTechnique" | "demonstrations";
-export type PromptVersionFields = Pick<
-  VersionedPrompt,
-  "prompt" | "messages" | "inputs" | "outputs" | "model"
-> &
-  Partial<Pick<VersionedPrompt, PromptSetting>>;
+export type PromptVersionFields = Pick<VersionedPrompt, "inputs" | "outputs" | "model"> &
+  Partial<Pick<VersionedPrompt, "prompt" | "messages" | PromptSetting>>;
 
 type Demonstrations = NonNullable<VersionedPrompt["demonstrations"]>;
 type Technique = NonNullable<VersionedPrompt["promptingTechnique"]>;
@@ -194,9 +191,10 @@ function techniqueWithoutDatasetLink(technique: Technique): Technique {
 
 /** The configuration one prompt version carries; ids, authors, tags and lineage stay behind. */
 export function promptFields(version: VersionedPrompt): PromptVersionFields {
+  const { prompt, messages } = hoistSystemMessage(version);
   return {
-    prompt: version.prompt,
-    messages: version.messages,
+    prompt,
+    ...(messages === undefined ? {} : { messages }),
     inputs: version.inputs,
     outputs: version.outputs,
     model: version.model,

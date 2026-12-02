@@ -195,13 +195,26 @@ describe("promptFields", () => {
   it("carries each setting a version has and leaves out the ones it has not", () => {
     const base = {
       prompt: "Answer politely",
-      messages: [{ role: "system", content: "Answer politely" }],
       inputs: [{ identifier: "question", type: "str" }],
       outputs: [{ identifier: "answer", type: "str" }],
       model: "openai/gpt-5",
     };
     expect(promptFields(version(settings))).toEqual({ ...base, ...settings });
     expect(promptFields(version({ id: "prompt_2" }))).toEqual(base);
+  });
+
+  it("moves a stored system message into prompt and keeps every non-system message", () => {
+    const fields = promptFields(
+      version({
+        messages: [
+          { role: "system", content: "Answer politely" },
+          { role: "user", content: "{{question}}" },
+        ],
+      }),
+    );
+
+    expect(fields.prompt).toBe("Answer politely");
+    expect(fields.messages).toEqual([{ role: "user", content: "{{question}}" }]);
   });
 });
 
