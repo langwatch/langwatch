@@ -67,11 +67,11 @@ export class InsightDailyScheduleService {
 
   /**
    * Run now, as the person asks it: refused unless their run on the board is on. A run already
-   * in flight answers its own id and requests nothing, since the process would start none; the
-   * caller follows that run. An operator's run is asked through {@link requestRun}.
+   * in flight answers its own id and requests nothing; the caller follows it. The run asks for
+   * the schedule's own maximum. An operator's run is asked through {@link requestRun}.
    */
   async runNow(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested> {
-    const { state, runInFlight } = await this.getSetting(input);
+    const { state, runInFlight, settings } = await this.getSetting(input);
     // The presentation reads `formErrors`, so the caller is told what to do, not only the code.
     if (state !== "on") {
       throw new ValidationError(DAILY_RUN_NOT_ON, { meta: { formErrors: [DAILY_RUN_NOT_ON] } });
@@ -79,7 +79,8 @@ export class InsightDailyScheduleService {
     if (runInFlight !== null) {
       return { requestId: runInFlight.runId, requestedAt: nowInstant().epochMilliseconds };
     }
-    return this.requestRun(input);
+    // A board that is on always has settings; the caller's maximum stands in only without them.
+    return this.requestRun({ ...input, maxInsights: settings?.maxInsights ?? input.maxInsights });
   }
 
   findForUser(input: { projectId: string; userId: string }): Promise<InsightDailyRun[]> {

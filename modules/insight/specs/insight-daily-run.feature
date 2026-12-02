@@ -596,9 +596,10 @@ Feature: The daily insights run
 
     @unit
     Scenario: A run's start and its outcome share one queue per schedule
-      Given the daily run pipeline
-      When its commands that record a run's start and its outcome are registered
-      Then both serialize on the schedule, with no lane of their own
+      Given the daily run pipeline, whose commands that record a run's start and its outcome both serialize on the schedule, with no lane of their own
+      When a newer run's start and then a lost run's outcome are recorded for the same schedule
+      Then the stored events land in the order they were sent
+      And the newer run is still the run in flight
 
     @unit
     Scenario: A settled run keeps its first outcome
@@ -1421,6 +1422,12 @@ Feature: The daily insights run
       When the member chooses Run now
       Then no run is requested
       And Run now answers the id of the run in flight, so the board follows that run
+
+    @unit
+    Scenario: Run now asks for the run the schedule would start, with the schedule's own maximum
+      Given a board that is on, with a maximum of 3 insights
+      When the member chooses Run now, and the browser sends another maximum
+      Then the run requested, and the run it starts, carry the schedule's maximum of 3
 
     @integration
     Scenario: A run in flight is opened, not started again
