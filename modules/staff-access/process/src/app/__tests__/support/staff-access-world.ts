@@ -37,7 +37,11 @@ import type {
   SendEmailCommand,
 } from "@langwatch/notification-contract";
 import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import type {
+  OrganizationApi,
+  OrganizationIdPage,
+  OrganizationIdPageInput,
+} from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -301,7 +305,8 @@ export function staffAccessWorld({
       invitedUserIds: organizationId === ACME.id ? ["user_acme_ben"] : [],
     }),
     organizationIdsForMember: async (input) => peopleOrganizationIds(input),
-    listAllIds: async () => ({ ids: summaries.map((summary) => summary.id), next: null }),
+    listAllIds: async (input) =>
+      organizationIdPage({ ids: summaries.map((summary) => summary.id), input }),
     countMemberSeats: async ({ organizationId }) => peopleSeats({ organizationId }),
     findProvisioningSummary: async (id: string) =>
       state.organizationsGone.has(id)
@@ -948,4 +953,17 @@ function stepRecorder(state: {
     if (state.stepsRefused) throw new Error("command queue unavailable");
     state.steps.push(command);
   };
+}
+
+/** The ids after `input.after`, at most `input.limit`, as `listAllIds` pages them. */
+function organizationIdPage({
+  ids,
+  input = {},
+}: {
+  ids: string[];
+  input?: OrganizationIdPageInput;
+}): OrganizationIdPage {
+  const rest = ids.filter((id) => input.after === undefined || id > input.after);
+  const page = input.limit === undefined ? rest : rest.slice(0, input.limit);
+  return { ids: page, next: page.length < rest.length ? (page.at(-1) ?? null) : null };
 }

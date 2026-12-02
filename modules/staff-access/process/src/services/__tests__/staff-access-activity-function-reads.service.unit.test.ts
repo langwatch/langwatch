@@ -117,8 +117,6 @@ function runReads() {
   const reads = StaffAccessActivityFunctionReadsService.create({
     organizations: createApiFixture<OrganizationApi>({
       listAllIds: store.listAllIds,
-      listProvisioningSummaries: async () =>
-        store.ids.map((id) => ({ id, slug: id, name: id, createdAt: AT })),
     }),
     projects: createApiFixture<ProjectApi>({
       listIdsByOrganization: async ({ organizationId }) => {

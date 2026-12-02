@@ -1,3 +1,5 @@
+import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
+import { STAFF_ACCESS_FUNCTIONS } from "@langwatch/staff-access-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -129,4 +131,15 @@ describe("scanPageOf with a crafted cursor", () => {
       }),
     ).rejects.toMatchObject({ code: "staff_function_bad_cursor" });
   });
+});
+
+describe("the fleet scan's description", () => {
+  it.each(["orgs.seat_overage", "scenarios.runs_by_org"] as const)(
+    "names the number of organizations one call of %s checks",
+    (name) => {
+      expect(STAFF_ACCESS_FUNCTIONS[name].answers).toContain(
+        `up to ${ORGANIZATION_ID_PAGE_LIMIT} organizations`,
+      );
+    },
+  );
 });
