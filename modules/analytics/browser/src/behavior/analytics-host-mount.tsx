@@ -17,7 +17,7 @@ import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { useLentOperations } from "@langwatch/browser-host/lent";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { LangyAskToken, type LangyAsk } from "@langwatch/langy-client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 import { LiveAddress } from "../model/analytics-address-written.ts";
 import {
@@ -303,8 +303,8 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
       live,
     ],
   );
-  // Each committed render tells the mount's hosts where the reader is now.
-  useEffect(() => {
+  // Each commit tells the mount's hosts where the reader is now, before any awaiting store resumes.
+  useLayoutEffect(() => {
     live.drew(host.route());
   }, [live, host]);
   return <AnalyticsHostProvider value={host}>{children}</AnalyticsHostProvider>;

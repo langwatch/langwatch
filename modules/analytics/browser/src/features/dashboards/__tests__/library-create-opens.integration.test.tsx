@@ -9,7 +9,7 @@
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -106,7 +106,7 @@ function Pages({ host }: { host: NavigatingHost }) {
   useEffect(() => {
     host.onNavigate = () => startTransition(() => setAtAddress(drawnAt(host, live)));
   }, [host, live]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.drew(atAddress.route());
   }, [live, atAddress]);
   return (
@@ -324,6 +324,15 @@ describe("a board made in the library", () => {
   });
 
   describe("when the store is still waiting on the server", () => {
+    /** A server answer the test lets go of. */
+    function heldAnswer() {
+      let resolve: () => void = () => void 0;
+      const promise = new Promise<void>((settle) => {
+        resolve = settle;
+      });
+      return { promise, resolve };
+    }
+
     /** Opens a new board from the library and starts "I'll build it myself" on it. */
     async function startBuildingOnADraft(stored: Promise<void>) {
       const host = new NavigatingHost({
@@ -351,7 +360,7 @@ describe("a board made in the library", () => {
 
     /** @scenario "The widget editor stays open when the draft is stored" */
     it("stores it with the editor's key once the server answers", async () => {
-      const answer = Promise.withResolvers<void>();
+      const answer = heldAnswer();
       const host = await startBuildingOnADraft(answer.promise);
 
       answer.resolve();
@@ -363,7 +372,7 @@ describe("a board made in the library", () => {
 
     /** @scenario "Back from a new board's draft opens an older board in its own product" */
     it("leaves the reader where Back took them when the server answers late", async () => {
-      const answer = Promise.withResolvers<void>();
+      const answer = heldAnswer();
       const host = await startBuildingOnADraft(answer.promise);
 
       act(() => host.popTo("/dashboards/board_1"));
