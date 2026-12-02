@@ -33,6 +33,8 @@ import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-avail
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
   PII_DETECTION_EVALUATOR,
+  PII_EVALUATION_EMPTY_RESULT,
+  piiEvaluationErrorOf,
   piiEvaluationResultOf,
   piiEvaluationSettingsOf,
   piiEvaluationTextOf,
@@ -403,22 +405,20 @@ export class EvaluationExecutionService {
     }
 
     if (builtInType === PII_DETECTION_EVALUATOR) {
-      const onModel = await this.runPiiOnModel({
+      const result = await this.runPiiOnModel({
         projectId,
         data: data.data,
         settings,
         idempotencyKey,
         signal,
       });
-      if (onModel.kind === "answered") {
-        return this.deps.evaluators.augmentResult({
-          evaluatorType: builtInType,
-          mappedData: data.data,
-          settings,
-          droppedCategories,
-          result: onModel.result,
-        });
-      }
+      return this.deps.evaluators.augmentResult({
+        evaluatorType: builtInType,
+        mappedData: data.data,
+        settings,
+        droppedCategories,
+        result,
+      });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
@@ -448,8 +448,8 @@ export class EvaluationExecutionService {
   }
 
   /**
-   * The PII evaluator on the PII redaction model, where data-privacy routes the project to it
-   * (ADR-211). `not_routed` leaves the check to Presidio in langevals, as before.
+   * The PII evaluator, always on the PII model (ADR-211): a failure is an error result, a free
+   * organization's refusal is thrown as the plan error, and langevals' Presidio is never called.
    */
   private async runPiiOnModel({
     projectId,
@@ -463,9 +463,9 @@ export class EvaluationExecutionService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
-  }): Promise<{ kind: "answered"; result: SingleEvaluationResult } | { kind: "not_routed" }> {
+  }): Promise<SingleEvaluationResult> {
     const text = piiEvaluationTextOf(data);
-    if (!text) return { kind: "not_routed" };
+    if (!text) return PII_EVALUATION_EMPTY_RESULT;
     const { entities, minThreshold } = piiEvaluationSettingsOf(settings);
     const startedAt = performance.now();
     const answer = await this.deps.privacy.evaluatePiiOnModel({
@@ -476,14 +476,16 @@ export class EvaluationExecutionService {
       requestKey: idempotencyKey,
       signal,
     });
-    if (answer.kind === "not_routed") return answer;
-    const result = piiEvaluationResultOf({ answer, minThreshold });
+    const result =
+      answer.kind === "answered"
+        ? piiEvaluationResultOf({ answer, minThreshold })
+        : piiEvaluationErrorOf(answer.reason);
     this.deps.telemetry?.record({
       evaluatorType: PII_DETECTION_EVALUATOR,
       status: result.status,
       durationMs: performance.now() - startedAt,
     });
-    return { kind: "answered", result };
+    return result;
   }
 
   /**

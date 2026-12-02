@@ -4653,6 +4653,11 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {

@@ -109,7 +109,7 @@ function buildService({
     }),
     judgeRouting: { isRouted: isRoutedSpy, isHostedOff: isHostedOffSpy },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "not_routed" }) },
+    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
   });
 
   return {

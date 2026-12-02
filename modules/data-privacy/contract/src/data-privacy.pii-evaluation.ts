@@ -29,8 +29,33 @@ export type PiiModelFinding = Readonly<{
 }>;
 
 /**
- * The model's answer, or `not_routed`: the organization is not on the model, the model failed or
- * the text is over its cap. Nothing is billed then, and the caller runs Presidio as before.
+ * Why the model gave no answer: no model on this deployment, a text over the split cap, split
+ * slots all taken, the breaker open, a timeout, a throttle, a failed call, or an organization that
+ * could not be read. The check ends in error and nothing is billed.
+ */
+export type PiiEvaluationFailure =
+  | "not_configured"
+  | "too_long"
+  | "busy"
+  | "breaker_open"
+  | "timeout"
+  | "throttled"
+  | "error"
+  | "routing_error";
+
+/**
+ * Whether a project's organization can run the PII evaluator, for the evaluator picker: on the
+ * model, refused for its plan, on a deployment with no model, or `unknown` when it could not be read.
+ */
+export type PiiEvaluationAccess =
+  | Readonly<{ kind: "available" }>
+  | Readonly<{ kind: "plan_required"; selfHosted: boolean }>
+  | Readonly<{ kind: "not_configured" }>
+  | Readonly<{ kind: "unknown" }>;
+
+/**
+ * The model's answer, or why there is none. An organization without a paid plan (self-hosted,
+ * without the Enterprise licence) is refused with `PiiModelPlanRequiredError` instead.
  */
 export type PiiEvaluationOnModel =
   | Readonly<{
@@ -39,4 +64,4 @@ export type PiiEvaluationOnModel =
       /** The text with each finding masked, when the model sent one. */
       anonymized: string | undefined;
     }>
-  | Readonly<{ kind: "not_routed" }>;
+  | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

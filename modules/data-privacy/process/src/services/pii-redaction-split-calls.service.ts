@@ -20,7 +20,11 @@ type SplitCallsInput = {
   texts: readonly string[];
   piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
+  /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
+  minThreshold?: number | undefined;
   projectId?: string | undefined;
+  /** The caller's own deadline or cancel: every call of the span stops with it. */
+  signal?: AbortSignal | undefined;
 };
 
 /** Split slots a process has: the split row of the context table (ADR-207 decision 9). */
@@ -77,6 +81,8 @@ export class PiiRedactionSplitCallsService {
   }): Promise<SplitOutcome> {
     const model = this.model;
     const abort = new AbortController();
+    if (input.signal?.aborted) abort.abort();
+    input.signal?.addEventListener("abort", () => abort.abort(), { once: true });
     return new Promise<SplitOutcome>((resolve) => {
       const run: SplitRun = {
         calls,
@@ -91,6 +97,7 @@ export class PiiRedactionSplitCallsService {
             textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
             piiRedactionLevel: input.piiRedactionLevel,
             entities: input.entities,
+            minThreshold: input.minThreshold,
             projectId: input.projectId,
             signal: abort.signal,
           }),

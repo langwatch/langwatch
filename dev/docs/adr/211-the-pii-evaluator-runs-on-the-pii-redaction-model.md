@@ -1,70 +1,89 @@
-# ADR-211: The PII evaluator and guardrail run on the PII redaction model, routed and priced by data-privacy
+# ADR-211: The PII evaluator and guardrail run only on the PII model, for paid organizations
 
 **Date:** 2026-12-02
 
 **Status:** Accepted
 
-> One line: a `presidio/pii_detection` evaluation or guardrail check asks data-privacy's
-> `evaluatePiiOnModel` first; data-privacy routes it as it routes a Strict batch, calls the model
-> and records the answered call at the PII rate (ADR-201). Anything it does not answer runs on
-> Presidio in langevals as before, at no charge.
+> One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
+> PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
+> organizations. Organizations without a paid plan get an upgrade error. Presidio never answers a
+> check, and every Presidio PII call that remains elsewhere logs at error and is counted.
 
 ## Context
 
-- Strict trace redaction runs on the PII redaction model for routed organizations and is priced
-  per character (ADR-201). The PII evaluator and guardrail still run Presidio in langevals, so a
-  check can miss what Strict redaction catches on the same text.
+- Strict trace redaction runs on the PII model for routed organizations and is priced per
+  character (ADR-201). The PII evaluator and guardrail ran Presidio in langevals, so a check could
+  miss what Strict redaction catches on the same text.
 - The model answers the same exchange as langevals' Presidio evaluator: route
   `/presidio/pii_detection/evaluate`, body `{ data: [{ input }], settings: { entities,
 min_threshold } }`, and a result with the findings and the anonymized text.
-- The model's routing (flag, licence, free list, admin acceptance), breaker, usage log and spend
-  recording live in data-privacy. Evaluation may only reach data-privacy through its `*Api`.
+- The model's routing, breaker, split slots (ADR-207), usage log and spend recording live in
+  data-privacy. Evaluation may only reach data-privacy through its `*Api`.
 
 ## Decision
 
-1. **A new `DataPrivacyApi` operation, `evaluatePiiOnModel`.** It takes one text, the entities
-   and the threshold, and an optional request key. It answers `answered` with the model's findings
-   and anonymized text, or `not_routed`. It never throws.
-2. **Routing is the Strict batch's routing.** The same `release_pii_redaction_model_enabled`
-   flag, the Enterprise licence self-hosted, and on Cloud the free list or an organization admin's
-   acceptance of the price. The project's own PII redaction level plays no part: the evaluator is
-   a check the customer asked for, not trace storage.
-3. **One call, under the single-call breaker.** A text over 8,000 characters is not split; it
-   goes to Presidio. A timeout, throttle, refusal or an answer without a list of findings is
-   `not_routed` and opens the breaker as a Strict batch would.
-4. **An answered call is priced as a Strict batch.** One priced fact per check at 500 nano-USD
-   per character of the text sent, free-list organizations at zero, through the same spend
-   pipeline and meter. Its record key is `evaluation:<key>`: the evaluation's idempotency key when
-   it has one, so a retried evaluation is billed once, else a random one, so two checks of the same
-   text are two calls.
-5. **Evaluation shapes the result.** The text is the input and output joined as langevals joins
-   them. Settings take the evaluator's defaults. The result is the Presidio evaluator's: score is
-   the number of findings at or over the threshold, details name each with its likelihood, and the
-   raw response carries the findings and the anonymized text. The ingestion augmenter runs on it
-   as on any other result.
-6. **Evaluation depends on data-privacy as a peer.** data-privacy depends on no module that
-   reaches evaluation, so the edge closes no peer cycle.
+1. **Two `DataPrivacyApi` operations.** `evaluatePiiOnModel` takes one text, the entities, the
+   threshold, an optional request key and the caller's signal. It answers `answered` with the
+   findings and the masked text, or `failed` with a reason, and throws `PiiModelPlanRequiredError`
+   (`pii_model_plan_required`, 402) for an organization without a plan.
+   `getPiiEvaluationAccess` tells the evaluator picker the same routing without a call.
+2. **Routing is by plan only.** On Cloud, an organization whose active plan is not free is routed
+   and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict redaction.
+   The model flag, the free list and the price acceptance are not read for a check: they gate the
+   trace redaction rollout, and a check without Presidio behind it has nowhere else to go.
+3. **Never Presidio.** No model on the deployment, the breaker open, a timeout, a throttle, a
+   refusal, an answer without a list of findings, full split slots or a text over 32,000
+   characters all answer `failed`. Evaluation turns it into an error result
+   (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
+   billed for a failed check.
+4. **Long texts are split.** Up to 8,000 characters is one call under the single-call breaker.
+   Longer texts are cut by ADR-207's rules (4,000-character pieces, 200-character overlaps) and
+   sent in parallel on the split slots under the split breaker. The pieces' findings are shifted
+   into the text's offsets and merged where the overlap repeats them. A check only counts what was
+   found and stores nothing, so it skips the placement guards a clearing needs.
+5. **An answered check is priced as a Strict batch.** One priced fact per check at 500 nano-USD
+   per character, through the same spend pipeline and meter. Its record key is
+   `evaluation:<key>`: the evaluation's idempotency key when it has one, so a retry is billed once,
+   else a random one.
+6. **Evaluation shapes the result.** The text is the input and output joined as langevals joins
+   them; an empty one passes with no call. The result is the Presidio evaluator's: score is the
+   number of findings at or over the threshold, details name each with its likelihood, and the
+   raw response carries the findings and the masked text. The ingestion augmenter runs on it.
+7. **The picker says why.** `listEvaluators` marks PII detection unavailable for an organization
+   without a plan (with `upgrade: true`, so the card links to the plans page) or on a deployment
+   with no model. `LANGWATCH_ENABLE_PRESIDIO` no longer decides the evaluator's availability.
+8. **Every remaining Presidio PII call is visible.** Trace redaction batches that Presidio
+   analyses (Strict fallbacks, and the levels that run Presidio by design) increment
+   `pii_presidio_calls{level}` and log at error with `event: pii_presidio_called` and the message
+   `PII check ran on Presidio at level <level>`, at most one line per level per minute per
+   process, carrying the batch count. The message differs per level so a Strict fallback is its
+   own error signature. Evaluator failures count in `pii_evaluation_model_failures{reason}`.
 
 ## Rationale / Trade-offs
 
 Putting the routing behind data-privacy keeps one place that decides who is on the model and who
-pays, so an organization's evaluator and its trace redaction can never disagree about either.
-Returning `not_routed` instead of running Presidio inside data-privacy leaves evaluation's
-langevals path, with its retries, staging and cost reporting, exactly as it was for everyone the
-model does not answer.
+pays. Failing a check instead of falling back means a result always comes from the same detector,
+and a guardrail already has a policy for an evaluator that errors.
 
-Not splitting long texts keeps an evaluator check to one call and one latency budget, which a
-guardrail on the request path needs. The cost is that a text over 8,000 characters is checked by
-Presidio.
+Splitting shares the process's split slots with trace redaction, so a burst of long spans can make
+a long check fail as `busy` rather than wait. Waiting would put an unbounded delay on a guardrail
+on the request path.
+
+Rate-limiting the error line keeps Loki usable while the levels that run Presidio by design still
+exist; the counter keeps the exact number.
 
 ## Consequences
 
-- Organizations on the model start paying for PII evaluator and guardrail calls at the PII rate,
-  on the same meter as Strict redaction. The free list stays free.
-- The model's usage log and fallback metrics now count evaluator calls beside Strict batches.
-- `PiiDetectionRequest` carries an optional `minThreshold`; the redaction pass still sends 0.5.
+- Paid organizations start paying for PII evaluator and guardrail calls at the PII rate, on the
+  same meter as Strict redaction. Free organizations, and self-hosted ones without the licence,
+  can no longer run the PII evaluator or guardrail.
+- Self-hosted deployments with no `PII_REDACTION_MODEL_ENDPOINT` can no longer run the PII
+  evaluator; the picker says so.
+- The platform health probe runs a PII evaluation; its project's organization needs a paid plan.
+- The prod "New Error Signature" Grafana alert fires the first time each level's line appears in
+  24 hours; a dedicated alert on `pii_presidio_calls{level="strict"}` can follow.
 
 ## References
 
-- ADR-201 (the model call is metered), ADR-207 (long spans are split, here they are not)
+- ADR-201 (the model call is metered), ADR-207 (long spans are split)
 - Spec: `modules/evaluation/specs/pii-evaluator-on-model.feature`

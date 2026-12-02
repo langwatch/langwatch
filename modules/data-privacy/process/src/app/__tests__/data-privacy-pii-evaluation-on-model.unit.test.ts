@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * An evaluator's text checked on the PII redaction model through the whole module: routed as a
- * Strict batch, the model or nothing called, and the priced facts the spend pipeline stores.
+ * An evaluator's text checked on the PII model through the whole module: routed by plan, the
+ * model or nothing called, never Presidio, and the priced facts the spend pipeline stores.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -11,7 +11,7 @@ import {
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
+import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -21,10 +21,6 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import {
-  PII_REDACTION_MODEL_FLAG,
-  PII_REDACTION_MODEL_FREE_FLAG,
-} from "../../rules/pii-redaction-model.rules.ts";
 import { presidioDetectionBody } from "../../rules/presidio-exchange.rules.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
@@ -32,26 +28,11 @@ const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTe
 
 /** 40 characters, holding one email address. */
 const TEXT = "Reach me at ana@example.com any weekday.";
-
-const MODEL_ANSWER: PiiDetectionOutcome = {
-  kind: "detected",
-  results: [
-    {
-      status: "processed",
-      score: 1,
-      passed: false,
-      raw_response: {
-        results: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 12, end: 27 }],
-        anonymized: "Reach me at <EMAIL_ADDRESS> any weekday.",
-      },
-    },
-  ],
-};
+const EMAIL = /[a-z]+@example\.com/g;
 
 const permissions = createApiFixture<AuthzApi>({
   checkScopeLineage: async () => ({ kind: "consistent" }),
 });
-const entitlements = createApiFixture<EntitlementApi>();
 
 const CHECK = {
   projectId: PROJECT_ID,
@@ -60,50 +41,90 @@ const CHECK = {
   minThreshold: 0.5,
 } as const;
 
-/** One Cloud organization, the model flag `flagged`, and its spend stored. */
-async function cloudOrganization({
-  flagged = true,
-  free = false,
-  accepted = true,
-  answers = [MODEL_ANSWER],
+/** The model as a fake that finds every example.com address in each text it is sent. */
+function emailFinderAnswer(request: PiiDetectionRequest): PiiDetectionOutcome {
+  return {
+    kind: "detected",
+    results: request.texts.map((text) => {
+      const results = [...text.matchAll(EMAIL)].map((match) => ({
+        entity_type: "EMAIL_ADDRESS",
+        score: 1,
+        start: match.index,
+        end: match.index + match[0].length,
+      }));
+      return {
+        status: "processed" as const,
+        score: results.length,
+        passed: results.length === 0,
+        raw_response: { results, anonymized: text.replace(EMAIL, "<EMAIL_ADDRESS>") },
+      };
+    }),
+  };
+}
+
+type Organization = {
+  /** On Cloud, whether it is on a paid plan; self-hosted, whether it holds the licence. */
+  paid?: boolean;
+  selfHosted?: boolean;
+  /** Whether the deployment names a PII model at all. */
+  modelConfigured?: boolean;
+  /** How the first calls fail, in order; later calls are answered by the fake model. */
+  failures?: ("refused" | "aborted" | "unlisted")[];
+};
+
+/** One organization, the model a fake, Presidio watched, and its spend stored. */
+async function organization({
+  paid = true,
+  selfHosted = false,
+  modelConfigured = true,
   failures = [],
-}: {
-  flagged?: boolean;
-  free?: boolean;
-  accepted?: boolean;
-  answers?: PiiDetectionOutcome[];
-  /** How the first calls fail, in order; later calls are answered from `answers`. */
-  failures?: ("refused" | "aborted")[];
-} = {}) {
-  const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
-  for (const answer of answers) model.answerWith(answer);
+}: Organization = {}) {
+  const sent: PiiDetectionRequest[] = [];
   const pending = [...failures];
   const modelChannel = {
-    detect: async (input: Parameters<MemoryPresidioChannel["detect"]>[0]) => {
-      const failure = input.texts.length === 0 ? undefined : pending.shift();
-      if (failure === undefined) return model.detect(input);
-      model.batches.push(input);
-      const error = new Error("the model call failed");
-      error.name = failure === "aborted" ? "AbortError" : "Error";
-      throw error;
+    splits: true as const,
+    detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => {
+      if (!modelConfigured) return { kind: "not_configured" };
+      if (request.texts.length === 0) return { kind: "detected", results: [] };
+      sent.push(request);
+      const failure = pending.shift();
+      if (failure === "unlisted") {
+        return {
+          kind: "detected",
+          results: [{ status: "processed", raw_response: { anonymized: "x" } }],
+        };
+      }
+      if (failure !== undefined) {
+        const error = new Error("the model call failed");
+        error.name = failure === "aborted" ? "AbortError" : "Error";
+        throw error;
+      }
+      return emailFinderAnswer(request);
     },
   };
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
-  const flags = new Set([
-    ...(flagged ? [PII_REDACTION_MODEL_FLAG] : []),
-    ...(free ? [PII_REDACTION_MODEL_FREE_FLAG] : []),
-  ]);
+  const flagReads: string[] = [];
   const app = await createDataPrivacyTestApp({
     dependencies: {
-      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async (key) => flags.has(key) }),
+      featureFlags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (key) => {
+          flagReads.push(key);
+          return false;
+        },
+      }),
       permissions,
-      entitlements,
+      entitlements: createApiFixture<EntitlementApi>({
+        getActivePlan: async () =>
+          (selfHosted
+            ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
+            : { type: paid ? "GROWTH" : "FREE", free: !paid }) as never,
+      }),
       organizations: createApiFixture<OrganizationApi>({
-        isPiiRedactionModelAccepted: async () => accepted,
+        isPiiRedactionModelAccepted: async () => false,
       }),
     },
     settings: {
-      isSaas: true,
+      isSaas: !selfHosted,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
     },
@@ -128,17 +149,15 @@ async function cloudOrganization({
     });
     return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
   };
-  // The empty batch is the configured probe, not a call.
-  const modelCalls = () => model.batches.filter((batch) => batch.texts.length > 0);
   const presidioCalls = () => presidio.batches.filter((batch) => batch.texts.length > 0);
-  return { app, priced, modelCalls, presidioCalls };
+  return { app, priced, modelCalls: () => sent, presidioCalls, flagReads };
 }
 
-describe("given an evaluator text checked on the PII redaction model", () => {
-  describe("when a paying Cloud organization is routed to the model", () => {
-    /** @scenario "A routed organization's evaluator text is answered by the model and billed per character" */
+describe("given an evaluator text checked on the PII model", () => {
+  describe("when a Cloud organization is on a paid plan", () => {
+    /** @scenario "A paid organization's evaluator text is answered by the model and billed per character" */
     it("answers with the model's findings and prices the text's characters", async () => {
-      const org = await cloudOrganization();
+      const org = await organization();
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
@@ -162,9 +181,20 @@ describe("given an evaluator text checked on the PII redaction model", () => {
       });
     });
 
+    /** @scenario "No flag, free list or price acceptance is asked for an evaluator check" */
+    it("routes and bills without the model flag, the free list or an accepted price", async () => {
+      const org = await organization();
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer.kind).toBe("answered");
+      expect(org.flagReads).toEqual([]);
+      expect((await org.priced())[0]?.priceNanoUsd).toBe(20_000);
+    });
+
     /** @scenario "Two checks of the same text are billed as two calls" */
     it("bills two checks of the same text as two calls", async () => {
-      const org = await cloudOrganization({ answers: [MODEL_ANSWER, MODEL_ANSWER] });
+      const org = await organization();
 
       await org.app.evaluatePiiOnModel(CHECK);
       await org.app.evaluatePiiOnModel(CHECK);
@@ -175,7 +205,7 @@ describe("given an evaluator text checked on the PII redaction model", () => {
     });
 
     it("bills a retried evaluation, carrying its own key, once", async () => {
-      const org = await cloudOrganization({ answers: [MODEL_ANSWER, MODEL_ANSWER] });
+      const org = await organization();
 
       await org.app.evaluatePiiOnModel({ ...CHECK, requestKey: "evaluation-1" });
       await org.app.evaluatePiiOnModel({ ...CHECK, requestKey: "evaluation-1" });
@@ -186,7 +216,7 @@ describe("given an evaluator text checked on the PII redaction model", () => {
 
     /** @scenario "The evaluator's own entities and threshold are what the model is asked for" */
     it("asks the model for the evaluator's entities at its threshold", async () => {
-      const org = await cloudOrganization();
+      const org = await organization();
 
       await org.app.evaluatePiiOnModel({
         ...CHECK,
@@ -203,107 +233,144 @@ describe("given an evaluator text checked on the PII redaction model", () => {
     });
   });
 
-  describe("when the organization is on the free list", () => {
-    /** @scenario "A free-list organization's evaluator call is recorded at price zero" */
-    it("answers from the model and records the call at price zero, our cost kept", async () => {
-      const org = await cloudOrganization({ free: true, accepted: false });
+  describe("when a self-hosted organization holds the Enterprise licence", () => {
+    /** @scenario "A licensed self-hosted organization's check runs on the model unpriced" */
+    it("answers from the model and records the call at price zero", async () => {
+      const org = await organization({ selfHosted: true });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer.kind).toBe("answered");
       const [fact] = await org.priced();
       expect(fact).toMatchObject({ characters: 40, priceNanoUsd: 0 });
-      expect(fact?.costNanoUsd).toBeGreaterThan(0);
     });
   });
 
-  describe("when the organization does not have the model flag", () => {
-    /** @scenario "An organization without the model flag stays on Presidio" */
-    it("answers not routed, calls nothing and records nothing", async () => {
-      const org = await cloudOrganization({ flagged: false });
+  describe("when the organization has no paid plan", () => {
+    /** @scenario "A Cloud organization on the free plan is refused with an upgrade error" */
+    it("refuses with pii_model_plan_required, calls nothing and records nothing", async () => {
+      const org = await organization({ paid: false });
 
-      const answer = await org.app.evaluatePiiOnModel(CHECK);
-
-      expect(answer).toEqual({ kind: "not_routed" });
+      await expect(org.app.evaluatePiiOnModel(CHECK)).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+        httpStatus: 402,
+      });
       expect(org.modelCalls()).toEqual([]);
+      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
-  });
 
-  describe("when no admin of the Cloud organization accepted the price", () => {
-    /** @scenario "A Cloud organization whose admin did not accept the price stays on Presidio" */
-    it("answers not routed and records nothing", async () => {
-      const org = await cloudOrganization({ accepted: false });
+    /** @scenario "A self-hosted organization without the Enterprise licence is refused with an upgrade error" */
+    it("refuses an unlicensed self-hosted organization with pii_model_plan_required", async () => {
+      const org = await organization({ paid: false, selfHosted: true });
 
-      const answer = await org.app.evaluatePiiOnModel(CHECK);
-
-      expect(answer).toEqual({ kind: "not_routed" });
+      await expect(org.app.evaluatePiiOnModel(CHECK)).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
       expect(org.modelCalls()).toEqual([]);
-      expect(await org.priced()).toEqual([]);
     });
   });
 
-  describe("when the model fails the call", () => {
-    /** @scenario "A model failure falls back to Presidio and is not billed" */
-    it("answers not routed and records nothing", async () => {
-      const org = await cloudOrganization({ failures: ["refused"] });
+  describe("when the model does not answer", () => {
+    /** @scenario "A model failure ends the check in error and is not billed" */
+    it("answers failed, records nothing and never calls Presidio", async () => {
+      const org = await organization({ failures: ["refused"] });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer).toEqual({ kind: "not_routed" });
+      expect(answer).toEqual({ kind: "failed", reason: "error" });
       expect(org.modelCalls()).toHaveLength(1);
+      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
 
-    it("stops calling the model for a while after it timed out", async () => {
-      const org = await cloudOrganization({ failures: ["aborted"] });
+    /** @scenario "A timeout opens the breaker, so the next check fails without a call" */
+    it("fails the next check without a call after the model timed out", async () => {
+      const org = await organization({ failures: ["aborted"] });
 
-      await org.app.evaluatePiiOnModel(CHECK);
+      const first = await org.app.evaluatePiiOnModel(CHECK);
       const next = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(next).toEqual({ kind: "not_routed" });
+      expect(first).toEqual({ kind: "failed", reason: "timeout" });
+      expect(next).toEqual({ kind: "failed", reason: "breaker_open" });
       expect(org.modelCalls()).toHaveLength(1);
+      expect(org.presidioCalls()).toEqual([]);
     });
 
     it("keeps calling the model after the caller itself cancelled a check", async () => {
-      const org = await cloudOrganization({ failures: ["aborted"] });
+      const org = await organization({ failures: ["aborted"] });
       const cancelled = new AbortController();
       cancelled.abort();
 
       const first = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
       const next = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(first).toEqual({ kind: "not_routed" });
+      expect(first).toEqual({ kind: "failed", reason: "error" });
       expect(next.kind).toBe("answered");
       expect(org.modelCalls()).toHaveLength(2);
     });
 
-    it("answers not routed when the model sends no list of findings", async () => {
-      const org = await cloudOrganization({
-        answers: [
-          {
-            kind: "detected",
-            results: [{ status: "processed", raw_response: { anonymized: "x" } }],
-          },
-        ],
-      });
+    it("answers failed when the model sends no list of findings", async () => {
+      const org = await organization({ failures: ["unlisted"] });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer).toEqual({ kind: "not_routed" });
+      expect(answer).toEqual({ kind: "failed", reason: "error" });
       expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "A deployment without the model fails the check" */
+    it("answers failed as not configured when the deployment names no model", async () => {
+      const org = await organization({ modelConfigured: false });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer).toEqual({ kind: "failed", reason: "not_configured" });
+      expect(org.presidioCalls()).toEqual([]);
     });
   });
 
-  describe("when the text is over the model's one-call cap", () => {
-    /** @scenario "A text over the model's one-call cap stays on Presidio" */
-    it("answers not routed without calling the model", async () => {
-      const org = await cloudOrganization();
+  describe("when the text is over 8,000 characters", () => {
+    /** @scenario "A long evaluator text is split into pieces and their findings are merged" */
+    it("sends it in pieces and merges every piece's findings in the text's offsets", async () => {
+      const org = await organization();
+      const filler = (words: number) => "lorem ipsum ".repeat(words);
+      const text = [
+        "ana@example.com ",
+        filler(520),
+        "bob@example.com ",
+        filler(500),
+        "eve@example.com",
+      ].join("");
+      expect(text.length).toBeGreaterThan(12_000);
 
-      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text: "a".repeat(8_001) });
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
-      expect(answer).toEqual({ kind: "not_routed" });
+      const pieces = org.modelCalls().flatMap((call) => call.texts);
+      expect(pieces.length).toBeGreaterThan(2);
+      expect(pieces.every((piece) => piece.length <= 4_000)).toBe(true);
+      expect(answer).toMatchObject({ kind: "answered" });
+      if (answer.kind !== "answered") return;
+      expect(answer.findings.map((finding) => text.slice(finding.start, finding.end))).toEqual([
+        "ana@example.com",
+        "bob@example.com",
+        "eve@example.com",
+      ]);
+      expect(answer.anonymized?.match(/<EMAIL_ADDRESS>/g)).toHaveLength(3);
+      const facts = await org.priced();
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({ characters: text.length, priceNanoUsd: text.length * 500 });
+    });
+
+    /** @scenario "A text over the split cap fails the check" */
+    it("fails a text over 32,000 characters as too long without calling the model", async () => {
+      const org = await organization();
+
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text: "a ".repeat(16_001) });
+
+      expect(answer).toEqual({ kind: "failed", reason: "too_long" });
       expect(org.modelCalls()).toEqual([]);
+      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
   });

@@ -283,15 +283,21 @@ function setup({
       metrics: {
         modelFellBack: (reason) => fallbacks.push(reason),
         modelRepeatsHeld: (texts) => held.push(texts),
+        evaluationFailed: () => {},
       },
       log: {
         info: (fields, message) => usage.push({ level: "info", fields, message }),
         warn: (fields, message) => {
-          if ("outcome" in fields) usage.push({ level: "warn", fields, message });
+          // A redaction batch never logs an evaluator check's line.
+          if ("outcome" in fields) {
+            usage.push({ level: "warn", fields: fields as PiiRedactionModelUsage, message });
+          }
         },
       },
       now: () => Date.now(),
     }),
+    metrics: { presidioCalled: () => {} },
+    log: { error: () => {} },
     dlp: GoogleDlpRedactionService.create({ dlp, disabled: false, metrics }),
   });
 

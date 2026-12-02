@@ -3,6 +3,7 @@
  * What the `evaluations.*` door answers: the evaluator inventory, one re-score
  * and its report, and the warm-up.
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationRunOutcome } from "@langwatch/evaluation-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -120,14 +121,55 @@ describe("given an evaluator this install left out", () => {
     it("says so, separately from it being unconfigured", async () => {
       const catalogue = await createEvaluationTestApp({
         members: {
-          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_PRESIDIO: "false" }),
+          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_LINGUA: "false" }),
+        },
+      }).listEvaluators({ projectId: PROJECT_ID });
+
+      expect(catalogue["lingua/language_detection"]?.unavailable).toMatchObject({
+        reason: "Language detection is not installed on this server.",
+      });
+      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+    });
+  });
+});
+
+describe("given an organization without a paid plan", () => {
+  describe("when the client lists the evaluators", () => {
+    it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
+      const catalogue = await createEvaluationTestApp({
+        dependencies: {
+          privacy: createApiFixture<DataPrivacyApi>({
+            getPiiEvaluationAccess: async () => ({ kind: "plan_required", selfHosted: false }),
+          }),
+        },
+      }).listEvaluators({ projectId: PROJECT_ID });
+
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
+        reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+        howToEnable: "Upgrade your plan to use it.",
+        upgrade: true,
+      });
+      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+    });
+  });
+});
+
+describe("given a deployment without the PII model", () => {
+  describe("when the client lists the evaluators", () => {
+    it("marks PII detection as not set up on this server, with no upgrade link", async () => {
+      const catalogue = await createEvaluationTestApp({
+        dependencies: {
+          privacy: createApiFixture<DataPrivacyApi>({
+            getPiiEvaluationAccess: async () => ({ kind: "not_configured" }),
+          }),
         },
       }).listEvaluators({ projectId: PROJECT_ID });
 
       expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
-        reason: "PII detection is not installed on this server.",
+        reason:
+          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
       });
-      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+      expect(catalogue["presidio/pii_detection"]?.unavailable?.upgrade).toBeUndefined();
     });
   });
 });

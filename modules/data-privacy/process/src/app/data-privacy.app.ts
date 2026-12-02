@@ -16,6 +16,7 @@ import {
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
   type PiiEvaluationOnModel,
+  type PiiEvaluationAccess,
   type PiiEvaluationOnModelInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
@@ -246,6 +247,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const analysis = PiiAnalysisService.create({
       presidio,
       model: piiModel,
+      metrics,
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),
@@ -439,6 +441,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
+  }
+
+  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {
+    return this.#piiModel.evaluationAccessOf(input);
   }
 
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {

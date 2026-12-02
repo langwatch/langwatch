@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-  PiiEvaluationOnModel,
-  PiiEvaluationOnModelInput,
-  PiiLevel,
+import {
+  type PiiEvaluationAccess,
+  type PiiEvaluationFailure,
+  type PiiEvaluationOnModel,
+  type PiiEvaluationOnModelInput,
+  type PiiLevel,
+  type PiiModelFinding,
+  PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -37,6 +41,7 @@ import {
   pieceTextOf,
   planSpan,
   type SplitCall,
+  splitEvaluationOf,
   splitFindingsCount,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
@@ -58,7 +63,10 @@ type RoutingWarning = { projectId: string; reason: string };
 /** Where the usage line and routing warnings go: the module's logger, or a recorder in a test. */
 type UsageLogger = {
   info(fields: PiiRedactionModelUsage, message: string): void;
-  warn(fields: PiiRedactionModelUsage | RoutingWarning, message: string): void;
+  warn(
+    fields: PiiRedactionModelUsage | PiiEvaluationModelUsage | RoutingWarning,
+    message: string,
+  ): void;
 };
 
 /**
@@ -84,10 +92,40 @@ export type PiiRedactionModelUsage = Readonly<{
 
 const USAGE_MESSAGE = "PII redaction model call";
 
-const NOT_ROUTED: PiiEvaluationOnModel = { kind: "not_routed" };
+/** The line an evaluator check the model did not answer leaves (ADR-211). */
+const EVALUATION_FAILED_MESSAGE = "PII evaluation on the PII model failed";
+
+/** An evaluator check's usage line: as a batch's, with the check's own failure reasons. */
+export type PiiEvaluationModelUsage = Readonly<
+  Partial<Omit<PiiRedactionModelUsage, "outcome">> & {
+    projectId: string;
+    outcome: PiiEvaluationFailure;
+  }
+>;
+
+/** One evaluator check, as its usage line names it. */
+type EvaluationCall = {
+  organizationId: string;
+  projectId: string;
+  texts: number;
+  characters: number;
+};
+
+/** The model's findings for one evaluator text, and what its calls took, or why there are none. */
+type EvaluationAnswer =
+  | Readonly<{
+      kind: "answered";
+      findings: readonly PiiModelFinding[];
+      anonymized: string | undefined;
+      callDurationsMs: number[];
+    }>
+  | Extract<PiiEvaluationOnModel, { kind: "failed" }>;
 
 /** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
-type ModelMetrics = Pick<PiiAnalysisMetricsOtelService, "modelFellBack" | "modelRepeatsHeld">;
+type ModelMetrics = Pick<
+  PiiAnalysisMetricsOtelService,
+  "modelFellBack" | "modelRepeatsHeld" | "evaluationFailed"
+>;
 
 /**
  * Whether this process sends routed batches to the model. Closed: every batch tries it. Open:
@@ -164,6 +202,8 @@ export class PiiRedactionModelService {
   private readonly metrics: ModelMetrics;
   private readonly log: UsageLogger;
   private readonly now: () => number;
+  /** Self-hosted, the model comes with the Enterprise licence; Cloud prices it. */
+  private readonly selfHosted: boolean;
 
   private constructor(input: {
     model: PresidioRedactionService;
@@ -190,6 +230,7 @@ export class PiiRedactionModelService {
     this.metrics = input.metrics;
     this.log = input.log;
     this.now = input.now;
+    this.selfHosted = input.selfHosted;
   }
 
   /** The model's clearing of one batch, or null when the batch stays on Presidio. */
@@ -268,53 +309,78 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * One evaluator or guardrail text (ADR-211): routed as a Strict batch, sent whole under the
-   * single-call breaker and priced when answered. Over the one-call cap, or on any failure, it is
-   * `not_routed` and priced for nobody, so the caller's Presidio answers it.
+   * One evaluator or guardrail text (ADR-211), always on the model: a paid organization's (a
+   * licensed one self-hosted), else `PiiModelPlanRequiredError`. Up to 8,000 characters in one
+   * call under the single-call breaker, longer texts split as a span (ADR-207). Priced when
+   * answered; any failure is `failed`, unpriced, and never runs Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
-    const routing = await this.routing.routingOf({ projectId });
-    if (routing.kind === "presidio") return NOT_ROUTED;
+    const routing = await this.routing.evaluationRoutingOf({ projectId });
+    if (routing.kind === "plan_required") {
+      throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
+    }
+    if (routing.kind !== "model") {
+      return this.#evaluationFailed({ call: { projectId }, reason: routing.kind });
+    }
 
-    const call = {
+    const call: EvaluationCall = {
       organizationId: routing.organizationId,
       projectId,
       texts: 1,
       characters: batchCharactersOf([text]),
     };
-    if (routing.kind === "not_licensed" || routing.kind === "not_accepted") {
-      this.metrics.modelFellBack(routing.kind);
-      if (routing.firstInAMinute) {
-        this.log.info(
-          { ...call, findings: 0, outcome: routing.kind, durationMs: 0 },
-          USAGE_MESSAGE,
-        );
-      }
-      return NOT_ROUTED;
-    }
-    if (call.characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
-      this.metrics.modelFellBack("too_long");
-      this.log.info({ ...call, findings: 0, outcome: "too_long", durationMs: 0 }, USAGE_MESSAGE);
-      return NOT_ROUTED;
-    }
-    const admission = this.#admit("single");
-    if (!admission) {
-      this.metrics.modelFellBack("breaker_open");
-      this.log.info(
-        { ...call, findings: 0, outcome: "breaker_open", durationMs: 0 },
-        USAGE_MESSAGE,
-      );
-      return NOT_ROUTED;
-    }
+    const plan = planSpan({ texts: [text], splitting: this.splitCalls.canSplit() });
+    if (plan.kind === "too_long") return this.#evaluationFailed({ call, reason: "too_long" });
+    const answered =
+      plan.kind === "split"
+        ? await this.#evaluateSplit({ input, call, calls: plan.calls })
+        : await this.#evaluateSingle({ input, call });
+    if (answered.kind === "failed") return answered;
 
+    await this.spend.record({
+      organizationId: routing.organizationId,
+      projectId,
+      texts: [text],
+      recordKey: piiEvaluationRecordKey(input.requestKey ?? randomUUID()),
+      callDurationsMs: answered.callDurationsMs,
+      priced: routing.priced,
+    });
+    return { kind: "answered", findings: answered.findings, anonymized: answered.anonymized };
+  }
+
+  /** Whether the project's organization can run the PII evaluator, as `evaluate` would route it. */
+  async evaluationAccessOf({ projectId }: { projectId: string }): Promise<PiiEvaluationAccess> {
+    const routing = await this.routing.evaluationRoutingOf({ projectId });
+    switch (routing.kind) {
+      case "model":
+        return { kind: "available" };
+      case "plan_required":
+        return { kind: "plan_required", selfHosted: this.selfHosted };
+      case "not_configured":
+        return { kind: "not_configured" };
+      case "routing_error":
+        return { kind: "unknown" };
+    }
+  }
+
+  /** One evaluator text in one call, under the single-call breaker. */
+  async #evaluateSingle({
+    input,
+    call,
+  }: {
+    input: PiiEvaluationOnModelInput;
+    call: EvaluationCall;
+  }): Promise<EvaluationAnswer> {
+    const admission = this.#admit("single");
+    if (!admission) return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
     try {
       const answer = await this.model.answerText({
-        text,
+        text: input.text,
         entities: input.entities,
         minThreshold: input.minThreshold,
-        projectId,
+        projectId: input.projectId,
         signal: input.signal,
       });
       const findings = piiModelFindingsOf(answer.findings);
@@ -324,32 +390,115 @@ export class PiiRedactionModelService {
         { ...call, findings: findings.length, outcome: "ok", durationMs },
         USAGE_MESSAGE,
       );
-      await this.spend.record({
-        organizationId: routing.organizationId,
-        projectId,
-        texts: [text],
-        recordKey: piiEvaluationRecordKey(input.requestKey ?? randomUUID()),
+      return {
+        kind: "answered",
+        findings,
+        anonymized: piiModelAnonymizedOf(answer.anonymized),
         callDurationsMs: [durationMs],
-        priced: routing.priced,
-      });
-      return { kind: "answered", findings, anonymized: piiModelAnonymizedOf(answer.anonymized) };
+      };
     } catch (error) {
       // The caller's own deadline says nothing about the model, so it never opens the breaker.
-      const outcome = input.signal?.aborted ? "error" : failureOutcomeOf(error);
-      this.#settle({ kind: "single", admission, unavailable: outcome !== "error" });
-      this.metrics.modelFellBack(outcome);
-      this.log.warn(
-        {
-          ...call,
-          findings: 0,
-          outcome,
-          durationMs: elapsedSince(startedAt),
-          errorName: failureName(error),
-        },
-        USAGE_MESSAGE,
-      );
-      return NOT_ROUTED;
+      const reason = input.signal?.aborted ? "error" : failureOutcomeOf(error);
+      this.#settle({ kind: "single", admission, unavailable: reason !== "error" });
+      return this.#evaluationFailed({
+        call,
+        reason,
+        durationMs: elapsedSince(startedAt),
+        errorName: failureName(error),
+      });
     }
+  }
+
+  /** One evaluator text over 8,000 characters as a split span on the split slots (ADR-207). */
+  async #evaluateSplit({
+    input,
+    call,
+    calls,
+  }: {
+    input: PiiEvaluationOnModelInput;
+    call: EvaluationCall;
+    calls: readonly SplitCall[];
+  }): Promise<EvaluationAnswer> {
+    const spanCall = { ...call, calls: calls.length };
+    const slots = Math.min(this.splitCalls.freeSlots(), calls.length);
+    if (slots < 1 || !fitsSpanBudget({ calls, slots })) {
+      return this.#evaluationFailed({ call: spanCall, reason: "busy" });
+    }
+    const admission = this.#admit("split");
+    if (!admission) return this.#evaluationFailed({ call: spanCall, reason: "breaker_open" });
+    const startedAt = performance.now();
+    // A sibling's timeout or throttle after the span ended still opens the breaker.
+    const late = { settled: false, unavailable: false };
+    const onUnavailable = () => {
+      late.unavailable = true;
+      if (late.settled) this.#openBreaker("split");
+    };
+    const outcome = await this.splitCalls.run({
+      input: {
+        texts: [input.text],
+        piiRedactionLevel: "STRICT",
+        entities: input.entities,
+        minThreshold: input.minThreshold,
+        projectId: input.projectId,
+        signal: input.signal,
+      },
+      calls,
+      slots,
+      onUnavailable,
+    });
+    const durationMs = elapsedSince(startedAt);
+    late.settled = true;
+    if (outcome.kind === "failed") {
+      const cancelled = input.signal?.aborted ?? false;
+      const unavailable = !cancelled && (outcome.reason !== "error" || late.unavailable);
+      this.#settle({ kind: "split", admission, unavailable });
+      return this.#evaluationFailed({
+        call: spanCall,
+        reason: cancelled ? "error" : outcome.reason,
+        durationMs,
+        errorName: outcome.error === undefined ? undefined : failureName(outcome.error),
+      });
+    }
+    this.#settle({ kind: "split", admission, unavailable: false });
+    const unlisted = outcome.answers.find((answer) => !Array.isArray(answer.findings));
+    if (unlisted) {
+      return this.#evaluationFailed({ call: spanCall, reason: "error", durationMs });
+    }
+    const { findings, anonymized } = splitEvaluationOf({
+      text: input.text,
+      answers: outcome.answers,
+    });
+    this.log.info(
+      { ...spanCall, findings: findings.length, outcome: "ok", durationMs },
+      USAGE_MESSAGE,
+    );
+    return { kind: "answered", findings, anonymized, callDurationsMs: outcome.callDurationsMs };
+  }
+
+  /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */
+  #evaluationFailed({
+    call,
+    reason,
+    durationMs = 0,
+    errorName,
+  }: {
+    call: Partial<EvaluationCall> & { projectId: string; calls?: number };
+    reason: PiiEvaluationFailure;
+    durationMs?: number;
+    errorName?: string | undefined;
+  }): Extract<PiiEvaluationOnModel, { kind: "failed" }> {
+    this.metrics.evaluationFailed(reason);
+    this.log.warn(
+      {
+        ...call,
+        findings: 0,
+        outcome: reason,
+        durationMs,
+        ...(errorName === undefined ? {} : { errorName }),
+      },
+      EVALUATION_FAILED_MESSAGE,
+    );
+    return { kind: "failed", reason };
   }
 
   /** The batch less the texts the process holds, sized by the whole batch: one call or split. */

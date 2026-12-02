@@ -36,6 +36,13 @@ type PiiRedactionModelRouting =
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>);
 
+/** Where an evaluator or guardrail check goes (ADR-211). */
+export type EvaluationRouting =
+  | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
+  | Readonly<{ kind: "plan_required"; organizationId: string }>
+  | Readonly<{ kind: "not_configured" }>
+  | Readonly<{ kind: "routing_error" }>;
+
 type RoutingDependencies = {
   model: Pick<PresidioRedactionService, "isConfigured">;
   featureFlags: FeatureFlagApi;
@@ -62,6 +69,8 @@ export class PiiRedactionModelRoutingService {
   readonly #free: ProjectLookupCacheService<boolean>;
   /** Whether each organization accepted the model's price, keyed by organization id; Cloud only. */
   readonly #acceptances: ProjectLookupCacheService<boolean>;
+  /** Whether each organization is on a paid plan, keyed by organization id; Cloud evaluations. */
+  readonly #paid: ProjectLookupCacheService<boolean>;
   private readonly deps: RoutingDependencies;
 
   private constructor(deps: RoutingDependencies) {
@@ -72,6 +81,7 @@ export class PiiRedactionModelRoutingService {
     this.#licences = cache<boolean>();
     this.#free = cache<boolean>();
     this.#acceptances = cache<boolean>();
+    this.#paid = cache<boolean>();
   }
 
   /**
@@ -132,6 +142,37 @@ export class PiiRedactionModelRoutingService {
     return accepted
       ? { kind: "model", organizationId, priced: true }
       : { kind: "not_accepted", organizationId, firstInAMinute };
+  }
+
+  /**
+   * Where an evaluator or guardrail check goes (ADR-211): the model for a paid organization on
+   * Cloud, priced, or a licensed one self-hosted, unpriced; no flag, free list or acceptance.
+   * Every other organization is refused by plan; a failed read is `routing_error`.
+   */
+  async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
+    try {
+      if (!(await this.deps.model.isConfigured())) return { kind: "not_configured" };
+      const organizationId = await this.#organizationOf({ projectId });
+      if (this.deps.selfHosted) {
+        const { licensed } = await this.#licenceOf({ organizationId });
+        return licensed
+          ? { kind: "model", organizationId, priced: false }
+          : { kind: "plan_required", organizationId };
+      }
+      const paid = await this.#paid.get(organizationId, async () => {
+        const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+        return !plan.free;
+      });
+      return paid
+        ? { kind: "model", organizationId, priced: true }
+        : { kind: "plan_required", organizationId };
+    } catch (error) {
+      logger.warn(
+        { projectId, reason: failureName(error) },
+        "PII evaluation routing could not be decided",
+      );
+      return { kind: "routing_error" };
+    }
   }
 
   /** Whether the organization holds an Enterprise licence, and whether this read asked for it. */

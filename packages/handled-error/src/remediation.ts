@@ -501,6 +501,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_model_plan_required: {
+    tips: [
+      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
+      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
+    ],
+    docsPath: "/pricing",
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",

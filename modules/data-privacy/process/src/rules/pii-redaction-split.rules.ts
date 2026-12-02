@@ -300,6 +300,36 @@ export function splitFindingsCount({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
 }): number {
+  return shiftedFindings({ texts, answers }).reduce(
+    (total, findings) => total + mergeOverlapping(findings).length,
+    0,
+  );
+}
+
+/**
+ * One evaluator text's findings from its pieces' answers (ADR-211), in the text's offsets, the
+ * overlap's repeats merged, and the text masked as the model masks it. A check counts what was
+ * found; nothing is stored from it, so it does not need the placement guards a clearing does.
+ */
+export function splitEvaluationOf({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): { findings: PresidioFinding[]; anonymized: string } {
+  const findings = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
+  return { findings, anonymized: masked({ text, findings, marker: (entity) => `<${entity}>` }) };
+}
+
+/** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */
+function shiftedFindings({
+  texts,
+  answers,
+}: {
+  texts: readonly string[];
+  answers: readonly PieceAnswer[];
+}): PresidioFinding[][] {
   const found = texts.map((): PresidioFinding[] => []);
   for (const answer of answers) {
     const parsed = presidioFindingsSchema.safeParse(answer.findings);
@@ -318,7 +348,7 @@ export function splitFindingsCount({
       })),
     );
   }
-  return found.reduce((total, findings) => total + mergeOverlapping(findings).length, 0);
+  return found;
 }
 
 /**

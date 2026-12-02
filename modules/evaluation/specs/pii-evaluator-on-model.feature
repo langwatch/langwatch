@@ -1,75 +1,131 @@
 Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
-  As an organization that uses the PII Redaction Model for Strict trace redaction
-  I want the PII evaluator and the PII guardrail to detect with the same model
+  As an organization that checks its agents for personal data
+  I want the PII evaluator and the PII guardrail to detect with the LangWatch PII model
   So that a check finds what Strict redaction finds, and is billed the same way
 
   ADR-211. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
-  `presidio/pii_detection` call. data-privacy routes it as it routes a Strict batch (ADR-201:
-  the model flag, then the licence self-hosted or the free list and an admin's acceptance on
-  Cloud), calls the model, and records the answered call as a priced fact at the PII rate.
-  Anything it does not answer goes to Presidio in langevals, exactly as before, at no charge.
+  `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
+  on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
+  organization without a paid plan is refused with an upgrade error. Presidio never answers a
+  check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
 
-  Rule: An organization routed to the model is detected and billed by the model
+  Rule: A paid organization's check runs on the model and is billed
 
     @unit
-    Scenario: A routed organization's evaluator text is answered by the model and billed per character
-      Given a Cloud organization with the PII redaction model flag whose admin accepted the price
+    Scenario: A paid organization's evaluator text is answered by the model and billed per character
+      Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of 40 characters
       Then the model answers the check
       And one priced fact of 20,000 nano dollars is recorded for the organization and the project
       And Presidio is not called
 
     @unit
-    Scenario: A free-list organization's evaluator call is recorded at price zero
-      Given a Cloud organization with the PII redaction model flag on the free list
+    Scenario: No flag, free list or price acceptance is asked for an evaluator check
+      Given a Cloud organization on a paid plan without the model flag and without an accepted price
       When the PII evaluator checks a text
-      Then the model answers the check
-      And one priced fact is recorded with a price of zero and our cost kept
+      Then the model answers the check and the call is billed
 
     @unit
     Scenario: Two checks of the same text are billed as two calls
-      Given a Cloud organization routed to the PII redaction model
+      Given a Cloud organization on a paid plan
       When the PII evaluator checks the same text twice
       Then two priced facts with different request ids are recorded
 
     @unit
     Scenario: The evaluator's own entities and threshold are what the model is asked for
-      Given a Cloud organization routed to the PII redaction model
+      Given a Cloud organization on a paid plan
       When the PII evaluator checks a text with only email addresses enabled and a threshold of 0.8
       Then the model is asked for email addresses only, at a threshold of 0.8
 
-  Rule: Anything the model does not answer stays on Presidio and is not billed
-
     @unit
-    Scenario: An organization without the model flag stays on Presidio
-      Given an organization without the PII redaction model flag
+    Scenario: A licensed self-hosted organization's check runs on the model unpriced
+      Given a self-hosted organization with an Enterprise licence
       When the PII evaluator checks a text
-      Then data-privacy answers that the check is not routed
-      And nothing is recorded
+      Then the model answers the check
+      And the call is recorded at price zero
+
+  Rule: An organization without a paid plan is told to upgrade
 
     @unit
-    Scenario: A Cloud organization whose admin did not accept the price stays on Presidio
-      Given a Cloud organization with the PII redaction model flag and no acceptance
+    Scenario: A Cloud organization on the free plan is refused with an upgrade error
+      Given a Cloud organization on the free plan
       When the PII evaluator checks a text
-      Then data-privacy answers that the check is not routed
-      And nothing is recorded
+      Then the check is refused with the code pii_model_plan_required
+      And the model is not called and nothing is recorded
 
     @unit
-    Scenario: A model failure falls back to Presidio and is not billed
-      Given a Cloud organization routed to the PII redaction model
+    Scenario: A self-hosted organization without the Enterprise licence is refused with an upgrade error
+      Given a self-hosted organization without an Enterprise licence
+      When the PII evaluator checks a text
+      Then the check is refused with the code pii_model_plan_required
+
+    @unit
+    Scenario: The refusal reaches the caller instead of a Presidio result
+      Given data-privacy refuses the check with the code pii_model_plan_required
+      When the evaluation runs
+      Then the evaluation fails with the code pii_model_plan_required
+      And langevals is not called
+
+    @integration
+    Scenario: The evaluator drawer tells a free organization that PII detection needs a paid plan
+      Given a Cloud organization on the free plan
+      When a user picks PII detection in the evaluator drawer
+      Then the drawer says PII detection needs a paid plan and links to the plans page
+
+  Rule: A check the model does not answer ends in error, never on Presidio
+
+    @unit
+    Scenario: A model failure ends the check in error and is not billed
+      Given a Cloud organization on a paid plan
       And the model fails the call
       When the PII evaluator checks a text
-      Then data-privacy answers that the check is not routed
-      And nothing is recorded
+      Then data-privacy answers that the check failed
+      And nothing is recorded and Presidio is not called
 
     @unit
-    Scenario: A text over the model's one-call cap stays on Presidio
-      Given a Cloud organization routed to the PII redaction model
-      When the PII evaluator checks a text of more than 8,000 characters
-      Then data-privacy answers that the check is not routed without calling the model
+    Scenario: A timeout opens the breaker, so the next check fails without a call
+      Given a Cloud organization on a paid plan
+      And the model timed out on the last check
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed with the breaker open
 
-  Rule: Callers see the same result shape whichever service answered
+    @unit
+    Scenario: A deployment without the model fails the check
+      Given a deployment that names no PII model
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as not configured
+
+    @unit
+    Scenario: A failed check ends the evaluation in error status
+      Given data-privacy answers that the check failed
+      When the evaluation runs
+      Then the result has the error status and names the reason
+      And langevals is not called
+
+    @unit
+    Scenario: A PII guardrail check whose model call failed is an error decision
+      Given data-privacy answers that the check failed
+      When the gateway runs a PII guardrail check
+      Then the check's result has the error status, so the guardrail's on-error policy decides
+
+  Rule: A text over 8,000 characters is split and sent in parallel
+
+    @unit
+    Scenario: A long evaluator text is split into pieces and their findings are merged
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 12,000 characters
+      Then the model is sent the text in pieces of at most 4,000 characters
+      And the findings of every piece are merged in the text's own offsets
+      And one priced fact for all 12,000 characters is recorded
+
+    @unit
+    Scenario: A text over the split cap fails the check
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of more than 32,000 characters
+      Then data-privacy answers that the check failed as too long without calling the model
+
+  Rule: Callers see the same result shape as the Presidio evaluator
 
     @unit
     Scenario: A model answer is shaped as the Presidio evaluator's result
@@ -87,18 +143,11 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the result is processed, passed, with a score of zero and no details
 
     @unit
-    Scenario: A check the model does not answer runs on Presidio as before
-      Given data-privacy answers that the check is not routed
-      When the evaluation runs
-      Then langevals runs the Presidio evaluator with the same data and settings
-      And its result is returned unchanged
-
-    @unit
-    Scenario: An empty input and output never reach the model
+    Scenario: An empty input and output pass without a call
       Given an evaluation whose input and output are both empty
       When the evaluation runs
-      Then the model is not asked
-      And langevals answers it as before
+      Then the model is not asked and langevals is not called
+      And the result is processed and passed with a score of zero
 
     @unit
     Scenario: A model answer still re-fails on values redacted at ingestion
@@ -106,10 +155,23 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the evaluation runs
       Then the result fails, counting the marker
 
-  Rule: Guardrails take the same route
-
     @unit
-    Scenario: A PII guardrail check runs on the model for a routed organization
-      Given a Cloud organization routed to the PII redaction model
+    Scenario: A PII guardrail check runs on the model for a paid organization
+      Given a Cloud organization on a paid plan
       When the gateway or the API runs a PII guardrail check
       Then the model answers the check and the call is billed
+
+  Rule: Every Presidio PII call that remains is logged at error and counted
+
+    @unit
+    Scenario: A redaction batch Presidio analyses logs an error line and counts the call
+      Given a trace redaction batch the PII model did not clear
+      When Presidio analyses it
+      Then one error line with the event pii_presidio_called and the PII level is logged
+      And the pii_presidio_calls counter goes up for that level
+
+    @unit
+    Scenario: Repeated Presidio calls log one line per level per minute
+      Given Presidio analysed many batches of one level within a minute
+      Then one error line is logged for that level, carrying how many batches it stands for
+      And every batch is counted

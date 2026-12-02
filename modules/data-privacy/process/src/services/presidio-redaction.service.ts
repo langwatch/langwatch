@@ -155,6 +155,8 @@ export class PresidioRedactionService {
     textOf: (piece: Piece) => string;
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
+    /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
+    minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
@@ -166,6 +168,7 @@ export class PresidioRedactionService {
       texts: input.pieces.map(input.textOf),
       piiRedactionLevel: input.piiRedactionLevel,
       entities: input.entities,
+      minThreshold: input.minThreshold,
       projectId: input.projectId,
       signal: input.signal,
       send: (request) => channel.detect(request, { context: "split" }),

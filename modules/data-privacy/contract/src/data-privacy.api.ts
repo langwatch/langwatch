@@ -2,6 +2,7 @@ import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import type {
+  PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
@@ -148,10 +149,12 @@ export interface DataPrivacyApi {
     tenantId: string;
   }): Promise<void>;
   /**
-   * Checks one evaluator or guardrail text on the PII redaction model, routed and priced as a
-   * Strict batch is (ADR-211). `not_routed` means Presidio answers it, unbilled; never throws.
+   * Checks one evaluator or guardrail text on the PII model (ADR-211), billed on a paid plan.
+   * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /** Whether the project's organization can run the PII evaluator, for the picker (ADR-211). */
+  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

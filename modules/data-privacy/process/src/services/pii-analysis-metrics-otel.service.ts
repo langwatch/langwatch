@@ -1,3 +1,4 @@
+import type { PiiEvaluationFailure } from "@langwatch/data-privacy-contract";
 import {
   counter,
   histogram,
@@ -20,6 +21,10 @@ export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
 export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
 export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model_repeats_held";
+/** Evaluator and guardrail checks the model did not answer, by reason (ADR-211). */
+export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
+/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-211). */
+export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
 
 /** Which analysis service answered a batch; each keeps its own label on the shared series. */
 export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
@@ -68,6 +73,14 @@ export class PiiAnalysisMetricsOtelService {
         description:
           "Texts the PII redaction model cleared from an earlier answer, in a cleared span",
       }),
+      evaluationFailures: counter({
+        name: PII_EVALUATION_MODEL_FAILURES_METRIC_NAME,
+        description: "PII evaluator and guardrail checks the PII model did not answer, by reason",
+      }),
+      presidioCalls: counter({
+        name: PII_PRESIDIO_CALLS_METRIC_NAME,
+        description: "PII redaction batches analysed by Presidio, by the PII level in force",
+      }),
     });
   }
 
@@ -78,6 +91,8 @@ export class PiiAnalysisMetricsOtelService {
       status: CounterHandle;
       modelFallbacks: CounterHandle;
       modelRepeatsHeld: CounterHandle;
+      evaluationFailures: CounterHandle;
+      presidioCalls: CounterHandle;
     },
   ) {}
 
@@ -95,6 +110,15 @@ export class PiiAnalysisMetricsOtelService {
 
   modelFellBack(reason: PiiRedactionModelFallbackReason): void {
     this.series.modelFallbacks.inc({ reason });
+  }
+
+  evaluationFailed(reason: PiiEvaluationFailure): void {
+    this.series.evaluationFailures.inc({ reason });
+  }
+
+  /** `level`: the effective PII level, or `unresolved` when none was resolved. */
+  presidioCalled(level: string): void {
+    this.series.presidioCalls.inc({ level });
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */

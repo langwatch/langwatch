@@ -1,12 +1,13 @@
 /**
- * The PII evaluator and guardrail on the PII redaction model, as the evaluation runs them: the
- * model's answer shaped as the Presidio evaluator's result, or langevals exactly as before.
+ * The PII evaluator and guardrail on the PII model, as the evaluation runs them: the model's
+ * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import type {
-  DataPrivacyApi,
-  PiiEvaluationOnModel,
-  PiiEvaluationOnModelInput,
+import {
+  type DataPrivacyApi,
+  type PiiEvaluationOnModel,
+  type PiiEvaluationOnModelInput,
+  PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
 import type {
   EvaluatorApi,
@@ -45,7 +46,8 @@ function executionOver({
   answer,
   augment = (input) => input.result,
 }: {
-  answer: PiiEvaluationOnModel;
+  /** What data-privacy answers, or the error it throws. */
+  answer: PiiEvaluationOnModel | Error;
   augment?: (input: EvaluatorResultAugmentationInput) => SingleEvaluationResult;
 }) {
   const asked: PiiEvaluationOnModelInput[] = [];
@@ -54,6 +56,7 @@ function executionOver({
   const privacy = createApiFixture<DataPrivacyApi>({
     evaluatePiiOnModel: async (input) => {
       asked.push(input);
+      if (answer instanceof Error) throw answer;
       return answer;
     },
   });
@@ -99,7 +102,7 @@ const PHONE_AND_EMAIL: PiiEvaluationOnModel = {
 
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
-describe("given the PII evaluator with the PII redaction model", () => {
+describe("given the PII evaluator on the PII model", () => {
   describe("when the model finds a phone number and an email address", () => {
     /** @scenario "A model answer is shaped as the Presidio evaluator's result" */
     it("fails with a score of 2, names each finding and never calls langevals", async () => {
@@ -177,38 +180,75 @@ describe("given the PII evaluator with the PII redaction model", () => {
     });
   });
 
-  describe("when data-privacy answers that the check is not routed", () => {
-    /** @scenario "A check the model does not answer runs on Presidio as before" */
-    it("runs langevals with the same data and settings and returns its result", async () => {
-      const run = executionOver({ answer: { kind: "not_routed" } });
-      const settings = { entities: { person: true }, min_threshold: 0.6 };
+  describe("when data-privacy answers that the check failed", () => {
+    /** @scenario "A failed check ends the evaluation in error status" */
+    it("ends in error status naming the reason and never calls langevals", async () => {
+      const run = executionOver({ answer: { kind: "failed", reason: "timeout" } });
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
         evaluatorType: PII,
         data: { type: "default", data: DATA },
-        settings,
+        settings: {},
       });
 
-      expect(result).toEqual(PRESIDIO_RESULT);
-      expect(run.langevalsCalls).toHaveLength(1);
-      expect(run.langevalsCalls[0]).toMatchObject({ evaluatorType: PII, data: DATA, settings });
+      expect(result).toMatchObject({ status: "error", error_type: "pii_model_timeout" });
+      expect(run.langevalsCalls).toEqual([]);
+    });
+
+    /** @scenario "A PII guardrail check whose model call failed is an error decision" */
+    it("hands the guardrail an error result, so its on-error policy decides", async () => {
+      const run = executionOver({ answer: { kind: "failed", reason: "breaker_open" } });
+      const check = EvaluationGuardrailCheckService.create({
+        runner: { runEvaluation: (input) => run.service.executeForData(input) },
+        ledger: { recordCost: async (input) => ({ id: input.id }) },
+      });
+
+      const outcome = await check.check({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: DATA,
+        settings: {},
+        direction: "request",
+        guardrail: { id: "guardrail-1", name: "No PII", monitorId: "monitor-1" },
+      });
+
+      expect(outcome).toMatchObject({ result: { status: "error" } });
+      expect(run.langevalsCalls).toEqual([]);
+    });
+  });
+
+  describe("when data-privacy refuses the check for the organization's plan", () => {
+    /** @scenario "The refusal reaches the caller instead of a Presidio result" */
+    it("fails with pii_model_plan_required and never calls langevals", async () => {
+      const run = executionOver({ answer: new PiiModelPlanRequiredError({ selfHosted: false }) });
+
+      await expect(
+        run.service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: PII,
+          data: { type: "default", data: DATA },
+          settings: {},
+        }),
+      ).rejects.toMatchObject({ code: "pii_model_plan_required" });
+      expect(run.langevalsCalls).toEqual([]);
     });
   });
 
   describe("when the input and output are both empty", () => {
-    /** @scenario "An empty input and output never reach the model" */
-    it("never asks the model and lets langevals answer as before", async () => {
+    /** @scenario "An empty input and output pass without a call" */
+    it("passes with a score of zero, asking neither the model nor langevals", async () => {
       const run = executionOver({ answer: PHONE_AND_EMAIL });
 
-      await run.service.executeForData({
+      const result = await run.service.executeForData({
         projectId: PROJECT_ID,
         evaluatorType: PII,
         data: { type: "default", data: { input: "  ", output: "" } },
       });
 
+      expect(result).toMatchObject({ status: "processed", passed: true, score: 0 });
       expect(run.asked).toEqual([]);
-      expect(run.langevalsCalls).toHaveLength(1);
+      expect(run.langevalsCalls).toEqual([]);
     });
   });
 
@@ -238,7 +278,7 @@ describe("given the PII evaluator with the PII redaction model", () => {
   });
 
   describe("when a PII guardrail is checked", () => {
-    /** @scenario "A PII guardrail check runs on the model for a routed organization" */
+    /** @scenario "A PII guardrail check runs on the model for a paid organization" */
     it("answers the guardrail from the model, through the same route", async () => {
       const run = executionOver({ answer: PHONE_AND_EMAIL });
       const check = EvaluationGuardrailCheckService.create({
@@ -251,7 +291,7 @@ describe("given the PII evaluator with the PII redaction model", () => {
         evaluatorType: PII,
         data: DATA,
         settings: {},
-        direction: "pre",
+        direction: "request",
         guardrail: { id: "guardrail-1", name: "No PII", monitorId: "monitor-1" },
       });
 

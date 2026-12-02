@@ -71,7 +71,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "not_routed" }) },
+    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }
