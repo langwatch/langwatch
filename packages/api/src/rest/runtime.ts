@@ -62,6 +62,7 @@ import { withoutUndeclaredKeys } from "../output-salvage.ts";
 import { ClientAddress } from "../policy/client-address.ts";
 import type { RateLimiter, ResponseCache } from "../ports.ts";
 import { type RegisteredSharedPath, registerRoutePolicy } from "../route-registry.ts";
+import { SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_INTERVAL_MS } from "../sse-keepalive.ts";
 import {
   addressesOf,
   basePathOf,
@@ -3144,22 +3145,37 @@ function contentfulStatus(status: StatusCode): ContentfulStatusCode | null {
 function eventStreamOf(events: AsyncIterable<RestEvent>): ReadableStream {
   const encoder = new TextEncoder();
   const reading = events[Symbol.asyncIterator]();
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
 
   return new ReadableStream({
+    // A handler can be quiet for minutes (a slow cell); a proxy cuts a silent response.
+    start(controller) {
+      keepAlive = setInterval(
+        () => controller.enqueue(encoder.encode(SSE_KEEPALIVE_FRAME)),
+        SSE_KEEPALIVE_INTERVAL_MS,
+      );
+    },
     async pull(controller) {
-      const next = await reading.next();
+      try {
+        const next = await reading.next();
 
-      if (next.done === true) {
-        controller.close();
+        if (next.done === true) {
+          clearInterval(keepAlive);
+          controller.close();
 
-        return;
+          return;
+        }
+
+        controller.enqueue(encoder.encode(frameOf(next.value)));
+      } catch (error) {
+        clearInterval(keepAlive);
+        throw error;
       }
-
-      controller.enqueue(encoder.encode(frameOf(next.value)));
     },
     // A caller that hung up ends the handler's own loop, rather than leaving it
     // producing events with nowhere to put them.
     async cancel(reason: unknown) {
+      clearInterval(keepAlive);
       await reading.return?.(reason);
     },
   });
