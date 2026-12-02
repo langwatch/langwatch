@@ -60,8 +60,17 @@ Feature: Data Retention service boundary
   @unit
   Scenario: Any paid plan may save any whole-week length from one week up
     Given an organization on any paid plan
-    When the reader saves a retention of 7 days, or a custom whole number of weeks
+    When the reader saves a retention of 7 days, or a custom whole number of weeks within the plan's maximum
     Then the plan does not refuse the length
+
+  @unit
+  Scenario: A paid cloud plan below Enterprise keeps data for at most one year
+    Given an organization on a paid cloud plan that is not Enterprise
+    When the reader saves a retention of 1 year
+    Then the plan does not refuse the length
+    When the reader saves a retention longer than 1 year
+    Then the save is refused with the code "data_retention_length_above_plan_maximum"
+    And an Enterprise plan or a self-hosted deployment is not capped at 1 year
 
   @unit
   Scenario: A request to keep data forever is refused by name

@@ -5,7 +5,11 @@
 
 import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { EnterpriseLock } from "@langwatch/browser-host/enterprise-lock";
-import { type ScopeAssignment, type StoredApplyStatus } from "@langwatch/data-retention-contract";
+import {
+  MAX_RETENTION_DAYS,
+  type ScopeAssignment,
+  type StoredApplyStatus,
+} from "@langwatch/data-retention-contract";
 import { Card } from "@langwatch/design-system/card";
 import { MoreVerticalIcon } from "@langwatch/design-system/icons";
 import { ListTable } from "@langwatch/design-system/list-table";
@@ -243,6 +247,7 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   const canWrite = canConfigureRetention && hasWritableScope(available);
   const storageBilled = !!snapshot?.storageBilled;
   const billedLocked = storageBilled && !host.hasPermission("subscription:manage");
+  const maxRetentionDays = snapshot?.maxRetentionDays ?? MAX_RETENTION_DAYS;
 
   // Open the Add drawer in edit mode for a scope group. The drawer edits one
   // retention value applied to all categories, so we seed it with the group's
@@ -389,6 +394,7 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
             currentProjectId={projectId}
             isPlatformAdmin={isPlatformAdmin}
             billedLocked={billedLocked}
+            maxRetentionDays={maxRetentionDays}
             isSaving={setForScope.isPending || setBilledForScope.isPending}
             scopePicker={({ value, onChange }) => (
               <ScopeChipPicker

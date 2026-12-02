@@ -155,5 +155,51 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
       expect(onSave).toHaveBeenCalledTimes(1);
       expect(onSave.mock.calls[0]?.[0]).toMatchObject({ retentionDays: 84 });
     });
+
+    /** @scenario "A reader without subscription:manage cannot save a custom length that bills storage" */
+    it("refuses a stored billed preset too, instead of sending a save the server refuses", () => {
+      const onSave = vi.fn();
+      renderDrawer({
+        editTarget: { ...fourteenWeeksTarget, retentionDays: 371 },
+        billedLocked: true,
+        maxRetentionDays: 371,
+        onSave,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByText(/adds storage to your bill/)).toBeTruthy();
+    });
+  });
+
+  describe("when a paid cloud plan below Enterprise caps retention at one year", () => {
+    const target = (retentionDays: number): RetentionEditTarget => ({
+      scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
+      scopeName: "Acme",
+      retentionDays,
+    });
+
+    /** @scenario "The editor refuses a custom length longer than the plan allows" */
+    it("refuses a custom two years, naming the plan's longest length", () => {
+      const onSave = vi.fn();
+      renderDrawer({ editTarget: target(98), maxRetentionDays: 371, onSave });
+
+      fireEvent.change(screen.getByPlaceholderText("e.g. 8"), { target: { value: "104" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByText(/between 7 and 371 days on your plan/)).toBeTruthy();
+    });
+
+    /** @scenario "The editor refuses a custom length longer than the plan allows" */
+    it("shows a stored five years as a read-only legacy entry, never coercing it", () => {
+      const onSave = vi.fn();
+      renderDrawer({ editTarget: target(1827), maxRetentionDays: 371, onSave });
+
+      expect(screen.getAllByText("Current: 1827 days (legacy)").length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(onSave).not.toHaveBeenCalled();
+    });
   });
 });

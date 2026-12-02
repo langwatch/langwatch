@@ -240,7 +240,7 @@ Contract `../contract/src/data-retention.trpc.ts:82`, router `src/transport/data
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof retentionPolicySnapshotSchema>; // ../contract/src/data-retention.snapshot.ts:97
+type Output = z.infer<typeof retentionPolicySnapshotSchema>; // ../contract/src/data-retention.snapshot.ts:99
 
 // dataRetention.setForScope
 // Input: inline, ../contract/src/data-retention.trpc.ts:99
@@ -254,7 +254,7 @@ interface Input {
   category: "traces" | "scenarios" | "experiments";
   retentionDays: 0 | number;
 }
-// Output: retentionPolicySchema, ../contract/src/data-retention.ts:273
+// Output: retentionPolicySchema, ../contract/src/data-retention.ts:275
 interface Output {
   id: string;
   organizationId: string;
@@ -278,7 +278,7 @@ interface Input {
   category: "traces" | "scenarios" | "experiments";
   retentionDays: 0 | number;
 }
-type Output = z.infer<typeof retentionPolicySchema>; // ../contract/src/data-retention.ts:273
+type Output = z.infer<typeof retentionPolicySchema>; // ../contract/src/data-retention.ts:275
 
 // dataRetention.previewScopeRemoval
 // Input: retentionScopeWriteInputSchema, ../contract/src/data-retention.trpc.ts:70
@@ -290,7 +290,7 @@ interface Input {
   };
   organizationId?: string;
 }
-// Output: resolvedRetentionSchema, ../contract/src/data-retention.ts:296
+// Output: resolvedRetentionSchema, ../contract/src/data-retention.ts:298
 interface Output {
   traces: number;
   scenarios: number;
@@ -315,14 +315,14 @@ interface Input {
   projectId: string;
   category: "traces" | "scenarios" | "experiments";
 }
-// Output: retroactiveRetentionUpdateResultSchema, ../contract/src/data-retention.ts:365
+// Output: retroactiveRetentionUpdateResultSchema, ../contract/src/data-retention.ts:367
 interface Output {
   tables: string[];
   appliedRetentionDays: number;
 }
 
 // dataRetention.getMutationProgress
-// Input: retroactiveMutationProjectInputSchema, ../contract/src/data-retention.ts:211
+// Input: retroactiveMutationProjectInputSchema, ../contract/src/data-retention.ts:213
 interface Input {
   projectId: string;
 }
@@ -337,7 +337,7 @@ type Output = {
 }[];
 
 // dataRetention.killMutation
-// Input: killRetroactiveMutationInputSchema, ../contract/src/data-retention.ts:242
+// Input: killRetroactiveMutationInputSchema, ../contract/src/data-retention.ts:244
 interface Input {
   projectId: string;
   mutationId: string;
@@ -352,7 +352,7 @@ interface Input {
     scopeId: string;
   };
 }
-// Output: retentionStorageUsageSchema, ../contract/src/data-retention.snapshot.ts:112
+// Output: retentionStorageUsageSchema, ../contract/src/data-retention.snapshot.ts:114
 interface Output {
   totalBytes: number;
   projectCount: number;
@@ -360,7 +360,7 @@ interface Output {
 
 // dataRetention.getStoredPastRetention
 type Input = z.infer<typeof retentionScopeTargetInputSchema>; // ../contract/src/data-retention.trpc.ts:56
-type Output = z.infer<typeof storedPastRetentionSchema>; // ../contract/src/data-retention.snapshot.ts:141
+type Output = z.infer<typeof storedPastRetentionSchema>; // ../contract/src/data-retention.snapshot.ts:143
 
 // dataRetention.applyScopeRetentionToStoredData
 type Input = z.infer<typeof retentionScopeWriteInputSchema>; // ../contract/src/data-retention.trpc.ts:70
@@ -370,7 +370,7 @@ type Input = z.infer<typeof retentionScopeWriteInputSchema>; // ../contract/src/
 interface Input {
   organizationId: string;
 }
-// Output: organizationStorageEstimateSchema, ../contract/src/data-retention.snapshot.ts:157
+// Output: organizationStorageEstimateSchema, ../contract/src/data-retention.snapshot.ts:159
 interface Output {
   totalBytes: number;
   coveredDays: number;
@@ -381,7 +381,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: organizationRetentionSchema, ../contract/src/data-retention.snapshot.ts:168
+// Output: organizationRetentionSchema, ../contract/src/data-retention.snapshot.ts:170
 interface Output {
   retentionDays: number;
 }

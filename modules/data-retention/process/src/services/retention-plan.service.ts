@@ -1,5 +1,9 @@
+import {
+  MAX_RETENTION_DAYS,
+  PAID_PLAN_MAX_RETENTION_DAYS,
+} from "@langwatch/data-retention-contract";
 import { isGrowthSeatEventPlan } from "@langwatch/enterprise-billing-contract";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { isEnterpriseTier, type EntitlementApi } from "@langwatch/entitlement-contract";
 
 /**
  * Organization's retention plan permissions; only the booleans affecting
@@ -13,11 +17,16 @@ export type DataRetentionPlan = Readonly<{
   free: boolean;
   /** A Growth seat plan on SaaS: a length above 90 days, or forever, adds storage to its bill. */
   billsStorage: boolean;
+  /**
+   * The longest length the plan may set. Enterprise and self-hosted reach the ceiling; every
+   * other cloud plan stops at one year. An unrecognised tier gets the one-year cap.
+   */
+  maxRetentionDays: number;
 }>;
 
 /**
- * The plan behind a retention gate, reduced to the facts retention tiers on: whether it is free
- * and whether a longer length bills storage.
+ * The plan behind a retention gate, reduced to the facts retention tiers on: whether it is free,
+ * whether a longer length bills storage, and how long it may keep data.
  */
 export class RetentionPlanService {
   static create(options: {
@@ -44,6 +53,10 @@ export class RetentionPlanService {
     return {
       free: plan.free,
       billsStorage: this.isSaas && isGrowthSeatEventPlan(plan.type),
+      maxRetentionDays:
+        !this.isSaas || isEnterpriseTier(plan.type)
+          ? MAX_RETENTION_DAYS
+          : PAID_PLAN_MAX_RETENTION_DAYS,
     };
   }
 }

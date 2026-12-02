@@ -2,6 +2,7 @@ import {
   GROWTH_INCLUDED_RETENTION_DAYS,
   GROWTH_RETENTION_OPTIONS,
   INDEFINITE_RETENTION_DAYS,
+  MAX_RETENTION_DAYS,
   type RetentionCategory,
   type RetentionScopeType,
 } from "@langwatch/data-retention-contract";
@@ -44,8 +45,8 @@ export const retentionUnitCollection = createListCollection({
 export type RetentionPreset = { value: string; label: string; days: number };
 
 /**
- * The menu every paid plan picks from: one and two weeks, the Growth options offered at upgrade
- * and five years. A custom whole-week value from one week up sits below it. The server
+ * The menu a paid plan picks from: one and two weeks, the Growth options offered at upgrade
+ * and five years, cut at the plan's maximum. A custom whole-week value sits below it. The server
  * re-enforces the range at the mutation boundary; this list only shapes the UI.
  */
 export const RETENTION_PRESETS: RetentionPreset[] = [
@@ -112,24 +113,26 @@ function lockedWhenBilled({
 }
 
 /**
- * Builds the retention menu (legacy, presets, keep-forever for admins, custom).
- * `billedLocked` disables the lengths that bill storage, for a reader without
+ * Builds the retention menu (legacy, presets up to the plan's maximum, keep-forever for admins,
+ * custom). `billedLocked` disables the lengths that bill storage, for a reader without
  * `subscription:manage`.
  */
 export function buildRetentionMenuItems({
   isPlatformAdmin,
   legacyDays,
   billedLocked = false,
+  maxRetentionDays = MAX_RETENTION_DAYS,
 }: {
   isPlatformAdmin: boolean;
   legacyDays: number | null;
   billedLocked?: boolean;
+  maxRetentionDays?: number;
 }): RetentionMenuItem[] {
   return [
     ...(legacyDays !== null
       ? [{ value: LEGACY_PRESET_VALUE, label: legacyLabel(legacyDays) }]
       : []),
-    ...RETENTION_PRESETS.map((p) =>
+    ...RETENTION_PRESETS.filter((p) => p.days <= maxRetentionDays).map((p) =>
       lockedWhenBilled({ item: { value: p.value, label: p.label }, days: p.days, billedLocked }),
     ),
     ...(isPlatformAdmin

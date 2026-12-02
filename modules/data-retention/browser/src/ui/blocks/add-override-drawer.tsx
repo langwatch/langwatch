@@ -50,9 +50,11 @@ export type RetentionEditTarget = {
 function initialRetentionState({
   days,
   isPlatformAdmin,
+  maxRetentionDays,
 }: {
   days: number;
   isPlatformAdmin: boolean;
+  maxRetentionDays: number;
 }): {
   preset: string;
   amount: string;
@@ -63,9 +65,10 @@ function initialRetentionState({
       ? { preset: INDEFINITE_PRESET_VALUE, amount: "", unit: "weeks" }
       : { preset: LEGACY_PRESET_VALUE, amount: "", unit: "weeks" };
   }
+  if (days > maxRetentionDays) return { preset: LEGACY_PRESET_VALUE, amount: "", unit: "weeks" };
   const match = RETENTION_PRESETS.find((p) => p.days === days);
   if (match) return { preset: match.value, amount: "", unit: "weeks" };
-  if (isCustomRetentionDays(days)) {
+  if (isCustomRetentionDays({ days, maxRetentionDays })) {
     return {
       preset: CUSTOM_PRESET_VALUE,
       amount: String(days / RETENTION_WEEK_DAYS),
@@ -82,6 +85,7 @@ export function AddOverrideDrawer({
   currentProjectId,
   isPlatformAdmin,
   billedLocked = false,
+  maxRetentionDays = MAX_RETENTION_DAYS,
   isSaving,
   onSave,
   editTarget,
@@ -94,6 +98,8 @@ export function AddOverrideDrawer({
   isPlatformAdmin: boolean;
   /** The plan bills storage above 90 days and the reader lacks `subscription:manage`. */
   billedLocked?: boolean;
+  /** The longest length the organization's plan may set. */
+  maxRetentionDays?: number;
   isSaving: boolean;
   /** Saves the rule only; the page then offers to apply it to stored data. */
   onSave: (params: { scopes: ScopeAssignment[]; retentionDays: number }) => void;
@@ -121,12 +127,12 @@ export function AddOverrideDrawer({
 
   // A stored value the reader can't pick (indefinite for a non-admin) shows as a
   // read-only legacy option, so it is never coerced. Absent from Add mode.
-  const legacyDays = legacyRetentionDays({ editTarget, isPlatformAdmin });
+  const legacyDays = legacyRetentionDays({ editTarget, isPlatformAdmin, maxRetentionDays });
 
   // Menu = [legacy?] + presets + [keep-forever (admin)] + custom. Built by a pure
   // helper (unit-tested) so the gating doesn't depend on rendering.
   const presetCollection = createListCollection({
-    items: buildRetentionMenuItems({ isPlatformAdmin, legacyDays, billedLocked }),
+    items: buildRetentionMenuItems({ isPlatformAdmin, legacyDays, billedLocked, maxRetentionDays }),
   });
 
   useEffect(() => {
@@ -138,6 +144,7 @@ export function AddOverrideDrawer({
       const init = initialRetentionState({
         days: editTarget.retentionDays,
         isPlatformAdmin,
+        maxRetentionDays,
       });
       setPreset(init.preset);
       setCustomAmount(init.amount);
@@ -157,17 +164,18 @@ export function AddOverrideDrawer({
     // Reinit when drawer opens, edit target changes, or the admin flag settles.
     // Exclude currentProjectId and available.projects to avoid wiping edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editTarget, isPlatformAdmin]);
+  }, [open, editTarget, isPlatformAdmin, maxRetentionDays]);
 
   const resolvedDays = resolveRetentionDays({ preset, customAmount, customUnit });
-  const daysValid = isRetentionDaysValid({ preset, resolvedDays, billedLocked });
+  const lengthRules = { billedLocked, maxRetentionDays };
+  const daysValid = isRetentionDaysValid({ preset, resolvedDays, ...lengthRules });
 
   // Create/Save stays clickable; an attempt with a problem shows it and focuses it.
   const scopeRef = useRef<HTMLDivElement>(null);
   const presetRef = useRef<HTMLButtonElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const noScope = scopes.length === 0;
-  const daysProblem = daysValid ? null : retentionProblem({ preset, resolvedDays, billedLocked });
+  const daysProblem = daysValid ? null : retentionProblem({ preset, resolvedDays, ...lengthRules });
 
   const trySave = () => {
     if (isSaving) return;
@@ -257,7 +265,7 @@ export function AddOverrideDrawer({
                 customAmount,
                 daysValid,
                 resolvedDays,
-                billedLocked,
+                ...lengthRules,
               })}
             </Field.HelperText>
           )}
@@ -271,14 +279,17 @@ export function AddOverrideDrawer({
 function legacyRetentionDays({
   editTarget,
   isPlatformAdmin,
+  maxRetentionDays,
 }: {
   editTarget: RetentionEditTarget | null | undefined;
   isPlatformAdmin: boolean;
+  maxRetentionDays: number;
 }): number | null {
   if (!editTarget) return null;
   const { preset } = initialRetentionState({
     days: editTarget.retentionDays,
     isPlatformAdmin,
+    maxRetentionDays,
   });
   return preset === LEGACY_PRESET_VALUE ? editTarget.retentionDays : null;
 }
@@ -302,12 +313,18 @@ function resolveRetentionDays({
   return n * DAYS_PER_UNIT[customUnit];
 }
 
-/** Whether a custom length is in range: whole weeks from one week up to the ceiling. */
-function isCustomRetentionDays(days: number): boolean {
+/** Whether a custom length is in range: whole weeks from one week up to the plan's maximum. */
+function isCustomRetentionDays({
+  days,
+  maxRetentionDays,
+}: {
+  days: number;
+  maxRetentionDays: number;
+}): boolean {
   return (
     Number.isInteger(days) &&
     days >= MIN_RETENTION_DAYS &&
-    days <= MAX_RETENTION_DAYS &&
+    days <= maxRetentionDays &&
     days % RETENTION_WEEK_DAYS === 0
   );
 }
@@ -320,19 +337,22 @@ function isRetentionDaysValid({
   preset,
   resolvedDays,
   billedLocked,
+  maxRetentionDays,
 }: {
   preset: string;
   resolvedDays: number;
   billedLocked: boolean;
+  maxRetentionDays: number;
 }): boolean {
-  if (resolvedDays === INDEFINITE_RETENTION_DAYS) return true;
   if (preset === LEGACY_PRESET_VALUE) return false;
+  if (billedLengthLocked({ resolvedDays, billedLocked })) return false;
+  if (resolvedDays === INDEFINITE_RETENTION_DAYS) return true;
   if (preset !== CUSTOM_PRESET_VALUE) return true;
-  return isCustomRetentionDays(resolvedDays) && !customLengthLocked({ resolvedDays, billedLocked });
+  return isCustomRetentionDays({ days: resolvedDays, maxRetentionDays });
 }
 
-/** A custom length the reader may not save because it adds storage to the bill. */
-function customLengthLocked({
+/** A length the reader may not save because it adds storage to the bill, preset or custom. */
+function billedLengthLocked({
   resolvedDays,
   billedLocked,
 }: {
@@ -366,25 +386,27 @@ function focusFirstProblem({
 
 const LEGACY_NOTE =
   "This length isn't available on your plan. Pick an option above to change it; leaving it keeps the current value.";
-const CUSTOM_RANGE_NOTE = `Must be between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, in whole weeks.`;
+function customRangeNote(maxRetentionDays: number): string {
+  return `Must be between ${MIN_RETENTION_DAYS} and ${maxRetentionDays} days on your plan, in whole weeks.`;
+}
 
-const CUSTOM_BILLED_NOTE = `This length adds storage to your bill, so it ${BILLED_LENGTH_LOCKED_NOTE}.`;
+const BILLED_NOTE = `This length adds storage to your bill, so it ${BILLED_LENGTH_LOCKED_NOTE}.`;
 
-/** What is wrong with the chosen length: only the legacy option and a custom value can fail. */
+/** What is wrong with the chosen length: the legacy option, a billed length or a custom range. */
 function retentionProblem({
   preset,
   resolvedDays,
   billedLocked,
+  maxRetentionDays,
 }: {
   preset: string;
   resolvedDays: number;
   billedLocked: boolean;
+  maxRetentionDays: number;
 }): string {
   if (preset === LEGACY_PRESET_VALUE) return LEGACY_NOTE;
-  if (isCustomRetentionDays(resolvedDays) && customLengthLocked({ resolvedDays, billedLocked })) {
-    return CUSTOM_BILLED_NOTE;
-  }
-  return CUSTOM_RANGE_NOTE;
+  if (billedLengthLocked({ resolvedDays, billedLocked })) return BILLED_NOTE;
+  return customRangeNote(maxRetentionDays);
 }
 
 /** The custom length: a whole number and its unit. */
@@ -445,12 +467,14 @@ function retentionHelperText({
   daysValid,
   resolvedDays,
   billedLocked,
+  maxRetentionDays,
 }: {
   preset: string;
   customAmount: string;
   daysValid: boolean;
   resolvedDays: number;
   billedLocked: boolean;
+  maxRetentionDays: number;
 }): string {
   if (preset === INDEFINITE_PRESET_VALUE) {
     return "Data will be kept indefinitely (exempt from automatic deletion).";
@@ -460,7 +484,7 @@ function retentionHelperText({
     return `Stored as ${resolvedDays} days.`;
   }
   if (preset === CUSTOM_PRESET_VALUE && customAmount && !daysValid) {
-    return retentionProblem({ preset, resolvedDays, billedLocked });
+    return retentionProblem({ preset, resolvedDays, billedLocked, maxRetentionDays });
   }
   return `Custom values start at ${MIN_RETENTION_DAYS} days (1 week) and round to whole weeks.`;
 }

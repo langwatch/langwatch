@@ -46,6 +46,20 @@ export class RetentionNotOnPlanError extends HandledError {
   }
 }
 
+/** The length asked for is longer than this plan may keep data. */
+export class RetentionLengthAbovePlanMaximumError extends HandledError {
+  declare readonly code: "data_retention_length_above_plan_maximum";
+
+  constructor(readonly maximumDays: number) {
+    super(
+      "data_retention_length_above_plan_maximum",
+      `Retention can be at most ${maximumDays} days on this plan.`,
+      { httpStatus: 403, meta: { maximumDays } },
+    );
+    this.name = "RetentionLengthAbovePlanMaximumError";
+  }
+}
+
 /** The caller may not write a retention override at the tier they aimed at. */
 export class ScopeWriteForbiddenError extends HandledError {
   declare readonly code: "data_retention_scope_write_forbidden";

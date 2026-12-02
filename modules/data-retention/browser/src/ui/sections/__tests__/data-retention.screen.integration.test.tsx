@@ -91,6 +91,7 @@ const {
       effective: { traces: 49, scenarios: 49, experiments: 49 },
       canConfigureRetention: true,
       storageBilled: false,
+      maxRetentionDays: 371,
       available: {
         organization: { id: "org-1", name: "Acme" },
         teams: [{ id: "team-1", name: "Platform" }],

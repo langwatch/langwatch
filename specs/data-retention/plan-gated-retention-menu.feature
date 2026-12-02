@@ -5,10 +5,11 @@ Feature: Plan-gated data-retention menu
 
   # Retention length is gated by plan:
   #   - Free      cannot configure retention at all (unchanged).
-  #   - Paid      (every paid plan, enterprise and self-hosted included) gets the
-  #               same menu: "7 days", "14 days", "30 days", "60 days", "90 days",
-  #               "180 days", "1 year", "5 years", plus a custom value of one
-  #               week or more in whole weeks.
+  #   - Paid      every paid plan gets "7 days", "14 days", "30 days", "60 days",
+  #               "90 days", "180 days", "1 year", plus a custom value of one
+  #               week or more in whole weeks, up to the plan's maximum.
+  #   - Maximum   one year on a paid cloud plan below Enterprise; Enterprise and
+  #               self-hosted also get "5 years" and longer custom values.
   # Keep-forever stays a platform-admin capability.
   # The server enforces the rule at the write boundary; the menu only mirrors it.
   # Existing out-of-menu values are grandfathered: never auto-changed or deleted.
@@ -17,9 +18,22 @@ Feature: Plan-gated data-retention menu
   Scenario: A paid organization sees the full menu and a custom value
     Given an organization on a paid, non-enterprise plan
     When a manager opens the retention policy editor
-    Then the choices are "7 days", "14 days", "30 days", "60 days", "90 days", "180 days", "1 year" and "5 years"
+    Then the choices are "7 days", "14 days", "30 days", "60 days", "90 days", "180 days" and "1 year"
     And a custom value is available
     And there is no keep-forever option
+
+  @unit
+  Scenario: An Enterprise or self-hosted organization can also keep data for 5 years
+    Given an organization whose plan may keep data longer than one year
+    When a manager opens the retention policy editor
+    Then "5 years" follows "1 year" in the choices
+
+  @integration
+  Scenario: The editor refuses a custom length longer than the plan allows
+    Given an organization on a paid cloud plan that is not Enterprise
+    When a manager enters a custom retention of 2 years
+    Then the editor refuses to save it, naming the longest length the plan allows
+    And a stored length longer than the plan allows reads as a read-only legacy entry
 
   @unit
   Scenario: A stored preset reads as the option that was picked

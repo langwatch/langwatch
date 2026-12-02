@@ -9,6 +9,7 @@ import {
   RetentionBilledThroughBillingError,
   RetentionNotBilledError,
   RetentionDisableForbiddenError,
+  RetentionLengthAbovePlanMaximumError,
   RetentionNotOnPlanError,
 } from "@langwatch/data-retention-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
@@ -38,6 +39,13 @@ export class DataRetentionPolicyService {
     }
 
     throw new RetentionNotOnPlanError();
+  }
+
+  /** Refuses a length longer than the plan may keep data. Keep-forever is gated apart. */
+  static assertWithinPlanMaximum(plan: DataRetentionPlan, retentionDays: number): void {
+    if (retentionDays === INDEFINITE_RETENTION_DAYS) return;
+    if (retentionDays <= plan.maxRetentionDays) return;
+    throw new RetentionLengthAbovePlanMaximumError(plan.maxRetentionDays);
   }
 
   /** Whether `retentionDays` adds storage to the bill of an organization on `plan`. */
@@ -121,9 +129,9 @@ export class DataRetentionPolicyService {
   }
 
   /**
-   * The full write gate for a NEW value: the plan once, then the free gate. Any paid plan may set
-   * any whole-week length the contract accepts. A `scope` write refuses a length that bills
-   * storage; the `billing` write sets only such a length.
+   * The full write gate for a NEW value: the plan once, the free gate, then the plan's maximum.
+   * Any paid plan may set any whole-week length from one week up to that maximum. A `scope` write
+   * refuses a length that bills storage; the `billing` write sets only such a length.
    */
   async assertWriteAllowed(input: {
     actor: RetentionActor;
@@ -136,6 +144,7 @@ export class DataRetentionPolicyService {
       userId: input.actor.userId,
     });
     DataRetentionPolicyService.assertPlanConfigurable(plan);
+    DataRetentionPolicyService.assertWithinPlanMaximum(plan, input.retentionDays);
     if (
       input.through === "scope" &&
       DataRetentionPolicyService.billsStorage(plan, input.retentionDays)
@@ -150,16 +159,18 @@ export class DataRetentionPolicyService {
     }
   }
 
-  /** Whether a billed length on this organization's plan is set through the billing write. */
-  async storageBilled(input: {
-    organizationId: string | null;
+  /**
+   * What the settings page needs from the plan: whether a billed length goes through the billing
+   * write, and the longest length the plan may set.
+   */
+  async planLimits(input: {
+    organizationId: string;
     actor: RetentionActor;
-  }): Promise<boolean> {
-    if (!input.organizationId) return false;
+  }): Promise<{ storageBilled: boolean; maxRetentionDays: number }> {
     const plan = await this.options.plans.getPlan({
       organizationId: input.organizationId,
       userId: input.actor.userId,
     });
-    return plan.billsStorage;
+    return { storageBilled: plan.billsStorage, maxRetentionDays: plan.maxRetentionDays };
   }
 }

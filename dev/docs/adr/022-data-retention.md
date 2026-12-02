@@ -82,8 +82,9 @@ and returns `appliedRetentionDays` so the UI shows the truth, not the form.
 | Constant                           | Value | Purpose                                                                                                                               |
 | ---------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `PLATFORM_DEFAULT_RETENTION_DAYS`  | 49    | What new rows get stamped when no override resolves. Default-on.                                                                      |
-| `MIN_RETENTION_DAYS`               | 7     | Floor for any override on any paid plan, one week (lowered from 49 on 2026-12-02).                                                    |
-| `MAX_RETENTION_DAYS`               | 65534 | UInt16 max, kept week-aligned.                                                                                                        |
+| `MIN_RETENTION_DAYS`               | 7     | Floor for any override on any paid plan, one week. Before 2026-12-02: 35, with a 49-day Enterprise custom floor.                      |
+| `MAX_RETENTION_DAYS`               | 65534 | UInt16 max, kept week-aligned. Reached by Enterprise and self-hosted.                                                                 |
+| `PAID_PLAN_MAX_RETENTION_DAYS`     | 371   | Ceiling for a paid cloud plan below Enterprise: one year.                                                                             |
 | `RETENTION_WEEK_DAYS`              | 7     | Tables are weekly-partitioned; values must be multiples of 7.                                                                         |
 | `INDEFINITE_RETENTION_DAYS`        | 0     | Sentinel. Platform-admin only. Maps to year-2106 TTL expiry.                                                                          |
 | `MIGRATION_DEFAULT_RETENTION_DAYS` | 308   | The `DEFAULT 308` in migration 00032. Only read by rows that pre-existed the column. Distinct from `PLATFORM_DEFAULT_RETENTION_DAYS`. |
