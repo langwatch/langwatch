@@ -72,9 +72,10 @@ assert_scan_was_not_empty() {
 
   [ -n "$base_commit" ] || return 0
   # The caller runs this under `|| exit 1`, which suspends set -e here, so a
-  # failing git diff must return 1 explicitly instead of reading as "nothing
-  # to scan". numstat prints "-" counts for binaries.
-  numstat="$(git diff --numstat --diff-filter=AM "$base_commit" "$scan_branch")" || return 1
+  # failing git log must return 1 explicitly instead of reading as "nothing
+  # to scan". Per-commit, not an endpoint diff: a text file added by any commit
+  # in the range still needs scanning. numstat prints "-" counts for binaries.
+  numstat="$(git log --numstat --format= --diff-filter=AM "$base_commit..$scan_branch")" || return 1
   printf '%s\n' "$numstat" |
     awk -F'\t' '$1 != "-" && NF > 1 { found = 1 } END { exit !found }' || return 0
 

@@ -85,10 +85,13 @@ build_checkout() {
   git -C "$origin" checkout -q main
   git -C "$origin" checkout -q -b pr
   # The binary-only case must not touch any text file, or it proves nothing.
-  if [ "$secret_at" != "pr-binary-only" ]; then
+  if [ "$secret_at" != "pr-binary-only" ] && [ "$secret_at" != "pr-text-then-binary" ]; then
     echo "a harmless line" >>"$origin/README.md"
   fi
   case "$secret_at" in
+    pr-text-then-binary)
+      echo "notes" >"$origin/pr-notes.md"
+      ;;
     pr-binary-only | pr-binary-and-text)
       printf '\211PNG\r\n\032\n\0\0\0\rIHDR' >"$origin/pr-logo.png"
       [ "$secret_at" = "pr-binary-and-text" ] && echo "notes" >"$origin/pr-notes.md"
@@ -104,6 +107,11 @@ build_checkout() {
   if [ "$secret_at" = "pr-then-deleted" ]; then
     rm -f "$origin/pr-leak.env"
     commit_at "$origin" "2026-08-06T01:00:00Z" "remove the file again"
+  fi
+  if [ "$secret_at" = "pr-text-then-binary" ]; then
+    rm -f "$origin/pr-notes.md"
+    printf '\211PNG\r\n\032\n\0\0\0\rIHDR' >"$origin/pr-logo.png"
+    commit_at "$origin" "2026-08-06T01:00:00Z" "replace the text file with a binary"
   fi
   local head_sha
   head_sha="$(git -C "$origin" rev-parse HEAD)"
@@ -325,6 +333,17 @@ test_binary_and_text_pull_request_fails_an_empty_scan() {
   fi
 }
 
+# @scenario "A pull request that adds a text file then replaces it with a binary still fails an empty scan"
+test_text_then_binary_pull_request_fails_an_empty_scan() {
+  local work
+  work="$(build_checkout text-then-binary pr-text-then-binary)"
+  if run_scan_with_empty_stub gitleaks "$work"; then
+    record no "an empty gitleaks scan over a text-then-binary pull request is a failure"
+  else
+    record yes "an empty gitleaks scan over a text-then-binary pull request is a failure"
+  fi
+}
+
 # @scenario "The pattern scanner ignores a secret on an unrelated branch"
 test_pattern_scanner_ignores_a_secret_on_an_unrelated_branch() {
   local work
@@ -353,6 +372,7 @@ test_shell_function_names_do_not_fail_the_check
 test_scan_that_examines_no_content_fails_loudly
 test_binary_only_pull_request_passes_the_empty_scan_guard
 test_binary_and_text_pull_request_fails_an_empty_scan
+test_text_then_binary_pull_request_fails_an_empty_scan
 test_pattern_scanner_ignores_a_secret_on_an_unrelated_branch
 test_pattern_scanner_fails_on_a_secret_the_pull_request_adds
 

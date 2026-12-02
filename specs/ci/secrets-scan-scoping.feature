@@ -83,6 +83,13 @@ Feature: The secrets gate only fails a pull request for what that pull request a
       When the secrets scan runs
       Then the scan fails
 
+    @unit
+    Scenario: A pull request that adds a text file then replaces it with a binary still fails an empty scan
+      Given one commit adds a text file and the next deletes it and adds a binary file
+      But the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan fails
+
   Rule: A match that cannot be a credential here is not a finding
 
     # The false positive that exposed the scoping bug above was TruffleHog's
