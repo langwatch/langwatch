@@ -14,7 +14,6 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
-import type * as observabilityContext from "@langwatch/observability/context";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -23,7 +22,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { trace } from "@opentelemetry/api";
+import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import {
@@ -33,19 +35,38 @@ import {
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
 
-const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
-const SPAN_ID = "b7ad6b7169203331";
-
-/** The request span the api opens is live in production; a test names its ids. */
-vi.mock("@langwatch/observability/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof observabilityContext>()),
-  getOtelSpanContext: () => ({ traceId: TRACE_ID, spanId: SPAN_ID }),
-}));
-
 const PROJECT_ID = "project-1";
 const RESULT_PREFIX = "event: result\ndata: ";
 
-afterEach(() => vi.restoreAllMocks());
+const started: Span[] = [];
+const recordStarts: SpanProcessor = {
+  onStart: (span) => void started.push(span),
+  onEnd: () => undefined,
+  forceFlush: async () => undefined,
+  shutdown: async () => undefined,
+};
+let provider: NodeTracerProvider;
+
+/** A real tracer provider, so the request span the api opens is the one the envelope names. */
+beforeEach(() => {
+  started.length = 0;
+  provider = new NodeTracerProvider({ spanProcessors: [recordStarts] });
+  provider.register();
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await provider.shutdown();
+  trace.disable();
+});
+
+/** The ids of the request span the api opened for the call. */
+function requestSpanIds() {
+  const span = started.find((candidate) => !candidate.parentSpanContext);
+  if (!span) throw new Error("the api opened no request span");
+
+  return { traceId: span.spanContext().traceId, spanId: span.spanContext().spanId };
+}
 
 /** The real module, booted on memory stores, with the one outbound channel handed to the test. */
 async function bootEvaluation({
@@ -179,9 +200,10 @@ describe("given the evaluation module installed and a caller that asks for an ev
         expect(result.body).toMatchObject({
           code: "internal_error",
           retryable: false,
-          trace_id: TRACE_ID,
-          span_id: SPAN_ID,
         });
+        const { traceId, spanId } = requestSpanIds();
+        expect(result.body.trace_id).toBe(traceId);
+        expect(result.body.span_id).toBe(spanId);
         expect(JSON.stringify(result.body)).not.toContain("10.0.0.7");
       } finally {
         await runtime.stop();
@@ -204,8 +226,8 @@ describe("given the evaluation module installed and a caller that asks for an ev
           code: "upgrade_in_progress",
           retryable: true,
           meta: { retryAfterMs: 10_000 },
-          trace_id: TRACE_ID,
         });
+        expect(result.body.trace_id).toBe(requestSpanIds().traceId);
       } finally {
         await runtime.stop();
       }
