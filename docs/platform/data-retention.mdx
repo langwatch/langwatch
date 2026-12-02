@@ -56,7 +56,7 @@ Periods are whole weeks, because every retention-managed table is partitioned by
 | 5 years  | 1827                                                                                  |
 | Custom   | 7 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks |
 
-The shortest period is 7 days and the longest is 65,534 days. Deletion runs in the background, so data can stay on disk for up to about one more week after its period ends. On the Growth plan a period over 90 days adds the extra storage to your bill, and setting one needs billing access.
+The shortest period is 7 days and the longest is 65,534 days. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends. On the Growth plan the 90 days option (91 stored days) is included. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 

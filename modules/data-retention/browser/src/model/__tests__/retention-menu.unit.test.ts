@@ -87,6 +87,10 @@ describe("given a plan that bills storage and a reader without subscription:mana
       "No retention (keep forever) (needs billing access)",
     ]);
   });
+
+  it("keeps Custom enabled, since a custom length inside the included 91 days needs no billing access", () => {
+    expect(items.find((item) => item.label === "Custom…")?.disabled).toBeFalsy();
+  });
 });
 
 describe("retentionLengthBillsStorage", () => {

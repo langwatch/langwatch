@@ -21,6 +21,7 @@ import { Select } from "@langwatch/design-system/select";
 import { type Ref, type RefObject, useEffect, useRef, useState } from "react";
 
 import {
+  BILLED_LENGTH_LOCKED_NOTE,
   buildRetentionMenuItems,
   CUSTOM_PRESET_VALUE,
   DAYS_PER_UNIT,
@@ -28,6 +29,7 @@ import {
   INDEFINITE_PRESET_VALUE,
   LEGACY_PRESET_VALUE,
   RETENTION_PRESETS,
+  retentionLengthBillsStorage,
   type RetentionUnit,
   retentionUnitCollection,
   SCOPE_ICON,
@@ -158,14 +160,14 @@ export function AddOverrideDrawer({
   }, [open, editTarget, isPlatformAdmin]);
 
   const resolvedDays = resolveRetentionDays({ preset, customAmount, customUnit });
-  const daysValid = isRetentionDaysValid({ preset, resolvedDays });
+  const daysValid = isRetentionDaysValid({ preset, resolvedDays, billedLocked });
 
   // Create/Save stays clickable; an attempt with a problem shows it and focuses it.
   const scopeRef = useRef<HTMLDivElement>(null);
   const presetRef = useRef<HTMLButtonElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const noScope = scopes.length === 0;
-  const daysProblem = daysValid ? null : retentionProblem({ preset });
+  const daysProblem = daysValid ? null : retentionProblem({ preset, resolvedDays, billedLocked });
 
   const trySave = () => {
     if (isSaving) return;
@@ -255,6 +257,7 @@ export function AddOverrideDrawer({
                 customAmount,
                 daysValid,
                 resolvedDays,
+                billedLocked,
               })}
             </Field.HelperText>
           )}
@@ -316,14 +319,30 @@ function isCustomRetentionDays(days: number): boolean {
 function isRetentionDaysValid({
   preset,
   resolvedDays,
+  billedLocked,
 }: {
   preset: string;
   resolvedDays: number;
+  billedLocked: boolean;
 }): boolean {
   if (resolvedDays === INDEFINITE_RETENTION_DAYS) return true;
   if (preset === LEGACY_PRESET_VALUE) return false;
   if (preset !== CUSTOM_PRESET_VALUE) return true;
-  return isCustomRetentionDays(resolvedDays);
+  return isCustomRetentionDays(resolvedDays) && !customLengthLocked({ resolvedDays, billedLocked });
+}
+
+/** A custom length the reader may not save because it adds storage to the bill. */
+function customLengthLocked({
+  resolvedDays,
+  billedLocked,
+}: {
+  resolvedDays: number;
+  billedLocked: boolean;
+}): boolean {
+  return (
+    billedLocked &&
+    retentionLengthBillsStorage({ storageBilled: true, retentionDays: resolvedDays })
+  );
 }
 
 /** Moves focus to the first control that stopped the save, in visual order. */
@@ -349,9 +368,23 @@ const LEGACY_NOTE =
   "This length isn't available on your plan. Pick an option above to change it; leaving it keeps the current value.";
 const CUSTOM_RANGE_NOTE = `Must be between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, in whole weeks.`;
 
+const CUSTOM_BILLED_NOTE = `This length adds storage to your bill, so it ${BILLED_LENGTH_LOCKED_NOTE}.`;
+
 /** What is wrong with the chosen length: only the legacy option and a custom value can fail. */
-function retentionProblem({ preset }: { preset: string }): string {
-  return preset === LEGACY_PRESET_VALUE ? LEGACY_NOTE : CUSTOM_RANGE_NOTE;
+function retentionProblem({
+  preset,
+  resolvedDays,
+  billedLocked,
+}: {
+  preset: string;
+  resolvedDays: number;
+  billedLocked: boolean;
+}): string {
+  if (preset === LEGACY_PRESET_VALUE) return LEGACY_NOTE;
+  if (isCustomRetentionDays(resolvedDays) && customLengthLocked({ resolvedDays, billedLocked })) {
+    return CUSTOM_BILLED_NOTE;
+  }
+  return CUSTOM_RANGE_NOTE;
 }
 
 /** The custom length: a whole number and its unit. */
@@ -411,11 +444,13 @@ function retentionHelperText({
   customAmount,
   daysValid,
   resolvedDays,
+  billedLocked,
 }: {
   preset: string;
   customAmount: string;
   daysValid: boolean;
   resolvedDays: number;
+  billedLocked: boolean;
 }): string {
   if (preset === INDEFINITE_PRESET_VALUE) {
     return "Data will be kept indefinitely (exempt from automatic deletion).";
@@ -424,7 +459,9 @@ function retentionHelperText({
   if (preset === CUSTOM_PRESET_VALUE && customAmount && daysValid) {
     return `Stored as ${resolvedDays} days.`;
   }
-  if (preset === CUSTOM_PRESET_VALUE && customAmount && !daysValid) return CUSTOM_RANGE_NOTE;
+  if (preset === CUSTOM_PRESET_VALUE && customAmount && !daysValid) {
+    return retentionProblem({ preset, resolvedDays, billedLocked });
+  }
   return `Custom values start at ${MIN_RETENTION_DAYS} days (1 week) and round to whole weeks.`;
 }
 

@@ -132,4 +132,28 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
       });
     });
   });
+
+  describe("when a reader without billing access enters a custom length on a plan that bills storage", () => {
+    const fourteenWeeksTarget: RetentionEditTarget = {
+      scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
+      scopeName: "Acme",
+      retentionDays: 98,
+    };
+
+    /** @scenario "A reader without subscription:manage cannot save a custom length that bills storage" */
+    it("refuses a custom length over the included 91 days and saves one inside it", () => {
+      const onSave = vi.fn();
+      renderDrawer({ editTarget: fourteenWeeksTarget, billedLocked: true, onSave });
+
+      expect((screen.getByPlaceholderText("e.g. 8") as HTMLInputElement).value).toBe("14");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByText(/adds storage to your bill/)).toBeTruthy();
+
+      fireEvent.change(screen.getByPlaceholderText("e.g. 8"), { target: { value: "12" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0]?.[0]).toMatchObject({ retentionDays: 84 });
+    });
+  });
 });
