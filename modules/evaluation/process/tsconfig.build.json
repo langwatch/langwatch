@@ -130,7 +130,9 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
+        "@langwatch/evaluator-process",
         "@langwatch/module",
+        "@langwatch/monitor-process",
         "@langwatch/project-contract"
       ]
     }
