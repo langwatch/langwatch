@@ -87,6 +87,57 @@ function accumulateReservedTokenSums(
 }
 
 /**
+ * A span past MAX_PROCESSED_SPANS: counted, and its usage (tokens, cost, cache and reasoning
+ * sums, models) still added, but IO, name, status and attributes stay frozen. Tokens per
+ * second reads the frozen duration. Synthetic spans are only counted.
+ */
+export function foldSpanUsageIntoTrace({
+  state,
+  span,
+  spanCost,
+  spanUnpriced,
+}: {
+  state: TraceSummaryData;
+  span: NormalizedSpan;
+  spanCost: number;
+  spanUnpriced: boolean;
+}): TraceSummaryData {
+  const counted = { ...state, spanCount: state.spanCount + 1 };
+  if (SYNTHETIC_TRACE_SPAN_NAMES.has(span.name)) {
+    return counted;
+  }
+
+  const tokens = accumulateSpanTokens({
+    state,
+    span,
+    spanCost,
+    spanUnpriced,
+    totalDurationMs: state.totalDurationMs,
+  });
+  const attributes = { ...state.attributes };
+  accumulateReservedTokenSums(attributes, span);
+  const models = mergeModelsMostRecentFirst({
+    existing: state.models,
+    incoming: extractSpanModels(span),
+  });
+  stampTraceModelMetadata({ attributes, models });
+
+  return {
+    ...counted,
+    models,
+    totalCost: tokens.totalCost,
+    nonBilledCost: tokens.nonBilledCost,
+    unpricedSpanCount: tokens.unpricedSpanCount,
+    unpricedModels: tokens.unpricedModels,
+    totalPromptTokenCount: tokens.totalPromptTokenCount,
+    totalCompletionTokenCount: tokens.totalCompletionTokenCount,
+    tokensEstimated: tokens.tokensEstimated,
+    tokensPerSecond: tokens.tokensPerSecond,
+    attributes,
+  };
+}
+
+/**
  * The slim `trace_analytics` row's fold step: one normalised span over the trace state, skipping
  * IO/prompt accumulation. `spanCost` is the span's price and `spanUnpriced` whether no price rule
  * covers it, both looked up by the caller. Synthetic spans leave the state untouched.
