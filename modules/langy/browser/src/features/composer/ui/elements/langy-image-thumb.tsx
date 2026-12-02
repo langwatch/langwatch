@@ -1,6 +1,6 @@
-import { Box, chakra, Spinner, Text } from "@langwatch/design-system/primitives";
-import { Tooltip } from "@langwatch/design-system/tooltip";
+import { Box, chakra, HoverCard, Portal, Spinner, Text } from "@langwatch/design-system/primitives";
 import { CircleAlert, Image as ImageIcon, RotateCw, X } from "lucide-react";
+import type React from "react";
 
 const THUMB_SIZE = "52px";
 
@@ -144,7 +144,7 @@ export function LangyImageThumb({
   onRetry?: () => void;
 }) {
   const failed = status === "failed";
-  const thumb = (
+  const face = (
     <Box
       data-testid="langy-image-thumb"
       data-status={status}
@@ -161,13 +161,87 @@ export function LangyImageThumb({
     >
       <ThumbFace name={name} src={src} failed={failed} error={error} onRetry={onRetry} />
       {status === "uploading" ? <UploadingVeil name={name} /> : null}
+    </Box>
+  );
+  // The remove button sits beside the hover target, not inside it, so reaching
+  // for it never opens the preview.
+  const thumb = (
+    <Box position="relative" flexShrink={0}>
+      {failed || !src ? (
+        face
+      ) : (
+        <ImagePreview name={name} src={src} status={status}>
+          {face}
+        </ImagePreview>
+      )}
       {onRemove ? <RemoveImageButton name={name} onRemove={onRemove} /> : null}
     </Box>
   );
-  if (failed || !src) return thumb;
+  return thumb;
+}
+
+/** Hover or focus opens the image large above its thumbnail, with its name underneath. */
+function ImagePreview({
+  name,
+  src,
+  status,
+  children,
+}: {
+  name: string;
+  src: string;
+  status: "uploading" | "ready" | "failed";
+  children: React.ReactNode;
+}) {
   return (
-    <Tooltip content={name} openDelay={300} showArrow>
-      {thumb}
-    </Tooltip>
+    <HoverCard.Root
+      openDelay={200}
+      closeDelay={100}
+      positioning={{ placement: "top-start", gutter: 8 }}
+    >
+      <HoverCard.Trigger asChild>
+        <Box
+          tabIndex={0}
+          borderRadius="10px"
+          outline="none"
+          _focusVisible={{ outline: "2px solid", outlineColor: "orange.focusRing" }}
+        >
+          {children}
+        </Box>
+      </HoverCard.Trigger>
+      <Portal>
+        <HoverCard.Positioner>
+          <HoverCard.Content
+            data-testid="langy-image-preview"
+            width="auto"
+            maxWidth="340px"
+            padding={1.5}
+            borderRadius="xl"
+            background="bg.panel"
+            boxShadow="lg"
+          >
+            <chakra.img
+              src={src}
+              alt={name}
+              display="block"
+              maxWidth="320px"
+              maxHeight="320px"
+              width="auto"
+              height="auto"
+              borderRadius="lg"
+            />
+            <Text
+              textStyle="xs"
+              color="fg.muted"
+              marginTop={1.5}
+              paddingX={0.5}
+              truncate
+              maxWidth="320px"
+            >
+              {status === "uploading" ? `${name} · Uploading` : name}
+            </Text>
+          </HoverCard.Content>
+        </HoverCard.Positioner>
+      </Portal>
+    </HoverCard.Root>
   );
 }
