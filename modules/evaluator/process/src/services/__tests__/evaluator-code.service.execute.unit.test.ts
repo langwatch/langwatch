@@ -1,4 +1,5 @@
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import { nowInstant } from "@langwatch/time";
 import type { StudioClientEvent } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -98,6 +99,104 @@ describe("EvaluatorCodeService execute", () => {
       if (result.status !== "error") throw new Error("unreachable");
       expect(result.details).toBe("intentional kaboom");
       expect(result.traceback?.[0]).toContain("Traceback");
+    });
+  });
+});
+
+/** The code each run sent to the sandbox, read off the ephemeral workflow. */
+function codeSentBy(calls: StudioClientEvent[]): unknown[] {
+  return calls.map((event) => {
+    if (event.type !== "execute_flow") return undefined;
+    const node = event.payload.workflow.nodes.find(
+      (candidate) => candidate.id === "code_evaluator",
+    );
+    return (node?.data as { parameters?: { value?: unknown }[] } | undefined)?.parameters?.[0]
+      ?.value;
+  });
+}
+
+describe("EvaluatorCodeService execute at a version", () => {
+  const versionOne = {
+    id: "version-1",
+    evaluatorId: savedEvaluator.id,
+    projectId: savedEvaluator.projectId,
+    version: 1,
+    name: savedEvaluator.name,
+    type: "code" as const,
+    config: { ...(savedEvaluator.config as Record<string, unknown>), code: "version one code" },
+    workflowId: null,
+    commitMessage: null,
+    authorId: null,
+    authorKind: null,
+    createdAt: nowInstant(),
+  };
+
+  function serviceOverVersions() {
+    const sent: StudioClientEvent[] = [];
+    const service = EvaluatorCodeService.create({
+      repository: {
+        ...unusedRepository(),
+        findById: async () => savedEvaluator,
+        findVersion: async ({ version }) => (version === 1 ? versionOne : undefined),
+      },
+      workflows: {
+        enrichStudioEvent: async ({ event }: { event: StudioClientEvent }) => event,
+      } as never,
+      codeExecution: {
+        execute: async ({ event }) => {
+          sent.push(event);
+          return { status: "success", result: { passed: true } };
+        },
+      },
+      generateId: () => "fixed-id",
+    });
+    return { service, sent };
+  }
+
+  describe("when the run names version 1 and the latest holds other code", () => {
+    /** @scenario A labelled code evaluator runs the code of the version it records */
+    it("runs version 1's code", async () => {
+      const { service, sent } = serviceOverVersions();
+
+      const result = await service.execute({
+        projectId: savedEvaluator.projectId,
+        evaluatorId: savedEvaluator.id,
+        version: 1,
+        data: { output: "hi" },
+      });
+
+      expect(result.status).toBe("processed");
+      expect(codeSentBy(sent)).toEqual(["version one code"]);
+    });
+  });
+
+  describe("when the run names no version", () => {
+    it("runs the latest code", async () => {
+      const { service, sent } = serviceOverVersions();
+
+      await service.execute({
+        projectId: savedEvaluator.projectId,
+        evaluatorId: savedEvaluator.id,
+        data: { output: "hi" },
+      });
+
+      expect(codeSentBy(sent)).toEqual([(savedEvaluator.config as { code: string }).code]);
+    });
+  });
+
+  describe("when the named version does not exist", () => {
+    it("answers an error and runs nothing", async () => {
+      const { service, sent } = serviceOverVersions();
+
+      const result = await service.execute({
+        projectId: savedEvaluator.projectId,
+        evaluatorId: savedEvaluator.id,
+        version: 9,
+        data: { output: "hi" },
+      });
+
+      expect(result.status).toBe("error");
+      expect(sent).toEqual([]);
     });
   });
 });

@@ -108,6 +108,8 @@ type TraceEvaluationParams = {
   mappings: MappingState | null;
   level?: "trace" | "thread";
   workflowId?: string | null;
+  /** The evaluator version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   idempotencyKey?: string;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
@@ -134,6 +136,7 @@ type RunEvaluationParams = {
   settings?: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
+  evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
@@ -201,6 +204,7 @@ export class EvaluationExecutionService {
       mappings,
       level,
       workflowId,
+      evaluatorVersion,
       idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
     } = params;
@@ -252,6 +256,7 @@ export class EvaluationExecutionService {
       settings: normalizedSettings,
       trace,
       workflowId,
+      evaluatorVersion,
       parentCausalityDepth,
       idempotencyKey,
     });
@@ -315,6 +320,7 @@ export class EvaluationExecutionService {
     data: DataForEvaluation;
     settings?: Record<string, unknown>;
     workflowId?: string | null;
+    evaluatorVersion?: number | null;
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
@@ -352,6 +358,7 @@ export class EvaluationExecutionService {
       settings,
       trace,
       workflowId,
+      evaluatorVersion,
       parentCausalityDepth,
       idempotencyKey,
       signal,
@@ -364,6 +371,7 @@ export class EvaluationExecutionService {
         data: data.data,
         trace,
         workflowId,
+        evaluatorVersion,
         parentCausalityDepth,
       });
     }

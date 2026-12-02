@@ -1765,6 +1765,11 @@
           "name": "IdLayout",
           "type": "LowCardinality(Nullable(String))",
           "comment": ""
+        },
+        {
+          "name": "EvaluatorVersion",
+          "type": "Nullable(UInt32)",
+          "comment": ""
         }
       ]
     },

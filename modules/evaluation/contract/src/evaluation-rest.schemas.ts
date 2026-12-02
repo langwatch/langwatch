@@ -20,6 +20,8 @@ export type EvaluationMonitorSummary = Readonly<{
   checkType: string;
   parameters: unknown;
   enabled: boolean;
+  /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
+  evaluatorVersion: number | null;
 }>;
 
 /** One saved evaluator, resolved for a run of it. */
@@ -29,6 +31,8 @@ export type SavedEvaluatorResolution = Readonly<{
   name: string;
   evaluatorId: string;
   requiredFields?: string[] | undefined;
+  /** The version that runs: the pinned one, else the latest; null when it has none. */
+  evaluatorVersion: number | null;
 }>;
 
 /** One row addressed by the slug it carries inside a project. */
@@ -45,6 +49,8 @@ export type RunEvaluatorInput = Readonly<{
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
   workflowId?: string | null;
+  /** The version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
@@ -61,6 +67,8 @@ export type GuardrailCheckInput = Readonly<{
   settings: Record<string, unknown>;
   data: Readonly<{ input: string; output: string }>;
   direction: GuardrailCheckDirection;
+  /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
+  evaluatorVersion?: number | null;
   /** The guardrail, and the monitor its cost is recorded against. */
   guardrail: Readonly<{ id: string; name: string; monitorId: string }>;
   signal?: AbortSignal | undefined;

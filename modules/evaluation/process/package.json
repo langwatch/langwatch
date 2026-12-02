@@ -69,6 +69,8 @@
   },
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
+    "@langwatch/evaluator-process": "workspace:*",
+    "@langwatch/monitor-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"

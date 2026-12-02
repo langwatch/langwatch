@@ -79,7 +79,11 @@ export class EvaluationExecutionOutcomeService {
     try {
       return await this.executePrepared(data, prepared);
     } catch (error) {
-      return this.handleFailure(data, error);
+      return this.handleFailure({
+        data: { ...data, evaluatorType: prepared.evaluatorType },
+        error,
+        evaluatorVersion: prepared.evaluatorVersion,
+      });
     }
   }
 
@@ -119,7 +123,7 @@ export class EvaluationExecutionOutcomeService {
       command: {
         projectId: data.tenantId,
         traceId: data.traceId,
-        evaluatorType: data.evaluatorType,
+        evaluatorType: prepared.evaluatorType,
         settings: prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
@@ -127,11 +131,13 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorVersion:
+          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
       },
       cost: {
         isGuardrail: !!data.isGuardrail,
-        evaluatorName: data.evaluatorName ?? data.evaluatorType,
+        evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
       },
@@ -159,15 +165,24 @@ export class EvaluationExecutionOutcomeService {
       errorDetails: result.errorDetails ?? null,
       inputs: result.inputs ?? null,
       costId,
+      evaluatorVersion: prepared.evaluatorVersion,
     };
 
-    return this.deps.reportedEvents.emit(data, reported);
+    return this.deps.reportedEvents.emit(
+      { ...data, evaluatorType: prepared.evaluatorType },
+      reported,
+    );
   }
 
-  private async handleFailure(
-    data: ExecuteEvaluationCommandData,
-    error: unknown,
-  ): Promise<EvaluationProcessingEvent[]> {
+  private async handleFailure({
+    data,
+    error,
+    evaluatorVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    error: unknown;
+    evaluatorVersion: number | null;
+  }): Promise<EvaluationProcessingEvent[]> {
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isEvaluatorNotUp(error)) throw error;
       const retry = this.planRetry({ data, error });
@@ -191,6 +206,7 @@ export class EvaluationExecutionOutcomeService {
       return this.deps.reportedEvents.emit(data, {
         status: "skipped",
         details: error.message,
+        evaluatorVersion,
       });
     }
 
@@ -210,6 +226,7 @@ export class EvaluationExecutionOutcomeService {
       status: "error",
       error: message,
       errorDetails: error instanceof Error ? (error.stack ?? null) : null,
+      evaluatorVersion,
     });
   }
 

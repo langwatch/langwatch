@@ -1,9 +1,10 @@
-import type {
-  EvaluationCostRecord,
-  EvaluationSlugMatch,
-  GuardrailCheckInput,
-  GuardrailCheckOutcome,
-  RunEvaluatorInput,
+import {
+  passesEvaluatorDataThrough,
+  type EvaluationCostRecord,
+  type EvaluationSlugMatch,
+  type GuardrailCheckInput,
+  type GuardrailCheckOutcome,
+  type RunEvaluatorInput,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -63,8 +64,11 @@ export class EvaluationGuardrailCheckService {
         work: this.runner.runEvaluation({
           projectId: input.projectId,
           evaluatorType: input.evaluatorType,
-          data: { type: "default", data: input.data },
+          data: guardrailDataOf(input),
           settings: input.settings,
+          ...(typeof input.evaluatorVersion === "number"
+            ? { evaluatorVersion: input.evaluatorVersion }
+            : {}),
           signal,
           guardrailDirection: input.direction,
         }),
@@ -113,6 +117,13 @@ export class EvaluationGuardrailCheckService {
       );
     }
   }
+}
+
+/** A custom or code evaluator reads the guardrail's fields as its own inputs, as the door does. */
+function guardrailDataOf(input: GuardrailCheckInput): RunEvaluatorInput["data"] {
+  return passesEvaluatorDataThrough(input.evaluatorType)
+    ? { type: "custom", data: { ...input.data } }
+    : { type: "default", data: input.data };
 }
 
 /**

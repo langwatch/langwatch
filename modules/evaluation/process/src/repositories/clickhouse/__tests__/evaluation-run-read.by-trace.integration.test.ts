@@ -40,6 +40,7 @@ const CREATE_TABLE = `
     LastAttemptError Nullable(String), NextAttemptAt Nullable(DateTime64(3)),
     LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3)),
     IdLayout LowCardinality(Nullable(String)) DEFAULT NULL,
+    EvaluatorVersion Nullable(UInt32) DEFAULT NULL,
     _retention_days UInt16 DEFAULT 49
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)

@@ -302,6 +302,8 @@ type ResolvedEvaluator = Readonly<{
   name?: string | undefined;
   savedEvaluatorId?: string | undefined;
   workflowDefinition?: Readonly<{ name: string; requiredFields: string[] }> | undefined;
+  /** The evaluator version the saved evaluator or monitor resolved; null when none. */
+  evaluatorVersion?: number | null;
 }>;
 
 async function handleEvaluatorCall({
@@ -436,6 +438,7 @@ async function resolveSavedEvaluator(
       workflowDefinition: resolved.requiredFields
         ? { name: resolved.name, requiredFields: resolved.requiredFields }
         : void 0,
+      evaluatorVersion: resolved.evaluatorVersion,
     };
   } catch (error) {
     if (error instanceof EvaluatorNotFoundError) {
@@ -470,6 +473,7 @@ async function resolveMonitorEvaluator(
     checkType: monitor.checkType,
     settings: monitor.parameters as Record<string, unknown> | undefined,
     name: monitor.name,
+    evaluatorVersion: monitor.evaluatorVersion,
   };
 }
 
@@ -614,6 +618,7 @@ async function runAndReport({
     params.evaluator_id ??
     deriveEvaluatorId({ name: params.name ?? checkType });
   const evaluatorName = saved.name;
+  const evaluatorVersion = saved.evaluatorVersion ?? null;
 
   const runEval = () =>
     app.runEvaluator({
@@ -621,6 +626,7 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
+      ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
     });
 
   let result: SingleEvaluationResult;
@@ -657,6 +663,7 @@ async function runAndReport({
     evaluationId,
     evaluatorId,
     evaluatorName: evaluatorName ?? monitor?.name ?? params.name ?? undefined,
+    evaluatorVersion,
     checkType,
     params,
     isGuardrail,
@@ -674,6 +681,7 @@ async function reportVerdict({
   evaluationId,
   evaluatorId,
   evaluatorName,
+  evaluatorVersion,
   checkType,
   params,
   isGuardrail,
@@ -685,6 +693,7 @@ async function reportVerdict({
   evaluationId: string;
   evaluatorId: string;
   evaluatorName: string | undefined;
+  evaluatorVersion: number | null;
   checkType: string;
   params: EvaluationRESTParams;
   isGuardrail: boolean;
@@ -709,6 +718,7 @@ async function reportVerdict({
       ...verdictOf(result),
       details,
       costId: costId ?? null,
+      evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
       error: result.status === "error" ? details : undefined,
     });
