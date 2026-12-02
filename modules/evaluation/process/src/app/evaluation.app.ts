@@ -406,7 +406,10 @@ export class EvaluationModule implements EvaluationApiContract {
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
-    const monitorLookup = EvaluationMonitorLookupService.create(dependencies.monitors);
+    const monitorLookup = EvaluationMonitorLookupService.create({
+      monitors: dependencies.monitors,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+    });
     const datasets = EvaluationDatasetLookupService.create(dependencies.datasets);
     const costs = EvaluationCostService.create({ repository: repositories.costs });
     const azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);

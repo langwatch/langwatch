@@ -242,4 +242,53 @@ describe("GatewayGuardrailEvaluationService", () => {
       ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
     });
   });
+
+  describe("when a guardrail's monitor resolved an evaluator version", () => {
+    /** @scenario A gateway guardrail runs the code of the version its monitor resolves */
+    it("checks the guardrail at that version", async () => {
+      const checked: GuardrailCheckInput[] = [];
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: createApiFixture<GatewayGuardrailRepository>({
+          findRunnableForCheck: async () => [
+            {
+              id: "gr-code",
+              name: "code",
+              evaluatorId: "evaluator_code",
+              failureMode: "FAIL_CLOSED",
+            },
+          ],
+        }),
+        monitors: createApiFixture<MonitorApi>({
+          listEnabledGuardrailMonitors: async () => [
+            {
+              id: "mon-code",
+              evaluatorId: "evaluator_code",
+              checkType: "code/evaluator_code",
+              parameters: {},
+              evaluatorLabel: "production",
+              evaluatorVersion: 3,
+            },
+          ],
+        }),
+        evaluations: createApiFixture<EvaluationApi>({
+          checkGuardrail: async (input) => {
+            checked.push(input);
+            return { status: "evaluated", result: passing };
+          },
+        }),
+      });
+
+      const verdict = service.check({
+        projectId: PROJECT_ID,
+        guardrailIds: ["gr-code"],
+        direction: "response",
+      });
+      await vi.runAllTimersAsync();
+      await verdict;
+
+      expect(checked).toEqual([
+        expect.objectContaining({ evaluatorType: "code/evaluator_code", evaluatorVersion: 3 }),
+      ]);
+    });
+  });
 });

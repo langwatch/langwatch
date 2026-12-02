@@ -390,6 +390,7 @@ export interface LwqlClickHouseRows {
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
     readonly IdLayout: "LowCardinality(Nullable(String))";
+    readonly EvaluatorVersion: "Nullable(UInt32)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
