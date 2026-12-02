@@ -297,7 +297,8 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(org.presidioCalls()).toEqual([]);
     });
 
-    it("keeps calling the model after the caller itself cancelled a check", async () => {
+    /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
+    it("fails a check past the caller's deadline as a timeout and keeps calling the model", async () => {
       const org = await organization({ failures: ["aborted"] });
       const cancelled = new AbortController();
       cancelled.abort();
@@ -305,7 +306,7 @@ describe("given an evaluator text checked on the PII model", () => {
       const first = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
       const next = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(first).toEqual({ kind: "failed", reason: "error" });
+      expect(first).toEqual({ kind: "failed", reason: "timeout" });
       expect(next.kind).toBe("answered");
       expect(org.modelCalls()).toHaveLength(2);
     });
@@ -362,16 +363,26 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(facts[0]).toMatchObject({ characters: text.length, priceNanoUsd: text.length * 500 });
     });
 
-    /** @scenario "A text over the split cap fails the check" */
-    it("fails a text over 32,000 characters as too long without calling the model", async () => {
+    /** @scenario "A text of any length is checked in as many pieces as it needs" */
+    it("checks a 100,000-character text in pieces and bills every character", async () => {
       const org = await organization();
+      const text = `${"lorem ipsum ".repeat(8_400)}zed@example.com`;
+      expect(text.length).toBeGreaterThan(100_000);
 
-      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text: "a ".repeat(16_001) });
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
-      expect(answer).toEqual({ kind: "failed", reason: "too_long" });
-      expect(org.modelCalls()).toEqual([]);
+      const pieces = org.modelCalls().flatMap((call) => call.texts);
+      expect(pieces.length).toBeGreaterThan(25);
+      expect(pieces.every((piece) => piece.length <= 4_000)).toBe(true);
+      expect(answer).toMatchObject({ kind: "answered" });
+      if (answer.kind !== "answered") return;
+      expect(answer.findings.map((finding) => text.slice(finding.start, finding.end))).toEqual([
+        "zed@example.com",
+      ]);
+      const facts = await org.priced();
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({ characters: text.length, priceNanoUsd: text.length * 500 });
       expect(org.presidioCalls()).toEqual([]);
-      expect(await org.priced()).toEqual([]);
     });
   });
 });

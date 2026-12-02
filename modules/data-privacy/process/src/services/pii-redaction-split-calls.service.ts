@@ -1,4 +1,4 @@
-import { ConcurrencyLimiter } from "@langwatch/limiter";
+import { ConcurrencyLimiter, QueueFullError } from "@langwatch/limiter";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { failureOutcomeOf, MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
@@ -10,10 +10,18 @@ import {
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
-/** How a split span's calls ended: every answer, or the first failure that ends the span. */
+/**
+ * How a split span's calls ended: every answer, or the first failure that ends the span.
+ * `deadline`: the caller's own deadline passed first (queued calls only); the model is not blamed.
+ * `busy`: the slot queue itself was full (queued calls only).
+ */
 type SplitOutcome =
   | Readonly<{ kind: "answered"; answers: PieceAnswer[]; callDurationsMs: number[] }>
-  | Readonly<{ kind: "failed"; reason: "timeout" | "throttled" | "error"; error?: unknown }>;
+  | Readonly<{
+      kind: "failed";
+      reason: "timeout" | "throttled" | "error" | "deadline" | "busy";
+      error?: unknown;
+    }>;
 
 /** What a split span's calls send of its batch. */
 type SplitCallsInput = {
@@ -31,6 +39,12 @@ type SplitCallsInput = {
 const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
 
 /**
+ * Evaluator calls that may wait for a split slot at once (ADR-211). A span never queues: it takes
+ * free slots or none, and a slot is handed to a waiting call first, so a span sees it as taken.
+ */
+const SPLIT_QUEUE = 1_000;
+
+/**
  * A split span's calls to the one model endpoint (ADR-207) over the process's split slots: the
  * free slots taken at once, never waited for, and one budget for every call of the span.
  */
@@ -41,7 +55,9 @@ export class PiiRedactionSplitCallsService {
   }): PiiRedactionSplitCallsService {
     return new PiiRedactionSplitCallsService({
       model: input.model,
-      slots: input.slots ?? new ConcurrencyLimiter({ maxConcurrent: SPLIT_SLOTS, maxQueued: 0 }),
+      slots:
+        input.slots ??
+        new ConcurrencyLimiter({ maxConcurrent: SPLIT_SLOTS, maxQueued: SPLIT_QUEUE }),
     });
   }
 
@@ -57,6 +73,78 @@ export class PiiRedactionSplitCallsService {
   /** Whether the model's one channel takes split calls (decision 8). */
   canSplit(): boolean {
     return this.model.canSplit();
+  }
+
+  /**
+   * An evaluator text's calls (ADR-211), each waiting in the slot queue, so a busy process delays
+   * the check instead of failing it. Resolves at the first failure, or as `deadline` aborts.
+   */
+  runQueued({
+    input,
+    calls,
+    deadline,
+    onUnavailable,
+  }: {
+    input: SplitCallsInput;
+    calls: readonly SplitCall[];
+    deadline: AbortSignal;
+    onUnavailable: () => void;
+  }): Promise<SplitOutcome> {
+    const run = this.#splitRun({ input, calls, onUnavailable });
+    const onDeadline = () => run.end({ kind: "failed", reason: "deadline" });
+    const settled = run.settled.finally(() => deadline.removeEventListener("abort", onDeadline));
+    if (deadline.aborted) onDeadline();
+    else deadline.addEventListener("abort", onDeadline, { once: true });
+    for (const splitCall of calls) {
+      const task = () => (run.ended ? Promise.resolve(true) : runSplitCall({ run, splitCall }));
+      this.slots.run({ task, signal: run.signal }).catch((error: unknown) => {
+        if (error instanceof QueueFullError) run.end({ kind: "failed", reason: "busy", error });
+      });
+    }
+    return settled;
+  }
+
+  /** A run whose `end` aborts its calls and settles `settled` once, with the first outcome. */
+  #splitRun({
+    input,
+    calls,
+    onUnavailable,
+  }: {
+    input: SplitCallsInput;
+    calls: readonly SplitCall[];
+    onUnavailable: () => void;
+  }): SplitRun & { settled: Promise<SplitOutcome> } {
+    const model = this.model;
+    const abort = new AbortController();
+    let resolve: (outcome: SplitOutcome) => void = () => undefined;
+    const settled = new Promise<SplitOutcome>((done) => (resolve = done));
+    const run: SplitRun & { settled: Promise<SplitOutcome> } = {
+      calls,
+      next: 0,
+      answers: [],
+      callDurationsMs: [],
+      ended: false,
+      onUnavailable,
+      signal: abort.signal,
+      settled,
+      answer: (splitCall) =>
+        model.answers({
+          pieces: splitCall.pieces,
+          textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
+          piiRedactionLevel: input.piiRedactionLevel,
+          entities: input.entities,
+          minThreshold: input.minThreshold,
+          projectId: input.projectId,
+          signal: abort.signal,
+        }),
+      end: (outcome) => {
+        if (run.ended) return;
+        run.ended = true;
+        abort.abort();
+        resolve(outcome);
+      },
+    };
+    return run;
   }
 
   /** How many split slots are free now. */
@@ -91,6 +179,7 @@ export class PiiRedactionSplitCallsService {
         callDurationsMs: [],
         ended: false,
         onUnavailable,
+        signal: abort.signal,
         answer: (splitCall) =>
           model.answers({
             pieces: splitCall.pieces,
@@ -131,6 +220,8 @@ type SplitRun = {
   readonly end: (outcome: SplitOutcome) => void;
   /** A call timed out or was throttled, even after the span ended: the breaker must hear it. */
   readonly onUnavailable: () => void;
+  /** Aborts when the run cut its own calls: such a failure says nothing about the model. */
+  readonly signal: AbortSignal;
 };
 
 /** One slot: the span's next call until none is left, the span ended or a call failed. */
@@ -164,11 +255,14 @@ async function runSplitCall({
     }
     return true;
   } catch (error) {
-    const reason = failureOutcomeOf(error);
+    const cut = run.signal.aborted;
+    const reason = cut ? "error" : failureOutcomeOf(error);
     if (reason !== "error") run.onUnavailable();
     run.end({ kind: "failed", reason, error });
     const holdMs = startedAt + PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - performance.now();
-    if (reason === "timeout" && holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
+    if ((cut || reason === "timeout") && holdMs > 0) {
+      await new Promise((wake) => setTimeout(wake, holdMs));
+    }
     return false;
   }
 }

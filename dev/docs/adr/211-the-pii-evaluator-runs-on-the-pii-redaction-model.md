@@ -31,14 +31,18 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict redaction.
    The model flag, the free list and the price acceptance are not read for a check: they gate the
    trace redaction rollout, and a check without Presidio behind it has nowhere else to go.
-3. **Never Presidio.** No model on the deployment, the breaker open, a timeout, a throttle, a
-   refusal, an answer without a list of findings, full split slots or a text over 32,000
-   characters all answer `failed`. Evaluation turns it into an error result
+3. **Never Presidio.** No model on the deployment, the breaker open, a timeout (the model's, or
+   the caller's deadline), a throttle, a refusal, an answer without a list of findings or a full
+   split queue all answer `failed`. Evaluation turns it into an error result
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
    billed for a failed check.
-4. **Long texts are split.** Up to 8,000 characters is one call under the single-call breaker.
-   Longer texts are cut by ADR-207's rules (4,000-character pieces, 200-character overlaps) and
-   sent in parallel on the split slots under the split breaker. The pieces' findings are shifted
+4. **Long texts are split, with no length cap.** Up to 8,000 characters is one call under the
+   single-call breaker. Longer texts are cut by ADR-207's rules (4,000-character pieces,
+   200-character overlaps) into as many calls as they need, run on the split slots under the split
+   breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline
+   (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
+   timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
+   model, so it neither opens nor closes a breaker. Every character is billed. The pieces' findings are shifted
    into the text's offsets and merged where the overlap repeats them. A check only counts what was
    found and stores nothing, so it skips the placement guards a clearing needs.
 5. **An answered check is priced as a Strict batch.** One priced fact per check at 500 nano-USD
@@ -65,9 +69,11 @@ Putting the routing behind data-privacy keeps one place that decides who is on t
 pays. Failing a check instead of falling back means a result always comes from the same detector,
 and a guardrail already has a policy for an evaluator that errors.
 
-Splitting shares the process's split slots with trace redaction, so a burst of long spans can make
-a long check fail as `busy` rather than wait. Waiting would put an unbounded delay on a guardrail
-on the request path.
+Splitting shares the process's split slots with trace redaction. A long check waits for a slot
+instead of failing, because failing a long text is not an answer a customer can act on; the
+caller's deadline bounds the wait. Trace redaction spans never wait: they take free slots or go to
+Presidio, so a check queued behind them is served as slots free. Only a full slot queue (1,000
+waiting calls) fails a check as `busy`.
 
 Rate-limiting the error line keeps Loki usable while the levels that run Presidio by design still
 exist; the counter keeps the exact number.

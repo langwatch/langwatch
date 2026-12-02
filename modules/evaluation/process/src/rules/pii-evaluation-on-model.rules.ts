@@ -74,10 +74,9 @@ export function piiEvaluationResultOf({
 /** What each failure tells the reader of the evaluation. */
 const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
   not_configured: "this deployment has no PII model configured",
-  too_long: "the text is longer than the 32,000 characters the PII model checks",
-  busy: "the PII model is busy with other long texts, try again shortly",
+  busy: "the PII model has too many long texts waiting, try again shortly",
   breaker_open: "the PII model is unavailable, try again shortly",
-  timeout: "the PII model did not answer in time",
+  timeout: "the PII model did not answer before the evaluation deadline",
   throttled: "the PII model is throttled, try again shortly",
   error: "the PII model call failed",
   routing_error: "the organization's plan could not be read",
@@ -102,12 +101,12 @@ export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   raw_response: { results: [], anonymized: "" },
 };
 
-/** Why the picker cannot offer the PII evaluator to this organization, or undefined when it can. */
-export function piiEvaluatorUnavailabilityOf(
+/** Whether the picker can offer the PII evaluator to this organization, and why not when not. */
+export function piiEvaluatorAvailabilityOf(
   access: PiiEvaluationAccess,
-): EvaluatorUnavailability | undefined {
+): Readonly<{ unavailable?: EvaluatorUnavailability }> {
   if (access.kind === "plan_required") {
-    return access.selfHosted
+    const unavailable = access.selfHosted
       ? {
           reason:
             "PII detection runs on the LangWatch PII model, which needs an Enterprise licence.",
@@ -119,12 +118,17 @@ export function piiEvaluatorUnavailabilityOf(
           howToEnable: "Upgrade your plan to use it.",
           upgrade: true,
         };
+    return { unavailable };
   }
   if (access.kind === "not_configured") {
     return {
-      reason: "PII detection runs on the LangWatch PII model, which is not set up on this server.",
-      howToEnable: "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
+      unavailable: {
+        reason:
+          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
+        howToEnable:
+          "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
+      },
     };
   }
-  return undefined;
+  return {};
 }

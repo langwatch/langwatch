@@ -93,6 +93,21 @@ export function planSpan({
 }
 
 /**
+ * The plan for one evaluator text (ADR-211): one call up to 8,000 characters, else cut as a span
+ * text is, with no upper cap: a check waits for slots rather than refusing a long text.
+ */
+export function planEvaluationText({
+  text,
+}: {
+  text: string;
+}): Readonly<{ kind: "single" }> | Readonly<{ kind: "split"; calls: readonly SplitCall[] }> {
+  if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
+    return { kind: "single" };
+  }
+  return { kind: "split", calls: packCalls(cutText({ text, index: 0 })) };
+}
+
+/**
  * A long text cut at whitespace; the next piece starts at the word holding the character 200
  * before the cut, or at that character inside one long word. Every cut overlaps by 200 or more,
  * and no piece starts or ends on a character the model trims (ADR-207 decision 3).
@@ -319,7 +334,18 @@ export function splitEvaluationOf({
   answers: readonly PieceAnswer[];
 }): { findings: PresidioFinding[]; anonymized: string } {
   const findings = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
-  return { findings, anonymized: masked({ text, findings, marker: (entity) => `<${entity}>` }) };
+  return { findings, anonymized: maskedEvaluationText({ text, findings }) };
+}
+
+/** An evaluator text masked as the model masks it: each finding replaced by `<ENTITY>`. */
+export function maskedEvaluationText({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): string {
+  return masked({ text, findings, marker: (entity) => `<${entity}>` });
 }
 
 /** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */

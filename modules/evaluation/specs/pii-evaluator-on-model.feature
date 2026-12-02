@@ -91,6 +91,14 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed with the breaker open
 
     @unit
+    Scenario: A check past the caller's deadline fails as a timeout and leaves the breaker alone
+      Given a Cloud organization on a paid plan
+      And the caller's deadline has passed when the model call ends
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout
+      And the next check still calls the model
+
+    @unit
     Scenario: A deployment without the model fails the check
       Given a deployment that names no PII model
       When the PII evaluator checks a text
@@ -109,7 +117,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A text over 8,000 characters is split and sent in parallel
+  Rule: A text over 8,000 characters is split and sent in parallel, however long it is
 
     @unit
     Scenario: A long evaluator text is split into pieces and their findings are merged
@@ -120,10 +128,26 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And one priced fact for all 12,000 characters is recorded
 
     @unit
-    Scenario: A text over the split cap fails the check
+    Scenario: A text of any length is checked in as many pieces as it needs
       Given a Cloud organization on a paid plan
-      When the PII evaluator checks a text of more than 32,000 characters
-      Then data-privacy answers that the check failed as too long without calling the model
+      When the PII evaluator checks a text of more than 100,000 characters
+      Then the model is sent the text in pieces of at most 4,000 characters
+      And one priced fact for every character is recorded
+
+    @unit
+    Scenario: A long check waits for a split slot while the process is busy
+      Given every split slot of the process is taken
+      When the PII evaluator checks a text of 12,000 characters
+      Then no call is sent while the slots stay taken
+      And the check is answered once a slot is freed
+
+    @unit
+    Scenario: A long check still waiting at the caller's deadline fails as a timeout
+      Given every split slot of the process is taken
+      When the PII evaluator checks a text of 12,000 characters
+      And the caller's deadline passes before a slot is freed
+      Then the check fails without calling the model
+      And the breaker is not opened
 
   Rule: Callers see the same result shape as the Presidio evaluator
 

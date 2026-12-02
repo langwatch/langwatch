@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   type PiiEvaluationAccess,
   type PiiEvaluationFailure,
@@ -12,6 +10,7 @@ import {
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { generate } from "@langwatch/ksuid";
 import type { ConcurrencyLimiter } from "@langwatch/limiter";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -39,6 +38,7 @@ import {
   isTooLongForModel,
   isPlaceablePiece,
   pieceTextOf,
+  planEvaluationText,
   planSpan,
   type SplitCall,
   splitEvaluationOf,
@@ -91,6 +91,9 @@ export type PiiRedactionModelUsage = Readonly<{
 }>;
 
 const USAGE_MESSAGE = "PII redaction model call";
+
+/** The longest a check may wait for slots and run, whatever the caller's deadline. */
+const PII_EVALUATION_DEFAULT_DEADLINE_MS = 5 * 60 * 1000;
 
 /** The line an evaluator check the model did not answer leaves (ADR-211). */
 const EVALUATION_FAILED_MESSAGE = "PII evaluation on the PII model failed";
@@ -309,10 +312,9 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * One evaluator or guardrail text (ADR-211), always on the model: a paid organization's (a
-   * licensed one self-hosted), else `PiiModelPlanRequiredError`. Up to 8,000 characters in one
-   * call under the single-call breaker, longer texts split as a span (ADR-207). Priced when
-   * answered; any failure is `failed`, unpriced, and never runs Presidio.
+   * One evaluator or guardrail text on the model (ADR-211), for a paid or licensed organization,
+   * else `PiiModelPlanRequiredError`. A text of any length; split calls wait for slots until the
+   * deadline. Priced when answered; any failure is `failed`, unpriced, never Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
@@ -330,19 +332,22 @@ export class PiiRedactionModelService {
       texts: 1,
       characters: batchCharactersOf([text]),
     };
-    const plan = planSpan({ texts: [text], splitting: this.splitCalls.canSplit() });
-    if (plan.kind === "too_long") return this.#evaluationFailed({ call, reason: "too_long" });
+    const evaluatorTimeout = AbortSignal.timeout(PII_EVALUATION_DEFAULT_DEADLINE_MS);
+    const deadline = input.signal
+      ? AbortSignal.any([input.signal, evaluatorTimeout])
+      : evaluatorTimeout;
+    const plan = planEvaluationText({ text });
     const answered =
       plan.kind === "split"
-        ? await this.#evaluateSplit({ input, call, calls: plan.calls })
-        : await this.#evaluateSingle({ input, call });
+        ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
+        : await this.#evaluateSingle({ input, call, deadline });
     if (answered.kind === "failed") return answered;
 
     await this.spend.record({
       organizationId: routing.organizationId,
       projectId,
       texts: [text],
-      recordKey: piiEvaluationRecordKey(input.requestKey ?? randomUUID()),
+      recordKey: piiEvaluationRecordKey(input.requestKey ?? generate("piicheck").toString()),
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
     });
@@ -368,9 +373,11 @@ export class PiiRedactionModelService {
   async #evaluateSingle({
     input,
     call,
+    deadline,
   }: {
     input: PiiEvaluationOnModelInput;
     call: EvaluationCall;
+    deadline: AbortSignal;
   }): Promise<EvaluationAnswer> {
     const admission = this.#admit("single");
     if (!admission) return this.#evaluationFailed({ call, reason: "breaker_open" });
@@ -381,7 +388,7 @@ export class PiiRedactionModelService {
         entities: input.entities,
         minThreshold: input.minThreshold,
         projectId: input.projectId,
-        signal: input.signal,
+        signal: deadline,
       });
       const findings = piiModelFindingsOf(answer.findings);
       const durationMs = elapsedSince(startedAt);
@@ -393,13 +400,16 @@ export class PiiRedactionModelService {
       return {
         kind: "answered",
         findings,
-        anonymized: piiModelAnonymizedOf(answer.anonymized),
+        anonymized: piiModelAnonymizedOf({ raw: answer.anonymized, text: input.text, findings }),
         callDurationsMs: [durationMs],
       };
     } catch (error) {
-      // The caller's own deadline says nothing about the model, so it never opens the breaker.
-      const reason = input.signal?.aborted ? "error" : failureOutcomeOf(error);
-      this.#settle({ kind: "single", admission, unavailable: reason !== "error" });
+      // The caller's deadline says nothing about the model: the breaker stays as it was.
+      const callerDeadline = deadline.aborted;
+      const reason = callerDeadline ? "timeout" : failureOutcomeOf(error);
+      if (!callerDeadline) {
+        this.#settle({ kind: "single", admission, unavailable: reason !== "error" });
+      }
       return this.#evaluationFailed({
         call,
         reason,
@@ -409,52 +419,50 @@ export class PiiRedactionModelService {
     }
   }
 
-  /** One evaluator text over 8,000 characters as a split span on the split slots (ADR-207). */
+  /**
+   * One evaluator text over 8,000 characters, cut as a span text is (ADR-207), its calls queued
+   * for the process's split slots until the caller's deadline, under the split breaker.
+   */
   async #evaluateSplit({
     input,
     call,
     calls,
+    deadline,
   }: {
     input: PiiEvaluationOnModelInput;
     call: EvaluationCall;
     calls: readonly SplitCall[];
+    deadline: AbortSignal;
   }): Promise<EvaluationAnswer> {
     const spanCall = { ...call, calls: calls.length };
-    const slots = Math.min(this.splitCalls.freeSlots(), calls.length);
-    if (slots < 1 || !fitsSpanBudget({ calls, slots })) {
-      return this.#evaluationFailed({ call: spanCall, reason: "busy" });
-    }
     const admission = this.#admit("split");
     if (!admission) return this.#evaluationFailed({ call: spanCall, reason: "breaker_open" });
     const startedAt = performance.now();
-    // A sibling's timeout or throttle after the span ended still opens the breaker.
-    const late = { settled: false, unavailable: false };
+    // A sibling's timeout or throttle after the check ended still opens the breaker.
+    const late = { settled: false };
     const onUnavailable = () => {
-      late.unavailable = true;
       if (late.settled) this.#openBreaker("split");
     };
-    const outcome = await this.splitCalls.run({
+    const outcome = await this.splitCalls.runQueued({
       input: {
         texts: [input.text],
         piiRedactionLevel: "STRICT",
         entities: input.entities,
         minThreshold: input.minThreshold,
         projectId: input.projectId,
-        signal: input.signal,
       },
       calls,
-      slots,
+      deadline,
       onUnavailable,
     });
     const durationMs = elapsedSince(startedAt);
     late.settled = true;
     if (outcome.kind === "failed") {
-      const cancelled = input.signal?.aborted ?? false;
-      const unavailable = !cancelled && (outcome.reason !== "error" || late.unavailable);
-      this.#settle({ kind: "split", admission, unavailable });
+      const unavailable = outcome.reason === "timeout" || outcome.reason === "throttled";
+      if (outcome.reason !== "deadline") this.#settle({ kind: "split", admission, unavailable });
       return this.#evaluationFailed({
         call: spanCall,
-        reason: cancelled ? "error" : outcome.reason,
+        reason: outcome.reason === "deadline" ? "timeout" : outcome.reason,
         durationMs,
         errorName: outcome.error === undefined ? undefined : failureName(outcome.error),
       });

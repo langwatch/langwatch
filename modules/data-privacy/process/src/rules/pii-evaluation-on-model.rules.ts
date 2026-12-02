@@ -5,6 +5,8 @@
 import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { z } from "zod";
 
+import { maskedEvaluationText } from "./pii-redaction-split.rules.ts";
+
 const findingSchema = z.object({
   entity_type: z.string().min(1),
   score: z.number(),
@@ -24,9 +26,17 @@ export function piiModelFindingsOf(raw: unknown): PiiModelFinding[] {
   return parsed.data;
 }
 
-/** The model's masked text, when it sent one. */
-export function piiModelAnonymizedOf(raw: unknown): string | undefined {
-  return typeof raw === "string" ? raw : undefined;
+/** The model's masked text, or the text masked from its findings when it sent none. */
+export function piiModelAnonymizedOf({
+  raw,
+  text,
+  findings,
+}: {
+  raw: unknown;
+  text: string;
+  findings: readonly PiiModelFinding[];
+}): string {
+  return typeof raw === "string" ? raw : maskedEvaluationText({ text, findings });
 }
 
 /**

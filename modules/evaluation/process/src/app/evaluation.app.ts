@@ -97,7 +97,7 @@ import type { EvaluationRetentionLookup } from "../repositories/evaluation.repos
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import {
   PII_DETECTION_EVALUATOR,
-  piiEvaluatorUnavailabilityOf,
+  piiEvaluatorAvailabilityOf,
 } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
@@ -708,7 +708,7 @@ export class EvaluationModule implements EvaluationApiContract {
     for (const [key, evaluator] of Object.entries(AVAILABLE_EVALUATORS)) {
       const unavailable =
         key === PII_DETECTION_EVALUATOR
-          ? piiEvaluatorUnavailabilityOf(piiAccess)
+          ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
           : findUnavailability({ evaluatorType: key, environment });
 
       catalogue[key] = {

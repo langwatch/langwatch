@@ -29,13 +29,12 @@ export type PiiModelFinding = Readonly<{
 }>;
 
 /**
- * Why the model gave no answer: no model on this deployment, a text over the split cap, split
- * slots all taken, the breaker open, a timeout, a throttle, a failed call, or an organization that
- * could not be read. The check ends in error and nothing is billed.
+ * Why the model gave no answer: no model on this deployment, a full split queue, the breaker open,
+ * a timeout (the model's or the caller's deadline), a throttle, a failed call, or an organization
+ * that could not be read. The check ends in error and nothing is billed.
  */
 export type PiiEvaluationFailure =
   | "not_configured"
-  | "too_long"
   | "busy"
   | "breaker_open"
   | "timeout"
@@ -45,7 +44,7 @@ export type PiiEvaluationFailure =
 
 /**
  * Whether a project's organization can run the PII evaluator, for the evaluator picker: on the
- * model, refused for its plan, on a deployment with no model, or `unknown` when it could not be read.
+ * model, refused for its plan, on a deployment with no model, or `unknown` when unreadable.
  */
 export type PiiEvaluationAccess =
   | Readonly<{ kind: "available" }>
