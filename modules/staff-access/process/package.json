@@ -62,11 +62,14 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/account-suspension-process": "workspace:*",
+    "@langwatch/automation-contract": "workspace:*",
     "@langwatch/organization-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/secrets": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
+    "@langwatch/workflow-contract": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
