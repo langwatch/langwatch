@@ -217,9 +217,17 @@ describe("the configuration of a project's managed model key", () => {
       expect(wire.hosted_models).toHaveLength(3);
       expect(wire.providers).toEqual([]);
       expect(wire.fallback.chain).toEqual([]);
-      expect(wire.budgets).toEqual([]);
       expect(wire.a2a_targets).toEqual([]);
       expect(getGatewayCustomKeys).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The project's gateway budgets stop LangWatch models calls" */
+    it("keeps the project's budget on the managed model key, so the gateway can refuse a spent one", async () => {
+      const { wire } = await bundleInReachingProject(
+        keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
+      );
+
+      expect(wire.budgets).toHaveLength(1);
     });
   });
 
@@ -233,19 +241,28 @@ describe("the configuration of a project's managed model key", () => {
           id: "langwatch/instant-preview",
           aliases: ["langwatch/instant-evals"],
           owned_by: "langwatch",
-          pricing: { input_per_1m_tokens_usd: 0.055, output_per_1m_tokens_usd: 0 },
+          pricing: {
+            input_per_1m_tokens_usd: 0.055,
+            output_per_1m_tokens_usd: 0,
+            is_average: false,
+          },
         },
         {
           id: "langwatch/evals-preview",
           aliases: [],
           owned_by: "langwatch",
-          pricing: { input_per_1m_tokens_usd: 0.13, output_per_1m_tokens_usd: 0.65 },
+          pricing: {
+            input_per_1m_tokens_usd: 0.13,
+            output_per_1m_tokens_usd: 0.65,
+            is_average: true,
+            pricing_version: "2026-12-02",
+          },
         },
         {
           id: "langwatch/pii-redaction-1",
           aliases: [],
           owned_by: "langwatch",
-          pricing: { per_1m_characters_usd: 0.5 },
+          pricing: { per_1m_characters_usd: 0.5, is_average: false },
         },
       ]);
     });

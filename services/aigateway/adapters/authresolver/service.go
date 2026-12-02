@@ -1362,6 +1362,10 @@ func (s *Service) publishL1(h [64]byte, stored *entry) {
 func entryDeadlines(bundle *domain.Bundle, hardGrace time.Duration) (soft, hard time.Time) {
 	soft = bundle.ExpiresAt
 	hard = bundle.ExpiresAt.Add(hardGrace)
+	// A LangWatch key gets no stale grace: its revocation must hold within the minute.
+	if bundle.LangWatchModelsOnly {
+		hard = soft
+	}
 	until := bundle.ServesUntil()
 	if until.IsZero() {
 		return soft, hard

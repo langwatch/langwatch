@@ -43,6 +43,26 @@ function harness() {
 }
 
 describe("VirtualKeyLangwatchModelsService.ensure", () => {
+  describe("when the project has no managed model key yet", () => {
+    /** @scenario "Making a project's managed model key is in the audit log" */
+    it("makes it and records the creation, by the system, with the key it made", async () => {
+      const { managedKeys, audited } = harness();
+
+      await managedKeys.ensure(MANAGED);
+
+      expect(audited).toEqual([
+        expect.objectContaining({
+          organizationId: MANAGED.organizationId,
+          actorUserId: "system:read-through-mint",
+          action: "gateway.virtual_key.created",
+          targetKind: "virtual_key",
+          targetId: MANAGED.id,
+          after: expect.objectContaining({ id: MANAGED.id }),
+        }),
+      ]);
+    });
+  });
+
   describe("when the project's managed model key exists", () => {
     // supports: "Resolving the same key twice reuses one managed model key"
     it("returns that key", async () => {

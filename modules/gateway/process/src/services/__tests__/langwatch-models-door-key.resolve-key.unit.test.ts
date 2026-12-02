@@ -369,10 +369,9 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       expect(await row()).toMatchObject({ status: "ACTIVE", revokedAt: null });
     });
 
-    // Suspension revokes the person's keys and every key of their sole-member organizations,
-    // forgetting each cached answer (api-key-lifecycle.suspension.unit.test.ts), and a revoked
-    // key no longer resolves; so the key reads as unknown here and nothing reaches the store.
-    /** @scenario "A suspended account's LangWatch key reaches no model" */
+    // The door's half only: suspension revoking the key is the api-key module's, tested in
+    // api-key-lifecycle.suspension.unit.test.ts. A revoked key does not resolve: it reads unknown.
+    /** @scenario "A LangWatch key a suspension revoked reaches no model" */
     it("refuses the key before the managed model key, which stays revoked", async () => {
       const { store, row } = await revokedStore();
       const { ensure, resolve } = harness({ credential: null, store });

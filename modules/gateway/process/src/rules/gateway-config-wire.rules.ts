@@ -628,8 +628,13 @@ type HostedModelWire = {
   aliases: string[];
   owned_by: "langwatch";
   pricing:
-    | { input_per_1m_tokens_usd: number; output_per_1m_tokens_usd: number }
-    | { per_1m_characters_usd: number };
+    | {
+        input_per_1m_tokens_usd: number;
+        output_per_1m_tokens_usd: number;
+        is_average: boolean;
+        pricing_version?: string;
+      }
+    | { per_1m_characters_usd: number; is_average: false };
 };
 
 /** The config payload rows a managed model key carries; models-only is a resolve-key claim. */
@@ -655,8 +660,12 @@ export function langwatchModelsBundleWire({
             ? {
                 input_per_1m_tokens_usd: model.listedPrice.inputUsdPer1M,
                 output_per_1m_tokens_usd: model.listedPrice.outputUsdPer1M,
+                is_average: model.listedPrice.isAverage,
+                ...(model.listedPrice.routePricingVersion
+                  ? { pricing_version: model.listedPrice.routePricingVersion }
+                  : {}),
               }
-            : { per_1m_characters_usd: model.listedPrice.usdPer1M },
+            : { per_1m_characters_usd: model.listedPrice.usdPer1M, is_average: false },
       })),
   };
 }
@@ -673,7 +682,7 @@ export const NO_PROVIDER_EXCLUSIONS = {
 
 /**
  * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
- * project's provider credentials, agent targets or budgets (ruling 2); any other key, as built.
+ * project's provider credentials or agent targets (ruling 2), keeping its budgets; others as built.
  */
 export function confineToLangwatchModels({
   vkId,
@@ -689,7 +698,6 @@ export function confineToLangwatchModels({
     ...NO_PROVIDER_EXCLUSIONS,
     providers: [],
     fallback: { ...payload.fallback, chain: [] },
-    budgets: [],
     a2a_targets: [],
   };
 }

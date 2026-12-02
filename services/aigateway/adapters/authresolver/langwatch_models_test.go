@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -131,4 +133,20 @@ func TestLangWatchKey_ManagedKeyHealsThroughTheChangeFeed(t *testing.T) {
 	pollOnce(t, svc, cursor)
 	mustServe(t, svc, key, "after the heal the key is live again")
 	mustServe(t, svc, key, "and stays live")
+}
+
+// @scenario "A LangWatch key past its minute is refused while the control plane cannot answer"
+func TestLangWatchKey_PastItsTokenWithTheControlPlaneDown_IsNotServedStale(t *testing.T) {
+	res := &hookResolver{}
+	svc, _ := newService(t, Options{Resolver: res, ConfigFetcher: res})
+	key := domain.PresentedKey{Token: "sk-lw-cp-down"}
+	seedL1(svc, hashKey(key), langWatchKeyBundle(time.Now().Add(-time.Second)), "")
+	res.err = herr.New(context.Background(), domain.ErrAuthUpstream, nil)
+
+	_, err := svc.Resolve(context.Background(), key)
+
+	require.Error(t, err, "a LangWatch key past its token is never served from the old one")
+	if _, ok := svc.l1.Peek(hashKey(key)); ok {
+		t.Fatal("the expired LangWatch key leaves the cache")
+	}
 }

@@ -75,6 +75,8 @@ type hostedModelWire struct {
 		InputPer1MTokensUSD  *float64 `json:"input_per_1m_tokens_usd"`
 		OutputPer1MTokensUSD *float64 `json:"output_per_1m_tokens_usd"`
 		Per1MCharactersUSD   *float64 `json:"per_1m_characters_usd"`
+		IsAverage            bool     `json:"is_average"`
+		PricingVersion       string   `json:"pricing_version"`
 	} `json:"pricing"`
 }
 
@@ -93,6 +95,8 @@ func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
 				InputPer1MTokensUSD:  w.Pricing.InputPer1MTokensUSD,
 				OutputPer1MTokensUSD: w.Pricing.OutputPer1MTokensUSD,
 				Per1MCharactersUSD:   w.Pricing.Per1MCharactersUSD,
+				IsAverage:            w.Pricing.IsAverage,
+				PricingVersion:       w.Pricing.PricingVersion,
 			},
 		})
 	}

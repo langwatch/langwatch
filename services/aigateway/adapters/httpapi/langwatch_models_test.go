@@ -39,7 +39,8 @@ func langWatchKeyBundle() *domain.Bundle {
 		{ID: "langwatch/instant-preview", Aliases: []string{"langwatch/instant-evals"}, OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.055), OutputPer1MTokensUSD: usd(0)}},
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
-			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65)}},
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65),
+				IsAverage: true, PricingVersion: "2026-12-02"}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -131,9 +132,9 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 }
 
 type listedModel struct {
-	ID      string             `json:"id"`
-	OwnedBy string             `json:"owned_by"`
-	Pricing map[string]float64 `json:"pricing"`
+	ID      string         `json:"id"`
+	OwnedBy string         `json:"owned_by"`
+	Pricing map[string]any `json:"pricing"`
 }
 
 func listModels(t *testing.T, router http.Handler) map[string]listedModel {
@@ -166,11 +167,21 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 		require.Contains(t, listed, id)
 		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
 	}
-	assert.Equal(t, map[string]float64{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0},
+	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0.0, "is_average": false},
 		listed["langwatch/instant-preview"].Pricing)
-	assert.Equal(t, map[string]float64{"input_per_1m_tokens_usd": 0.13, "output_per_1m_tokens_usd": 0.65},
-		listed["langwatch/evals-preview"].Pricing)
-	assert.Equal(t, map[string]float64{"per_1m_characters_usd": 0.5}, listed["langwatch/pii-redaction-1"].Pricing)
+	assert.Equal(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"])
+	assert.Equal(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"])
+	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
+}
+
+// @scenario "The model list marks the Evals price as an average"
+func TestModelsList_LangWatchKey_MarksTheEvalsPriceAsAnAverage(t *testing.T) {
+	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
+
+	evals := listed["langwatch/evals-preview"].Pricing
+	assert.Equal(t, true, evals["is_average"])
+	assert.Equal(t, "2026-12-02", evals["pricing_version"])
+	assert.Equal(t, false, listed["langwatch/instant-preview"].Pricing["is_average"])
 }
 
 // @scenario "The model list shows the old Instant id as an alias"

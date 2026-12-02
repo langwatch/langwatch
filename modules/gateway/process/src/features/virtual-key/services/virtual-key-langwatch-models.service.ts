@@ -50,7 +50,7 @@ export class VirtualKeyLangwatchModelsService {
    * revoked or disabled one is healed rather than refused.
    */
   async ensure(input: ManagedKeyInput): Promise<VirtualKeyWithScopes> {
-    const { transactions, repository, changeEvents, crypto } = this.collaborators;
+    const { transactions, repository, changeEvents, auditLog, crypto } = this.collaborators;
     const existing = await repository.findByIdGlobal(input.id);
     if (existing) return this.healed(ownManagedKey(existing, input));
     const secret = crypto.mintSecret();
@@ -75,6 +75,18 @@ export class VirtualKeyLangwatchModelsService {
         );
         await changeEvents.append(
           { organizationId: input.organizationId, kind: "VK_CREATED", virtualKeyId: vk.id },
+          tx,
+        );
+        await auditLog.append(
+          {
+            organizationId: input.organizationId,
+            projectId: null,
+            actorUserId: SYSTEM_ACTORS.readThroughMint,
+            action: "gateway.virtual_key.created",
+            targetKind: "virtual_key",
+            targetId: vk.id,
+            after: VirtualKeyValidationService.serialiseForAudit(vk),
+          },
           tx,
         );
         return vk;

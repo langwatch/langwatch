@@ -1614,9 +1614,12 @@ func modelOwnedBy(m domain.Model) string {
 }
 
 // listedPricing is the pricing object of a LangWatch model in the list: only
-// the prices its unit has, an explicit 0 kept.
-func listedPricing(p domain.HostedModelPricing) map[string]float64 {
-	out := map[string]float64{}
+// the prices its unit has, an explicit 0 kept, and whether they are averages.
+func listedPricing(p domain.HostedModelPricing) map[string]any {
+	out := map[string]any{"is_average": p.IsAverage}
+	if p.PricingVersion != "" {
+		out["pricing_version"] = p.PricingVersion
+	}
 	if p.InputPer1MTokensUSD != nil {
 		out["input_per_1m_tokens_usd"] = *p.InputPer1MTokensUSD
 	}

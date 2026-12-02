@@ -72,9 +72,12 @@ func (c BundleConfig) HostedModel(name string) (HostedModel, bool) {
 	return HostedModel{}, false
 }
 
-// HostedModelPricing is a listed price: per token, or per character.
+// HostedModelPricing is a listed price: per token, or per character. An
+// average price names the route pricing version its average came from.
 type HostedModelPricing struct {
 	InputPer1MTokensUSD  *float64
 	OutputPer1MTokensUSD *float64
 	Per1MCharactersUSD   *float64
+	IsAverage            bool
+	PricingVersion       string
 }

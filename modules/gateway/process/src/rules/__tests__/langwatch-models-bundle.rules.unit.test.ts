@@ -25,7 +25,13 @@ const HOSTED: readonly LangWatchHostedModel[] = [
     aliases: [],
     job: "evals",
     offeredOnGateway: true,
-    listedPrice: { unit: "tokens", inputUsdPer1M: 0.13, outputUsdPer1M: 0.65, isAverage: true },
+    listedPrice: {
+      unit: "tokens",
+      inputUsdPer1M: 0.13,
+      outputUsdPer1M: 0.65,
+      isAverage: true,
+      routePricingVersion: "v1",
+    },
   },
   {
     id: "langwatch/judge-preview",
@@ -57,19 +63,28 @@ describe("the bundle of a managed model key", () => {
             id: "langwatch/instant-preview",
             aliases: ["langwatch/instant-evals"],
             owned_by: "langwatch",
-            pricing: { input_per_1m_tokens_usd: 0.055, output_per_1m_tokens_usd: 0 },
+            pricing: {
+              input_per_1m_tokens_usd: 0.055,
+              output_per_1m_tokens_usd: 0,
+              is_average: false,
+            },
           },
           {
             id: "langwatch/evals-preview",
             aliases: [],
             owned_by: "langwatch",
-            pricing: { input_per_1m_tokens_usd: 0.13, output_per_1m_tokens_usd: 0.65 },
+            pricing: {
+              input_per_1m_tokens_usd: 0.13,
+              output_per_1m_tokens_usd: 0.65,
+              is_average: true,
+              pricing_version: "v1",
+            },
           },
           {
             id: "langwatch/pii-redaction-1",
             aliases: [],
             owned_by: "langwatch",
-            pricing: { per_1m_characters_usd: 0.5 },
+            pricing: { per_1m_characters_usd: 0.5, is_average: false },
           },
         ],
       });
