@@ -215,8 +215,8 @@ export const goErrorCodes = {
   guardrail_upstream_unavailable: { service: "aigateway", httpStatus: 503 },
   /**
    * ErrHostedServiceUnavailable — means the gateway could not get an answer
-   * from the control plane for a hosted-service call. Nothing was judged and
-   * nothing was charged, so the caller can retry.
+   * from the control plane for a hosted-service call. A LangWatch models call
+   * that timed out may still have been charged; its message says so.
    *
    * @source services/aigateway/domain/errors.go
    */
