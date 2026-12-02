@@ -180,7 +180,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		v1.Group(func(v1 chi.Router) {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
-			v1.Use(LangWatchModelsReachMiddleware())
+			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -238,7 +238,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/a2a", func(a2a chi.Router) {
 			a2a.Use(noStoreMiddleware)
 			a2a.Use(AuthMiddleware(deps.App.Auth()))
-			a2a.Use(LangWatchModelsReachMiddleware())
+			a2a.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			a2a.Use(CustomerTraceMiddleware())
 			a2a.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			a2a.Handle("/*", deps.A2A)
@@ -254,7 +254,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// cachedContents/*) is accepted by the same handler.
 	r.Route("/v1beta", func(v1beta chi.Router) {
 		v1beta.Use(AuthMiddleware(deps.App.Auth()))
-		v1beta.Use(LangWatchModelsReachMiddleware())
+		v1beta.Use(LangWatchModelsReachMiddleware(deps.Logger))
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))

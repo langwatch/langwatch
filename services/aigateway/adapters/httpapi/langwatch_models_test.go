@@ -6,6 +6,8 @@ package httpapi
 // LangWatch's own models through the hosted lane, and nothing else.
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -224,6 +226,25 @@ func TestChat_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
+// supports: "A chat call naming a LangWatch model is refused by name"
+func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+	var compressed bytes.Buffer
+	zw := gzip.NewWriter(&compressed)
+	// Long and repetitive, so gzip compresses it instead of storing it verbatim.
+	content := strings.Repeat("hello ", 200)
+	_, err := zw.Write([]byte(`{"model":"langwatch/evals-preview","messages":[{"role":"user","content":"` + content + `"}]}`))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	rec := lwCall(router, http.MethodPost, "/v1/chat/completions", compressed.String(),
+		"Content-Encoding", "gzip")
+
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Zero(t, provider.count(), "no provider receives the call")
+}
+
 // @scenario "A decisions call naming a LangWatch model is refused by name"
 func TestDecisions_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
 	provider := &countingProvider{}
@@ -259,7 +280,7 @@ func TestSystemOne_DoorDown_IsRefusedAsHostedServiceUnavailable(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	assert.Equal(t, string(domain.ErrHostedServiceUnavailable), errorCode(t, rec))
 	assert.Equal(t, 1, outage.calls, "the call reached for the door")
-	assert.Zero(t, spend.admitted, "nothing is charged")
+	assert.Zero(t, spend.admitted, "the gateway records no spend of its own")
 }
 
 // @scenario "A LangWatch key cannot call a provider model"
