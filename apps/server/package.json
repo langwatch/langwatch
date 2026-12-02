@@ -57,7 +57,7 @@
     "ora": "catalog:",
     "pg": "catalog:",
     "prompts": "catalog:",
-    "tar": "^7.4.3",
+    "tar": "^8.0.2",
     "zod": "catalog:"
   },
   "devDependencies": {
