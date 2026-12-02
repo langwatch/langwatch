@@ -75,14 +75,14 @@ Feature: People ops functions
     When the agent asks for "org:metadata" on ACME naming "orgs.seat_overage"
     Then it is refused 422 with "staff_function_scope_mismatch"
 
-  @unit
+  @integration
   Scenario: orgs.seat_overage checks at most 500 organizations a call and pages through every one
     Given 1,201 organizations, four of them over their seat cap, two of those within eight of each other
     When the agent calls "orgs.seat_overage" with limit 1 and reads on with each next cursor
     Then no call checks more than 500 organizations
     And the walk answers those four organizations once each, in the store's order of ids
 
-  @unit
+  @integration
   Scenario: orgs.seat_overage refuses a cursor handed out before scans were bounded
     When the agent reads on with a cursor naming "orgs.seat_overage" alone
     Then it is refused with "staff_function_bad_cursor", and the agent starts the walk again

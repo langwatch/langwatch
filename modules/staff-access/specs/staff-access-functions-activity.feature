@@ -94,14 +94,14 @@ Feature: Activity ops functions
     When the agent asks for "org:metadata" on ACME naming "scenarios.runs_by_org"
     Then it is refused 422 with "staff_function_scope_mismatch"
 
-  @unit
+  @integration
   Scenario: scenarios.runs_by_org checks at most 500 organizations a call and pages through every one
     Given 1,201 organizations, four of them with scenario runs in the range, two of those within eight of each other
     When the agent calls "scenarios.runs_by_org" with limit 1 and reads on with each next cursor
     Then no call checks more than 500 organizations
     And the walk answers those four organizations once each, in the store's order of ids
 
-  @unit
+  @integration
   Scenario: scenarios.runs_by_org refuses a cursor handed out before scans were bounded
     When the agent reads on with a cursor naming "scenarios.runs_by_org" alone
     Then it is refused with "staff_function_bad_cursor", and the agent starts the walk again
