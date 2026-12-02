@@ -13,7 +13,11 @@ import {
   THREAD_MAPPINGS,
   type TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
-import { EvaluatorNotFoundError, TraceNotEvaluatableError } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorNotFoundError,
+  passesEvaluatorDataThrough,
+  TraceNotEvaluatableError,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
   isLlmJudgeEvaluator,
@@ -26,10 +30,7 @@ import type {
   DataForEvaluation,
   EvaluationExecutionDeps,
 } from "../features/execution/services/evaluation-execution.service.ts";
-import {
-  canonicalMappingsOf,
-  isPassThroughEvaluatorType,
-} from "../rules/evaluation-dispatch.rules.ts";
+import { canonicalMappingsOf } from "../rules/evaluation-dispatch.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -119,10 +120,7 @@ export class EvaluationDataService {
         })
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
-    // Workflow/code/custom evaluators pass data through as-is
-    if (isPassThroughEvaluatorType(evaluatorType)) {
-      return { type: "custom", data };
-    }
+    if (passesEvaluatorDataThrough(evaluatorType)) return { type: "custom", data };
 
     const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
     if (!evaluator) {

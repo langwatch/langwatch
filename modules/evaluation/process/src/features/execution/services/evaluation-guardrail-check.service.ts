@@ -1,16 +1,17 @@
-import type {
-  EvaluationCostRecord,
-  EvaluationSlugMatch,
-  GuardrailCheckInput,
-  GuardrailCheckOutcome,
-  RunEvaluatorInput,
+import {
+  passesEvaluatorDataThrough,
+  type EvaluationCostRecord,
+  type EvaluationSlugMatch,
+  type GuardrailCheckInput,
+  type GuardrailCheckOutcome,
+  type RunEvaluatorInput,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
 import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
-import { guardrailDispatchDataOf } from "../../../rules/guardrail-dispatch-data.rules.ts";
+import { guardrailMappedVariablesOf } from "../../../rules/guardrail-mapped-variables.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
@@ -64,13 +65,12 @@ export class EvaluationGuardrailCheckService {
         work: this.runner.runEvaluation({
           projectId: input.projectId,
           evaluatorType: input.evaluatorType,
-          data: guardrailDispatchDataOf({
-            evaluatorType: input.evaluatorType,
-            data: input.data,
-            mappings: input.mappings,
-          }),
+          data: guardrailDataOf(input),
           settings: input.settings,
           ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+          ...(typeof input.evaluatorVersion === "number"
+            ? { evaluatorVersion: input.evaluatorVersion }
+            : {}),
           signal,
           guardrailDirection: input.direction,
         }),
@@ -119,6 +119,19 @@ export class EvaluationGuardrailCheckService {
       );
     }
   }
+}
+
+/** A custom or code evaluator reads the guardrail's fields as its own inputs, as the door does. */
+function guardrailDataOf(input: GuardrailCheckInput): RunEvaluatorInput["data"] {
+  return passesEvaluatorDataThrough(input.evaluatorType)
+    ? {
+        type: "custom",
+        data: {
+          ...input.data,
+          ...guardrailMappedVariablesOf({ data: input.data, mappings: input.mappings }),
+        },
+      }
+    : { type: "default", data: input.data };
 }
 
 /**

@@ -142,12 +142,14 @@ const enabledGuardrailMonitorSchemaDefinition = z
     evaluatorId: z.string().min(1),
     checkType: z.string().min(1),
     parameters: z.json(),
-    /** The evaluator's deploy label the guardrail runs; null runs the monitor's own settings. */
+    /** The evaluator's deploy label the guardrail runs; null runs the latest version. */
     evaluatorLabel: z.string().nullish(),
     /** How the evaluator's variables map to the call; a guardrail reads only input and output. */
     mappings: z.json().nullish(),
     /** The saved workflow a workflow evaluator runs; null for every other evaluator. */
     workflowId: z.string().nullish(),
+    /** The evaluator version the guardrail runs; null when its evaluator has no versions. */
+    evaluatorVersion: z.number().int().positive().nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<

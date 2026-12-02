@@ -17,6 +17,8 @@ type CustomEvaluationParams = {
   data: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
+  /** The version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
 };
@@ -30,11 +32,20 @@ export class EvaluationCustomEvaluationService {
   private constructor(private readonly deps: EvaluationCustomEvaluationDeps) {}
 
   async run(params: CustomEvaluationParams): Promise<SingleEvaluationResult> {
-    const { projectId, evaluatorType, data, trace, parentCausalityDepth, signal } = params;
+    const {
+      projectId,
+      evaluatorType,
+      data,
+      trace,
+      parentCausalityDepth,
+      evaluatorVersion,
+      signal,
+    } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
       return this.deps.evaluators.executeCode({
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
+        ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
         data,
         traceId: trace?.trace_id,
         parentCausalityDepth,

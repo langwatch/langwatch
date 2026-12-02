@@ -1,7 +1,6 @@
-import type { EvaluationDispatchData } from "@langwatch/evaluation-contract";
 import { z } from "zod";
 
-import { canonicalMappingsOf, isPassThroughEvaluatorType } from "./evaluation-dispatch.rules.ts";
+import { canonicalMappingsOf } from "./evaluation-dispatch.rules.ts";
 
 const IN_FLIGHT_SOURCES = ["input", "output"] as const;
 
@@ -9,21 +8,15 @@ const mappedSourcesSchema = z.looseObject({
   mapping: z.record(z.string(), z.looseObject({ source: z.string() })),
 });
 
-/** What a gateway guardrail hands its evaluator; mapped variables read its input or output. */
-export function guardrailDispatchDataOf({
-  evaluatorType,
+/** The variables a monitor maps from the call's input or output; other sources stay unset. */
+export function guardrailMappedVariablesOf({
   data,
   mappings,
 }: {
-  evaluatorType: string;
   data: Readonly<{ input: string; output: string }>;
   mappings: unknown;
-}): EvaluationDispatchData {
-  if (!isPassThroughEvaluatorType(evaluatorType)) {
-    return { type: "default", data: { input: data.input, output: data.output } };
-  }
-
-  const variables: Record<string, unknown> = { input: data.input, output: data.output };
+}): Record<string, string> {
+  const variables: Record<string, string> = {};
   const stored = mappings !== null && typeof mappings === "object" && !Array.isArray(mappings);
   const parsed = mappedSourcesSchema.safeParse(stored ? canonicalMappingsOf(mappings) : null);
   for (const [name, { source }] of Object.entries(parsed.success ? parsed.data.mapping : {})) {
@@ -31,5 +24,5 @@ export function guardrailDispatchDataOf({
     if (inFlight) variables[name] = data[inFlight];
   }
 
-  return { type: "custom", data: variables };
+  return variables;
 }

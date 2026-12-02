@@ -2,6 +2,7 @@ import {
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
+  EvaluatorVersionNotFoundError,
   type CodeEvaluatorConfig,
   type CodeEvaluatorExecutionInput,
   type SingleEvaluationResult,
@@ -64,12 +65,7 @@ export class EvaluatorCodeService {
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
       input.signal?.throwIfAborted();
-      const evaluator = await this.options.repository.findById({
-        id: input.evaluatorId,
-        projectId: input.projectId,
-      });
-      if (!evaluator) throw new EvaluatorNotFoundError(input.evaluatorId);
-
+      const evaluator = await this.atVersion(input);
       if (evaluator.type !== "code") {
         throw new EvaluatorNotFoundError(input.evaluatorId);
       }
@@ -134,6 +130,20 @@ export class EvaluatorCodeService {
         traceback: [error instanceof Error ? (error.stack ?? "") : ""],
       };
     }
+  }
+
+  /** The row at the asked version, so the code that runs is the version the run records. */
+  private async atVersion(
+    input: CodeEvaluatorExecutionInput,
+  ): Promise<{ name: string; type: string; config: unknown }> {
+    const { evaluatorId, projectId, version } = input;
+    // An archived evaluator runs nothing, whichever of its version rows is asked for.
+    const latest = await this.options.repository.findById({ id: evaluatorId, projectId });
+    if (!latest) throw new EvaluatorNotFoundError(evaluatorId);
+    if (typeof version !== "number") return latest;
+    const row = await this.options.repository.findVersion({ projectId, evaluatorId, version });
+    if (!row) throw new EvaluatorVersionNotFoundError({ evaluatorId, version });
+    return row;
   }
 
   private coerceResult(result: Record<string, unknown>): Record<string, unknown> {

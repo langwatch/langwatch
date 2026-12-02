@@ -226,4 +226,37 @@ describe("EvaluationGuardrailCheckService", () => {
       },
     );
   });
+
+  describe("when the guardrail's evaluator reads its own inputs", () => {
+    /** @scenario "a workflow, custom or code guardrail reads the guardrail's fields as sent" */
+    it.each(["custom/workflow_1", "workflow", "code/evaluator_1"])(
+      "sends %s the fields in the custom data shape",
+      async (evaluatorType) => {
+        const { service, runEvaluation } = serviceRunning(async () => failing);
+
+        await service.check({
+          ...checkInput,
+          evaluatorType,
+          data: { input: "hi", output: "there" },
+        });
+
+        expect(runEvaluation.mock.calls[0]?.[0].data).toEqual({
+          type: "custom",
+          data: { input: "hi", output: "there" },
+        });
+      },
+    );
+
+    /** @scenario "a workflow, custom or code guardrail reads the guardrail's fields as sent" */
+    it("sends a built-in evaluator the default data shape", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check(checkInput);
+
+      expect(runEvaluation.mock.calls[0]?.[0].data).toEqual({
+        type: "default",
+        data: { input: "hello", output: "" },
+      });
+    });
+  });
 });

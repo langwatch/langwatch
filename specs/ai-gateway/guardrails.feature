@@ -136,6 +136,13 @@ Feature: Guardrails wrap every gateway dispatch
       And the evaluator's run is told to stop
 
     @unit
+    Scenario: a workflow, custom or code guardrail reads the guardrail's fields as sent
+      Given a guardrail whose evaluator is a workflow, a custom evaluator or a code evaluator
+      When the guardrail check runs it
+      Then the evaluator receives the fields as sent, in the custom data shape
+      And a built-in evaluator receives them in the default data shape
+
+    @unit
     Scenario: a cancelled guardrail check aborts the evaluator's call to the analysis service
       Given an evaluator is waiting on the analysis service
       When its caller cancels

@@ -1,11 +1,4 @@
 import { migrateLegacyMappings, type MappingState } from "@langwatch/dataset-contract";
-import { isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
-
-/** Code, workflow and custom evaluators take the variables they declare, not built-in fields. */
-export const isPassThroughEvaluatorType = (evaluatorType: string): boolean =>
-  evaluatorType.startsWith("custom/") ||
-  evaluatorType === "workflow" ||
-  isCodeEvaluatorCheckType(evaluatorType);
 
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {

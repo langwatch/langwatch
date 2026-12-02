@@ -29,6 +29,8 @@ export type CodeEvaluatorConfig = z.infer<typeof codeEvaluatorConfigSchema>;
 export type CodeEvaluatorExecutionInput = {
   projectId: string;
   evaluatorId: string;
+  /** The version whose code runs; absent or null, the latest. */
+  version?: number | null;
   data: Record<string, unknown>;
   traceId?: string;
   parentCausalityDepth?: number;

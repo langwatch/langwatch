@@ -136,6 +136,21 @@ Feature: Evaluation service boundary
     And a slug the project does not hold answers no monitor rather than an error
 
   @unit
+  Scenario: An evaluate call by monitor slug runs the labelled or latest evaluator version
+    Given a monitor that runs a saved evaluator, pinned to the label "production" or following its latest version
+    And that version's engine and settings differ from the monitor row
+    When an evaluate call names that monitor by slug
+    Then the engine, settings and version number of that version come back, not the monitor row's
+    And a monitor with no saved evaluator answers its own check type and settings
+
+  @unit
+  Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
+    Given a monitor that runs a saved evaluator
+    And the settings-recovery rollback flag cannot be read
+    When an evaluate call names that monitor by slug
+    Then the monitor comes back with settings recovery left active
+
+  @unit
   Scenario: An evaluate call resolves a saved evaluator through the evaluator module
     Given a process that installs the evaluation feature beside an evaluator owner
     When an evaluate call names a saved evaluator by slug or id

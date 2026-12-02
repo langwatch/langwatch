@@ -315,6 +315,7 @@ export class GatewayGuardrailEvaluationService {
         projectId,
         evaluatorType: monitor.checkType,
         settings: (monitor.parameters ?? {}) as Record<string, unknown>,
+        evaluatorVersion: monitor.evaluatorVersion ?? null,
         data,
         mappings: monitor.mappings,
         workflowId: monitor.workflowId,
