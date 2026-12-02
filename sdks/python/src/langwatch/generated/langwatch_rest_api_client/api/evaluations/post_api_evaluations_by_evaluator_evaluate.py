@@ -167,8 +167,10 @@ def sync_detailed(
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
     up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
     instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
-    data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`. Use it when a proxy between you
-    and LangWatch closes requests that stay silent for long.
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. The stream itself is
+    always HTTP 200, so a failure arrives as a `status` of 4xx or 5xx inside the event, not as the
+    response status. Use it when a proxy between you and LangWatch closes requests that stay silent for
+    long.
 
     Args:
         evaluator (str):
@@ -215,8 +217,10 @@ def sync(
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
     up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
     instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
-    data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`. Use it when a proxy between you
-    and LangWatch closes requests that stay silent for long.
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. The stream itself is
+    always HTTP 200, so a failure arrives as a `status` of 4xx or 5xx inside the event, not as the
+    response status. Use it when a proxy between you and LangWatch closes requests that stay silent for
+    long.
 
     Args:
         evaluator (str):
@@ -257,8 +261,10 @@ async def asyncio_detailed(
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
     up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
     instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
-    data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`. Use it when a proxy between you
-    and LangWatch closes requests that stay silent for long.
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. The stream itself is
+    always HTTP 200, so a failure arrives as a `status` of 4xx or 5xx inside the event, not as the
+    response status. Use it when a proxy between you and LangWatch closes requests that stay silent for
+    long.
 
     Args:
         evaluator (str):
@@ -303,8 +309,10 @@ async def asyncio(
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
     up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
     instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
-    data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`. Use it when a proxy between you
-    and LangWatch closes requests that stay silent for long.
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. The stream itself is
+    always HTTP 200, so a failure arrives as a `status` of 4xx or 5xx inside the event, not as the
+    response status. Use it when a proxy between you and LangWatch closes requests that stay silent for
+    long.
 
     Args:
         evaluator (str):
