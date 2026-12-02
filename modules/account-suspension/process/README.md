@@ -21,7 +21,7 @@ Peers call these through the token, declared at `../contract/src/account-suspens
 Retires each person, ends their credentials and stops what runs where only they belong. One result per person, in the order named; a refusal for one does not stop the others.
 
 ```typescript
-suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspensionActor; /** What a passkey signed for each person; a run whose basis changed is refused. */ signedBases?: readonly { userId: string; basis: string }[]; }): Promise<AccountSuspensionBatchResult>;
+suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspensionActor; /** * What a passkey signed for each person; a run whose basis changed, or that was signed with * a lift under way, is refused for that person. */ signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[]; }): Promise<AccountSuspensionBatchResult>;
 ```
 
 #### `findSuspensionBases`

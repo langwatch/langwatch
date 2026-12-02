@@ -110,7 +110,11 @@ export class AccountSuspensionDecisionService {
         userIds,
         reason,
         actor: { kind: "operator", operatorUserId },
-        signedBases: bases.map(({ userId, basis }) => ({ userId, basis })),
+        signedBases: bases.map(({ userId, basis, liftUnfinished }) => ({
+          userId,
+          basis,
+          liftUnfinished,
+        })),
       });
       return { action: "suspend", outcomes };
     }

@@ -31,8 +31,11 @@ export interface AccountSuspensionApi {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-    /** What a passkey signed for each person; a run whose basis changed is refused. */
-    signedBases?: readonly { userId: string; basis: string }[];
+    /**
+     * What a passkey signed for each person; a run whose basis changed, or that was signed with
+     * a lift under way, is refused for that person.
+     */
+    signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   }): Promise<AccountSuspensionBatchResult>;
   /**
    * Each person's basis now, in the order named: what an agent approval signs, and checks again

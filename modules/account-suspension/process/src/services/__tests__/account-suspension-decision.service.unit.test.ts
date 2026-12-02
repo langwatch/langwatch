@@ -222,6 +222,41 @@ describe("AccountSuspensionDecisionService", () => {
     expect(await world.repository.findOpen({ userId: SAM })).toEqual([]);
   });
 
+  /** @scenario "An Ops signature over an unfinished lift never suspends anew" */
+  it("refuses that person when the lift finishes while the signature is checked", async () => {
+    const world = samsWorld();
+    await world.service().suspend({
+      userIds: [SAM],
+      reason: "abuse report",
+      actor: { kind: "operator", operatorUserId: OLIVIA },
+    });
+    const [open] = await world.repository.findNewest({ userId: SAM });
+    const id = open?.id ?? "";
+    await world.repository.claimLift({
+      id,
+      liftedByUserId: OLIVIA,
+      liftReason: "appeal",
+      at: world.now(),
+      attemptId: "lift_1",
+    });
+    const decisions = decisionsOf(world, {
+      whileVerifying: () => world.repository.finishLift({ id, attemptId: "lift_1" }),
+    });
+    const ceremony = await decisions.options({ operatorUserId: OLIVIA, decision: SUSPEND });
+
+    const decided = await decisions.decide({
+      operatorUserId: OLIVIA,
+      decision: SUSPEND,
+      issuedAtMs: ceremony.issuedAtMs,
+      assertion: signed(ceremony.options.challenge),
+    });
+
+    expect(decided).toMatchObject({
+      outcomes: [{ userId: SAM, outcome: "refused", code: "account_suspension_lift_unfinished" }],
+    });
+    expect(await world.repository.findOpen({ userId: SAM })).toEqual([]);
+  });
+
   /** @scenario "One decision suspends several people, each on their own row" */
   it("runs one signed decision over several people, one outcome each", async () => {
     const world = samsWorld().addUser("user_tom").addUser("user_priya", { operator: true });

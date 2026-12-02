@@ -93,7 +93,7 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-    signedBases?: readonly { userId: string; basis: string }[];
+    signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   }): Promise<AccountSuspensionBatchResult> {
     return this.#operation.suspend(input);
   }
