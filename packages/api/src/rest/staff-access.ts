@@ -217,7 +217,7 @@ export async function recordStaffRefusal({
       errorCode: handled?.code ?? null,
     })
     .catch((failure: unknown) => {
-      logger.warn({ error: failure }, "a refused staff access request could not be recorded");
+      logger.error({ error: failure }, "a refused staff access request could not be recorded");
     });
 }
 
