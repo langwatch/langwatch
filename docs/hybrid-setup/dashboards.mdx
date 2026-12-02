@@ -5,15 +5,14 @@ description: "Set up the read-only ClickHouse user that dashboards use in a hybr
 
 In a [hybrid setup](/hybrid-setup/overview), LangWatch runs the **control plane**
 and your data stays in the **data plane**: your own ClickHouse, reached over a
-private link. Dashboards query that ClickHouse as a read-only user that can only
-see your projects' rows. This page sets that user up and shows how to check that
-it works.
+private link. Dashboards query that ClickHouse as the **reader**, the read-only
+user you set up below.
 
-## Before you start
+## What do I need to provide
 
 - ClickHouse 26.8 or later. See [External ClickHouse](/self-hosting/deployment/kubernetes-helm#external-clickhouse).
-- Query masking rules on every server, so the tenant key never lands in the
-  server log, `system.text_log` or `system.query_log`. Use the rules in the
+- Query masking rules on every server, so ClickHouse never writes the tenant key
+  to the server log, `system.text_log` or `system.query_log`. Use the rules in the
   LangWatchQL note of the [Kubernetes guide](/self-hosting/deployment/kubernetes-helm#1-provide-the-secrets).
 - More than one host? The LangWatch database must use the `Replicated` database
   engine.
@@ -24,7 +23,7 @@ Contact LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai) before
 you start.
 </Warning>
 
-## Steps
+## How do I enable dashboards on my ClickHouse
 
 ### 1. LangWatch creates the reader password
 
@@ -35,15 +34,15 @@ organisation only, and keeps it. You never handle the password.
 
 ### 2. LangWatch gives you the reader file
 
-LangWatch renders one ClickHouse users file for your organisation. You do not
+LangWatch generates one ClickHouse users file for your organisation. You do not
 write it. Ask LangWatch for it when you contact support before you start. It defines
-the reader's settings profile, grants and row policy. The file carries only the
+the reader's settings profile, grants and row policy. The file holds only the
 password's sha256 hash, never the password.
 
 The reader's name is `langwatch_lwql_` followed by the first 12 hex characters
 of the sha256 of your organisation id.
 
-**Check:** the file names that user, and holds the hash, not the password.
+**Check:** the file defines that user, and holds the hash, not the password.
 
 ### 3. Mount the file on every replica
 
@@ -70,7 +69,7 @@ This step is not available yet for a ClickHouse you run yourself. Contact
 LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai).
 </Warning>
 
-The key map, `lwql_project_keys`, says which projects a caller's key may read.
+The key map, `lwql_project_keys`, lists which projects a caller's key may read.
 The reader's row policy filters every table through it, so without it the
 reader sees no rows. When the key map table exists but holds no rows for
 your projects, dashboards show empty results and do not refuse. A missing
@@ -79,10 +78,12 @@ key map table can make the probe fail and refuse dashboards with
 
 **Pushed mode.** In `pushed` mode LangWatch writes your organisation's key rows
 to your ClickHouse over the existing link. It keeps them current when projects
-change and every five minutes. A run whose key map is missing or partial is
-refused, not answered empty. Feedback and other data LangWatch holds only in
-PostgreSQL is not on your server: such a dataset is refused with
-`lwql_dataset_not_on_server`, and feedback is not available on that server.
+change and every five minutes. While the key map is missing or partial,
+LangWatch refuses the run instead of returning empty results.
+
+Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
+server, so LangWatch refuses a run on such a dataset with
+`lwql_dataset_not_on_server`.
 
 Set `pushed` only after a full rollout. Before you deploy an older release,
 unset `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` and remove
@@ -93,7 +94,7 @@ then refuses dashboards instead of showing empty ones.
 
 After each LangWatch upgrade, LangWatch connects to your ClickHouse with the
 admin login it holds for the private link and creates the views and tables in
-your LangWatch database. No action is needed on your side.
+your LangWatch database. You do not need to do anything.
 
 **Check:** the views exist:
 
@@ -110,12 +111,12 @@ empty tenant key:
 SELECT 1 AS visible FROM traces LIMIT 1
 ```
 
-The reader must log in, see `traces`, carry the tenant setting, and get zero
-rows back. LangWatch remembers the answer for 5 minutes.
+The reader must log in, see `traces`, have the tenant setting, and get zero
+rows back. LangWatch caches the result for 5 minutes.
 
 **Check:** the dashboard shows data, not an error.
 
-## Prove it
+## How do I check that it works
 
 On your ClickHouse, run this on each replica, or across all of them with
 `clusterAllReplicas('<cluster>', system.query_log)`:
@@ -133,18 +134,19 @@ Good: rows for your reader user, `exception_code` 0, and a `log_comment` of the
 form `lwql:project=<id>`. The probe's row has an empty project list
 (`lwql:project=`).
 
-## If it fails
+## Why does my dashboard show an error
 
 | Code | Meaning | Do |
 | --- | --- | --- |
-| `lwql_not_provisioned` (403) | A check failed: the login, the `traces` grant, the tenant setting, or the probe returned rows. Usually the reader file is missing on a replica. | Re-check step 3 on every replica. LangWatch remembers the answer for 5 minutes, so wait before you retry. |
+| `lwql_not_provisioned` (403) | A check failed: the login, the `traces` grant, the tenant setting, or the probe returned rows. Usually the reader file is missing on a replica. | Re-check step 3 on every replica. LangWatch caches the result for 5 minutes, so wait before you retry. |
 | `lwql_unavailable` (503) | LangWatch has no route to your ClickHouse for your organisation, or cannot decide. | Contact LangWatch. This is not a ClickHouse setup problem. |
 | `projects_required` (422) | An organisation, team or personal key ran a query without naming projects. | Name the projects. This is not a setup problem. |
 | `query_memory_exceeded` (422) | ClickHouse error 241: the query ran out of memory. | Narrow the dashboard with a shorter time range or a filter. Adding replica memory does not raise the reader's memory cap, which LangWatch sets. To change the cap, contact LangWatch. |
-| `lwql_not_permitted` (400) | LangWatch's own query check refused the query: it names a table or column the caller may not see. | Change the query. This is not a ClickHouse problem. |
+| `lwql_not_permitted` (400) | LangWatch's own query check refused the query: it reads a table or column the caller may not see. | Change the query. This is not a ClickHouse problem. |
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
-grant the LangWatch database reads every tenant's rows. To give people and tools
-their own logins, see [ClickHouse access](/self-hosting/configuration/clickhouse-access).
+grant the LangWatch database reads every tenant's rows.
+
+**Also check:** [ClickHouse access](/self-hosting/configuration/clickhouse-access) to give people and tools their own logins.
 </Note>
