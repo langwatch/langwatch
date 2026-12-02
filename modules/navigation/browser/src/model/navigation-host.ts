@@ -20,9 +20,10 @@ export function showsDevelopmentIndicator(deployment: NavigationDeployment): boo
   return deployment.isDevelopment && deployment.hideDevIndicator !== true;
 }
 
-/** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
+/** How the reader reached the current address: a new entry, a replaced one, or Back/Forward. */
 export type NavigationHistoryAction = "push" | "replace" | "pop";
 
+/** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
 export type NavigationCommandBar = {
   shortcut: string;
   open: () => void;
