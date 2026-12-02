@@ -272,7 +272,11 @@ describe("the session context hook", () => {
 
       await hook.runHook({
         env: { OTEL_LOG_USER_PROMPTS: "1" },
-        input: { session_id: SESSION_ID, cwd: "/repo/worktrees/review", transcript_path: transcript },
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          transcript_path: transcript,
+        },
       });
 
       expect(attributesOf(posted[0]!)).toMatchObject({
@@ -301,7 +305,11 @@ describe("the session context hook", () => {
       );
 
       await hook.runHook({
-        input: { session_id: SESSION_ID, cwd: "/repo/worktrees/review", transcript_path: transcript },
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          transcript_path: transcript,
+        },
       });
 
       const attributes = attributesOf(posted[0]!);
@@ -382,7 +390,13 @@ describe("the session context hook", () => {
       fs.mkdirSync(hook.claudeRegistryDir, { recursive: true });
       fs.writeFileSync(
         path.join(hook.claudeRegistryDir, "83315.json"),
-        JSON.stringify({ pid: 83315, sessionId: SESSION_ID, name: "pr-reviewer", nameSource: "user", updatedAt: 1 }),
+        JSON.stringify({
+          pid: 83315,
+          sessionId: SESSION_ID,
+          name: "pr-reviewer",
+          nameSource: "user",
+          updatedAt: 1,
+        }),
       );
 
       await hook.runHook({ env: { RUSH_SESSION: "0199a1f4", RUSH_HOME: home } });

@@ -18,7 +18,6 @@ import {
   readClaudeSessionName,
   readClaudeSessionPid,
 } from "@/cli/utils/governance/claude-session-registry";
-import { readRushSession } from "@/cli/utils/governance/rush-session";
 import { readClaudeFirstPromptTitle } from "@/cli/utils/governance/claude-transcript-title";
 import { type GovernanceConfig, loadConfig } from "@/cli/utils/governance/config";
 import {
@@ -30,6 +29,7 @@ import {
 } from "@/cli/utils/governance/hook-state";
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
+import { readRushSession } from "@/cli/utils/governance/rush-session";
 import {
   buildSessionContextLogPayload,
   normalizeSessionName,
@@ -585,7 +585,8 @@ function readSessionIdentity({
       ? readClaudeLaunch({ pid: readClaudeSessionPid({ sessionId, registryDir }), readArgs })
       : null;
   const lineageParent = parentSessionId ?? launch?.forkedFrom ?? rush?.spawnedBy ?? undefined;
-  const auxiliary = launch?.isHelper === true || (agent === "claude_code" && keptNoTranscript(input));
+  const auxiliary =
+    launch?.isHelper === true || (agent === "claude_code" && keptNoTranscript(input));
   // An unnamed claude session only holds the placeholder claude made up
   // (`langwatch-81`), which an older hook posted as the session's name. It
   // rides along so the platform drops it, with the first typed prompt as the

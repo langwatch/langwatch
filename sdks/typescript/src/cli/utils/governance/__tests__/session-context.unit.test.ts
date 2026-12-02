@@ -114,7 +114,10 @@ describe("sessionContextFingerprint", () => {
     });
 
     it("never lets a name collide with the lineage fields", () => {
-      const placeholder = sessionContextFingerprint({ repository }, { placeholderName: "review-81" });
+      const placeholder = sessionContextFingerprint(
+        { repository },
+        { placeholderName: "review-81" },
+      );
       const renamed = sessionContextFingerprint({ repository }, { name: "?review-81" });
       const parented = sessionContextFingerprint({ repository }, { parentSessionId: "a" });
       const named = sessionContextFingerprint({ repository }, { name: "^a" });

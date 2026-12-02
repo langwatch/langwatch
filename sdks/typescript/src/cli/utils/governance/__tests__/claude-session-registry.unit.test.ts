@@ -72,7 +72,9 @@ describe("the claude session registry", () => {
     it("answers an older real name over a newer placeholder", () => {
       writeFileSync(
         join(registryDir, "83000.json"),
-        JSON.stringify(entry({ pid: 83000, name: "pr-reviewer", nameSource: "user", updatedAt: 1 })),
+        JSON.stringify(
+          entry({ pid: 83000, name: "pr-reviewer", nameSource: "user", updatedAt: 1 }),
+        ),
       );
       writeFileSync(
         join(registryDir, "83315.json"),

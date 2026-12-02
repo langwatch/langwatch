@@ -52,9 +52,10 @@ describe("parseClaudeLaunchArgs()", () => {
 
   describe("given a resume flag with no session after it", () => {
     it("names no parent", () => {
-      expect(parseClaudeLaunchArgs(["claude", "--fork-session", "--resume", "--verbose"])).toEqual(
-        { isHelper: false, forkedFrom: null },
-      );
+      expect(parseClaudeLaunchArgs(["claude", "--fork-session", "--resume", "--verbose"])).toEqual({
+        isHelper: false,
+        forkedFrom: null,
+      });
     });
   });
 });
@@ -92,7 +93,14 @@ describe("readClaudeLaunch()", () => {
         readArgs: (pid) =>
           pid === 4242
             ? {
-                args: ["claude", "-p", "--resume", PARENT, "--fork-session", "--no-session-persistence"],
+                args: [
+                  "claude",
+                  "-p",
+                  "--resume",
+                  PARENT,
+                  "--fork-session",
+                  "--no-session-persistence",
+                ],
                 exact: true,
               }
             : null,

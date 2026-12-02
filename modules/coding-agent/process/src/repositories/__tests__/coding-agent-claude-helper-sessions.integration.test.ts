@@ -8,13 +8,13 @@ import { randomUUID } from "node:crypto";
 
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
-  LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
-  type LogFactsContributedEvent,
-} from "@langwatch/coding-agent-contract";
-import {
   readyIdIndexedClientDouble,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
+import {
+  LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
+  type LogFactsContributedEvent,
+} from "@langwatch/coding-agent-contract";
 import { createTenantId } from "@langwatch/eventing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -116,9 +116,10 @@ function logRecord({
       timeUnixMs: timeMs,
       severityNumber: 9,
       providerKind: "claude_code",
-      scopeName: facts["event.name"] === "langwatch.session_context"
-        ? "langwatch.coding_agent.hook"
-        : "com.anthropic.claude_code.events",
+      scopeName:
+        facts["event.name"] === "langwatch.session_context"
+          ? "langwatch.coding_agent.hook"
+          : "com.anthropic.claude_code.events",
       facts,
     },
   };
