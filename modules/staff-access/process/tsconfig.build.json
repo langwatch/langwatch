@@ -157,6 +157,9 @@
     },
     {
       "path": "../../account-suspension/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../authz/process/tsconfig.build.json"
     }
   ]
 }
