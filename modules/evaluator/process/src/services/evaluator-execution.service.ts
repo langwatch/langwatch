@@ -39,7 +39,7 @@ export class EvaluatorExecutionService {
 
   /** `toxicity`, `toxicity:production` or `toxicity:2`: the suffix picks the version run. */
   async resolve(addressed: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const evaluator = await this.#evaluatorAt(addressed);
+    const { evaluator, version } = await this.#evaluatorAt(addressed);
     const input = { ...addressed, idOrSlug: parseEvaluatorAddress(addressed.idOrSlug).idOrSlug };
 
     const config = evaluatorExecutionConfigSchema.safeParse(evaluator.config);
@@ -52,6 +52,7 @@ export class EvaluatorExecutionService {
         name: evaluator.name,
         workflowId: evaluator.workflowId,
         settings,
+        version,
       });
     }
 
@@ -67,6 +68,7 @@ export class EvaluatorExecutionService {
         checkType: `${CODE_EVALUATOR_CHECK_PREFIX}${evaluator.id}`,
         settings,
         requiredFields: codeConfig.data.inputs.map((field) => field.identifier),
+        version,
       });
     }
 
@@ -77,16 +79,23 @@ export class EvaluatorExecutionService {
         ? (config.data.evaluatorType ?? `evaluators/${input.idOrSlug}`)
         : `evaluators/${input.idOrSlug}`,
       settings,
+      version,
     });
   }
 
-  async #evaluatorAt(input: EvaluatorIdOrSlugInput): Promise<Evaluator> {
-    const { evaluator } = await this.options.versions.resolve({
+  /** The evaluator at the address, and the version that runs: the pinned one, else the latest. */
+  async #evaluatorAt(
+    input: EvaluatorIdOrSlugInput,
+  ): Promise<{ evaluator: Evaluator; version: number | null }> {
+    const { evaluator, pinned } = await this.options.versions.resolve({
       projectId: input.projectId,
       address: input.idOrSlug,
       bySlug: true,
     });
-    return evaluator;
+    if (pinned !== null) return { evaluator, version: pinned };
+    // One read of the latest version row, so the config that runs is the version recorded.
+    const latest = await this.options.versions.atLabelOrLatest({ evaluator, label: null });
+    return { evaluator: latest, version: latest.version ?? null };
   }
 
   private async resolveWorkflow({
@@ -95,12 +104,14 @@ export class EvaluatorExecutionService {
     name,
     workflowId,
     settings,
+    version,
   }: {
     input: EvaluatorIdOrSlugInput;
     evaluatorId: string;
     name: string;
     workflowId: string;
     settings: Record<string, unknown> | undefined;
+    version: number | null;
   }): Promise<ResolvedEvaluatorExecution> {
     try {
       const workflow = await this.options.workflows.getById({
@@ -117,6 +128,7 @@ export class EvaluatorExecutionService {
         checkType: `custom/${workflowId}`,
         settings,
         requiredFields: fields.map((field) => field.identifier),
+        version,
       });
     } catch (error) {
       if (error instanceof WorkflowNotFoundError) {

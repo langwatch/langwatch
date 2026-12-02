@@ -320,7 +320,9 @@ const organizationDirectoryCountsSchemaDefinition = z
     openInvites: z.number().int().nonnegative(),
     joinRequests: z.number().int().nonnegative(),
     groups: z.number().int().nonnegative(),
+    /** Shared teams only; personal workspaces are counted apart. */
     teams: z.number().int().nonnegative(),
+    personalWorkspaces: z.number().int().nonnegative(),
   })
   .strict();
 export interface OrganizationDirectoryCountsSchema extends Named<

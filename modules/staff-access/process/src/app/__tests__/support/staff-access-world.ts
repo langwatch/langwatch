@@ -1,14 +1,10 @@
 /**
- * A staff access module over real repositories and stand-in peers: operators, passkeys, an
- * organization, a clock, and recorders for the audit log, mail and minted keys.
+ * A staff access module over real repositories, the real account suspension module and stand-in
+ * peers: operators, passkeys, an organization, a clock, and recorders for audit, mail and keys.
  */
 import { createHash, randomUUID } from "node:crypto";
 
-import type {
-  AccountSuspensionActor,
-  AccountSuspensionApi,
-  AccountSuspensionResult,
-} from "@langwatch/account-suspension-contract";
+import type { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import { ClientAddress } from "@langwatch/api/policy";
 import type { AuditLogApi, RecordAuditLogCommand } from "@langwatch/audit-log-contract";
@@ -66,6 +62,7 @@ import {
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 
 export const OLIVIA = "user_olivia";
 export const PEDRO = "user_pedro";
@@ -110,30 +107,6 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
-/** The suspension preview the world answers for one person: refused, or previewed with an email. */
-function previewOf({
-  userId,
-  state,
-}: {
-  userId: string;
-  state: { withoutEmail: ReadonlySet<string>; previewRefusals: ReadonlyMap<string, string> };
-}) {
-  const code = state.previewRefusals.get(userId);
-  if (code) return { userId, outcome: "refused" as const, code, message: code };
-  return {
-    userId,
-    outcome: "previewed" as const,
-    preview: {
-      userId,
-      userEmail: state.withoutEmail.has(userId) ? null : `${userId}@langwatch.test`,
-      userName: userId,
-      ownOrganizations: [{ organizationId: "org_own", organizationName: "Own", projects: 1 }],
-      sharedOrganizations: [],
-      openSuspension: null,
-    },
-  };
-}
-
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
@@ -174,16 +147,12 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
-    /** Every suspension the agent route ran, as the suspension module was asked. */
-    suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
-    /** People a suspension refuses as platform operators. */
-    refusedAsOperators: new Set<string>(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
     /** People whose account has no email. */
     withoutEmail: new Set<string>(),
-    /** People whose suspension preview is refused, with the refusal's code. */
-    previewRefusals: new Map<string, string>(),
+    /** What the account suspension module's own peers answer about the people it suspends. */
+    suspension: suspensionPeerState(),
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -414,6 +383,10 @@ export function staffAccessWorld({
     requestWebPushDelivery: pushRecorder(state),
   });
 
+  /** The real account suspension module, installed on first use; staff access calls its Api. */
+  let installed: Promise<AccountSuspensionApi> | undefined;
+  const accountSuspensions = () => (installed ??= installAccountSuspensions(state));
+
   const app = StaffAccessModule.create({
     repositories,
     resources: new ResourceScope(),
@@ -516,29 +489,12 @@ export function staffAccessWorld({
       prompts: copy.prompts,
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
-        previewSuspension: async ({ userIds }) => ({
-          accounts: userIds.map((userId) => previewOf({ userId, state })),
-        }),
-        suspend: async ({ userIds, reason, actor }) => {
+        previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),
+        findSuspensionBases: async (input) =>
+          (await accountSuspensions()).findSuspensionBases(input),
+        suspend: async (input) => {
           if (state.suspendRefused) throw new Error("account suspension store unavailable");
-          return {
-            outcomes: userIds.map((userId) => {
-              if (state.refusedAsOperators.has(userId)) {
-                return {
-                  userId,
-                  outcome: "refused" as const,
-                  code: "account_suspension_operator_refused",
-                  message: "A platform operator cannot be suspended.",
-                };
-              }
-              state.suspensions.push({ userId, reason, actor });
-              return {
-                userId,
-                outcome: "suspended" as const,
-                result: suspensionResultOf({ userId, reason, actor }),
-              };
-            }),
-          };
+          return (await accountSuspensions()).suspend(input);
         },
       }),
     },
@@ -589,7 +545,24 @@ export function staffAccessWorld({
     state.at = state.at.add({ minutes });
   }
 
-  return { app, state, repositories, copy, operator, enrol, approve, advance, requesterSession };
+  /** Every suspension the module holds, newest first, as Ops lists them. */
+  async function suspensions() {
+    return (await (await accountSuspensions()).overview(operator(OLIVIA))).suspensions;
+  }
+
+  return {
+    app,
+    state,
+    repositories,
+    copy,
+    operator,
+    enrol,
+    approve,
+    advance,
+    requesterSession,
+    accountSuspensions,
+    suspensions,
+  };
 }
 
 /** A valid request body for the scopes given. */
@@ -885,45 +858,6 @@ export async function redeemedSession({
   ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
   const identified = await Promise.resolve(world.app.staffAccessDoor.identify?.({ request }));
   return identified?.session as StaffAccessOpsSession;
-}
-
-/** What the suspension module answers for a run, as the agent route passes it back. */
-function suspensionResultOf(input: {
-  userId: string;
-  reason: string;
-  actor: AccountSuspensionActor;
-}): AccountSuspensionResult {
-  const counts = {
-    accountRetired: true,
-    memberships: 1,
-    apiKeys: 2,
-    legacyProjectKeys: 1,
-    virtualKeys: 1,
-    attributedVirtualKeys: 0,
-    triggers: 1,
-    runners: 1,
-    runnersConfigured: true,
-  };
-  return {
-    suspension: {
-      id: "suspension_1",
-      userId: input.userId,
-      userEmail: `${input.userId}@langwatch.test`,
-      status: "active",
-      reason: input.reason,
-      actor: input.actor,
-      failedSteps: [],
-      retries: 0,
-      counts,
-      needsHuman: [],
-      suspendedAt: "2026-11-02T10:00:00Z",
-      lastRunAt: "2026-11-02T10:00:01Z",
-      liftedAt: null,
-      liftedByUserId: null,
-      liftReason: null,
-    },
-    changed: counts,
-  };
 }
 
 /** The choices the world holds, refused while its user store is down. */
