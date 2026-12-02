@@ -3,8 +3,6 @@
  * model provider absorbed the old gateway credential's fields, and a key's eligible-provider set
  * computes from its scope graph plus the optional routing policy's ordering.
  */
-import { createHash } from "node:crypto";
-
 import {
   type GatewayConnectUpstream,
   type ModelProvider,
@@ -15,7 +13,6 @@ import {
 } from "@langwatch/gateway-contract";
 import { resolveLangyMirrorTier } from "@langwatch/langy-contract";
 import {
-  LANGWATCH_HOSTED_MODELS,
   type ModelProviderApi,
   ModelProviderCustomKeysMissingError,
   ModelProviderNotFoundError,
@@ -32,7 +29,7 @@ import {
   budgetToWire,
   confineToLangwatchModels,
   isLangwatchModelsKeyId,
-  langwatchModelsBundleWire,
+  langwatchModelsVersionParts,
   NO_PROVIDER_EXCLUSIONS,
   buildProviderSlot,
   cacheRuleToWire,
@@ -74,12 +71,6 @@ const PLAIN_KEYS: GatewayModelProviderCredentials = {
 
 function isKeyBag(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** A LangWatch models key serves the hosted list, so a changed list or price moves its token. */
-function hostedModelsDigest(): string {
-  const served = JSON.stringify(langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }));
-  return createHash("sha256").update(served).digest("hex").slice(0, 16);
 }
 
 export class GatewayConfigMaterialiserService {
@@ -215,17 +206,9 @@ export class GatewayConfigMaterialiserService {
     const a2a = this.a2aTargets
       ? await this.a2aTargets.bundleFingerprint(this.a2aScopeOf(vk, traceProject))
       : "";
-    const keysEpoch = this.modelProviders.getGatewayKeysEpoch({
-      organizationId: vk.organizationId,
-    });
-    const hosted = isLangwatchModelsKeyId(vk.id) ? [hostedModelsDigest()] : [];
-    return [
-      token,
-      ...keyIds,
-      ...(a2a ? [a2a] : []),
-      ...(keysEpoch ? [keysEpoch] : []),
-      ...hosted,
-    ].join(".");
+    const epoch = this.modelProviders.getGatewayKeysEpoch({ organizationId: vk.organizationId });
+    const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
+    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */

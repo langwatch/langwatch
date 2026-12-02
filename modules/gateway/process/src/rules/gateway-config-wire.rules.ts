@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   type GatewayA2aTargetWire,
   type GatewayConnectUpstream,
@@ -690,4 +692,11 @@ export function confineToLangwatchModels({
     budgets: [],
     a2a_targets: [],
   };
+}
+
+/** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
+export function langwatchModelsVersionParts({ vkId }: { vkId: string }): string[] {
+  if (!isLangwatchModelsKeyId(vkId)) return [];
+  const served = JSON.stringify(langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }));
+  return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
 }
