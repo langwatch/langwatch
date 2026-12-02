@@ -440,6 +440,8 @@
 /api-reference/organizations/get-organization
 /api-reference/organizations/list-organizations
 /api-reference/organizations/overview
+/api-reference/pii/overview
+/api-reference/pii/redact-pii
 /api-reference/projects
 /api-reference/projects/add-a-dashboard-widget-to-a-dashboard
 /api-reference/projects/archive-project
@@ -818,6 +820,7 @@
 /integration/python/tutorials/capturing-rag
 /integration/python/tutorials/manual-instrumentation
 /integration/python/tutorials/open-telemetry
+/integration/python/tutorials/pii-redaction
 /integration/python/tutorials/tracking-conversations
 /integration/python/tutorials/tracking-llm-costs
 /integration/python/tutorials/tracking-time-to-first-token
@@ -827,6 +830,7 @@
 /integration/rest-api
 /integration/tutorials
 /integration/tutorials/open-telemetry
+/integration/tutorials/pii-redaction
 /integration/typescript
 /integration/typescript/agent-reference
 /integration/typescript/guide
@@ -849,6 +853,7 @@
 /integration/typescript/tutorials/filtering-spans
 /integration/typescript/tutorials/manual-instrumentation
 /integration/typescript/tutorials/opentelemetry-migration
+/integration/typescript/tutorials/pii-redaction
 /integration/typescript/tutorials/semantic-conventions
 /integration/typescript/tutorials/tracking-conversations
 /integration/typescript/tutorials/tracking-llm-costs
@@ -903,6 +908,7 @@
 /platform/data-retention
 /platform/members-and-teams
 /platform/model-providers
+/platform/pii-redaction-api
 /platform/rbac
 /platform/roles-and-access
 /platform/scim

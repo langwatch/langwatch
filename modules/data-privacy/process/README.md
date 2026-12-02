@@ -6,7 +6,7 @@ The server half of [data-privacy](../README.md). Data privacy: per-scope rules a
 
 ## Installation
 
-`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:14`.
+`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyRest, dataPrivacyTrpcTransport).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:15`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:60`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:61`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -130,6 +130,14 @@ Redacts the span and its resource in place, at the level the ingest resolved.
 redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; tenantId: string; }): Promise<void>;
 ```
 
+#### `redactPii`
+
+Texts or chat messages with their PII replaced by numbered placeholders, on the PII redaction model only, billed as trace redaction is. Nothing is stored.
+
+```typescript
+redactPii(input: PiiRedactInput & { projectId: string }): Promise<PiiRedactOutput>;
+```
+
 #### `dropSpanContent`
 
 Strips the content the project's policy never stores; fail-open, never throws.
@@ -140,7 +148,39 @@ dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanConte
 
 ## REST transport
 
-None: this module declares no REST family.
+### `dataPrivacyRest`
+
+|             |                                         |
+| ----------- | --------------------------------------- |
+| Declared at | `src/transport/data-privacy.rest.ts:18` |
+| Base URL    | `/api/v1/pii`                           |
+| Addressing  | v1-only                                 |
+| Credential  | project                                 |
+
+#### `POST /redact` · `redactPii`
+
+Redact PII
+
+Permission `traces:create`. Declared at `src/transport/data-privacy.rest.ts:23`.
+
+Answers at `/api/v1/pii/redact`.
+
+```typescript
+// Body: piiRedactInputSchema, ../contract/src/data-privacy.pii-redact.ts:44
+interface Body {
+  texts?: string[];
+  messages?: {
+    role: string;
+    content?: unknown;
+    tool_calls?: unknown;
+    [key: string]: unknown;
+  }[];
+  level?: "essential" | "strict";
+  mapping?: Record<string, string>;
+  mappingId?: string;
+}
+type Response = z.infer<typeof piiRedactOutputSchema>; // ../contract/src/data-privacy.pii-redact.ts:71
+```
 
 ## tRPC transport
 
@@ -203,10 +243,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:146`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:148`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:149`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:150`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:151`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:153`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:154`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:155`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |
