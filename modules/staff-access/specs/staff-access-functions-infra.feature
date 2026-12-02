@@ -67,6 +67,19 @@ Feature: Infra ops function
     Then the cluster state reads "unavailable"
 
   @unit
+  Scenario: A cluster answer that keeps dripping past the deadline reads as unavailable
+    Given the Kubernetes API sends a small chunk every 100 ms and never finishes
+    When the cluster is read with a 300 ms deadline
+    Then the cluster state reads "unavailable" once the deadline passes
+
+  @unit
+  Scenario: A Lambda allowlist over 50 functions refuses the configuration
+    Given LANGWATCH_OPS_INFRA_LAMBDA_ARNS names 51 functions
+    When the staff access configuration is parsed
+    Then it is refused with a message naming the 50 function cap
+    And a list of 50 functions is accepted
+
+  @unit
   Scenario: Lambda reads as forbidden or unavailable when no function could be read
     Given every configured function refuses the api role, or fails
     When the Lambda functions are read

@@ -25,8 +25,6 @@ const logger = createLogger("langwatch:staff-access:infra");
 export const SERVICE_ACCOUNT_DIR = "/var/run/secrets/kubernetes.io/serviceaccount";
 /** How long one Kubernetes or Lambda read may take, and how big one Kubernetes answer may be. */
 export const INFRA_READ_LIMITS = { timeoutMs: 5_000, maxBodyBytes: 32 * 1024 * 1024 } as const;
-/** The Lambda allowlist is config, so a few names; more than this are left out and logged. */
-export const MAX_LAMBDA_FUNCTIONS = 50;
 const NAMESPACE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const LAMBDA_ARN =
   /^arn:aws[a-z-]*:lambda:([a-z0-9-]+):\d{12}:function:([A-Za-z0-9_-]{1,64})(?::[A-Za-z0-9_$-]{1,128})?$/;
@@ -114,29 +112,21 @@ export class HttpStaffAccessInfraChannel implements StaffAccessInfraChannel {
       return [{ arn, region: match[1], functionName: match[2] }];
     });
     if (targets.length === 0) return { state: "not_configured" };
-    if (targets.length > MAX_LAMBDA_FUNCTIONS) {
-      logger.error(
-        { configured: targets.length },
-        "Too many ops infra Lambda ARNs; reading the first",
-      );
-    }
     const functions = await Promise.all(
-      targets
-        .slice(0, MAX_LAMBDA_FUNCTIONS)
-        .map(async ({ arn, region, functionName }): Promise<LambdaFunctionImage> => {
-          try {
-            const answer = await this.deps.lambdaGetFunction({ arn, region });
-            return { functionArn: arn, functionName, state: "ok", ...answer };
-          } catch (error) {
-            return {
-              functionArn: arn,
-              functionName,
-              state: lambdaFailureOf(error),
-              imageUri: null,
-              lastModified: null,
-            };
-          }
-        }),
+      targets.map(async ({ arn, region, functionName }): Promise<LambdaFunctionImage> => {
+        try {
+          const answer = await this.deps.lambdaGetFunction({ arn, region });
+          return { functionArn: arn, functionName, state: "ok", ...answer };
+        } catch (error) {
+          return {
+            functionArn: arn,
+            functionName,
+            state: lambdaFailureOf(error),
+            imageUri: null,
+            lastModified: null,
+          };
+        }
+      }),
     );
     return { state: lambdaStateOf(functions), functions };
   }
@@ -241,6 +231,12 @@ function httpsGet({
         },
         (res) => collectJson({ res, req, maxBodyBytes: limits.maxBodyBytes, resolve, reject }),
       );
+      // `timeout` is socket inactivity only; the deadline bounds the whole read.
+      const deadline = setTimeout(
+        () => req.destroy(new Error("Kubernetes read passed its deadline")),
+        limits.timeoutMs,
+      );
+      req.on("close", () => clearTimeout(deadline));
       req.on("timeout", () => req.destroy(new Error("Kubernetes read timed out")));
       req.on("error", reject);
       req.end();

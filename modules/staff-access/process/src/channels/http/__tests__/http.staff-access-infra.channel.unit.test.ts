@@ -243,22 +243,5 @@ describe("HttpStaffAccessInfraChannel", () => {
         expect(read.state).toBe("unavailable");
       });
     });
-
-    describe("when more ARNs are configured than the cap", () => {
-      it("reads only the first 50", async () => {
-        const many = Array.from(
-          { length: 60 },
-          (_, index) => `arn:aws:lambda:eu-central-1:123456789012:function:fn${index}`,
-        ).join(",");
-        const channel = HttpStaffAccessInfraChannel.create({
-          config: { ...CONFIGURED, opsInfraLambdaArns: many },
-          lambdaGetFunction: async () => ({ imageUri: null, lastModified: null }),
-        });
-
-        const read = await channel.readLambdaFunctions();
-
-        expect("functions" in read ? read.functions.length : 0).toBe(50);
-      });
-    });
   });
 });

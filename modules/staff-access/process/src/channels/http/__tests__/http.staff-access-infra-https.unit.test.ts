@@ -95,6 +95,14 @@ async function channelWith({ token = "  tok-123\n", ca = trusted.cert } = {}) {
   });
 }
 
+/** Sends a chunk every 100 ms and never ends the answer. */
+const drip: Handler = (_req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.write('{"items":[');
+  const timer = setInterval(() => res.write(" "), 100);
+  res.on("close", () => clearInterval(timer));
+};
+
 const answer =
   (status: number, body: string): Handler =>
   (_req, res) => {
@@ -148,6 +156,20 @@ describe("HttpStaffAccessInfraChannel over HTTPS", () => {
       const channel = await channelWith();
 
       await expect(channel.readCluster()).resolves.toEqual({ state: "unavailable" });
+    });
+  });
+
+  describe("when the answer keeps dripping past the deadline", () => {
+    /** @scenario "A cluster answer that keeps dripping past the deadline reads as unavailable" */
+    it("answers unavailable once the deadline passes, though the socket never idles", async () => {
+      handler = drip;
+      const channel = await channelWith();
+      const started = performance.now();
+
+      const read = await channel.readCluster();
+
+      expect(read).toEqual({ state: "unavailable" });
+      expect(performance.now() - started).toBeLessThan(LIMITS.timeoutMs + 250);
     });
   });
 });
