@@ -21,6 +21,8 @@ import { SessionRowActions } from "../elements/session-row-actions.tsx";
 export const SessionRow: React.FC<{
   row: SessionListRow;
   showProject: boolean;
+  /** Whether the tokens and cost count only the picked period's model calls. */
+  usageInPeriod: boolean;
   largestTotal: number;
   largestCost: number;
   isOpening: boolean;
@@ -31,6 +33,7 @@ export const SessionRow: React.FC<{
 }> = ({
   row,
   showProject,
+  usageInPeriod,
   largestTotal,
   largestCost,
   isOpening,
@@ -60,7 +63,7 @@ export const SessionRow: React.FC<{
       {formatLastUpdate({ timestampMs: row.lastUpdateAtMs })}
     </ListTable.Cell>
     <ListTable.Cell align="end">
-      <ContextCell row={row} largestTotal={largestTotal} />
+      <ContextCell row={row} largestTotal={largestTotal} usageInPeriod={usageInPeriod} />
     </ListTable.Cell>
     <ListTable.Cell>
       <CompactionsCell row={row} />

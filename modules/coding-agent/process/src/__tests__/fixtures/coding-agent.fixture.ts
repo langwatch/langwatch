@@ -589,6 +589,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }[] = [];
   stampedSessions: { tenantId: string; sessionId: string }[] = [];
   stampedInputs: {
@@ -618,6 +619,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<
     {
       tenantId: string;

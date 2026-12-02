@@ -132,7 +132,7 @@ export class CodingAgentSessionReadService {
       return null;
     }
 
-    const [overlaid] = await this.withMetricTotals(parsed.projectId, [row]);
+    const [overlaid] = await this.withMetricTotals({ projectId: parsed.projectId, rows: [row] });
 
     return overlaid ?? row;
   }
@@ -205,7 +205,7 @@ export class CodingAgentSessionReadService {
       limit: input.limit ?? 50,
     });
 
-    return this.withMetricTotals(input.projectId, rows, input);
+    return this.withMetricTotals({ projectId: input.projectId, rows, range: input });
   }
 
   /**
@@ -217,15 +217,26 @@ export class CodingAgentSessionReadService {
     fromMs: number;
     toMs: number;
     limit: number;
+    usageWindow?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession[]> {
-    const rows = await this.dependencies.sessions.findManyRecentFenced(input);
+    const { usageWindow, ...listInput } = input;
+    const listed = await this.dependencies.sessions.findManyRecentFenced(listInput);
+    const rows =
+      usageWindow === undefined ? listed : await this.withModelCallsIn(listed, usageWindow);
     const byTenant = new Map<string, CodingAgentSession[]>();
     for (const row of rows) {
       byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), row]);
     }
     const filled = await Promise.all(
       [...byTenant].map(([tenantId, tenantRows]) =>
-        this.withMetricTotals(tenantId, tenantRows, input),
+        usageWindow === undefined
+          ? this.withMetricTotals({ projectId: tenantId, rows: tenantRows, range: input })
+          : this.withMetricTotals({
+              projectId: tenantId,
+              rows: tenantRows,
+              range: usageWindow,
+              exact: true,
+            }),
       ),
     );
 
@@ -298,11 +309,51 @@ export class CodingAgentSessionReadService {
       : CodingAgentSessionReadService.readWindowAround(row.startedAtMs);
   }
 
-  private async withMetricTotals(
-    projectId: string,
+  /**
+   * Each row's tokens and cost replaced by its model calls inside `window`, in one grouped
+   * read: a session kept open for months otherwise shows its lifetime under a narrow period.
+   */
+  private async withModelCallsIn(
     rows: CodingAgentSession[],
-    range?: { fromMs: number; toMs: number },
+    window: { fromMs: number; toMs: number },
   ): Promise<CodingAgentSession[]> {
+    if (rows.length === 0) return rows;
+    const totals = await this.dependencies.sessionEvents.sumTokensByModelPerSession({
+      tenantIds: [...new Set(rows.map((row) => row.tenantId))],
+      sessionIds: [...new Set(rows.map((row) => row.sessionId))],
+      fromMs: window.fromMs,
+      toMs: window.toMs,
+    });
+    const bySession = new Map<string, ReturnType<typeof emptyUsage>>();
+    for (const total of totals) {
+      const key = `${total.tenantId}:${total.sessionId}`;
+      const usage = bySession.get(key) ?? emptyUsage();
+      usage.costUsd += total.costUsd;
+      usage.inputTokens += total.inputTokens;
+      usage.outputTokens += total.outputTokens;
+      usage.cacheReadTokens += total.cacheReadTokens;
+      usage.cacheCreationTokens += total.cacheCreationTokens;
+      bySession.set(key, usage);
+    }
+
+    return rows.map((row) => ({
+      ...row,
+      ...(bySession.get(`${row.tenantId}:${row.sessionId}`) ?? emptyUsage()),
+    }));
+  }
+
+  /** Overlays metric-series totals on zero fields; `exact` reads the range without padding. */
+  private async withMetricTotals({
+    projectId,
+    rows,
+    range,
+    exact = false,
+  }: {
+    projectId: string;
+    rows: CodingAgentSession[];
+    range?: { fromMs: number; toMs: number };
+    exact?: boolean;
+  }): Promise<CodingAgentSession[]> {
     const needy = rows.filter(
       (row) => row.costUsd === 0 || row.inputTokens + row.outputTokens === 0,
     );
@@ -311,14 +362,17 @@ export class CodingAgentSessionReadService {
     }
 
     const startedAts = needy.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    const padding = exact
+      ? { beforeMs: 0, afterMs: 0 }
+      : { beforeMs: 60 * 60 * 1000, afterMs: 7 * 24 * 60 * 60 * 1000 };
     const fromMs =
       (range?.fromMs ??
         (startedAts.length > 0 ? Math.min(...startedAts) : this.dependencies.clock.nowMs())) -
-      60 * 60 * 1000;
+      padding.beforeMs;
     const toMs =
       (range?.toMs ??
         (startedAts.length > 0 ? Math.max(...startedAts) : this.dependencies.clock.nowMs())) +
-      7 * 24 * 60 * 60 * 1000;
+      padding.afterMs;
     let totals: SessionMetricTotal[];
     try {
       totals = await this.dependencies.metricSeries.findTotalsBySessionIds({
@@ -413,4 +467,15 @@ export class CodingAgentSessionReadService {
 
     return folded;
   }
+}
+
+/** A session's tokens and cost before any model call is counted. */
+function emptyUsage() {
+  return {
+    costUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+  };
 }

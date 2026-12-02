@@ -71,6 +71,7 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     const totals = new Map<string, SessionModelTotalsRow>();
 
@@ -78,6 +79,7 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
       if (!input.tenantIds.includes(held.tenantId)) continue;
       if (!input.sessionIds.includes(held.sessionId)) continue;
       if (held.timeUnixMs < input.fromMs) continue;
+      if (input.toMs !== undefined && held.timeUnixMs > input.toMs) continue;
 
       const key = `${held.tenantId}:${held.sessionId}:${held.model}`;
       const row = totals.get(key) ?? emptyTotals(held);

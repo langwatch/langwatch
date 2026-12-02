@@ -52,9 +52,11 @@ export function SessionsTable({
   projectId: string;
   projectSlug: string | null;
 }) {
+  const [periodSelection, setPeriodSelection] = useState<PeriodSelection | null>(null);
   const sessionsQuery = api.codingAgents.sessionsList.useQuery(
-    { projectId },
-    { refetchOnWindowFocus: false },
+    { projectId, usageWindow: usageWindowOf(periodSelection) },
+    // A new period keeps the rows on screen while its totals load.
+    { refetchOnWindowFocus: false, placeholderData: (previous) => previous },
   );
   const rows = useMemo<SessionListRow[]>(
     () => (sessionsQuery.data ?? []).map(toListRow),
@@ -85,7 +87,26 @@ export function SessionsTable({
     );
   }
 
-  return <ListedSessions projectId={projectId} projectSlug={projectSlug} rows={rows} />;
+  return (
+    <ListedSessions
+      projectId={projectId}
+      projectSlug={projectSlug}
+      rows={rows}
+      periodSelection={periodSelection}
+      onPeriodSelectionChange={setPeriodSelection}
+    />
+  );
+}
+
+/** The picked period as the totals window the list is asked for; none means lifetime totals. */
+function usageWindowOf(
+  selection: PeriodSelection | null,
+): { fromMs: number; toMs: number } | undefined {
+  if (selection === null) return void 0;
+  return {
+    fromMs: selection.period.startDate.getTime(),
+    toMs: selection.period.endDate.getTime(),
+  };
 }
 
 /** The rows themselves, narrowed and ordered, one page at a time. */
@@ -93,11 +114,18 @@ const ListedSessions: React.FC<{
   projectId: string;
   projectSlug: string | null;
   rows: SessionListRow[];
-}> = ({ projectId, projectSlug, rows }) => {
+  periodSelection: PeriodSelection | null;
+  onPeriodSelectionChange: (selection: PeriodSelection | null) => void;
+}> = ({
+  projectId,
+  projectSlug,
+  rows,
+  periodSelection,
+  onPeriodSelectionChange: setPeriodSelection,
+}) => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection | null>(null);
 
   const filteredRows = useMemo(
     () =>
@@ -161,6 +189,7 @@ const ListedSessions: React.FC<{
           projectSlug={projectSlug}
           rows={visibleRows}
           showProject={showProject}
+          usageInPeriod={periodSelection !== null}
           totalCount={sorted.length}
           page={currentPage}
           pageSize={pageSize}
@@ -191,6 +220,8 @@ const OnePageOfSessions: React.FC<{
   rows: SessionListRow[];
   /** Whether each row names its member project: only when the rows span several. */
   showProject: boolean;
+  /** Whether the tokens and cost count only the picked period's model calls. */
+  usageInPeriod: boolean;
   totalCount: number;
   page: number;
   pageSize: number;
@@ -203,6 +234,7 @@ const OnePageOfSessions: React.FC<{
   projectSlug,
   rows,
   showProject,
+  usageInPeriod,
   totalCount,
   page,
   pageSize,
@@ -229,6 +261,7 @@ const OnePageOfSessions: React.FC<{
               key={sessionIdentityKey(row)}
               row={row}
               showProject={showProject}
+              usageInPeriod={usageInPeriod}
               largestTotal={largestTotal}
               largestCost={largestCost}
               isOpening={replay.isOpening(row)}

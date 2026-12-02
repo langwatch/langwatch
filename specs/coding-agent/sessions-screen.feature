@@ -94,6 +94,50 @@ Rule: The page lists my sessions with their context economics
     And pi's own reported cost is carried separately, never summed into it
     And a cost the catalogue could not price reads blank rather than zero
 
+Rule: A picked period scopes a row's tokens and cost
+
+  An agent can keep one session open for months, so its stored totals are
+  its whole lifetime. Under "Last 7 days" a row must show what the session
+  spent in those seven days, not since it began.
+
+  @unit
+  Scenario: A row's totals count only the model calls inside the picked period
+    Given a session that made model calls before and inside the last seven days
+    When the sessions list is read for the last seven days
+    Then the row's token totals and cost add up only the model calls inside those seven days
+    And the model calls are summed in one read for the whole page
+
+  @unit
+  Scenario: A session with no model call inside the picked period reads zero
+    Given a session listed for the period but with no model call inside it
+    When the sessions list is read for that period
+    Then the row's token totals and cost are zero
+
+  @unit
+  Scenario: A session reported only through metrics keeps its usage for the picked period
+    Given a session with no model call events whose usage arrives only as metrics
+    When the sessions list is read for a period
+    Then the row's totals come from the metrics inside that exact period
+
+  @unit
+  Scenario: Without a picked period a row carries the session's lifetime totals
+    Given a session with stored token totals
+    When the sessions list is read with no period
+    Then the row carries the stored totals and no model call read is made
+
+  @integration
+  Scenario: The model call totals read stops at the end of the period
+    Given model call events before, inside and after a period
+    When the per-session totals are read for that period
+    Then only the events inside the period are summed
+
+  @integration
+  Scenario: Picking a period asks for that period's totals and says so
+    Given the Sessions page with sessions listed
+    When the user picks a period
+    Then the list is read again with that period as its totals window
+    And the Total tooltip says the totals cover the selected period
+
 Rule: A session row exists once the session says something
 
   A coding agent that starts and then dies before its first prompt still

@@ -46,6 +46,182 @@ function serviceWith(input: {
   });
 }
 
+function modelTotal(over: {
+  sessionId: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+  costUsd?: number;
+}) {
+  return {
+    tenantId: PROJECT,
+    model: "claude-opus-5-5",
+    repositoryHost: "",
+    repositoryOwner: "",
+    repositoryName: "",
+    branch: "",
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    costUsd: 0,
+    ...over,
+  };
+}
+
+describe("Coding Agent sessions list for a picked period", () => {
+  const window = { fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
+
+  function longRunningSessions() {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({
+        sessionId: "content-agent",
+        startedAtMs: TEST_NOW_MS - 60 * 24 * HOUR_MS,
+        lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
+        inputTokens: 900_000,
+        outputTokens: 850_000_000,
+        cacheReadTokens: 1_600_000_000,
+        cacheCreationTokens: 90_000_000,
+        costUsd: 1_199,
+      }),
+      session({
+        sessionId: "quiet-agent",
+        startedAtMs: TEST_NOW_MS - 30 * 24 * HOUR_MS,
+        lastEventOccurredAt: TEST_NOW_MS - 2 * HOUR_MS,
+        inputTokens: 5_000,
+        outputTokens: 6_000,
+        costUsd: 3,
+      }),
+    ];
+    return sessions;
+  }
+
+  /**
+   * @scenario "A row's totals count only the model calls inside the picked period"
+   * @scenario "A session with no model call inside the picked period reads zero"
+   */
+  it("sums each row's model calls inside the period in one read", async () => {
+    const sessions = longRunningSessions();
+    const events = new TestEvents();
+    events.modelTotals = [
+      modelTotal({
+        sessionId: "content-agent",
+        inputTokens: 400_000,
+        outputTokens: 300_000_000,
+        cacheReadTokens: 780_000_000,
+        cacheCreationTokens: 50_000_000,
+        costUsd: 700,
+      }),
+      modelTotal({
+        sessionId: "content-agent",
+        model: "claude-sonnet-5",
+        inputTokens: 100_000,
+        cacheReadTokens: 2_000_000,
+        costUsd: 77,
+      }),
+    ];
+    const service = serviceWithEvents({ sessions, events });
+
+    const rows = await service.listForProject({
+      projectId: PROJECT,
+      usageWindow: window,
+      authorization: ownProof({ projectId: PROJECT }),
+    });
+
+    expect(events.modelTotalInputs).toEqual([
+      {
+        tenantIds: [PROJECT],
+        sessionIds: ["content-agent", "quiet-agent"],
+        fromMs: window.fromMs,
+        toMs: window.toMs,
+      },
+    ]);
+    expect(rows.find((row) => row.sessionId === "content-agent")).toMatchObject({
+      inputTokens: 500_000,
+      outputTokens: 300_000_000,
+      cacheReadTokens: 782_000_000,
+      cacheCreationTokens: 50_000_000,
+      costUsd: 777,
+    });
+    expect(rows.find((row) => row.sessionId === "quiet-agent")).toMatchObject({
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      costUsd: 0,
+    });
+  });
+
+  /** @scenario "A session reported only through metrics keeps its usage for the picked period" */
+  it("fills a metric-only session from its metrics inside the exact period", async () => {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({ sessionId: "metric-only", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
+    ];
+    const metricSeries = new TestMetricSeries();
+    metricSeries.totals = [
+      { sessionId: "metric-only", metricName: "claude_code.cost.usage", bucket: "", total: 4 },
+      {
+        sessionId: "metric-only",
+        metricName: "claude_code.token.usage",
+        bucket: "input",
+        total: 1_200,
+      },
+    ];
+    const service = serviceWithEvents({ sessions, events: new TestEvents(), metricSeries });
+
+    const rows = await service.listForProject({
+      projectId: PROJECT,
+      usageWindow: window,
+      authorization: ownProof({ projectId: PROJECT }),
+    });
+
+    expect(metricSeries.inputs).toEqual([
+      { tenantId: PROJECT, sessionIds: ["metric-only"], fromMs: window.fromMs, toMs: window.toMs },
+    ]);
+    expect(rows[0]).toMatchObject({ costUsd: 4, inputTokens: 1_200 });
+  });
+
+  /** @scenario "Without a picked period a row carries the session's lifetime totals" */
+  it("keeps the stored totals and reads no model calls without a period", async () => {
+    const events = new TestEvents();
+    const service = serviceWithEvents({ sessions: longRunningSessions(), events });
+
+    const rows = await service.listForProject({
+      projectId: PROJECT,
+      authorization: ownProof({ projectId: PROJECT }),
+    });
+
+    expect(events.modelTotalInputs).toEqual([]);
+    expect(rows.find((row) => row.sessionId === "content-agent")).toMatchObject({
+      costUsd: 1_199,
+      cacheReadTokens: 1_600_000_000,
+    });
+  });
+});
+
+function serviceWithEvents(input: {
+  sessions: TestSessions;
+  events: TestEvents;
+  metricSeries?: TestMetricSeries;
+}) {
+  return CodingAgentFeatureService.create({
+    sessions: input.sessions,
+    traceSessions: new TestTraceSessions(),
+    storedTraces: storedTracesFixture(),
+    metricSeries: input.metricSeries ?? new TestMetricSeries(),
+    sessionEvents: input.events,
+    github: new TestGithubService(),
+    projects: createTestProjects(),
+    billing: new TestBillingPolicy(),
+    clock: new TestClock(),
+    modelProviders: ModelCatalogCostEstimatorService.create(),
+  });
+}
+
 describe("Coding Agent sessions list", () => {
   /**
    * @scenario "The list answers with the sessions of the last ninety days"
