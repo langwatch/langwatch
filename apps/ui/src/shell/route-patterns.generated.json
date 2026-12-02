@@ -248,6 +248,7 @@
   "/ops/foundry",
   "/ops/agents",
   "/ops/agents/approve/:requestId",
+  "/ops/suspensions",
   "/ops/migrations",
   "/ops/upgrades",
   "/ops/projections",

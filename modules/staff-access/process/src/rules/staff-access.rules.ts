@@ -4,19 +4,22 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
+import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
   STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_SUSPEND_SCOPE,
   staffCopyGrant,
   type StaffAccessScope,
 } from "@langwatch/authz-contract";
 import {
+  type StaffAccessSessionView,
   StaffAccessAlreadyRedeemedError,
   StaffAccessRequestExpiredError,
   StaffAccessRequestNotApprovedError,
   StaffAccessRequestNotPendingError,
   type StaffAccessRequestStatus,
 } from "@langwatch/staff-access-contract";
-import { type Instant, Temporal } from "@langwatch/time";
+import { type Instant, Temporal, toEpochMs } from "@langwatch/time";
 
 import type { StaffAccessRequestRow } from "../repositories/staff-access.repository.ts";
 
@@ -59,7 +62,12 @@ export function mintsOpsToken({
   scopes: readonly StaffAccessScope[];
   functions: readonly string[];
 }): boolean {
-  return scopes.includes("ops:read") || functions.length > 0 || isCopySide(scopes);
+  return (
+    scopes.includes("ops:read") ||
+    functions.length > 0 ||
+    isCopySide(scopes) ||
+    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)
+  );
 }
 
 /** Support writes as "LangWatch Support"; anything else reads as "LangWatch Staff Read". */
@@ -87,6 +95,9 @@ export function organizationNameMatches({
   return actual !== null && typed !== undefined && typed.trim() === actual.trim();
 }
 
+/** A person's suspension as the suspension module reads it; opaque here, compared whole. */
+export type SubjectBasis = AccountSuspensionBasis;
+
 /** Exactly what the approval page shows and the operator chose, signed by the passkey. */
 export type StaffAccessApprovalFields = Readonly<{
   requestId: string;
@@ -99,6 +110,10 @@ export type StaffAccessApprovalFields = Readonly<{
   counterpartOrganizationName: string | null;
   /** What a copy target may create; left out of the hash when empty. */
   copyGrant: readonly string[];
+  /** The people a suspend request names (ADR-209); left out of the hash when there are none. */
+  subjectUserIds: readonly string[];
+  /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
+  subjectBases: readonly SubjectBasis[];
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -128,6 +143,16 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
     requestIp: fields.requestIp,
     scopes: fields.scopes.toSorted(),
     spendApproved: fields.spendApproved,
+    ...(fields.subjectUserIds.length === 0
+      ? {}
+      : { subjectUserIds: fields.subjectUserIds.toSorted() }),
+    ...(fields.subjectBases.length === 0
+      ? {}
+      : {
+          subjectBases: fields.subjectBases
+            .map(({ userId, basis, liftUnfinished }) => [userId, basis, liftUnfinished] as const)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+        }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
@@ -269,6 +294,7 @@ export function pendingRequestRow({
     reason: string;
     codeChallenge: string;
     machine: string;
+    subjectUserIds?: readonly string[] | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -287,6 +313,7 @@ export function pendingRequestRow({
     counterpartOrganizationId: counterpart?.id ?? null,
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
+    subjectUserIds: [...(body.subjectUserIds ?? [])],
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -316,9 +343,11 @@ export function pendingRequestRow({
 export function approvalFieldsOf({
   row,
   spendApproved,
+  subjectBases,
 }: {
   row: StaffAccessRequestRow;
   spendApproved: boolean;
+  subjectBases: readonly SubjectBasis[];
 }): StaffAccessApprovalFields {
   return {
     requestId: row.id,
@@ -329,6 +358,8 @@ export function approvalFieldsOf({
     counterpartOrganizationId: row.counterpartOrganizationId,
     counterpartOrganizationName: row.counterpartOrganizationName,
     copyGrant: row.copyGrant,
+    subjectUserIds: row.subjectUserIds,
+    subjectBases,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,
@@ -336,4 +367,22 @@ export function approvalFieldsOf({
     spendApproved,
     expiresAt: isoText(row.expiresAt),
   };
+}
+
+/** The operator's own requests that are pending and not yet past their window. */
+export function awaitingApproval({
+  sessions,
+  userId,
+  at,
+}: {
+  sessions: readonly StaffAccessSessionView[];
+  userId: string;
+  at: Instant;
+}): StaffAccessSessionView[] {
+  return sessions.filter(
+    (view) =>
+      view.status === "pending" &&
+      view.ownerUserId === userId &&
+      toEpochMs(view.expiresAt) > at.epochMilliseconds,
+  );
 }

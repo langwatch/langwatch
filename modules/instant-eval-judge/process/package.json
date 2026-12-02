@@ -38,6 +38,7 @@
   "devDependencies": {
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
+    "ioredis": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

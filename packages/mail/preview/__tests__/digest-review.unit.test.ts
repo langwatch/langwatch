@@ -16,14 +16,14 @@ describe("DIGEST_REVIEW", () => {
   });
 
   /** @scenario "Digest review shows the one weekly digest that sends" */
-  it("gives it a who-gets-this line, a version A of itself and an empty B slot", () => {
+  it("gives it a who-gets-this line, the simple stats email as A and the feed as B", () => {
     for (const entry of DIGEST_REVIEW) {
       expect(entry.whoGetsThis.length).toBeGreaterThan(0);
       expect(entry.versionA).toEqual({
-        label: "Version A: what sends today",
-        templateId: entry.templateId,
+        label: "Version A: simple stats",
+        templateId: "digest-traces-week",
       });
-      expect(entry.versionB).toBeNull();
+      expect(entry.versionB).toEqual({ label: "Version B: the feed", templateId: "digest-week" });
     }
   });
 
@@ -68,7 +68,7 @@ describe("arrivingSubject", () => {
 describe("buildDigestReview", () => {
   describe("given the registered templates and a renderer that records its props", () => {
     /** @scenario "Digest review shows the one weekly digest that sends" */
-    it("renders every fixture of the weekly digest, as one section that sends", async () => {
+    it("renders every fixture of both versions, as one section that sends", async () => {
       const seen: { id: string; fixture: unknown }[] = [];
       const render: typeof renderMailTemplate = (template: MailTemplate, props: unknown) => {
         seen.push({ id: template.id, fixture: props });
@@ -77,14 +77,22 @@ describe("buildDigestReview", () => {
 
       const sections = await buildDigestReview({ templates: mailTemplates, render });
 
-      const template = mailTemplates.find((candidate) => candidate.id === "digest-week");
+      const fixturesOf = (id: string) =>
+        mailTemplates
+          .find((candidate) => candidate.id === id)
+          ?.fixtures.map((fixture) => fixture.name);
       expect(sections.map((section) => section.templateId)).toEqual(["digest-week"]);
+      expect(sections[0]?.title).toBe("Weekly digest");
       expect(sections[0]?.notSentBecause).toBeNull();
-      expect(sections[0]?.versionB).toBeNull();
       expect(sections[0]?.versionA.cards.map((card) => card.fixture)).toEqual(
-        template?.fixtures.map((fixture) => fixture.name),
+        fixturesOf("digest-traces-week"),
       );
-      expect(seen.every((call) => call.id === "digest-week")).toBe(true);
+      expect(sections[0]?.versionB?.cards.map((card) => card.fixture)).toEqual(
+        fixturesOf("digest-week"),
+      );
+      expect(new Set(seen.map((call) => call.id))).toEqual(
+        new Set(["digest-traces-week", "digest-week"]),
+      );
     });
   });
 });

@@ -6,6 +6,13 @@ import {
 } from "@langwatch/agent-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
+import {
+  NO_RUN_PARAMETERS,
+  runParameterRowsFrom,
+  runParametersToSave,
+  type RunParameterErrors,
+  type RunParameterRows,
+} from "../../../model/run-parameter-rows.ts";
 import { CALL_STARTER } from "./connector-starters.ts";
 
 /** The release flag the connector card and editor read; runs check the same flag (ADR-194). */
@@ -23,6 +30,8 @@ export type ConnectorForm = {
   fixturesDatasetId: string;
   /** Seconds as typed; empty keeps the default budget. */
   timeoutSeconds: string;
+  /** Left out of the save while untouched, so the stored list is kept. */
+  runParameters: RunParameterRows;
   /** Stored config fields this editor does not show, written back unchanged. */
   kept: Readonly<Record<string, unknown>>;
 };
@@ -35,6 +44,7 @@ export const EMPTY_CONNECTOR_FORM: ConnectorForm = {
   secretNames: [],
   fixturesDatasetId: "",
   timeoutSeconds: "",
+  runParameters: NO_RUN_PARAMETERS,
   kept: {},
 };
 
@@ -43,7 +53,16 @@ export function formFromAgent(agent: { name?: string | null; config?: unknown })
   const name = agent.name ?? "";
   const parsed = connectorAgentConfigSchema.safeParse(agent.config ?? {});
   if (!parsed.success) return { ...formFromRawConfig({ config: agent.config }), name };
-  const { call, setup, teardown, secretNames, fixturesDatasetId, timeoutMs, ...kept } = parsed.data;
+  const {
+    call,
+    setup,
+    teardown,
+    secretNames,
+    fixturesDatasetId,
+    timeoutMs,
+    runParameters,
+    ...kept
+  } = parsed.data;
   return {
     name,
     callCode: call.code,
@@ -52,6 +71,7 @@ export function formFromAgent(agent: { name?: string | null; config?: unknown })
     secretNames,
     fixturesDatasetId: fixturesDatasetId ?? "",
     timeoutSeconds: timeoutMs === undefined ? "" : String(timeoutMs / 1000),
+    runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,
   };
 }
@@ -68,7 +88,9 @@ export type ConnectorFormField =
   | "timeoutMs"
   | "config";
 
-export type ConnectorFormErrors = Partial<Record<ConnectorFormField, string>>;
+export type ConnectorFormErrors = Partial<Record<ConnectorFormField, string>> & {
+  runParameters?: RunParameterErrors;
+};
 
 export type ConnectorFormCheck =
   | { ok: true; config: ConnectorAgentConfig }
@@ -86,10 +108,14 @@ function timeoutMsOf(seconds: string): number | undefined {
   return Math.round(Number(seconds) * 1000);
 }
 
-function candidateConfigOf(form: ConnectorForm): Record<string, unknown> {
+function candidateConfigOf(
+  form: ConnectorForm,
+  runParameters: Record<string, unknown>,
+): Record<string, unknown> {
   const timeoutMs = timeoutMsOf(form.timeoutSeconds);
   return {
     ...form.kept,
+    ...runParameters,
     call: blockOf(form.callCode),
     ...(form.setupCode === null ? {} : { setup: blockOf(form.setupCode) }),
     ...(form.teardownCode === null ? {} : { teardown: blockOf(form.teardownCode) }),
@@ -111,7 +137,11 @@ const FIELD_BY_KEY: Readonly<Record<string, ConnectorFormField>> = {
 export function checkConnectorForm(form: ConnectorForm): ConnectorFormCheck {
   const errors: ConnectorFormErrors = {};
   if (form.name.trim().length === 0) errors.name = "Name is required";
-  const parsed = connectorAgentConfigSchema.safeParse(candidateConfigOf(form));
+  const runParameters = runParametersToSave({ state: form.runParameters });
+  if (!runParameters.ok) errors.runParameters = runParameters.errors;
+  const parsed = connectorAgentConfigSchema.safeParse(
+    candidateConfigOf(form, runParameters.ok ? runParameters.patch : {}),
+  );
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const field = FIELD_BY_KEY[String(issue.path[0])] ?? "config";
@@ -136,7 +166,16 @@ function blockCode({ block }: { block: unknown }): string | null {
  */
 function formFromRawConfig({ config }: { config: unknown }): Omit<ConnectorForm, "name"> {
   if (!isRecord(config)) return EMPTY_CONNECTOR_FORM;
-  const { call, setup, teardown, secretNames, fixturesDatasetId, timeoutMs, ...kept } = config;
+  const {
+    call,
+    setup,
+    teardown,
+    secretNames,
+    fixturesDatasetId,
+    timeoutMs,
+    runParameters,
+    ...kept
+  } = config;
   return {
     callCode: blockCode({ block: call }) ?? "",
     setupCode: blockCode({ block: setup }),
@@ -146,6 +185,7 @@ function formFromRawConfig({ config }: { config: unknown }): Omit<ConnectorForm,
       : [],
     fixturesDatasetId: typeof fixturesDatasetId === "string" ? fixturesDatasetId : "",
     timeoutSeconds: typeof timeoutMs === "number" ? String(timeoutMs / 1000) : "",
+    runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,
   };
 }

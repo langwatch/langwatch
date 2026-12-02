@@ -120,6 +120,7 @@ vi.mock("../../../features/guided-onboarding/ui/takeover/guided-takeover.tsx", (
   ),
 }));
 
+import { createBrowserUiAnalytics } from "@langwatch/browser-host/browser-analytics";
 import {
   UiHostServicesContextProvider,
   type UiDeployment,
@@ -209,6 +210,22 @@ class WelcomeTestHost extends OnboardingHostApi {
 
 afterEach(cleanup);
 
+type PostHogClient = NonNullable<Parameters<typeof createBrowserUiAnalytics>[0]["posthogClient"]>;
+
+/** PostHog is the vendor boundary; the analytics capability in front of it is the real one. */
+const posthogCapture = vi.fn();
+const posthog: Partial<PostHogClient> = { capture: posthogCapture };
+
+beforeEach(() => {
+  posthogCapture.mockReset();
+  vi.spyOn(console, "dir").mockImplementation(() => undefined);
+});
+
+/** The sign-up completed events that reached PostHog. */
+function signUpsSent() {
+  return posthogCapture.mock.calls.filter(([name]) => name === "completed.sign_up");
+}
+
 function renderWelcome() {
   return render(
     <DesignSystemProvider forcedTheme="light">
@@ -223,6 +240,12 @@ function renderWelcome() {
             navigate: (to: string) => push(to),
           }),
           deployment: SAAS_DEPLOYMENT,
+          analytics: createBrowserUiAnalytics({
+            isSaaS: true,
+            posthogClient: posthog as PostHogClient,
+            isGtagReady: false,
+            isDevelopment: true,
+          }),
         }}
       >
         <OnboardingHostProvider value={new WelcomeTestHost()}>
@@ -338,6 +361,7 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(registerExperiment).toHaveBeenCalledWith(
         expect.objectContaining({ variant: "guided" }),
       );
+      expect(signUpsSent()).toHaveLength(1);
       expect(invalidateOrganizations).toHaveBeenCalledTimes(1);
 
       const takeover = await screen.findByTestId("guided-takeover");
@@ -368,6 +392,23 @@ describe("WelcomeScreen in the guided variant", () => {
       );
     });
 
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records a member's extra organization as not their first", async () => {
+      routerState.query = { new_organization: "1" };
+      organizations = [guidedOrganization({ paths: [], donePaths: [] })];
+      initializeOrganization.mockImplementation((_input, options) =>
+        options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
+      );
+      await reachTailorStep();
+      await userEvent.click(screen.getByText("Company"));
+      await userEvent.click(await screen.findByRole("radio", { name: "11-50" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Cloud" }));
+      fireEvent.click(next());
+
+      expect(initializeOrganization).toHaveBeenCalledTimes(1);
+      expect(signUpsSent()).toHaveLength(0);
+    });
+
     /** @scenario "A failed organization creation keeps the user on the tailor step" */
     it("reports the named failure and stays on the tailor step with the answers", async () => {
       initializeOrganization.mockImplementation((_input, options) =>
@@ -384,6 +425,7 @@ describe("WelcomeScreen in the guided variant", () => {
       ]);
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
       expect(usageRadio("Company")).toBeChecked();
+      expect(signUpsSent()).toHaveLength(0);
     });
   });
 
@@ -574,6 +616,13 @@ describe("WelcomeScreen in the classic variant", () => {
   });
 
   describe("when the last screen is finished", () => {
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records the sign-up of a person creating their first organization", async () => {
+      await finishClassicFlow();
+
+      expect(signUpsSent()).toHaveLength(1);
+    });
+
     it("creates the organization with the full sign-up answers and lands on the product step", async () => {
       await finishClassicFlow();
 

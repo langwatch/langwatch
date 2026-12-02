@@ -53,3 +53,6 @@ a linked title and one context line.
   custom or workflow evaluator reads "custom evaluations", since its type carries an id.
 - Out of scope here: an A/B test, tracked redirects (links stay direct), the what's-new editor,
   which scenario failed most, and errors, cost or latency against last week.
+
+[ADR-004](./004-digest-ab-test.md) makes the weekly send an A/B test of this feed and a simple
+stats email.

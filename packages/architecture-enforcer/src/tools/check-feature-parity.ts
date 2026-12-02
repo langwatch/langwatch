@@ -261,8 +261,6 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // asserts it, so scenarios under specs/ci/ can only bind from this root.
   // Without it those feature files report "all bound" while binding nothing.
   "tools/ciguard",
-  // The review job's wait for the other checks (specs/ci/pr-review-bot.feature).
-  "tools/waitforchecks",
   // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
   "tools/waitcontainers",
   "tools/deployimpact",
@@ -284,6 +282,8 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   "tools/docsdeploy",
   "tools/chartheap",
   "tools/charts3region",
+  // The chart dependency build from the subchart cache (specs/ci/helm-subchart-cache.feature).
+  "tools/chartdeps",
   // The PII model image a release copies (specs/ci/pii-redaction-model-release.feature).
   "tools/newestimage",
   // How the package-suites weights are measured from main's job logs

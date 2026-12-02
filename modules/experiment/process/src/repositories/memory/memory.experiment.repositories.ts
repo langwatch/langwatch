@@ -11,6 +11,7 @@ import { MemoryExperimentIdLookupRepository } from "./memory.experiment-id-looku
 import { MemoryExperimentRunActivityRepository } from "./memory.experiment-run-activity.repository.ts";
 import { MemoryExperimentRunEventStreamRepository } from "./memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "./memory.experiment-run-fold.repository.ts";
+import { MemoryExperimentRunSizeRepository } from "./memory.experiment-run-size.repository.ts";
 import { MemoryExperimentRunStateRepository } from "./memory.experiment-run-state.repository.ts";
 import { MemoryExperimentRunRepository } from "./memory.experiment-run.repository.ts";
 import { MemoryExperimentRepository } from "./memory.experiment.repository.ts";
@@ -87,6 +88,7 @@ export class MemoryExperimentRepositories {
       runHistory: MemoryExperimentRunRepository.create({
         workflowVersions: MemoryExperimentWorkflowVersionRepository.create(),
       }),
+      runSizes: MemoryExperimentRunSizeRepository.create(),
       dspySteps: MemoryExperimentDspyRepository.create(),
       people: MemoryExperimentPeopleRepository.create(),
       runProcessing: {

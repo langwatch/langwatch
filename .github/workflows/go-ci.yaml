@@ -258,8 +258,9 @@ jobs:
       - run: go test -count=1 -race $GO_PKGS
       - run: go test -count=1 -tags dev ./cmd/service/...
 
-  # Memory ceilings skip under -race (it multiplies memory and time), so they run
-  # in a plain build. A job of their own, beside `test` rather than after it.
+  # Memory ceilings skip under -race (it multiplies memory and time), as does the
+  # medium plan's single-goroutine count, so they run in a plain build. A job of
+  # their own, beside `test` rather than after it.
   memory-ceilings:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.heavy == 'true' }}
@@ -279,6 +280,8 @@ jobs:
         with:
           suffix: memory-ceilings
       - run: go test -count=1 -run 'TestLargePlanWalkStaysUnder256MB' ./tools/seedgen/
+      # A process of its own, so its memory is not counted against the ceiling above.
+      - run: go test -count=1 -run 'TestTierMRequestCount' ./tools/seedgen/
 
   lint:
     needs: changes

@@ -3,7 +3,9 @@
  * Spec: modules/staff-access/specs/staff-access-pages.feature
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { StaffAccessSessionView } from "@langwatch/staff-access-contract";
+import { nowInstant } from "@langwatch/time";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +48,7 @@ describe("given the feature is off", () => {
 
 describe("given an operator with no passkey", () => {
   beforeEach(() => {
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [] };
+    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
   });
 
   /** @scenario "An operator without a passkey is sent to add one before enrolling" */
@@ -104,6 +106,28 @@ describe("given an operator with a passkey", () => {
       await userEvent.click(screen.getByTestId("staff-access-enrol-done"));
       await waitFor(() => expect(screen.queryByTestId("staff-access-requester-key")).toBeNull());
       expect(screen.getAllByTestId("staff-access-requester-row")).toHaveLength(2);
+    });
+
+    /** @scenario "A failed refresh keeps the page" */
+    it("keeps the key on screen when the next read fails", async () => {
+      renderStaffAccess(<AgentsContent />);
+      await userEvent.click(screen.getByTestId("staff-access-enrol-button"));
+      await userEvent.type(
+        await screen.findByTestId("staff-access-enrol-name-input"),
+        "desk agent",
+      );
+      await userEvent.click(screen.getByTestId("staff-access-enrol-submit"));
+      await screen.findByTestId("staff-access-requester-key");
+
+      act(() => {
+        backend.overviewError = new Error("the server is restarting");
+        backend.changed();
+      });
+
+      expect(screen.getByTestId("staff-access-requester-key")).toHaveTextContent(
+        "lwsr_lookup123_s3cr3t",
+      );
+      expect(screen.getByText("Couldn't load agent access")).toBeInTheDocument();
     });
 
     /** @scenario "The requester key stays on screen until the operator presses Done" */
@@ -172,6 +196,7 @@ describe("given an operator with a passkey", () => {
         hasPasskey: true,
         requesters: [],
         sessions: [session({ status: "expired" })],
+        awaitingYou: [],
       };
       renderStaffAccess(<AgentsContent />);
       const row = screen.getByTestId("staff-access-session-row");
@@ -243,5 +268,134 @@ describe("given an operator with a passkey", () => {
         "1 session did not end cleanly",
       );
     });
+  });
+});
+
+describe("given requests waiting for approval", () => {
+  const waiting = (overrides: Partial<StaffAccessSessionView> = {}) =>
+    session({
+      status: "pending",
+      approvedAt: null,
+      redeemedAt: null,
+      accessExpiresAt: null,
+      expiresAt: nowInstant().add({ minutes: 119, seconds: 50 }).toString(),
+      ...overrides,
+    });
+  const show = (...sessions: StaffAccessSessionView[]) => {
+    backend.overview = { hasPasskey: true, requesters: [], sessions, awaitingYou: [] };
+  };
+
+  /** @scenario "The owner of a waiting request is offered Approve in the sessions list" */
+  it("links the owner to the approval page", () => {
+    show(waiting({ requestId: "sar_mine" }));
+
+    renderStaffAccess(<AgentsContent />);
+
+    const approve = screen.getByRole("link", { name: "Approve" });
+    expect(approve).toHaveAttribute("href", "/ops/agents/approve/sar_mine");
+  });
+
+  /** @scenario "Another operator's waiting request offers no Approve" */
+  it("offers no Approve on another operator's request, even under the reader's own email", () => {
+    show(waiting({ isOwnedByViewer: false }));
+
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.queryByRole("link", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeVisible();
+  });
+
+  it.each(["approved", "redeemed", "denied", "expired", "revoked"] as const)(
+    "offers no Approve on a request that is %s",
+    (status) => {
+      show(waiting({ status }));
+
+      renderStaffAccess(<AgentsContent />);
+
+      expect(screen.queryByRole("link", { name: "Approve" })).toBeNull();
+    },
+  );
+
+  /** @scenario "A request that expires on screen loses its Approve" */
+  it("drops Approve and Revoke when the request expires with the page open", async () => {
+    show(waiting({ expiresAt: nowInstant().add({ seconds: 2 }).toString() }));
+
+    backend.overview = { ...backend.overview!, awaitingYou: backend.overview!.sessions };
+    renderStaffAccess(<AgentsContent />);
+    expect(screen.getByRole("link", { name: "Approve" })).toBeVisible();
+    expect(screen.getByTestId("staff-access-awaiting-row")).toBeVisible();
+
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Approve" })).toBeNull(), {
+      timeout: 5000,
+    });
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+    expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
+  });
+
+  /** @scenario "A waiting request says how long is left to approve it" */
+  it("says how long is left to approve it", () => {
+    show(waiting());
+
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.getByTestId("staff-access-session-row")).toHaveTextContent(
+      "1 h 59 min left to approve",
+    );
+  });
+
+  /** @scenario "A new request shows without reloading the page" */
+  it("shows a new request when hinted or when the operator returns, and reads on no timer", () => {
+    vi.useFakeTimers();
+    try {
+      show();
+      renderStaffAccess(<AgentsContent />);
+
+      show(waiting());
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(screen.queryByTestId("staff-access-session-row")).toBeNull();
+      act(() => backend.changed());
+      expect(screen.getAllByTestId("staff-access-session-row")).toHaveLength(1);
+
+      show(waiting(), waiting({ requestId: "sar_2" }));
+      fireEvent.focus(window);
+      expect(screen.getAllByTestId("staff-access-session-row")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("given a request from your agent waiting for your passkey", () => {
+  /** @scenario "The agents page lists the requests waiting for your approval" */
+  it("lists it with a link to its approval page, and shows no list when nothing waits", () => {
+    const waiting = session({
+      requestId: "sar_wait",
+      status: "pending",
+      scopes: ["account:suspend"],
+      organizationId: null,
+      organizationName: null,
+      subjects: [{ userId: "user_sam", email: "sam@example.test" }],
+      reason: "suspend an abusive account",
+      expiresAt: nowInstant().add({ minutes: 90 }).toString(),
+    });
+    backend.overview = {
+      hasPasskey: true,
+      requesters: [],
+      sessions: [waiting],
+      awaitingYou: [waiting],
+    };
+    const { unmount } = renderStaffAccess(<AgentsContent />);
+
+    const row = screen.getByTestId("staff-access-awaiting-row");
+    expect(row).toHaveTextContent("sam@example.test");
+    expect(within(row).getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/ops/agents/approve/sar_wait",
+    );
+    unmount();
+
+    backend.overview = { hasPasskey: true, requesters: [], sessions: [], awaitingYou: [] };
+    renderStaffAccess(<AgentsContent />);
+    expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
   });
 });

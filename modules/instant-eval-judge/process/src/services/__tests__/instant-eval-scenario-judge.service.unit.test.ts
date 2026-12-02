@@ -300,6 +300,33 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
     });
   });
 
+  describe("when the LLM writes the shared call's criteria as a JSON string", () => {
+    /** @scenario "Criteria the LLM writes as a JSON string are read as the scenario SDK reads them" */
+    it("follows the LLM's answer, not the unsure decision answer", async () => {
+      const asJsonString = (): InstantEvalLlmToolCallAnswer => {
+        const answer = finishTest({ criterion_0: "false", criterion_2: "true" });
+        if (answer.outcome !== "answered") return answer;
+        const input = answer.input as { criteria: unknown; reasoning: string };
+        return { ...answer, input: { ...input, criteria: JSON.stringify(input.criteria) } };
+      };
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_0: 0.6, criterion_1: 0.002, criterion_2: 0.4 },
+        toolCall: asJsonString,
+      });
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(1);
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "unmet" },
+          { key: "criterion_1", result: "unmet" },
+          { key: "criterion_2", result: "met" },
+        ],
+      });
+    });
+  });
+
   describe("when the shared call's reasoning sits beside criteria it did not settle", () => {
     /** @scenario "The verdict carries the shared call's reasoning only when that call settled every criterion" */
     it("leaves the reasoning out, so it cannot contradict a criterion settled elsewhere", async () => {

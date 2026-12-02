@@ -30,6 +30,7 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import { hasPassed } from "../rules/staff-access.rules.ts";
 import type { StaffAccessAvailabilityService } from "./staff-access-availability.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 
 const logger = createLogger("langwatch:staff-access:gate");
@@ -52,6 +53,7 @@ type GateDeps = Readonly<{
   events: StaffAccessEventRepository;
   ops: Pick<OpsApi, "listPlatformOperators">;
   auditLog: Pick<AuditLogApi, "record">;
+  refusals: Pick<StaffAccessRefusalTrailService, "record">;
   now: () => Instant;
 }>;
 
@@ -77,7 +79,6 @@ export class StaffAccessGateService implements RestStaffAccessGate {
     if (refusal) {
       await this.trailRefusal({
         session,
-        at,
         refusal: { ...request, status: refusal.httpStatus, errorCode: refusal.code },
       });
       throw refusal;
@@ -134,30 +135,31 @@ export class StaffAccessGateService implements RestStaffAccessGate {
   async refused(refusal: RestStaffAccessRefusal): Promise<void> {
     const [session] = await this.deps.sessions.findByApiKeyId({ apiKeyId: refusal.apiKeyId });
     if (!session) return;
-    await this.trailRefusal({ session, at: this.deps.now(), refusal });
+    await this.trailRefusal({ session, refusal });
   }
 
   /** The trail row of a refused request, written with its answer. A failed write is logged. */
   private async trailRefusal({
     session,
-    at,
     refusal,
   }: {
     session: StaffAccessRequestRow;
-    at: Instant;
     refusal: RestStaffAccessRefusal;
   }): Promise<void> {
-    try {
-      await this.deps.events.create({
-        ...this.trailRow({ session, request: refusal, at }),
-        id: generate("staffevent").toString(),
+    await this.deps.refusals.record({
+      session,
+      call: {
+        method: refusal.method,
+        path: refusal.path,
+        operation: refusal.operation,
+        permissions: refusal.permissions,
+        projectId: refusal.scope?.tier === "project" ? refusal.scope.id : null,
+        ipAddress: refusal.ipAddress,
+        userAgent: refusal.userAgent,
         status: refusal.status,
         errorCode: refusal.errorCode,
-        durationMs: 0,
-      });
-    } catch (error) {
-      logger.error({ error, requestId: session.id }, "a refused staff request was not trailed");
-    }
+      },
+    });
   }
 
   private trailRow({

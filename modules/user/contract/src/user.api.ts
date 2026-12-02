@@ -41,6 +41,7 @@ import type {
   UserSsoStatus,
   UserTourPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
 } from "./user.ts";
@@ -79,7 +80,7 @@ export interface UserApi {
   getNotificationPreference(input: UserNotificationTopicInput): Promise<UserNotificationPreference>;
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference>;
+  ): Promise<UserNotificationPreferenceSaved>;
   /** Whether the account behind an id holds the platform-operator grant. */
   isOperator(input: { userId: string }): Promise<boolean>;
   /** Accounts whose id, name or address holds the query, for a platform operator's search. */
@@ -137,7 +138,19 @@ export interface UserApi {
   deactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
   /** Records a written retirement as user's fact, at the instant the database stamped. */
   recordDeactivated(input: UserLifecycleChangeInput): Promise<void>;
+  /** Refuses `user_suspended` while a suspension holds the account (ADR-209). */
   reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
+  /**
+   * Sets or releases a suspension's hold on the account, so no other path reactivates it. The
+   * hold belongs to the suspension that set it last; a release by another clears nothing. With
+   * `from`, the hold changes hands only while suspension `from` still holds it.
+   */
+  setSuspensionHold(input: {
+    id: string;
+    held: boolean;
+    suspensionId: string;
+    from?: string;
+  }): Promise<void>;
   /** Restores a retired account. Operators only. */
   reactivateAccount(input: { userId: string; caller: UserCaller }): Promise<void>;
   setAvatar(input: SetUserAvatarInput): Promise<UserAvatarResult>;

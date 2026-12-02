@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import {
   ADMIN,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
@@ -31,7 +32,7 @@ afterEach(async () => {
 
 /** The traces row of an email: the busiest visible project's week. */
 const tracesRowOf = (mail: RenderedDigestMail) =>
-  mail.props.rows.find((row) => row.kind === "traces");
+  feedPropsOf(mail)?.rows.find((row) => row.kind === "traces");
 
 const sendTo = (userId: string) =>
   digest.carryOut({ userId, organizationId: ORGANIZATION, isoWeek: SENT_WEEK });
@@ -55,7 +56,7 @@ describe("a member's traces email", () => {
 
       const [mail] = digest.mail;
       expect(mail?.templateId).toBe("digest-week");
-      expect(mail?.props.rows.find((row) => row.kind === "traces")).toEqual({
+      expect(feedPropsOf(mail)?.rows.find((row) => row.kind === "traces")).toEqual({
         kind: "traces",
         projectName: "Support bot",
         traces: 1_500,
@@ -64,7 +65,9 @@ describe("a member's traces email", () => {
         costUsd: 12.5,
         p95Milliseconds: 3_100,
         topModel: { name: "gpt-5", traces: 900 },
-        url: "https://app.example.test/support-bot/traces",
+        url:
+          "https://app.example.test/support-bot/traces?utm_source=langwatch&utm_medium=email" +
+          "&utm_campaign=weekly-digest&utm_content=digest-week&utm_term=feed",
       });
     });
   });

@@ -84,6 +84,47 @@ Feature: Stock trace widgets read the light trace table
       When att-table reads its per-unit volumes and its per-unit pass rates
       Then the units judged in the period are the units its volumes list
 
+  Rule: The stock cost queries that predate tasks#1117 count each trace's cost once
+    The 14 stock cost queries tasks#1125 lists, from spend/main to ship-rollout/traffic, summed
+    every trace_metrics row, so a trace whose anchor moved added its cost twice. Each now groups
+    its rows by trace first, holding no set of every trace of the window (analytics ADR-004).
+
+    @unit
+    Scenario: The stock cost queries take each trace's cost from its first trace_metrics row
+      Given the 14 stock cost queries tasks#1125 lists
+      Then each takes a trace's cost from its first trace_metrics row, NULL included
+      And each groups the rows by a 128-bit key of the trace
+      And each keeps only the traces whose first row is inside the query's windows
+      And none keeps a trace's first row with an IN over every trace of the window
+
+    @integration
+    Scenario: A trace with two trace_metrics rows counts its cost once in every stock cost widget
+      Given application traces, one of them with a second trace_metrics row later in the window
+      And the second row has another cost and falls in another bucket
+      When each of the 14 stock cost queries runs under the application list
+      Then it returns the rows it returns when the trace has only its first row
+      And those rows differ from the rows without the trace and from those with only its second row
+
+    @integration
+    Scenario: A trace that began in the period before counts there in every stock cost widget
+      Given a trace whose first trace_metrics row is in the previous period and its second in the period
+      When the 12 stock cost queries over the page period run
+      Then ck-kpis/spend, ck-status/main and cost-verdict/spend count it in the previous period, by its first row
+      And the others leave it out of the period, as if it had no row in the period
+
+    @integration
+    Scenario: A trace that began before cost-verdict/month's or ship-rollout/traffic's window stays out of it
+      Given a trace whose first trace_metrics row is just before the month, the last 7 days or the rollout's before window
+      And whose second row is inside that window
+      When cost-verdict/month or ship-rollout/traffic runs
+      Then it returns the rows it returns without the trace
+
+    @integration
+    Scenario: A trace whose first row has no price stays unpriced in every stock cost widget
+      Given a trace whose first trace_metrics row has no cost and whose second row has one
+      When each of the 14 stock cost queries runs
+      Then it returns the rows it returns when the trace has only its unpriced first row
+
   Rule: att-change/change reads the managed prompt version from trace_metrics
 
     @unit

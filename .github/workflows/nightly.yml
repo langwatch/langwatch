@@ -64,9 +64,12 @@ jobs:
 
   gateway-matrix:
     uses: ./.github/workflows/gateway-matrix.yaml
+    # id-token: the matrix job assumes its Bedrock role by OIDC, and a called
+    # workflow can't ask for more than this job grants.
     permissions:
       contents: read
       pull-requests: read
+      id-token: write
     secrets: inherit
 
   # ---------------------------------------------------------------------------
@@ -324,8 +327,6 @@ jobs:
 
       - uses: ./.github/actions/prepare-generated-files
 
-      - uses: ./.github/actions/apt-ubuntu-sources
-
       - name: Generate a throwaway CREDENTIALS_SECRET
         run: echo "CREDENTIALS_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
@@ -355,6 +356,11 @@ jobs:
           exit 1
 
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/helm-subchart-cache
       - name: Build chart dependencies
         run: pnpm exec nx run chart-langwatch:helm:deps --outputStyle=static
 
@@ -654,7 +660,7 @@ jobs:
         if: steps.window.outputs.open == 'true'
         run: pnpm typecheck --skip-nx-cache
 
-      # After the typecheck above, so only the lint:types targets run.
+      # tsgolint reads dependency sources, so this needs no typecheck output.
       - name: Oxlint type-aware, every project, uncached
         if: steps.window.outputs.open == 'true'
         run: FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm exec nx run-many -t lint:types --outputStyle=static

@@ -101,7 +101,7 @@ Feature: The transactional messages LangWatch sends
   Scenario: Digest review shows the one weekly digest that sends
     Given the studio's Weekly digests tab
     Then it lists the weekly digest alone, with every fixture: thin, moderate and flooded organisations read as an admin and as a member, and the edge cases
-    And it says who gets it and has a version A that sends today and a slot for a version B
+    And it says who gets it, and shows version A, the simple stats email, beside version B, the feed (ADR-004)
 
   @unit
   Scenario: Digest review shows each digest as it would arrive today

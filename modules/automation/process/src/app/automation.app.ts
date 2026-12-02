@@ -20,6 +20,8 @@ import {
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
+  type AutomationApiDeactivateProjectTriggersInput,
+  automationApiDeactivateProjectTriggersInputSchema,
   type AutomationApiUpdateTriggerFiltersInput,
   type AutomationApiUpsertInput,
   type AutomationApiFireHistoryInput,
@@ -1093,6 +1095,13 @@ export class AutomationModule implements AutomationApi {
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
     return this.#authoring.setActive(input);
+  }
+  deactivateProjectTriggers(
+    input: AutomationApiDeactivateProjectTriggersInput,
+  ): Promise<{ deactivated: number }> {
+    return this.#authoring.deactivateProjects(
+      automationApiDeactivateProjectTriggersInputSchema.parse(input),
+    );
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */

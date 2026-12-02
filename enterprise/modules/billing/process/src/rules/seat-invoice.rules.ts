@@ -14,6 +14,9 @@ import {
 export const SEAT_INVOICE_SUBSCRIPTION_KEY = "langwatch_seat_subscription";
 export const SEAT_INVOICE_SEATS_KEY = "langwatch_seats";
 export const SEAT_INVOICE_PERIOD_END_KEY = "langwatch_seat_period_end";
+/** A fixed marker, so a search finds every open seat invoice without listing the account. */
+export const SEAT_INVOICE_MARKER_KEY = "langwatch_seat_invoice";
+export const SEAT_INVOICE_MARKER_VALUE = "true";
 
 /** The longest an unpaid seat invoice stays payable, as Stripe held updates; never past its period. */
 export const SEAT_INVOICE_LIFETIME_SECONDS = 23 * 60 * 60;
@@ -31,6 +34,7 @@ export type SeatInvoicePurpose = Readonly<{
 
 export function seatInvoiceMetadata(purpose: SeatInvoicePurpose): Record<string, string> {
   return {
+    [SEAT_INVOICE_MARKER_KEY]: SEAT_INVOICE_MARKER_VALUE,
     [SEAT_INVOICE_SUBSCRIPTION_KEY]: purpose.subscriptionId,
     [SEAT_INVOICE_SEATS_KEY]: String(purpose.seats),
     [SEAT_INVOICE_PERIOD_END_KEY]: String(purpose.periodEnd),

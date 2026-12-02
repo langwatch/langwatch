@@ -24,6 +24,7 @@
   "dependencies": {
     "@better-auth/passkey": "catalog:",
     "@chakra-ui/react": "catalog:",
+    "@langwatch/account-suspension-browser": "workspace:*",
     "@langwatch/agent-browser": "workspace:*",
     "@langwatch/analytics-browser": "workspace:*",
     "@langwatch/annotation-browser": "workspace:*",

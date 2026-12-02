@@ -95,6 +95,12 @@ EVALUATION_TIMEOUT_SECONDS = (
 # seconds, or a minute for a reasoning model on a long context), so a bound at
 # or below it only ever cuts off a call that stopped making progress.
 MODEL_TIMEOUT_CEILING_SECONDS = 180
+# A judge reading a large trace takes up to a minute per call, so a deadline too
+# short for three such calls buys fewer of them, never shorter ones that all time out.
+MODEL_TIMEOUT_FLOOR_SECONDS = 60
+# The batch clock starts before the first call does, so a derived budget that ends
+# exactly at the deadline loses the tie and reports the batch, not the provider.
+DEADLINE_MARGIN_SECONDS = 5
 
 
 def model_call_budget_seconds(*, attempts: int, model_timeout: float) -> float:
@@ -112,7 +118,8 @@ def resolve_model_call_bounds(
     only holds if the WHOLE retry budget fits: one call under the deadline
     still ends as an abandoned batch when the retry after it is cut off.
 
-    Attempts come down before the timeout goes below a second, and a single
+    Attempts come down before a derived timeout goes below
+    MODEL_TIMEOUT_FLOOR_SECONDS, or an override below one second, and a single
     attempt always fits because it waits for nothing. So a deadline too small
     for the full retry budget buys fewer tries rather than the wrong error,
     and no configuration can make the budget overrun. A sub-second deadline
@@ -132,11 +139,14 @@ def resolve_model_call_bounds(
             else float(
                 min(
                     MODEL_TIMEOUT_CEILING_SECONDS,
-                    math.floor((batch_deadline - waits) / attempts),
+                    math.floor(
+                        (batch_deadline - waits - DEADLINE_MARGIN_SECONDS) / attempts
+                    ),
                 )
             )
         )
-        if timeout >= 1 and (
+        floor = 1 if model_timeout is not None else MODEL_TIMEOUT_FLOOR_SECONDS
+        if timeout >= floor and (
             model_call_budget_seconds(attempts=attempts, model_timeout=timeout)
             <= batch_deadline
         ):
@@ -154,6 +164,8 @@ def resolve_model_call_bounds(
         # LANGEVALS_MODEL_TIMEOUT value mean two different things, decided by
         # how much of the batch budget happened to be left.
         return 1, float(whole_seconds)
+    if batch_deadline - DEADLINE_MARGIN_SECONDS >= 1:
+        whole_seconds = math.floor(batch_deadline - DEADLINE_MARGIN_SECONDS)
     return 1, float(min(MODEL_TIMEOUT_CEILING_SECONDS, whole_seconds))
 
 

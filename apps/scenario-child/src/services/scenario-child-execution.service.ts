@@ -41,6 +41,7 @@ import {
   buildAgentGreetsFirstScript,
 } from "../rules/agent-first-script.rules.ts";
 import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator.rules.ts";
+import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
 import {
   addOpeningUserTurn,
   ATTACKER_EMPTY_REPLY_RETRIES,
@@ -161,7 +162,7 @@ function buildRunCast({
   jobData: ChildProcessJobData;
   adapter: ScenarioRunner.AgentAdapter;
   nlpInternalSecret: string | undefined;
-  /** The run's hook state, which the simulated user and the judge then see on every turn. */
+  /** The run's state, which the simulated user and the judge then see on every turn. */
   readState?: () => Record<string, unknown> | null;
 }): {
   agents: ScenarioRunner.AgentAdapter[];
@@ -387,6 +388,23 @@ function hookTargetOf({
   return { caller: adapter, declared };
 }
 
+/**
+ * What the simulated user and the judge read each turn: a connector's run state always, since its
+ * call block can return state with no setup or teardown declared; else the hook target's, if any.
+ */
+export function runStateReaderOf({
+  adapter,
+  hookTarget,
+}: {
+  adapter: ScenarioRunner.AgentAdapter;
+  hookTarget: { caller: ScenarioHookCaller } | null;
+}): (() => Record<string, unknown> | null) | undefined {
+  if (adapter instanceof HttpSerializedConnectorAgentChannel) {
+    return () => adapter.connector.runState;
+  }
+  return hookTarget ? () => hookTarget.caller.runState : undefined;
+}
+
 /** The scenario run every connected agent call names (ADR-180). */
 function callRunOf(jobData: ChildProcessJobData): ConnectedCallRun {
   return {
@@ -402,11 +420,13 @@ function runScenarioTurns({
   runtime,
   cast,
   voiceMetadata,
+  threadId,
 }: {
   jobData: ChildProcessJobData;
   runtime: ScenarioChildRuntime;
   cast: ReturnType<typeof buildRunCast>;
   voiceMetadata: Record<string, unknown>;
+  threadId: string | undefined;
 }): ReturnType<typeof ScenarioRunner.run> {
   const { context, scenario, parameters, target } = jobData;
   const { langwatchEndpoint, langwatchApiKey } = runtime;
@@ -416,6 +436,7 @@ function runScenarioTurns({
       name: scenario.name,
       description: scenario.situation,
       setId: context.setId,
+      ...(threadId ? { threadId } : {}),
       agents: cast.agents,
       ...(cast.script ? { script: cast.script } : {}),
       verbose: runtime.verbose,
@@ -465,6 +486,7 @@ async function executeScenarioChildValue({
   const { parameters, adapterData, modelParams, nlpServiceUrl, executeSyncRoute } = jobData;
 
   const { langwatchApiKey, logger } = runtime;
+  const threadId = connectorRunThreadId({ adapterType: adapterData.type });
 
   // The run's minted key rides LANGWATCH_API_KEY, the telemetry channel every
   // child already gets, so the job payload never carries it. The workflow and
@@ -483,16 +505,18 @@ async function executeScenarioChildValue({
     httpPort: runtime.httpPort,
     logger,
     run: callRunOf(jobData),
+    threadId,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
+  const readState = runStateReaderOf({ adapter, hookTarget });
   const cast = buildRunCast({
     jobData,
     adapter,
     nlpInternalSecret: runtime.nlpInternalSecret,
-    ...(hookTarget ? { readState: () => hookTarget.caller.runState } : {}),
+    ...(readState ? { readState } : {}),
   });
   const { voiceMetadata, callLimitTimer } = buildVoiceRunSetup({ jobData, adapter, runtime });
-  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata });
+  const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata, threadId });
 
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };

@@ -1,7 +1,7 @@
 /**
  * Why an API key was revoked, stored on the row beside `revokedAt`. The CLI reads it to decide
- * whether a dead ingest key may be re-minted: only `user` stays dead until that person re-sets
- * up the device; every other cause self-repairs under the current session.
+ * whether a dead ingest key may be re-minted: `user` and `suspended` stay dead; every other
+ * cause self-repairs under the current session.
  */
 export const API_KEY_REVOCATION_CAUSES = [
   /** A person revoked it, from the API-keys page, the REST API or the devices tab. */
@@ -20,6 +20,8 @@ export const API_KEY_REVOCATION_CAUSES = [
   "offboarded",
   /** The retired per-tool cap revoked it. Kept so old rows still parse. */
   "cap",
+  /** The person's account was suspended; nothing re-mints it. */
+  "suspended",
 ] as const;
 
 export type ApiKeyRevocationCause = (typeof API_KEY_REVOCATION_CAUSES)[number];
