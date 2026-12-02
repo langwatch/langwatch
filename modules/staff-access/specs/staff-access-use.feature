@@ -147,8 +147,8 @@ Feature: Using ops agent access
   Scenario: A function read, a copy or a suspension refused after its trail row leaves that one row
     Given a redeemed ops token for a function read, a copy or a suspension
     When the call fails after its own trail row was written
-    Then the caller is answered with the failure's status and error code
-    And each session it names holds exactly that one row, with that status and error code
+    Then the caller is answered with the failure's status, and its error code unless the answer masks a server error as "internal_error"
+    And each session it names holds exactly that one row, with that status and the failure's own error code
 
   @integration
   Scenario: A refused call whose trail row cannot be written is answered as before
