@@ -347,9 +347,15 @@ def seeded_regions():
             customers[region] = create_test_customer(name="Test Customer", region=region)
         yield customers
     finally:
-        # Deletes every customer created so far, even if a later create failed
+        # Try every delete, even if one fails, then report the failures
+        errors = []
         for customer in customers.values():
-            delete_test_customer(customer["id"])
+            try:
+                delete_test_customer(customer["id"])
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("cleanup failed", errors)
 
 @pytest.mark.agent_test
 @pytest.mark.asyncio
