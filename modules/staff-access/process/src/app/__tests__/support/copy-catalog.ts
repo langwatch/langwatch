@@ -374,7 +374,14 @@ export function copyCatalog() {
         projectId: last.projectId,
         organizationId: last.organizationId,
         handle: last.handle ?? "",
-        ...storedVersionFields(input.data),
+        ...storedVersionFields({
+          prompt: input.data.prompt ?? last.prompt,
+          messages:
+            input.data.messages ?? last.messages.filter((message) => message.role !== "system"),
+          inputs: input.data.inputs ?? last.inputs,
+          outputs: input.data.outputs ?? last.outputs,
+          model: input.data.model ?? last.model,
+        }),
         index: versions.length,
         commitMessage: input.data.commitMessage,
       });

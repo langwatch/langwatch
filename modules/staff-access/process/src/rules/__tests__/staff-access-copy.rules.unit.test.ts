@@ -195,6 +195,7 @@ describe("promptFields", () => {
   it("carries each setting a version has and leaves out the ones it has not", () => {
     const base = {
       prompt: "Answer politely",
+      messages: [],
       inputs: [{ identifier: "question", type: "str" }],
       outputs: [{ identifier: "answer", type: "str" }],
       model: "openai/gpt-5",

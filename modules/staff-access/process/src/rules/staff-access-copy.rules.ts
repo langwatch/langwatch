@@ -167,8 +167,11 @@ const PLAIN_PROMPT_SETTINGS = [
 ] as const satisfies readonly (keyof VersionedPrompt)[];
 type PlainPromptSetting = (typeof PLAIN_PROMPT_SETTINGS)[number];
 type PromptSetting = PlainPromptSetting | "promptingTechnique" | "demonstrations";
-export type PromptVersionFields = Pick<VersionedPrompt, "inputs" | "outputs" | "model"> &
-  Partial<Pick<VersionedPrompt, "prompt" | "messages" | PromptSetting>>;
+export type PromptVersionFields = Pick<
+  VersionedPrompt,
+  "prompt" | "messages" | "inputs" | "outputs" | "model"
+> &
+  Partial<Pick<VersionedPrompt, PromptSetting>>;
 
 type Demonstrations = NonNullable<VersionedPrompt["demonstrations"]>;
 type Technique = NonNullable<VersionedPrompt["promptingTechnique"]>;
@@ -193,8 +196,8 @@ function techniqueWithoutDatasetLink(technique: Technique): Technique {
 export function promptFields(version: VersionedPrompt): PromptVersionFields {
   const { prompt, messages } = hoistSystemMessage(version);
   return {
-    prompt,
-    ...(messages === undefined ? {} : { messages }),
+    prompt: prompt ?? version.prompt,
+    messages: messages ?? [],
     inputs: version.inputs,
     outputs: version.outputs,
     model: version.model,

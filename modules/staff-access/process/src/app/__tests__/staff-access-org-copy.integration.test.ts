@@ -260,6 +260,9 @@ function scenarios(backend: Backend): void {
           handle: "support-reply",
           texts: ["first", "second"],
         });
+        w.copy.data.prompts
+          .find((prompt) => prompt.id === promptId && prompt.version === 1)
+          ?.messages.push({ role: "user", content: "{{question}}" });
         const { source, target } = await pairedApprovals(w);
 
         const report = await w.app.copyOrganization({
