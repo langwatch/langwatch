@@ -18556,6 +18556,9 @@ importers:
       react:
         specifier: ^19.2.7
         version: 19.2.8
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.80.0(react@19.2.8)
     devDependencies:
       '@emotion/react':
         specifier: 'catalog:'

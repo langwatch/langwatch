@@ -166,3 +166,10 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       Given a tRPC procedure that runs a model, a scenario, a suite, a workflow or an evaluator, or sends to an address the caller names
       When its declaration is read
       Then it carries spends, or sendsToUrl for exactly the inputs that name an address
+
+    # ECD-18
+    @unit
+    Scenario: The door the workflow studio posts its run events to carries spends
+      Given the REST door the studio editor posts execute_flow, execute_component and execute_evaluation events to
+      When its declaration is read
+      Then it carries spends, as the studio's code-completion door does

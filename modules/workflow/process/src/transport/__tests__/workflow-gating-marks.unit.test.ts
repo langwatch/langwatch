@@ -7,6 +7,7 @@ import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/
 import { describe, expect, it } from "vitest";
 
 import { workflowOptimizationTrpcTransport } from "../workflow-optimization.trpc.ts";
+import { workflowStudioRest } from "../workflow-studio.rest.ts";
 import { workflowTrpcTransport } from "../workflow.trpc.ts";
 
 /** Each procedure's declared request, by member name, read without running one. */
@@ -35,6 +36,20 @@ describe("workflow tRPC gating marks", () => {
       expect(
         ["chat", "generateCommitMessage"].filter((name) => procedures.get(name)?.spends !== true),
       ).toEqual([]);
+    });
+  });
+});
+
+describe("workflow studio REST gating marks", () => {
+  describe("given the door the studio editor posts its run events to", () => {
+    /** @scenario "The door the workflow studio posts its run events to carries spends" */
+    it("marks it spends, as the code-completion door beside it is", () => {
+      const spending = workflowStudioRest
+        .router()
+        .routes.filter((route) => route.spends)
+        .map((route) => route.operation);
+
+      expect(spending).toEqual(["completeWorkflowCode", "postWorkflowStudioEvent"]);
     });
   });
 });
