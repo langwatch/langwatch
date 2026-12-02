@@ -35,7 +35,10 @@ function sse(events: Event[]): string[] {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("fetchSSE", () => {
   describe("when the stream sends events and closes", () => {
@@ -94,7 +97,10 @@ describe("fetchSSE", () => {
 
   describe("when the connection drops mid-stream", () => {
     it("reports the failure once and never sends the request again", async () => {
-      const calls = stubFetch(() => {
+      const streamRequests: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        // Count only the stream's own requests: other code in the page may fetch too.
+        if (url === "/sse") streamRequests.push(url);
         const [first] = sse([{ type: "a" }]);
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -105,6 +111,7 @@ describe("fetchSSE", () => {
         return new Response(body, { headers: { "content-type": "text/event-stream" } });
       });
       const errors: Error[] = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
       await fetchSSE<Event>({
         endpoint: "/sse",
@@ -113,10 +120,10 @@ describe("fetchSSE", () => {
         onError: (error) => errors.push(error),
       });
       // fetch-event-source schedules a retry one second after an error it was not told to stop on.
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await vi.advanceTimersByTimeAsync(5_000);
 
       expect(errors.map((error) => error.message)).toEqual(["network error"]);
-      expect(calls).toHaveLength(1);
+      expect(streamRequests).toHaveLength(1);
     });
   });
 

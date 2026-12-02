@@ -3150,10 +3150,11 @@ function eventStreamOf(events: AsyncIterable<RestEvent>): ReadableStream {
   return new ReadableStream({
     // A handler can be quiet for minutes (a slow cell); a proxy cuts a silent response.
     start(controller) {
-      keepAlive = setInterval(
-        () => controller.enqueue(encoder.encode(SSE_KEEPALIVE_FRAME)),
-        SSE_KEEPALIVE_INTERVAL_MS,
-      );
+      // Unread data already keeps the line busy, so a stalled reader never piles up pings.
+      keepAlive = setInterval(() => {
+        if ((controller.desiredSize ?? 0) > 0)
+          controller.enqueue(encoder.encode(SSE_KEEPALIVE_FRAME));
+      }, SSE_KEEPALIVE_INTERVAL_MS);
     },
     async pull(controller) {
       try {
