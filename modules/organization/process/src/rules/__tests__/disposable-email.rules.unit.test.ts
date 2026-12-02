@@ -35,8 +35,6 @@ describe("isDisposableEmailDomain", () => {
         "Example.NET",
         "mail.example.org",
         "example.com.",
-        "ripelane.com",
-        "mail.ripelane.com",
         "corp.test",
         "a.b.invalid",
         "app.localhost",
@@ -50,13 +48,25 @@ describe("isDisposableEmailDomain", () => {
     });
 
     it("does not match look-alikes that merely contain a reserved name", () => {
+      for (const domain of ["notexample.com", "example.com.acme.io", "testing.com", "example.co"]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
+      }
+    });
+  });
+
+  describe("when the domain is on the hand-maintained supplement", () => {
+    /** @scenario "A domain on the hand-maintained supplement is refused like a listed one" */
+    it("matches whatever the case and on any subdomain, and no look-alike", () => {
       for (const domain of [
-        "notexample.com",
-        "example.com.acme.io",
-        "testing.com",
-        "example.co",
-        "notripelane.com",
+        "tempinbox.xyz",
+        "TempInbox.XYZ",
+        "mx.tempinbox.xyz",
+        "ripelane.com",
+        "mail.ripelane.com",
       ]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(true);
+      }
+      for (const domain of ["nottempinbox.xyz", "notripelane.com"]) {
         expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
       }
     });

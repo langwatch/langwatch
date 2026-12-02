@@ -358,6 +358,23 @@ describe("SignUpPolicyService", () => {
       ).resolves.toEqual({ allowed: true, via: "open" });
     });
 
+    /** @scenario "A domain on the hand-maintained supplement is refused like a listed one" */
+    it("refuses the supplement's domains, whatever the case and on any subdomain", async () => {
+      for (const email of [
+        "sam@tempinbox.xyz",
+        "Sam@TempInbox.XYZ",
+        "sam@mx.tempinbox.xyz",
+        "sam@ripelane.com",
+      ]) {
+        await expect(policy().checkSignUp({ email, hasAnyAccount: accounts > 0 })).resolves.toEqual(
+          { allowed: false, reason: "disposable_email" },
+        );
+      }
+      await expect(
+        policy().checkSignUp({ email: "sam@nottempinbox.xyz", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: true, via: "open" });
+    });
+
     /** @scenario "An invited address on a disposable domain is admitted" */
     it("admits an invited address on a disposable domain", async () => {
       repository.invited.add("contractor@mailinator.com");

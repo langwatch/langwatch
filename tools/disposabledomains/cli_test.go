@@ -71,3 +71,23 @@ func TestRunRefusesACommitThatIsNotAFullSha(t *testing.T) {
 		t.Fatalf("exit %d, want 2", code)
 	}
 }
+
+func TestRunLeavesTheHandMaintainedSupplementAlone(t *testing.T) {
+	root := repoRoot(t)
+	supplement := filepath.Join(root, "modules", "organization", "process", "src", "rules", "disposable-email-domains.supplement.json")
+	const written = "[\"tempinbox.xyz\"]\n"
+	if err := os.WriteFile(supplement, []byte(written), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := fakeUpstream(t).Run([]string{"-root", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	after, err := os.ReadFile(supplement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != written {
+		t.Fatalf("supplement changed: %s", after)
+	}
+}

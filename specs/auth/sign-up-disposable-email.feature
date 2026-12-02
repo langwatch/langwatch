@@ -36,9 +36,17 @@ Feature: Sign-up refuses disposable email addresses
   @unit
   Scenario: A reserved address that can never receive mail is refused like a disposable one
     Given the installation refuses disposable email addresses
-    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" or "sam@ripelane.com" signs up
+    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" signs up
     Then the sign-up is refused as a disposable address
     But "sam@notexample.com" and "sam@example.com.acme.io" are admitted
+
+  @unit
+  Scenario: A domain on the hand-maintained supplement is refused like a listed one
+    Given the installation refuses disposable email addresses
+    And the supplement lists "tempinbox.xyz" and "ripelane.com"
+    When "sam@tempinbox.xyz", "sam@mx.tempinbox.xyz" or "sam@ripelane.com" signs up
+    Then the sign-up is refused as a disposable address
+    But "sam@nottempinbox.xyz" is admitted
 
   @unit
   Scenario: An invited address on a disposable domain is admitted
