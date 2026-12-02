@@ -90,7 +90,7 @@ export const listProjectsWithKey =
   };
 
 const sameText = (a: string | undefined, b: string): boolean =>
-  a !== undefined && a.toLowerCase() === b.toLowerCase();
+  a?.toLowerCase() === b.toLowerCase();
 
 const matchesOrg = (org: { id: string; slug?: string; name?: string }, wanted: string): boolean =>
   org.id === wanted || sameText(org.slug, wanted);
@@ -140,7 +140,7 @@ const ensureIndexed = async (
   return true;
 };
 
-/** The organizations a login reaches, as a sentence: "LangWatch and Rogerio Chaves Personal". */
+/** The organizations a login reaches, as a sentence: "LangWatch and Sam Rivera Personal". */
 export const joinNames = (names: string[]): string => {
   if (names.length <= 1) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -226,9 +226,12 @@ export const removedOrganizationError = ({
       meta,
     );
   }
+  const lasted = removed.session_limit_days
+    ? ` after ${daysText(removed.session_limit_days)}, its session limit`
+    : "";
   return new LoginTargetError(
     "organization_removed",
-    `${name} ended this login's session there.`,
+    `${name} ended this login's session there${lasted}.`,
     [
       ...(others ? [`It still works in ${others}.`] : []),
       `Run \`langwatch login\` to reach ${name} again.`,
@@ -236,6 +239,8 @@ export const removedOrganizationError = ({
     meta,
   );
 };
+
+const daysText = (days: number): string => (days === 1 ? "1 day" : `${days} days`);
 
 /** The organization a selector names among those the login reaches, or the refusal. */
 export const findOrganization = (cfg: GovernanceConfig, wanted: string): LoginOrganization => {

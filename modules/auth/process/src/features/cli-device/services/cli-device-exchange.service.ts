@@ -15,14 +15,11 @@ import {
   isPersonOrOrganizationGone,
   isProjectGone,
   answer,
-  normalizeDeviceLabel,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
-import {
-  CLI_LOGIN_UNKNOWN_DEVICE_LABEL,
-  type CliDeviceKeysService,
-} from "./cli-device-keys.service.ts";
+import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+import { loginSessionAnswer } from "./cli-device-login-exchange.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import { type CliClientInfo, type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
 
@@ -193,6 +190,35 @@ async function exchange({
     });
   }
 
+  return deviceSessionAnswer({
+    flow,
+    keys,
+    record,
+    user,
+    organization,
+    endpoint,
+    clientInfo: parsed.data.client_info,
+  });
+}
+
+/** A login in one organization, the flow older CLIs ask for: one key, one session. */
+async function deviceSessionAnswer({
+  flow,
+  keys,
+  record,
+  user,
+  organization,
+  endpoint,
+  clientInfo,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  keys: CliDeviceKeysService;
+  record: CliDeviceCodeRecord;
+  user: Readonly<{ id: string; email: string | null; name: string | null }>;
+  organization: Readonly<{ id: string; name: string; slug: string }>;
+  endpoint: string;
+  clientInfo: z.output<typeof clientInfoSchema>;
+}): Promise<CliDeviceFlowAnswer> {
   const personalProject = await keys.personalProjectFieldsOf({ user, organization });
   // One instant stamps the session and anchors the login key's expiry.
   const sessionStartedAtMs = nowInstant().epochMilliseconds;
@@ -200,20 +226,20 @@ async function exchange({
     record,
     user,
     organization,
-    clientInfo: parsed.data.client_info,
+    clientInfo,
     sessionStartedAtMs,
   });
 
   // Stamp the device info so the devices inventory can show a recognisable
   // entry. `session_started_at` is preserved through later rotations so the
   // dashboard shows "logged in 5 days ago" rather than the rotation moment.
-  const clientInfo: CliClientInfo | undefined = parsed.data.client_info
-    ? { ...parsed.data.client_info, session_started_at: sessionStartedAtMs }
+  const stampedClientInfo: CliClientInfo | undefined = clientInfo
+    ? { ...clientInfo, session_started_at: sessionStartedAtMs }
     : undefined;
   const session = await flow.sessions().mintSession({
     userId: user.id,
     organizationId: organization.id,
-    clientInfo,
+    clientInfo: stampedClientInfo,
     cliApiKeyId: minted.apiKeyId,
   });
 
@@ -239,109 +265,6 @@ async function exchange({
     ...(minted.token && minted.scope
       ? { cli_api_key: minted.token, cli_api_key_scope: minted.scope }
       : {}),
-    endpoint,
-  });
-}
-
-/**
- * A login across organizations (ADR-210): one key per planned organization the person still
- * belongs to, one session anchored in the home organization, and the `login` field listing
- * every key. The top-level fields stay the home organization's, for older readers.
- */
-async function loginSessionAnswer({
-  flow,
-  keys,
-  logins,
-  record,
-  user,
-  organization,
-  endpoint,
-  clientInfo,
-}: {
-  flow: CliDeviceFlowCollaborators;
-  keys: CliDeviceKeysService;
-  logins: CliDeviceLoginService;
-  record: CliDeviceCodeRecord &
-    Required<Pick<CliDeviceCodeRecord, "reach" | "login_plan">> & { user_id: string };
-  user: Readonly<{ id: string; email: string | null; name: string | null }>;
-  organization: Readonly<{ id: string; name: string; slug: string }>;
-  endpoint: string;
-  clientInfo: z.output<typeof clientInfoSchema>;
-}): Promise<CliDeviceFlowAnswer> {
-  const sessionStartedAtMs = nowInstant().epochMilliseconds;
-  const deviceLabel =
-    normalizeDeviceLabel(clientInfo?.device_label ?? clientInfo?.hostname) ??
-    CLI_LOGIN_UNKNOWN_DEVICE_LABEL;
-  const { login, minted } = await logins.mintLogin({
-    userId: user.id,
-    reach: record.reach,
-    management: record.management === true,
-    plan: record.login_plan,
-    deviceLabel,
-    sessionStartedAtMs,
-  });
-
-  const home =
-    login.parts.find((part) => part.organization_id === organization.id) ?? login.parts[0];
-  if (!home) {
-    await flow.sessions().consumeDeviceCode({ record, alsoPollWindow: true });
-    await flow.sessions().releaseExchangeClaim(record.device_code);
-    throw refused(
-      "access_denied",
-      "Your access changed after you approved this login. Run `langwatch login` again.",
-      410,
-    );
-  }
-  const homeOrganization =
-    home.organization_id === organization.id
-      ? organization
-      : await flow.directory().getOrganization(home.organization_id);
-  const personalProject = await keys.personalProjectFieldsOf({
-    user,
-    organization: homeOrganization,
-  });
-
-  const session = await flow.sessions().mintSession({
-    userId: user.id,
-    organizationId: homeOrganization.id,
-    clientInfo: clientInfo ? { ...clientInfo, session_started_at: sessionStartedAtMs } : undefined,
-    cliApiKeyId: home.api_key_id,
-    login,
-  });
-  await flow.sessions().consumeDeviceCode({ record, alsoPollWindow: true });
-
-  const homeKey = minted.find((key) => key.organizationId === homeOrganization.id);
-  return answer({
-    kind: "device_session" as const,
-    access_token: session.accessToken,
-    token_type: "Bearer" as const,
-    expires_in: session.accessTtlSeconds,
-    refresh_token: session.refreshToken,
-    refresh_expires_in: session.refreshTtlSeconds,
-    user: { id: user.id, email: user.email, name: user.name },
-    organization: {
-      id: homeOrganization.id,
-      name: homeOrganization.name,
-      slug: homeOrganization.slug,
-    },
-    ...personalProject,
-    ...(homeKey
-      ? {
-          cli_api_key: homeKey.token,
-          cli_api_key_scope: {
-            kind: homeKey.scope.kind,
-            project_ids: homeKey.scope.projectIds,
-            permissions: homeKey.scope.permissions,
-          },
-        }
-      : {}),
-    login: await logins.answerFor({
-      userId: user.id,
-      login,
-      homeOrganizationId: homeOrganization.id,
-      minted,
-      personalProject: personalProject.personal_project,
-    }),
     endpoint,
   });
 }

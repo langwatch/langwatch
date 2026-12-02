@@ -21,6 +21,7 @@ import {
 } from "../../../internal/credentialContext";
 import { resolveCredentials } from "../apiKey";
 import { renderErrorForHumans, setOutputFormat } from "../errorOutput";
+import { stripAnsi } from "../formatting";
 import { type GovernanceConfig, loadConfig, saveConfig } from "../governance/config";
 import { mergeRefreshLogin, storeExchangeLogin } from "../governance/login-organizations";
 import {
@@ -36,11 +37,7 @@ import {
 const mockedDotenv = vi.mocked(config);
 
 const text = (spy: { mock: { calls: unknown[][] } }): string =>
-  spy.mock.calls
-    .map((call) => call.map(String).join(" "))
-    .join("\n")
-    // oxlint-disable-next-line no-control-regex -- strips ANSI colour codes from captured output
-    .replace(/\u001b\[[0-9;]*m/g, "");
+  stripAnsi(spy.mock.calls.map((call) => call.map(String).join(" ")).join("\n"));
 
 describe("a multi-organization login on this machine", () => {
   let temp: ReturnType<typeof useTempConfig>;
@@ -78,14 +75,14 @@ describe("a multi-organization login on this machine", () => {
       saveConfig(multiOrgConfig());
 
       await runWithCredentialHolder(async () => {
-        setRequestedOrganization("rogerio-personal");
+        setRequestedOrganization("sam-personal");
         await resolveCredentials();
 
         expect(scopedApiKey()).toBe(KEYS.personal);
         expect(scopedOrganization()?.id).toBe(PERSONAL.id);
         expect(scopedProjectId()).toBe(PROJECTS.codingAgents.id);
       });
-      expect(text(errorSpy)).toContain("Rogerio Chaves Personal / coding-agents");
+      expect(text(errorSpy)).toContain("Sam Rivera Personal / coding-agents");
     });
   });
 
@@ -100,9 +97,9 @@ describe("a multi-organization login on this machine", () => {
         organization: { id: LANGWATCH.id, slug: "langwatch", name: "LangWatch" },
         cli_api_key: KEYS.langwatch,
         personal_project: {
-          id: PROJECTS.langwatchRogerio.id,
-          slug: "rogerio",
-          name: "rogerio",
+          id: PROJECTS.langwatchSam.id,
+          slug: "sam",
+          name: "sam",
           validated_at: Math.floor(Date.now() / 1000),
         },
       });
@@ -110,7 +107,7 @@ describe("a multi-organization login on this machine", () => {
       await runWithCredentialHolder(async () => {
         const resolved = await resolveCredentials();
 
-        expect(resolved.projectId).toBe(PROJECTS.langwatchRogerio.id);
+        expect(resolved.projectId).toBe(PROJECTS.langwatchSam.id);
         expect(scopedApiKey()).toBe(KEYS.langwatch);
         expect(scopedOrganization()).toBeUndefined();
       });
@@ -208,7 +205,7 @@ describe("storing the login", () => {
         role: "ADMIN",
         cli_api_key: KEYS.langwatch,
         cli_api_key_scope: { kind: "organization" as const, project_ids: [] },
-        personal_project: { id: PROJECTS.langwatchRogerio.id, slug: "rogerio", name: "rogerio" },
+        personal_project: { id: PROJECTS.langwatchSam.id, slug: "sam", name: "sam" },
       },
       {
         id: ACME.id,
@@ -225,7 +222,7 @@ describe("storing the login", () => {
   const freshCfg = (): GovernanceConfig => ({
     gateway_url: "g",
     control_plane_url: "c",
-    user: { id: "user_rogerio" },
+    user: { id: "user_sam" },
     organization: { id: LANGWATCH.id },
     cli_api_key: KEYS.langwatch,
   });
@@ -236,7 +233,7 @@ describe("storing the login", () => {
     storeExchangeLogin({
       cfg,
       login: exchangeLogin,
-      previousUserId: "user_rogerio",
+      previousUserId: "user_sam",
       device: "box",
     });
 
@@ -251,7 +248,7 @@ describe("storing the login", () => {
   it("treats an exchange without a login as a one-organization login", () => {
     const cfg = { ...multiOrgConfig(), default_project: { id: "p", organization_id: "o" } };
 
-    storeExchangeLogin({ cfg, login: undefined, previousUserId: "user_rogerio" });
+    storeExchangeLogin({ cfg, login: undefined, previousUserId: "user_sam" });
 
     expect(cfg.organizations).toBeUndefined();
     expect(cfg.default_project).toBeUndefined();
@@ -270,7 +267,7 @@ describe("storing the login", () => {
 
   it("keeps stored keys at a refresh, adds new ones and moves lost organizations to removed", () => {
     const cfg = freshCfg();
-    storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_rogerio" });
+    storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_sam" });
 
     mergeRefreshLogin({
       cfg,
@@ -302,7 +299,7 @@ describe("storing the login", () => {
 
   it("moves the legacy fields to the new home when the home organization is lost", () => {
     const cfg = freshCfg();
-    storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_rogerio" });
+    storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_sam" });
 
     mergeRefreshLogin({
       cfg,
@@ -322,7 +319,7 @@ describe("storing the login", () => {
     const temp = useTempConfig();
     try {
       const cfg = freshCfg();
-      storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_rogerio" });
+      storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_sam" });
       saveConfig(cfg);
 
       expect(loadConfig().organizations?.map((org) => org.slug)).toEqual(["langwatch", "acme"]);

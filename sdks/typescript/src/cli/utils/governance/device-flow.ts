@@ -87,6 +87,8 @@ export interface ExchangeRemovedOrganization {
   name?: string;
   slug?: string;
   reason: string;
+  /** For an expired part, the organization's session limit that ended it. */
+  session_limit_days?: number;
 }
 
 /**

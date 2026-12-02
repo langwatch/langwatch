@@ -56,7 +56,7 @@ const mergePart = (
   incoming: ExchangeLoginOrganization,
   stored: LoginOrganization | undefined,
 ): LoginOrganization => {
-  const key = incoming.cli_api_key?.trim() || stored?.cli_api_key;
+  const key = [incoming.cli_api_key?.trim(), stored?.cli_api_key].find((value) => !!value);
   const scope = incoming.cli_api_key
     ? toScope(incoming.cli_api_key_scope)
     : stored?.cli_api_key_scope;
@@ -83,6 +83,9 @@ const toRemoved = (removed: ExchangeLogin["removed"]): RemovedOrganization[] =>
       ...(org.name ? { name: org.name } : {}),
       ...(org.slug ? { slug: org.slug } : {}),
       reason: org.reason,
+      ...(typeof org.session_limit_days === "number" && org.session_limit_days > 0
+        ? { session_limit_days: org.session_limit_days }
+        : {}),
     }));
 
 /** Point the legacy one-organization fields at the home part, so older code paths keep working. */

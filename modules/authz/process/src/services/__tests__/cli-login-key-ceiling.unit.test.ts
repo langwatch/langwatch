@@ -59,7 +59,7 @@ function authzFor({
   keyScope?: { scopeType: CollectedBinding["scopeType"]; scopeId: string };
 }) {
   const reader = makeReader({
-    findApiKeyOwner: vi.fn().mockResolvedValue({ userId: "user-rogerio" }),
+    findApiKeyOwner: vi.fn().mockResolvedValue({ userId: "user-sam" }),
     findApiKeyBindings: vi
       .fn()
       .mockResolvedValue([binding("custom:cli-login", keyScope.scopeType, keyScope.scopeId)]),

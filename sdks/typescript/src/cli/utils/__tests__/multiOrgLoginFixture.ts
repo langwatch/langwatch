@@ -1,6 +1,6 @@
 /**
  * The Background of cli-login-organizations.feature as a stored login: Admin in LangWatch, Admin
- * of Rogerio Chaves Personal and Member in ACME, seven projects in all, one key per organization.
+ * of Sam Rivera Personal and Member in ACME, seven projects in all, one key per organization.
  * gitleaks:allow — test fixture keys only (not real secrets)
  */
 import * as fs from "node:fs";
@@ -22,10 +22,10 @@ export const PROJECTS = {
   langwatchApp: project("proj_lw_app", "langwatch-app"),
   langy: project("proj_lw_langy", "langy"),
   evalsBench: project("proj_lw_evals", "evals-bench"),
-  langwatchRogerio: project("proj_lw_rogerio", "rogerio"),
+  langwatchSam: project("proj_lw_sam", "sam"),
   codingAgents: project("proj_rp_coding", "coding-agents"),
   supportAgent: project("proj_ac_support", "support-agent"),
-  acmeRogerio: project("proj_ac_rogerio", "rogerio"),
+  acmeSam: project("proj_ac_sam", "sam"),
 } as const;
 
 export const LANGWATCH: LoginOrganization = {
@@ -35,14 +35,14 @@ export const LANGWATCH: LoginOrganization = {
   role: "ADMIN",
   cli_api_key: KEYS.langwatch,
   cli_api_key_scope: { kind: "organization", project_ids: [], permissions: ["traces:view"] },
-  personal_project: PROJECTS.langwatchRogerio,
-  projects: [PROJECTS.langwatchApp, PROJECTS.langy, PROJECTS.evalsBench, PROJECTS.langwatchRogerio],
+  personal_project: PROJECTS.langwatchSam,
+  projects: [PROJECTS.langwatchApp, PROJECTS.langy, PROJECTS.evalsBench, PROJECTS.langwatchSam],
 };
 
 export const PERSONAL: LoginOrganization = {
   id: "org_rp",
-  name: "Rogerio Chaves Personal",
-  slug: "rogerio-personal",
+  name: "Sam Rivera Personal",
+  slug: "sam-personal",
   role: "ADMIN",
   cli_api_key: KEYS.personal,
   cli_api_key_scope: { kind: "organization", project_ids: [] },
@@ -56,7 +56,7 @@ export const ACME: LoginOrganization = {
   role: "MEMBER",
   cli_api_key: KEYS.acme,
   cli_api_key_scope: { kind: "organization", project_ids: [] },
-  projects: [PROJECTS.supportAgent, PROJECTS.acmeRogerio],
+  projects: [PROJECTS.supportAgent, PROJECTS.acmeSam],
 };
 
 /** A logged-in multi-organization login; `organizations` defaults to all three. */
@@ -72,7 +72,7 @@ export const multiOrgConfig = (extra: Partial<GovernanceConfig> = {}): Governanc
     access_token: "lw_at_test",
     refresh_token: "lw_rt_test",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
-    user: { id: "user_rogerio", email: "rogerio@langwatch.ai", name: "Rogerio" },
+    user: { id: "user_sam", email: "sam@langwatch.ai", name: "Sam" },
     organization: { id: home.id, slug: home.slug, name: home.name },
     cli_api_key: home.cli_api_key,
     login_reach: { kind: "all" },

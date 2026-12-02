@@ -10,7 +10,7 @@ Feature: One CLI login reaches every organization you can access
   owner ceiling, ADR-092 section 9). Decisions: dev/docs/adr/210-one-cli-login-reaches-every-organization.md
 
   Background:
-    Given "rogerio@langwatch.ai" is Admin in "LangWatch", Admin of "Rogerio Chaves Personal" and Member in "ACME"
+    Given "sam@langwatch.ai" is Admin in "LangWatch", Admin of "Sam Rivera Personal" and Member in "ACME"
     And in "ACME" he is in the team that owns project "support-agent", not the team that owns "billing-bot"
 
   # ---------------------------------------------------------------------------
@@ -20,7 +20,7 @@ Feature: One CLI login reaches every organization you can access
   @integration @cli
   Scenario: The default login reaches every organization he belongs to
     When he runs "langwatch login" and approves without changing anything
-    Then the exchange answers one key for each of "LangWatch", "Rogerio Chaves Personal" and "ACME"
+    Then the exchange answers one key for each of "LangWatch", "Sam Rivera Personal" and "ACME"
     And each key is bound to its whole organization with the CLI default permissions
 
   @integration @cli
@@ -42,7 +42,7 @@ Feature: One CLI login reaches every organization you can access
 
   @integration @cli
   Scenario: A login narrowed to organizations reaches only those
-    When he approves with "Only some organizations" set to "LangWatch" and "Rogerio Chaves Personal"
+    When he approves with "Only some organizations" set to "LangWatch" and "Sam Rivera Personal"
     Then the exchange answers keys for those two organizations only
     And no key is minted in "ACME"
 
@@ -102,9 +102,9 @@ Feature: One CLI login reaches every organization you can access
 
   @unit @cli
   Scenario: A login that reaches one project uses it
-    Given the login reaches only "rogerio-personal/coding-agents"
+    Given the login reaches only "sam-personal/coding-agents"
     When he runs "langwatch traces search" with no --project
-    Then the search runs in "Rogerio Chaves Personal / coding-agents"
+    Then the search runs in "Sam Rivera Personal / coding-agents"
 
   @unit @cli
   Scenario Outline: The project a command runs in
@@ -115,15 +115,15 @@ Feature: One CLI login reaches every organization you can access
 
     Examples:
       | flag                           | env   | project                                 |
-      | rogerio-personal/coding-agents | langy | Rogerio Chaves Personal / coding-agents |
+      | sam-personal/coding-agents | langy | Sam Rivera Personal / coding-agents |
       |                                | langy | LangWatch / langy                       |
       |                                |       | LangWatch / langwatch-app               |
 
   @unit @cli
   Scenario: A slug in two organizations is refused with the matches
-    When he runs a command with --project "rogerio"
-    Then it fails with "matches 2 projects: langwatch/rogerio, acme/rogerio"
-    And it suggests "--project langwatch/rogerio"
+    When he runs a command with --project "sam"
+    Then it fails with "matches 2 projects: langwatch/sam, acme/sam"
+    And it suggests "--project langwatch/sam"
 
   @unit @cli
   Scenario: A login from before this change keeps its personal project as the default
@@ -155,8 +155,8 @@ Feature: One CLI login reaches every organization you can access
 
   @unit @cli
   Scenario: --org runs an organization command in that organization
-    When he runs "langwatch dashboards list --org rogerio-personal"
-    Then the request is made with the login's key for "Rogerio Chaves Personal"
+    When he runs "langwatch dashboards list --org sam-personal"
+    Then the request is made with the login's key for "Sam Rivera Personal"
 
   @unit @cli
   Scenario: --org and a project from another organization are refused
@@ -207,7 +207,7 @@ Feature: One CLI login reaches every organization you can access
   Scenario: Removal from an organization ends the login there only
     When an admin removes him from "ACME"
     Then the next token refresh drops "ACME" with reason "offboarded" and retires its key
-    And the keys for "LangWatch" and "Rogerio Chaves Personal" keep working
+    And the keys for "LangWatch" and "Sam Rivera Personal" keep working
 
   @unit @cli @authz
   Scenario: The CLI says when he is no longer a member of an organization
@@ -265,12 +265,12 @@ Feature: One CLI login reaches every organization you can access
   @integration @cli
   Scenario: Logging out ends the login in every organization
     When he runs "langwatch logout"
-    Then the login's keys in "LangWatch", "Rogerio Chaves Personal" and "ACME" are revoked
+    Then the login's keys in "LangWatch", "Sam Rivera Personal" and "ACME" are revoked
 
   @unit @cli
   Scenario: Revoking from devices ends the login in every organization
     When he revokes the login "box" on the devices page
-    Then its keys in "LangWatch", "Rogerio Chaves Personal" and "ACME" are revoked
+    Then its keys in "LangWatch", "Sam Rivera Personal" and "ACME" are revoked
 
   @integration @cli
   Scenario: The devices page shows what each login reaches
@@ -294,13 +294,38 @@ Feature: One CLI login reaches every organization you can access
   Scenario: Each organization's session limit applies to its part
     Given "ACME" ends sessions after 30 days
     When 31 days pass with the CLI in use
-    Then the next token refresh drops "ACME" with reason "expired"
+    Then the next token refresh drops "ACME" with reason "expired" and a 30-day limit
     And the keys for "LangWatch" keep working
+
+  @unit @cli
+  Scenario: The CLI says how long an organization's session lasted
+    Given the login lost "ACME" because its 30-day session limit ran out
+    When he runs a command in "acme/support-agent"
+    Then it fails with "ACME ended this login's session there after 30 days, its session limit"
+    And it suggests "langwatch login"
 
   @integration @cli @audit
   Scenario: Approval is in each reached organization's audit log
-    When he approves a login for all his organizations from device "box"
-    Then the audit log of each of the three organizations has the CLI login approval with device "box"
+    When he approves a login for all his organizations
+    Then the audit log of each of the three organizations has the CLI login approval at once
+    And when the CLI on device "box" exchanges the code, each has the login started with device "box"
+
+  @unit @audit
+  Scenario: Revoking from devices is in each organization's audit log
+    When he revokes the login "box" on the devices page
+    Then the audit log of "LangWatch", "Sam Rivera Personal" and "ACME" each has the login revoked with device "box"
+
+  @unit @authz
+  Scenario: A refusal names the role the person holds now
+    Given he is Member in "ACME"
+    When his key asks for a permission his role does not hold in "ACME"
+    Then the refusal carries his role "MEMBER"
+
+  @unit @cli
+  Scenario: whoami lists only his own personal workspace
+    Given an admin of "LangWatch" whose organization holds other members' personal workspaces
+    When his login lists the projects of "LangWatch"
+    Then only his own personal workspace is among them
 
   @integration @cli
   Scenario: A login from before this change keeps working

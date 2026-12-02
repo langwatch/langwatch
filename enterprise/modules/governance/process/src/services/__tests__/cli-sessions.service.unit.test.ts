@@ -1,4 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi, CliTokenRecordEntry } from "@langwatch/auth-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -37,11 +38,13 @@ function inventory(
     revokedCount: tokenKeys?.length ?? 0,
   }));
   const loginKeyRevoke = vi.fn(revokeCliSessionKey);
+  const auditRecord = vi.fn<AuditLogApi["record"]>(async () => ({ id: "audit", occurredAt: 0 }));
   const service = DefaultGovernanceCliSessionInventoryService.create({
     auth: createApiFixture<AuthApi>({ findCliTokenRecordsForUser, revokeCliTokens }),
     loginKeys: createApiFixture<ApiKeyApi>({ revokeCliSessionKey: loginKeyRevoke }),
+    auditLog: createApiFixture<AuditLogApi>({ record: auditRecord }),
   });
-  return { service, findCliTokenRecordsForUser, revokeCliTokens, loginKeyRevoke };
+  return { service, findCliTokenRecordsForUser, revokeCliTokens, loginKeyRevoke, auditRecord };
 }
 
 describe("the governance CLI session inventory", () => {
@@ -64,6 +67,7 @@ describe("the governance CLI session inventory", () => {
     const service = DefaultGovernanceCliSessionInventoryService.create({
       auth: createApiFixture<AuthApi>({ findCliTokenRecordsForUser }),
       loginKeys: createApiFixture<ApiKeyApi>({}),
+      auditLog: createApiFixture<AuditLogApi>({}),
     });
 
     const sessions = await service.listForUser({ userId: "jane" });
@@ -125,7 +129,7 @@ describe("the governance CLI session inventory", () => {
     it("lists the organizations the login reaches", async () => {
       const { service } = inventory(undefined, [login]);
 
-      const [session] = await service.listForUser({ userId: "rogerio" });
+      const [session] = await service.listForUser({ userId: "sam" });
 
       expect(session?.reach).toBe("all");
       expect(session?.organizations?.map(({ name }) => name)).toEqual([
@@ -139,13 +143,32 @@ describe("the governance CLI session inventory", () => {
     it("revokes the login's key in every organization it reaches", async () => {
       const { service, loginKeyRevoke } = inventory(undefined, [login]);
 
-      await service.revokeSession({ userId: "rogerio", sessionStartedAtMs: 100 });
+      await service.revokeSession({ userId: "sam", sessionStartedAtMs: 100 });
 
       expect(loginKeyRevoke.mock.calls.map(([input]) => input)).toEqual([
-        { apiKeyId: "ak_langwatch", userId: "rogerio", organizationId: "org-langwatch" },
-        { apiKeyId: "ak_personal", userId: "rogerio", organizationId: "org-personal" },
-        { apiKeyId: "ak_acme", userId: "rogerio", organizationId: "org-acme" },
+        { apiKeyId: "ak_langwatch", userId: "sam", organizationId: "org-langwatch" },
+        { apiKeyId: "ak_personal", userId: "sam", organizationId: "org-personal" },
+        { apiKeyId: "ak_acme", userId: "sam", organizationId: "org-acme" },
       ]);
+    });
+
+    /** @scenario "Revoking from devices is in each organization's audit log" */
+    it("writes the revoke into each organization's audit log, naming the device", async () => {
+      const { service, auditRecord } = inventory(undefined, [login]);
+
+      await service.revokeSession({ userId: "sam", sessionStartedAtMs: 100 });
+
+      expect(auditRecord.mock.calls.map(([entry]) => entry)).toEqual(
+        ["org-langwatch", "org-personal", "org-acme"].map((organizationId) =>
+          expect.objectContaining({
+            organizationId,
+            userId: "sam",
+            action: "auth.cli_login.revoked",
+            targetKind: "api_key",
+            metadata: { deviceLabel: "box", via: "devices_page" },
+          }),
+        ),
+      );
     });
   });
 

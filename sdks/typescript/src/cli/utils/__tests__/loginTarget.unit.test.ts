@@ -53,7 +53,7 @@ describe("resolveLoginTarget()", () => {
         listProjects: fixtureLister(),
       });
 
-      expect(labelOf(target)).toBe("Rogerio Chaves Personal / coding-agents");
+      expect(labelOf(target)).toBe("Sam Rivera Personal / coding-agents");
       expect(target.apiKey).toBe(KEYS.personal);
     });
   });
@@ -67,9 +67,9 @@ describe("resolveLoginTarget()", () => {
     /** @scenario "The project a command runs in" */
     it.each([
       {
-        flag: "rogerio-personal/coding-agents",
+        flag: "sam-personal/coding-agents",
         env: "langy",
-        project: "Rogerio Chaves Personal / coding-agents",
+        project: "Sam Rivera Personal / coding-agents",
         key: KEYS.personal,
       },
       { flag: "", env: "langy", project: "LangWatch / langy", key: KEYS.langwatch },
@@ -96,14 +96,14 @@ describe("resolveLoginTarget()", () => {
     it("refuses with the matches and the org/project spelling", async () => {
       const error = await refusal({
         cfg: multiOrgConfig(),
-        project: "rogerio",
+        project: "sam",
         scope: "project",
         listProjects: fixtureLister(),
       });
 
       expect(error.code).toBe("project_ambiguous");
-      expect(error.message).toContain("matches 2 projects: langwatch/rogerio, acme/rogerio");
-      expect(fullText(error)).toContain("--project langwatch/rogerio");
+      expect(error.message).toContain("matches 2 projects: langwatch/sam, acme/sam");
+      expect(fullText(error)).toContain("--project langwatch/sam");
     });
   });
 
@@ -112,7 +112,7 @@ describe("resolveLoginTarget()", () => {
     it("carries that organization's key", async () => {
       const target = await resolveLoginTarget({
         cfg: multiOrgConfig(),
-        organization: "rogerio-personal",
+        organization: "sam-personal",
         scope: "project",
         listProjects: fixtureLister(),
       });
@@ -171,7 +171,7 @@ describe("resolveLoginTarget()", () => {
       expect(error.code).toBe("organization_removed");
       expect(error.message).toBe("you are no longer a member of ACME.");
       expect(fullText(error)).toContain(
-        "Your login still works in LangWatch and Rogerio Chaves Personal.",
+        "Your login still works in LangWatch and Sam Rivera Personal.",
       );
       expect(fullText(error)).toContain("Logging in again won't help.");
     });
@@ -190,7 +190,27 @@ describe("resolveLoginTarget()", () => {
 
       expect(error.code).toBe("organization_removed");
       expect(error.message).toBe("an ACME admin removed this login's access to ACME.");
-      expect(fullText(error)).toContain("It still works in LangWatch and Rogerio Chaves Personal.");
+      expect(fullText(error)).toContain("It still works in LangWatch and Sam Rivera Personal.");
+    });
+
+    /** @scenario "The CLI says how long an organization's session lasted" */
+    it("says ACME ended the session after its 30-day limit", async () => {
+      const error = await refusal({
+        cfg: multiOrgConfig({
+          organizations: [LANGWATCH, PERSONAL],
+          removed_organizations: [
+            { id: ACME.id, name: "ACME", slug: "acme", reason: "expired", session_limit_days: 30 },
+          ],
+        }),
+        project: "acme/support-agent",
+        scope: "project",
+        listProjects: fixtureLister(),
+      });
+
+      expect(error.message).toBe(
+        "ACME ended this login's session there after 30 days, its session limit.",
+      );
+      expect(fullText(error)).toContain("Run `langwatch login` to reach ACME again.");
     });
   });
 
@@ -256,7 +276,7 @@ describe("resolveLoginTarget()", () => {
         const offered: string[][] = [];
         const pick: PickProject = async ({ choices }) => {
           offered.push(choices.map((choice) => choice.value));
-          return "rogerio-personal/coding-agents";
+          return "sam-personal/coding-agents";
         };
 
         const outcome = await askDefaultProjectAfterLogin({ cfg, isInteractive: true, pick });
@@ -292,7 +312,7 @@ describe("resolveLoginTarget()", () => {
       });
 
       expect(target.organization.id).toBe(LANGWATCH.id);
-      expect(target.project?.id).toBe(PROJECTS.langwatchRogerio.id);
+      expect(target.project?.id).toBe(PROJECTS.langwatchSam.id);
     });
   });
 

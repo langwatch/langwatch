@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PickProject } from "@/cli/utils/defaultProject";
 import { setOutputFormat } from "@/cli/utils/errorOutput";
+import { stripAnsi } from "@/cli/utils/formatting";
 import { loadConfig, saveConfig } from "@/cli/utils/governance/config";
 
 import {
@@ -21,11 +22,7 @@ import { whoamiCommand } from "../whoami";
 
 /** The visible text of what a `table()` printed, colour codes removed. */
 const printed = (spy: { mock: { calls: unknown[][] } }): string =>
-  spy.mock.calls
-    .map((call) => call.map(String).join(" "))
-    .join("\n")
-    // oxlint-disable-next-line no-control-regex -- strips ANSI colour codes from captured output
-    .replace(/\u001b\[[0-9;]*m/g, "");
+  stripAnsi(spy.mock.calls.map((call) => call.map(String).join(" ")).join("\n"));
 
 describe("langwatch switch", () => {
   let temp: ReturnType<typeof useTempConfig>;
@@ -88,7 +85,7 @@ describe("langwatch switch", () => {
         "langwatch/langwatch-app",
         "langwatch/langy",
         "langwatch/evals-bench",
-        "langwatch/rogerio",
+        "langwatch/sam",
       ]);
       expect(loadConfig().default_project?.id).toBe(PROJECTS.langy.id);
     });
@@ -168,14 +165,14 @@ describe("langwatch whoami", () => {
     const out = printed(logSpy);
 
     expect(out).toContain("Login:     box, approved 2 Dec 2026, reaches all your organizations");
-    expect(out).toContain("Default:   Rogerio Chaves Personal / coding-agents  (langwatch switch)");
-    expect(out).toMatch(/LangWatch\s+Admin\s+langwatch-app, langy, evals-bench, rogerio/);
-    expect(out).toMatch(/Rogerio Chaves Personal\s+Admin\s+coding-agents {2}← default/);
-    expect(out).toMatch(/ACME\s+Member\s+support-agent, rogerio/);
+    expect(out).toContain("Default:   Sam Rivera Personal / coding-agents  (langwatch switch)");
+    expect(out).toMatch(/LangWatch\s+Admin\s+langwatch-app, langy, evals-bench, sam/);
+    expect(out).toMatch(/Sam Rivera Personal\s+Admin\s+coding-agents {2}← default/);
+    expect(out).toMatch(/ACME\s+Member\s+support-agent, sam/);
     const data = result.data as { organizations: { slug: string; role: string }[] };
     expect(data.organizations.map((org) => [org.slug, org.role])).toEqual([
       ["langwatch", "ADMIN"],
-      ["rogerio-personal", "ADMIN"],
+      ["sam-personal", "ADMIN"],
       ["acme", "MEMBER"],
     ]);
     expect(JSON.stringify(result.data)).not.toContain("sk-lw-");

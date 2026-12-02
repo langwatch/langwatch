@@ -5,6 +5,7 @@ import {
   loadConfig,
   isLoggedIn,
   type GovernanceConfig,
+  type RemovedOrganization,
   type LoginOrganization,
   saveConfig,
 } from "@/cli/utils/governance/config";
@@ -33,6 +34,15 @@ const REMOVED_REASON: Record<string, string> = {
   revoked: "an admin there removed this login",
   offboarded: "you are no longer a member",
   expired: "its session limit ended this login there",
+};
+
+/** Why the login lost an organization; an expiry names the limit when the server sent it. */
+const removedWords = (gone: RemovedOrganization): string => {
+  const days = gone.session_limit_days;
+  if (gone.reason === "expired" && days) {
+    return `its ${days}-day session limit ended this login there`;
+  }
+  return REMOVED_REASON[gone.reason] ?? gone.reason;
 };
 
 const reachWords = (cfg: GovernanceConfig): string => {
@@ -90,9 +100,7 @@ export const organizationLoginLines = (cfg: GovernanceConfig): string[] => {
         `${organizationLabel(org).padEnd(nameWidth)}${roleLabel(org.role).padEnd(roleWidth)}${projectsOf(org)}`,
     ),
     ...(cfg.removed_organizations ?? []).map((gone) =>
-      chalk.gray(
-        `${organizationLabel(gone).padEnd(nameWidth)}removed: ${REMOVED_REASON[gone.reason] ?? gone.reason}`,
-      ),
+      chalk.gray(`${organizationLabel(gone).padEnd(nameWidth)}removed: ${removedWords(gone)}`),
     ),
     "",
     chalk.gray(

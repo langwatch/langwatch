@@ -654,14 +654,13 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
-        audit: async ({ organizationId, userId, action, deviceLabel, apiKeyId }) => {
+        audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
           await dependencies.auditLog.record({
             userId,
             organizationId,
             action,
-            targetKind: "api_key",
-            targetId: apiKeyId,
-            metadata: { deviceLabel },
+            ...(apiKeyId ? { targetKind: "api_key", targetId: apiKeyId } : {}),
+            metadata: { ...details },
           });
         },
       },

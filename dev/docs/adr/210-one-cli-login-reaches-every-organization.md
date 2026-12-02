@@ -43,8 +43,11 @@
    adds reach to a narrowed login; a login for all organizations mints a key in an
    organization joined since.
 6. **Ending.** Logout, the devices page and "revoke all" revoke every part's key. An
-   organization admin revoking the key in their API keys ends only that part. Approval and
-   logout write one audit row per organization, naming the device.
+   organization admin revoking the key in their API keys ends only that part. Each
+   organization's audit log gets `auth.cli_login.approved` when the person approves,
+   `auth.cli_login.started` per key the exchange or a refresh issues (naming the device),
+   `auth.cli_login.revoked` for a devices-page revoke and `auth.cli_login.ended` at logout.
+   An expired part carries the organization's session limit in days, so the CLI can say it.
 7. **Backwards compatible.** The CLI opts in with `multi_organization: true` on the device-code
    request. An older CLI gets the one-organization page and answers, and a login from before
    this change refreshes as before, with no `login` field.
@@ -55,6 +58,10 @@
 - The approval answer, exchange and refresh carry a `login` list; the CLI keeps one key per
   organization and resolves the project and organization of each command from it.
 - Session limits and audit stay per organization; no organization sees another's part.
+- A person's key lists only that person's own personal workspace from `/api/projects`, so
+  `whoami` never shows other members' personal workspaces; a service key still lists all.
+- A permission refusal names the caller's own organization role (`meta.role`), except when the
+  caller is not a member, so the CLI can say which role refused.
 
 ## References
 

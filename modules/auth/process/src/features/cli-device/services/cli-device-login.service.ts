@@ -5,14 +5,9 @@
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 
-import {
-  AggregateProjectHasNoCredentialError,
-  ApiKeyScopeViolationError,
-  type CliKeyScopeSummary,
-} from "@langwatch/api-key-contract";
-import { CliDeviceFlowRefusedError, type CliLoginReach } from "@langwatch/auth-contract";
+import { ApiKeyScopeViolationError, type CliKeyScopeSummary } from "@langwatch/api-key-contract";
+import type { CliLoginReach } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
-import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
 
 import {
@@ -28,19 +23,13 @@ import {
 } from "../rules/cli-login.rules.ts";
 import type { CliBrowserSession, CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+import { CliDeviceLoginAuditService } from "./cli-device-login-audit.service.ts";
+import { CliDeviceLoginPlanService } from "./cli-device-login-plan.service.ts";
 import type { CliRefreshTokenRecord } from "./cli-device-session.service.ts";
 
 const logger = createLogger("langwatch:auth-cli");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** One OAuth refusal, in the two-field shape RFC 8628 clients parse. */
-function refused(error: string, description: string, status: number): CliDeviceFlowRefusedError {
-  return new CliDeviceFlowRefusedError({
-    refusal: { error, error_description: description },
-    httpStatus: status,
-  });
-}
 
 /** A key one exchange or refresh minted, as the CLI receives it. */
 export type CliLoginMintedKey = Readonly<{
@@ -66,7 +55,13 @@ export type CliLoginAnswer = Readonly<{
     }>;
     personal_project?: Readonly<{ id: string; slug: string; name: string }>;
   }>[];
-  removed: readonly Readonly<{ id: string; name: string; slug: string; reason: string }>[];
+  removed: readonly Readonly<{
+    id: string;
+    name: string;
+    slug: string;
+    reason: string;
+    session_limit_days?: number;
+  }>[];
 }>;
 
 /** A login a refresh re-proved: its parts now, the home organization and what it minted. */
@@ -76,6 +71,9 @@ export type CliAdmittedLogin = Readonly<{
   homeApiKeyId: string;
   minted: readonly CliLoginMintedKey[];
 }>;
+
+/** Why a refresh dropped one part, and for an expiry the limit in days that ended it. */
+type CliLoginLoss = Readonly<{ reason: CliLoginRemovalReason; session_limit_days?: number }>;
 
 /** A refresh's verdict on a login: what still holds, or that no organization is left. */
 export type CliLoginAdmission =
@@ -91,71 +89,26 @@ export class CliDeviceLoginService {
     flow: CliDeviceFlowCollaborators;
     keys: CliDeviceKeysService;
   }): CliDeviceLoginService {
-    return new CliDeviceLoginService(flow, keys);
+    return new CliDeviceLoginService(
+      flow,
+      CliDeviceLoginPlanService.create({ flow, keys }),
+      CliDeviceLoginAuditService.create({ flow }),
+    );
   }
 
   private constructor(
     private readonly flow: CliDeviceFlowCollaborators,
-    private readonly keys: CliDeviceKeysService,
+    private readonly plans: CliDeviceLoginPlanService,
+    private readonly audits: CliDeviceLoginAuditService,
   ) {}
 
-  /**
-   * The parts an approval stamps: every organization the reach names that the person is an
-   * active member of, each with the selection its key gets. Any refusal stamps nothing.
-   */
-  async planLogin({
-    person,
-    reach,
-    managementRequested,
-  }: {
+  /** The parts an approval stamps; any refusal stamps nothing. */
+  planLogin(input: {
     person: CliBrowserSession;
     reach: CliLoginReach;
     managementRequested: boolean;
   }): Promise<CliLoginPlannedPart[]> {
-    if (reach.kind === "projects") {
-      if (managementRequested) throw managementNeedsOrganization();
-      return this.planProjects({ person, projectIds: reach.project_ids });
-    }
-
-    const organizationIds =
-      reach.kind === "all"
-        ? await this.flow.directory().listActiveOrganizationIds(person.id)
-        : [...new Set(reach.organization_ids)];
-    if (organizationIds.length === 0) {
-      throw refused("forbidden", "You are not an active member of any organization", 403);
-    }
-    for (const organizationId of organizationIds) {
-      const isMember = await this.flow
-        .directory()
-        .hasActiveMembership({ userId: person.id, organizationId });
-      if (!isMember) {
-        throw refused("forbidden", `Not a member of organization ${organizationId}`, 403);
-      }
-    }
-
-    const management = managementRequested
-      ? await this.managementByOrganization({ person, organizationIds })
-      : new Map<string, string[]>();
-    if (managementRequested && [...management.values()].every((held) => held.length === 0)) {
-      throw refused(
-        "management_not_permitted",
-        "You hold no management permission in any of these organizations, so the CLI login " +
-          "cannot include management access. Run `langwatch login` without --management.",
-        403,
-      );
-    }
-
-    const plan: CliLoginPlannedPart[] = [];
-    for (const organizationId of organizationIds) {
-      plan.push({
-        ...(await this.organizationOf(organizationId)),
-        selection: cliLoginSelection({
-          organizationId,
-          management: management.get(organizationId) ?? [],
-        }),
-      });
-    }
-    return plan;
+    return this.plans.planLogin(input);
   }
 
   /**
@@ -193,7 +146,7 @@ export class CliDeviceLoginService {
     await this.retireDeviceKeysOutside({ userId, deviceLabel, keep: parts });
     const login: CliLogin = { reach, management, device_label: deviceLabel, parts, removed: [] };
     for (const part of parts) {
-      await this.audit({ userId, part, action: "auth.cli_login.approved", deviceLabel });
+      await this.audits.keyRow({ userId, part, action: "auth.cli_login.started", deviceLabel });
     }
     return { login, minted };
   }
@@ -214,14 +167,14 @@ export class CliDeviceLoginService {
     const parts: CliLoginPart[] = [];
     const removed: CliLoginRemoved[] = [...login.removed];
     for (const part of login.parts) {
-      const reason = await this.lostReason({ userId: record.user_id, part, sessionAnchorMs });
-      if (reason === null) {
+      const lost = await this.lostReason({ userId: record.user_id, part, sessionAnchorMs });
+      if (lost === null) {
         parts.push(part);
         continue;
       }
-      removed.push({ ...organizationFields(part), reason });
-      if (reason !== "revoked") {
-        await this.retirePart({ userId: record.user_id, part, cause: reason });
+      removed.push({ ...organizationFields(part), ...lost });
+      if (lost.reason !== "revoked") {
+        await this.retirePart({ userId: record.user_id, part, cause: lost.reason });
       }
     }
 
@@ -261,7 +214,7 @@ export class CliDeviceLoginService {
           userId,
           organizationId: part.organization_id,
         });
-        await this.audit({
+        await this.audits.keyRow({
           userId,
           part,
           action: "auth.cli_login.ended",
@@ -321,94 +274,8 @@ export class CliDeviceLoginService {
       removed: login.removed.map((entry) => ({
         ...loginOrganizationOf(entry),
         reason: entry.reason,
+        ...(entry.session_limit_days ? { session_limit_days: entry.session_limit_days } : {}),
       })),
-    };
-  }
-
-  private async planProjects({
-    person,
-    projectIds,
-  }: {
-    person: CliBrowserSession;
-    projectIds: readonly string[];
-  }): Promise<CliLoginPlannedPart[]> {
-    const byOrganization = new Map<string, string[]>();
-    for (const projectId of new Set(projectIds)) {
-      const project = await this.flow.directory().findLiveProjectAnywhere(projectId);
-      if (project === null) {
-        throw refused("forbidden", "Project not found or unavailable", 403);
-      }
-      if (isAggregateProjectKind(project.kind)) {
-        const refusal = new AggregateProjectHasNoCredentialError();
-        throw refused(refusal.code, refusal.message, 403);
-      }
-      if (project.isPersonal && project.ownerUserId !== person.id) {
-        throw refused(
-          "personal_project_not_allowed",
-          "Another user's personal project can't be part of your login.",
-          400,
-        );
-      }
-      const reaches =
-        (await this.flow
-          .directory()
-          .hasActiveMembership({ userId: person.id, organizationId: project.organizationId })) &&
-        (await this.flow.canViewProject({ userId: person.id, projectId: project.id }));
-      if (!reaches) {
-        throw refused("forbidden", `You do not have access to project ${project.slug}.`, 403);
-      }
-      byOrganization.set(project.organizationId, [
-        ...(byOrganization.get(project.organizationId) ?? []),
-        project.id,
-      ]);
-    }
-
-    const plan: CliLoginPlannedPart[] = [];
-    for (const [organizationId, ids] of byOrganization) {
-      plan.push({
-        ...(await this.organizationOf(organizationId)),
-        selection: cliLoginSelection({ organizationId, projectIds: ids, management: [] }),
-      });
-    }
-    return plan;
-  }
-
-  /** The management permissions held in each organization; none held is an empty list. */
-  private async managementByOrganization({
-    person,
-    organizationIds,
-  }: {
-    person: CliBrowserSession;
-    organizationIds: readonly string[];
-  }): Promise<Map<string, string[]>> {
-    const held = new Map<string, string[]>();
-    for (const organizationId of organizationIds) {
-      held.set(organizationId, await this.managementHeld({ userId: person.id, organizationId }));
-    }
-    return held;
-  }
-
-  private async managementHeld({
-    userId,
-    organizationId,
-  }: {
-    userId: string;
-    organizationId: string;
-  }): Promise<string[]> {
-    try {
-      return await this.keys.managementPermissionsHeld({ person: { id: userId }, organizationId });
-    } catch (error) {
-      if (error instanceof CliDeviceFlowRefusedError) return [];
-      throw error;
-    }
-  }
-
-  private async organizationOf(organizationId: string): Promise<CliLoginOrganization> {
-    const organization = await this.flow.directory().getOrganization(organizationId);
-    return {
-      organization_id: organization.id,
-      organization_name: organization.name,
-      organization_slug: organization.slug,
     };
   }
 
@@ -473,7 +340,7 @@ export class CliDeviceLoginService {
     }
   }
 
-  /** Why a part is lost now, or null while it still holds. */
+  /** Why a part is lost now, with the session limit that ended it, or null while it holds. */
   private async lostReason({
     userId,
     part,
@@ -482,21 +349,23 @@ export class CliDeviceLoginService {
     userId: string;
     part: CliLoginPart;
     sessionAnchorMs: number;
-  }): Promise<CliLoginRemovalReason | null> {
+  }): Promise<CliLoginLoss | null> {
     const maxDays = await this.flow.directory().maxSessionDurationDays(part.organization_id);
+    const expired: CliLoginLoss =
+      maxDays > 0 ? { reason: "expired", session_limit_days: maxDays } : { reason: "expired" };
     if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
-      return "expired";
+      return expired;
     }
     const isMember = await this.flow
       .directory()
       .hasActiveMembership({ userId, organizationId: part.organization_id });
-    if (!isMember) return "offboarded";
+    if (!isMember) return { reason: "offboarded" };
 
     const key = await this.flow.apiKeys().findById({ id: part.api_key_id });
     if (key === null || key.revokedAt !== null) {
-      if (key?.revocationCause === "expired") return "expired";
-      if (key?.revocationCause === "offboarded") return "offboarded";
-      return "revoked";
+      if (key?.revocationCause === "expired") return expired;
+      if (key?.revocationCause === "offboarded") return { reason: "offboarded" };
+      return { reason: "revoked" };
     }
     return null;
   }
@@ -538,10 +407,10 @@ export class CliDeviceLoginService {
     sessionAnchorMs: number;
   }): Promise<{ part: CliLoginPart; minted: CliLoginMintedKey } | null> {
     const management = login.management
-      ? await this.managementHeld({ userId: record.user_id, organizationId })
+      ? await this.plans.managementHeld({ userId: record.user_id, organizationId })
       : [];
     const planned: CliLoginPlannedPart = {
-      ...(await this.organizationOf(organizationId)),
+      ...(await this.plans.organizationOf(organizationId)),
       selection: cliLoginSelection({ organizationId, management }),
     };
     const key = await this.mintPart({
@@ -552,10 +421,10 @@ export class CliDeviceLoginService {
     });
     if (!key) return null;
     const part = { ...organizationFields(planned), api_key_id: key.apiKeyId };
-    await this.audit({
+    await this.audits.keyRow({
       userId: record.user_id,
       part,
-      action: "auth.cli_login.approved",
+      action: "auth.cli_login.started",
       deviceLabel: login.device_label,
     });
     return { part, minted: { organizationId, token: key.token, scope: key.scope } };
@@ -592,31 +461,14 @@ export class CliDeviceLoginService {
     }
   }
 
-  private async audit({
-    userId,
-    part,
-    action,
-    deviceLabel,
-  }: {
+  /** The approval, in each organization it reaches, the moment the person approves it. */
+  auditApproval(input: {
     userId: string;
-    part: CliLoginPart;
-    action: "auth.cli_login.approved" | "auth.cli_login.ended";
-    deviceLabel: string;
+    plan: readonly CliLoginPlannedPart[];
+    reach: CliLoginReach;
+    management: boolean;
   }): Promise<void> {
-    try {
-      await this.flow.audit({
-        organizationId: part.organization_id,
-        userId,
-        action,
-        deviceLabel,
-        apiKeyId: part.api_key_id,
-      });
-    } catch (error) {
-      logger.warn(
-        { error, organizationId: part.organization_id, userId, action },
-        "[auth-cli] could not write a login's audit row",
-      );
-    }
+    return this.audits.approval(input);
   }
 }
 
@@ -626,12 +478,4 @@ function organizationFields(entry: CliLoginOrganization): CliLoginOrganization {
     organization_name: entry.organization_name,
     organization_slug: entry.organization_slug,
   };
-}
-
-function managementNeedsOrganization(): CliDeviceFlowRefusedError {
-  return refused(
-    "management_needs_organization",
-    "Management access applies to whole organizations. Pick all or some organizations, or run `langwatch login` without --management.",
-    400,
-  );
 }

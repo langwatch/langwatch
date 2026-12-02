@@ -25,9 +25,9 @@ import { CliDeviceSessionService } from "../../features/cli-device/services/cli-
 import { MemoryCliDeviceSessionRepository } from "../../repositories/memory/memory.cli-device-session.repository.ts";
 import { authCliDeviceFlowRest, type AuthCliDeviceFlowApi } from "../auth-cli-device-flow.rest.ts";
 
-const USER_ID = "user-rogerio";
+const USER_ID = "user-sam";
 const LANGWATCH = { id: "org-langwatch", name: "LangWatch", slug: "langwatch" };
-const PERSONAL = { id: "org-personal", name: "Rogerio Chaves Personal", slug: "rogerio-personal" };
+const PERSONAL = { id: "org-personal", name: "Sam Rivera Personal", slug: "sam-personal" };
 const ACME = { id: "org-acme", name: "ACME", slug: "acme" };
 const LATER = { id: "org-later", name: "Later Inc", slug: "later" };
 const ORGANIZATIONS = [LANGWATCH, PERSONAL, ACME, LATER];
@@ -77,7 +77,7 @@ const CHECKOUT = project("checkout", ACME.id);
 const BILLING = project("billing", LANGWATCH.id);
 const SECRET = project("secret", ACME.id);
 
-/** Rogerio: Admin in LangWatch, Admin of his personal organization, Member in ACME. */
+/** Sam: Admin in LangWatch, Admin of his personal organization, Member in ACME. */
 function loginWorld() {
   const world = {
     roles: new Map<string, string>([
@@ -105,7 +105,7 @@ function loginWorld() {
 
   const directory: CliDeviceDirectory = {
     getOrganizationIdBySsoDomain: () => Promise.reject(new OrganizationNotFoundError()),
-    getPerson: () => Promise.resolve({ id: USER_ID, name: "Rogerio", email: "rogerio@acme.test" }),
+    getPerson: () => Promise.resolve({ id: USER_ID, name: "Sam", email: "sam@acme.test" }),
     getOrganization: (id) => Promise.resolve(organizationOf(id)),
     maxSessionDurationDays: (id) => Promise.resolve(world.maxSessionDays.get(id) ?? 0),
     hasActiveMembership: ({ organizationId }) => Promise.resolve(isMember(organizationId)),
@@ -200,7 +200,7 @@ function loginWorld() {
   const collaborators: CliDeviceFlowCollaborators = {
     sessions: () => sessions,
     directory: () => directory,
-    session: () => Promise.resolve({ id: USER_ID, name: "Rogerio", email: "rogerio@acme.test" }),
+    session: () => Promise.resolve({ id: USER_ID, name: "Sam", email: "sam@acme.test" }),
     apiKeys: () => apiKeys as never,
     ensurePersonalWorkspace: () =>
       Promise.resolve({
@@ -209,8 +209,8 @@ function loginWorld() {
           team: { id: "team-personal", name: "Personal", slug: "personal", createdAtMs: 0 },
           project: {
             id: "project-personal",
-            slug: "rogerio-personal",
-            name: "Rogerio",
+            slug: "sam-personal",
+            name: "Sam",
             apiKey: "key-personal",
             createdAtMs: 0,
           },
@@ -328,7 +328,7 @@ async function logIn(
   expect(approved.status).toBe(200);
   const exchanged = await world.api.post("/api/auth/cli/exchange", {
     device_code: grant.device_code,
-    client_info: { hostname: "rogerio-mac", device_label: "rogerio-mac" },
+    client_info: { hostname: "box", device_label: "box" },
   });
   expect(exchanged.status).toBe(200);
   return (await exchanged.json()) as SessionAnswer;
@@ -349,7 +349,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("given Rogerio in LangWatch, his personal organization and ACME", () => {
+describe("given Sam in LangWatch, his personal organization and ACME", () => {
   describe("when he approves a login with the default reach", () => {
     /** @scenario "The default login reaches every organization he belongs to" */
     it("mints one key per organization, each following his live access", async () => {
@@ -369,16 +369,32 @@ describe("given Rogerio in LangWatch, his personal organization and ACME", () =>
     });
 
     /** @scenario "Approval is in each reached organization's audit log" */
-    it("writes an approval row in each reached organization's audit log, naming the device", async () => {
+    it("writes an approval row in each organization when he approves, then a started row naming the device", async () => {
       const world = loginWorld();
+      const grant = await startGrant(world);
 
-      await logIn(world);
+      await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: LANGWATCH.id,
+        reach: { kind: "all" },
+      });
 
       const approvals = world.audits.filter(({ action }) => action === "auth.cli_login.approved");
       expect(approvals.map(({ organizationId }) => organizationId).toSorted()).toEqual(
         [ACME.id, LANGWATCH.id, PERSONAL.id].toSorted(),
       );
-      expect(approvals.every(({ deviceLabel }) => deviceLabel === "rogerio-mac")).toBe(true);
+      expect(approvals.every(({ details }) => details.reach === "all")).toBe(true);
+
+      await world.api.post("/api/auth/cli/exchange", {
+        device_code: grant.device_code,
+        client_info: { hostname: "box", device_label: "box" },
+      });
+
+      const started = world.audits.filter(({ action }) => action === "auth.cli_login.started");
+      expect(started).toHaveLength(3);
+      expect(
+        started.every(({ details, apiKeyId }) => details.deviceLabel === "box" && apiKeyId),
+      ).toBe(true);
     });
   });
 
@@ -635,7 +651,7 @@ describe("given Rogerio in LangWatch, his personal organization and ACME", () =>
       expect(refreshed.status).toBe(200);
       expect(reached(refreshed.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
       expect(refreshed.body.login?.removed).toEqual([
-        expect.objectContaining({ id: ACME.id, reason: "expired" }),
+        expect.objectContaining({ id: ACME.id, reason: "expired", session_limit_days: 1 }),
       ]);
     });
   });

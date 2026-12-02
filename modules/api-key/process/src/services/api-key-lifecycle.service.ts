@@ -144,17 +144,13 @@ export class ApiKeyLifecycleService {
     return this.grantAndActivate(await this.writeDisabled(input));
   }
 
-  /**
-   * A personal key whose owner's live grants cap it on every request, never at mint: a CLI
-   * login key bound to a whole organization reaches what the person can open, read live (ADR-210).
-   */
+  /** A personal key its owner's live grants cap on every request, never at mint (ADR-210). */
   async createFollowingOwner(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     if (!input.userId) {
       throw new ApiKeyScopeViolationError("A key that follows its owner needs an owner");
     }
-    return this.grantAndActivate(
-      await this.writeRow(await this.prepare(input, { ownerCeilingAtCheck: true })),
-    );
+    const prepared = await this.prepare(input, { ownerCeilingAtCheck: true });
+    return this.grantAndActivate(await this.writeRow(prepared));
   }
 
   /** Validates and writes the key's row revoked; nothing is granted and no token is live yet. */

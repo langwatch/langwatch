@@ -64,8 +64,8 @@ const ORGANIZATIONS: ApiKeyOrganization[] = [
   },
   {
     id: "org-personal",
-    name: "Rogerio Chaves Personal",
-    slug: "rogerio-personal",
+    name: "Sam Rivera Personal",
+    slug: "sam-personal",
     role: "ADMIN",
     teams: [
       {
@@ -119,7 +119,7 @@ function multiOrgHost(options: { management?: boolean } = {}) {
       outcome: "ok",
       organizations: [
         { id: "org-lw", name: "LangWatch", slug: "langwatch" },
-        { id: "org-personal", name: "Rogerio Chaves Personal", slug: "rogerio-personal" },
+        { id: "org-personal", name: "Sam Rivera Personal", slug: "sam-personal" },
         { id: "org-acme", name: "ACME", slug: "acme" },
       ],
     },
@@ -157,7 +157,7 @@ describe("given a code from a CLI that reaches every organization", () => {
           "3 today, and any you join later. Your role in each one decides what it can do.",
         ),
       ).toBeInTheDocument();
-      for (const name of ["LangWatch", "Rogerio Chaves Personal", "ACME"]) {
+      for (const name of ["LangWatch", "Sam Rivera Personal", "ACME"]) {
         expect(within(card).getByText(name)).toBeInTheDocument();
       }
       expect(
@@ -195,7 +195,7 @@ describe("given a code from a CLI that reaches every organization", () => {
       ]);
       expect(await screen.findByText("You're logged in")).toBeInTheDocument();
       expect(
-        screen.getByText(/This login reaches LangWatch, Rogerio Chaves Personal and ACME\./),
+        screen.getByText(/This login reaches LangWatch, Sam Rivera Personal and ACME\./),
       ).toBeInTheDocument();
       expect(
         screen.getByText(/You can close this tab and go back to your terminal\./),
@@ -223,14 +223,14 @@ describe("given a code from a CLI that reaches every organization", () => {
       expect(within(picker).getByText("Member")).toBeInTheDocument();
 
       await user.click(within(picker).getByRole("checkbox", { name: "LangWatch" }));
-      await user.click(within(picker).getByRole("checkbox", { name: "Rogerio Chaves Personal" }));
+      await user.click(within(picker).getByRole("checkbox", { name: "Sam Rivera Personal" }));
       await user.click(done);
 
       const card = await screen.findByTestId("cli-login-reach-card");
       expect(within(card).getByText("2 organizations")).toBeInTheDocument();
       expect(
         within(card).getByText(
-          "LangWatch and Rogerio Chaves Personal. Nothing else, even after you join more.",
+          "LangWatch and Sam Rivera Personal. Nothing else, even after you join more.",
         ),
       ).toBeInTheDocument();
 

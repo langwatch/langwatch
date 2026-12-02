@@ -25,8 +25,9 @@ import { CliDeviceApproveService } from "./cli-device-approve.service.ts";
 import type { CliDeviceDirectory } from "./cli-device-directory.service.ts";
 import { CliDeviceExchangeService } from "./cli-device-exchange.service.ts";
 import { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+import type { CliRotatedSession } from "./cli-device-login-rotation.service.ts";
 import { CliDeviceLoginService } from "./cli-device-login.service.ts";
-import { CliDeviceRotationService, type CliRotatedSession } from "./cli-device-rotation.service.ts";
+import { CliDeviceRotationService } from "./cli-device-rotation.service.ts";
 import {
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
@@ -43,13 +44,13 @@ function refused(error: string, description: string, status: number): CliDeviceF
   });
 }
 
-/** One row a login leaves in one organization's audit log. */
+/** One row a login leaves in one organization's audit log; a key row names its key. */
 export type CliLoginAuditEntry = Readonly<{
   organizationId: string;
   userId: string;
-  action: "auth.cli_login.approved" | "auth.cli_login.ended";
-  deviceLabel: string;
-  apiKeyId: string;
+  action: "auth.cli_login.approved" | "auth.cli_login.started" | "auth.cli_login.ended";
+  details: Readonly<Record<string, string | boolean>>;
+  apiKeyId?: string;
 }>;
 
 /** Who is signed in, as this process resolves a browser session. */

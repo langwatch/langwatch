@@ -280,7 +280,7 @@ describe("DevicesPanel", () => {
   describe("given CLI logins that reach several organizations", () => {
     const ORGANIZATIONS = [
       { id: "org-lw", name: "LangWatch" },
-      { id: "org-personal", name: "Rogerio Chaves Personal" },
+      { id: "org-personal", name: "Sam Rivera Personal" },
       { id: "org-acme", name: "ACME" },
     ];
 
@@ -332,7 +332,7 @@ describe("DevicesPanel", () => {
 
       expect(
         screen.getByText(
-          'Revoke the login on box? It stops working at once in LangWatch, Rogerio Chaves Personal and ACME. Agents on box that use it get "login revoked" on their next command.',
+          'Revoke the login on box? It stops working at once in LangWatch, Sam Rivera Personal and ACME. Agents on box that use it get "login revoked" on their next command.',
         ),
       ).toBeTruthy();
     });

@@ -65,6 +65,8 @@ export interface RemovedOrganization {
   slug?: string;
   /** A `RemovedReason`, or a reason a newer server added. */
   reason: string;
+  /** For an expired part, the organization's session limit in days. */
+  session_limit_days?: number;
 }
 
 export interface GovernanceConfig {

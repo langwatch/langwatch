@@ -1,4 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi, CliTokenRecordEntry } from "@langwatch/auth-contract";
 import {
   type CliSession,
@@ -13,19 +14,26 @@ const logger = createLogger("langwatch:governance:cli-session-inventory");
 
 type CliTokenAuth = Pick<AuthApi, "findCliTokenRecordsForUser" | "revokeCliTokens">;
 type CliLoginKeys = Pick<ApiKeyApi, "revokeCliSessionKey">;
+type CliLoginAudit = Pick<AuditLogApi, "record">;
 type SessionRevocation = { revokedTokens: number; revokedKeys: number };
 
 export class DefaultGovernanceCliSessionInventoryService {
   private constructor(
     private readonly auth: CliTokenAuth,
     private readonly loginKeys: CliLoginKeys,
+    private readonly auditLog: CliLoginAudit,
   ) {}
 
   static create(options: {
     auth: CliTokenAuth;
     loginKeys: CliLoginKeys;
+    auditLog: CliLoginAudit;
   }): DefaultGovernanceCliSessionInventoryService {
-    return new DefaultGovernanceCliSessionInventoryService(options.auth, options.loginKeys);
+    return new DefaultGovernanceCliSessionInventoryService(
+      options.auth,
+      options.loginKeys,
+      options.auditLog,
+    );
   }
 
   async listForUser(input: CliUserInput): Promise<CliSession[]> {
@@ -118,8 +126,38 @@ export class DefaultGovernanceCliSessionInventoryService {
         ? [{ organizationId: session.organizationId, apiKeyId: session.cliApiKeyId }]
         : []);
     let revoked = 0;
-    for (const key of keys) revoked += await this.revokeOneKey({ userId, ...key });
+    for (const key of keys) {
+      const count = await this.revokeOneKey({ userId, ...key });
+      if (count > 0) await this.auditRevoke({ userId, deviceLabel: session.deviceLabel, ...key });
+      revoked += count;
+    }
     return revoked;
+  }
+
+  /** The revoke, in the audit log of the organization whose key it ended. */
+  private async auditRevoke({
+    userId,
+    organizationId,
+    apiKeyId,
+    deviceLabel,
+  }: {
+    userId: string;
+    organizationId: string;
+    apiKeyId: string;
+    deviceLabel: string;
+  }): Promise<void> {
+    try {
+      await this.auditLog.record({
+        userId,
+        organizationId,
+        action: "auth.cli_login.revoked",
+        targetKind: "api_key",
+        targetId: apiKeyId,
+        metadata: { deviceLabel, via: "devices_page" },
+      });
+    } catch (error) {
+      logger.warn({ error, userId, organizationId }, "could not audit a revoked CLI login key");
+    }
   }
 
   /** A login key that cannot be retired never fails the session's revoke, as on main. */

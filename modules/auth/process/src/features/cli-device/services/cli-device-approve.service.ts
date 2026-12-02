@@ -239,6 +239,12 @@ async function approveLogin({
     reach,
     loginPlan: plan,
   });
+  await logins.auditApproval({
+    userId: person.id,
+    plan,
+    reach,
+    management: record.management === true,
+  });
 
   return answer({
     ok: true,

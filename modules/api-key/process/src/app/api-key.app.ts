@@ -723,7 +723,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       ingestSourceType: apiKey.ingestSourceType,
       ingestionTemplateId: apiKey.ingestionTemplateId,
       // Human label of the CLI device session that minted this ingestion key
-      // ("Rogerio's MacBook Pro"); null for keys without device provenance.
+      // ("Sam's MacBook Pro"); null for keys without device provenance.
       createdByDeviceLabel: apiKey.createdByDeviceLabel,
       // The CLI login key of the session that minted this ingestion key, so a
       // key with no label of its own can still be shown against the machine

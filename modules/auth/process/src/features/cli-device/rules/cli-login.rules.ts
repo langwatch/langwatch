@@ -9,6 +9,7 @@ import {
   categorizablePermissions,
   isNeverOnCliKey,
   isOffByDefaultOnCliKey,
+  type CliKeyScopeSummary,
   type CliKeySelection,
 } from "@langwatch/api-key-contract";
 import type { CliLoginReach } from "@langwatch/auth-contract";
@@ -30,7 +31,8 @@ export type CliLoginPlannedPart = CliLoginOrganization & Readonly<{ selection: C
 export type CliLoginPart = CliLoginOrganization & Readonly<{ api_key_id: string }>;
 
 /** One organization the login lost, kept for the session's life so the CLI can say why. */
-export type CliLoginRemoved = CliLoginOrganization & Readonly<{ reason: CliLoginRemovalReason }>;
+export type CliLoginRemoved = CliLoginOrganization &
+  Readonly<{ reason: CliLoginRemovalReason; session_limit_days?: number }>;
 
 /** The login a session carries across rotations. Absent on a login from before ADR-210. */
 export type CliLogin = Readonly<{
@@ -94,5 +96,27 @@ export function loginOrganizationOf(entry: CliLoginOrganization): Readonly<{
     id: entry.organization_id,
     name: entry.organization_name,
     slug: entry.organization_slug,
+  };
+}
+
+/** The home organization's key as the legacy one-organization answer fields carry it. */
+export function homeKeyFields(
+  homeKey: Readonly<{ token: string; scope: CliKeyScopeSummary }> | undefined,
+): Readonly<{
+  cli_api_key?: string;
+  cli_api_key_scope?: Readonly<{
+    kind: CliKeyScopeSummary["kind"];
+    project_ids: string[];
+    permissions: string[];
+  }>;
+}> {
+  if (!homeKey) return {};
+  return {
+    cli_api_key: homeKey.token,
+    cli_api_key_scope: {
+      kind: homeKey.scope.kind,
+      project_ids: homeKey.scope.projectIds,
+      permissions: homeKey.scope.permissions,
+    },
   };
 }

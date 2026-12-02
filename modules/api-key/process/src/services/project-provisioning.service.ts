@@ -67,6 +67,8 @@ export class ProjectProvisioningService {
       limit: input.limit,
       hiddenKinds: projectKindsHiddenFrom(await this.#ownerRole(input)),
       ...(visible.kind === "some" ? { projectIds: visible.ids } : {}),
+      // A person's key lists their own personal workspace, never another member's.
+      ...(input.userId ? { personalWorkspacesOf: input.userId } : {}),
     });
   }
 

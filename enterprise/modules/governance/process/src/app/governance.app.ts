@@ -791,6 +791,7 @@ export class GovernanceModule implements GovernanceRestApi {
     this.cliSessions = DefaultGovernanceCliSessionInventoryService.create({
       auth: dependencies.auth,
       loginKeys: dependencies.apiKeys,
+      auditLog: dependencies.auditLog,
     });
     this.departments = DepartmentService.create({
       repository: repositories.departments,

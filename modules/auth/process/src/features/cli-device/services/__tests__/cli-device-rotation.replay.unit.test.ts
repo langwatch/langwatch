@@ -21,6 +21,8 @@ import {
 } from "../../rules/cli-device-session.rules.ts";
 import type { AuthDirectoryProject, CliDeviceDirectory } from "../cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "../cli-device-flow.service.ts";
+import { CliDeviceKeysService } from "../cli-device-keys.service.ts";
+import { CliDeviceLoginService } from "../cli-device-login.service.ts";
 import { CliDeviceRotationService } from "../cli-device-rotation.service.ts";
 import { CliDeviceSessionService, type CliMintedSession } from "../cli-device-session.service.ts";
 
@@ -80,7 +82,11 @@ function rotationWorld() {
     audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
   };
-  const rotation = CliDeviceRotationService.create({ flow });
+  const logins = CliDeviceLoginService.create({
+    flow,
+    keys: CliDeviceKeysService.create({ flow }),
+  });
+  const rotation = CliDeviceRotationService.create({ flow, logins });
   const signIn = ({
     projectId,
     startedAtMs = Date.now(),
