@@ -4490,7 +4490,7 @@ Making a new user on every run is slow and hard to undo, because a new account n
 - **In setup, use that key to create what the run needs inside the test organization**, such as a project and its traces. Name everything with the run id.
 - **In teardown, archive what setup made.** If setup made an extra key for the run, revoke it.
 
-The test user stays, and each run's data goes away. Keeping the user in its own organization keeps test projects out of your real ones.
+The test user stays between runs. Archiving hides a run's project rather than deleting it, so its traces are kept for your retention period. Keeping the user in its own organization keeps test projects out of your real ones.
 
 ## Best practices
 
