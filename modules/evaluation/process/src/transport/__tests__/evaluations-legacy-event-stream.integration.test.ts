@@ -3,25 +3,25 @@
  * The evaluate doors answering an event-stream caller, mounted on the evaluation module as a
  * process installs it. Only the outbound langevals call and the peers' stores are stood in.
  */
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { createRestRuntime } from "@langwatch/api/rest";
-import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { DatasetApi } from "@langwatch/dataset-contract";
+import { AuthzApi } from "@langwatch/authz-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
+import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
-import { createApp } from "@langwatch/process";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { MonitorApi } from "@langwatch/monitor-contract";
+import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import type { TraceApi } from "@langwatch/trace-contract";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
+import { TraceApi } from "@langwatch/trace-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -43,38 +43,61 @@ async function bootEvaluation({
 } = {}) {
   const langevals = MemoryLangevalsChannel.create();
   vi.spyOn(MemoryLangevalsChannel, "create").mockReturnValue(langevals);
-  const runtime = await createApp({ role: "api" })
-    .withModules([installableEvaluation])
-    .withConfig({
+  const runtime = await bootInstalledProcess({
+    role: "api",
+    modules: [installableEvaluation],
+    config: {
       evaluation: { ...EVALUATION_TEST_CONFIG, langevalsEndpoint: "http://langevals.test" },
-    })
-    .withStores(memoryStores())
-    .withEventing(
-      new EventSourcing({ enabled: false, processStore: InMemoryProcessStore.createForTesting() }),
-    )
-    .provide({
-      authz: createApiFixture<AuthzApi>({
-        authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
+    },
+    stores: memoryStores(),
+    peers: [
+      testPeer({
+        token: AuthzApi,
+        instance: createApiFixture<AuthzApi>({
+          authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
+        }),
       }),
-      workflow: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
-      trace: createApiFixture<TraceApi>(),
-      "model-provider": createApiFixture<ModelProviderApi>({
-        getExecutionProviders: async () => ({}),
-        findResolvedDefault: async () => null,
+      testPeer({
+        token: WorkflowApi,
+        instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
       }),
-      "feature-flag": createApiFixture<FeatureFlagApi>(),
-      evaluator: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
-      monitor,
-      dataset: createApiFixture<DatasetApi>(),
-      "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
-      analytics: createApiFixture<AnalyticsApi>(),
-      project: createApiFixture<ProjectApi>(),
-      "data-retention": createApiFixture<DataRetentionApi>({
-        getPlatformDefaultRetentionDays: () => 30,
-        getResolvedForProject: async () => ({ traces: 365, scenarios: 30, experiments: 30 }),
+      testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
+      testPeer({
+        token: ModelProviderApi,
+        instance: createApiFixture<ModelProviderApi>({
+          getExecutionProviders: async () => ({}),
+          findResolvedDefault: async () => null,
+        }),
       }),
-    })
-    .boot();
+      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({
+        token: EvaluatorApi,
+        instance: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+      }),
+      testPeer({ token: MonitorApi, instance: monitor }),
+      testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({
+        token: InstantEvalJudgeApi,
+        instance: createApiFixture<InstantEvalJudgeApi>(),
+      }),
+      testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
+      testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+      testPeer({
+        token: DataRetentionApi,
+        instance: createApiFixture<DataRetentionApi>({
+          getPlatformDefaultRetentionDays: () => 30,
+          getResolvedForProject: async () => ({ traces: 365, scenarios: 30, experiments: 30 }),
+        }),
+      }),
+    ],
+  });
+
+  // The queue the verdict is reported on: bootInstalledProcess opens no event pipeline.
+  const installed = runtime.service(EvaluationApi);
+  const evaluation = new Proxy(installed, {
+    get: (target, key, receiver) =>
+      key === "reportEvaluation" ? async () => undefined : Reflect.get(target, key, receiver),
+  });
 
   const door = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -85,7 +108,7 @@ async function bootEvaluation({
       }),
     },
   }).mount(evaluationsLegacyRest.router(), {
-    app: () => runtime.service(EvaluationApi),
+    app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
 
