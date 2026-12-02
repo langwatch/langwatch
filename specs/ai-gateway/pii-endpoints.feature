@@ -50,6 +50,13 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     And nothing is charged
 
   @unit
+  Scenario: A detect call the model could not answer is not charged
+    Given the PII model returns no list of findings
+    When the client POSTs /v1/pii/detect
+    Then the call is refused with code "hosted_service_unavailable"
+    And nothing is charged
+
+  @unit
   Scenario: Every PII call runs and is charged once, whatever its Idempotency-Key
     When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
     Then the model answers both calls

@@ -724,6 +724,7 @@ export const APP_ERROR_CODES = [
   "personal_workspace_boundary",
   "personal_workspace_not_managed_here",
   "personal_workspace_pending",
+  "pii_price_not_accepted",
   "platform_health_subsystem_not_found",
   "platform_health_unhealthy",
   "platform_operator_last_holder",

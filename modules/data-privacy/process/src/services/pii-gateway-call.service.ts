@@ -36,11 +36,18 @@ type PiiGatewayCallDependencies = {
 };
 
 type AnsweredCall<Text> = { entities: PiiEntity[]; text: Text; usage: PiiDetection["usage"] };
+type ModelAnswer = { findings: unknown; anonymized: unknown };
+
+/** A detect's findings list: an empty list is a clean text, none is no answer. */
+function getFindings(answer: ModelAnswer): unknown {
+  if (answer.findings === undefined) throw new PiiModelUnansweredError();
+  return answer.findings;
+}
 
 /** A redact's answer: the model's redacted text, or a failure before anything is charged. */
-function redactedTextOf(anonymized: unknown): string {
-  if (typeof anonymized !== "string") throw new PiiModelUnansweredError();
-  return anonymized;
+function redactedTextOf(answer: ModelAnswer): string {
+  if (typeof answer.anonymized !== "string") throw new PiiModelUnansweredError();
+  return answer.anonymized;
 }
 
 export class PiiGatewayCallService {
@@ -51,7 +58,7 @@ export class PiiGatewayCallService {
   private constructor(private readonly deps: PiiGatewayCallDependencies) {}
 
   async detect(input: PiiCallInput): Promise<PiiDetection> {
-    const { entities, usage } = await this.#call({ input, readText: () => null });
+    const { entities, usage } = await this.#call({ input, readText: getFindings });
     return { entities, usage };
   }
 
@@ -60,13 +67,13 @@ export class PiiGatewayCallService {
     return { text, entities, usage };
   }
 
-  /** `readText` reads the answer before the charge, so a call it fails is never charged. */
+  /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
     readText,
   }: {
     input: PiiCallInput;
-    readText: (anonymized: unknown) => Text;
+    readText: (answer: ModelAnswer) => Text;
   }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
@@ -87,8 +94,8 @@ export class PiiGatewayCallService {
       projectId,
     });
     const durationMs = this.deps.now() - startedAt;
+    const text = readText(answer);
     const findings = presidioFindingsSchema.parse(answer.findings ?? []);
-    const text = readText(answer.anonymized);
 
     await this.deps.spend.record({
       organizationId,

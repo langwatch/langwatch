@@ -1039,6 +1039,13 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  pii_price_not_accepted: {
+    tips: [
+      "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",
+      "Nothing was charged; send the same call again once the price is accepted",
+    ],
+  },
+
   model_provider_unavailable: {
     tips: [
       "meta.reason is not_configured when the project has no row for the provider, disabled when the row is switched off",

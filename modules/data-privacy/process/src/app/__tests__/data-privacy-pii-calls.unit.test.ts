@@ -39,7 +39,7 @@ async function piiCaller({
   answer,
 }: {
   accepted?: boolean;
-  answer: { anonymized?: string; results: Finding[] };
+  answer: { anonymized?: string; results?: Finding[] };
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   model.answerWith({
@@ -117,6 +117,22 @@ describe("given a public PII detect call", () => {
         app.detectPii({ ...caller, requestKey: "detect-refused", text }),
       ).rejects.toMatchObject({ code: "pii_price_not_accepted" });
       expect(modelCalls()).toEqual([]);
+      expect(await priced()).toEqual([]);
+    });
+  });
+
+  describe("when the model answers without a list of findings", () => {
+    /** @scenario "A detect call the model could not answer is not charged" */
+    it("refuses with hosted_service_unavailable and charges nothing", async () => {
+      const text = "Maria Lopez asked about her order.";
+      const { app, priced, modelCalls } = await piiCaller({
+        answer: { anonymized: "<PERSON> asked about her order." },
+      });
+
+      await expect(
+        app.detectPii({ ...caller, requestKey: "detect-unanswered", text }),
+      ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
+      expect(modelCalls()).toHaveLength(1);
       expect(await priced()).toEqual([]);
     });
   });

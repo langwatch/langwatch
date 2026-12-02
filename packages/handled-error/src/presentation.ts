@@ -4719,6 +4719,11 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
