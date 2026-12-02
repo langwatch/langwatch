@@ -33,10 +33,11 @@ from ._session import (
     PiiEntity,
     PiiLevel,
     PiiMappingMismatchError,
+    PiiRedactionIncompleteError,
     PiiSession,
     RedactResult,
 )
-from .openai import PiiOpenAI, wrap_openai
+from .openai import PiiOpenAI, PiiUncoveredEndpointError, wrap_openai
 
 
 def session(
@@ -92,7 +93,9 @@ __all__ = [
     "PiiLevel",
     "PiiMappingMismatchError",
     "PiiOpenAI",
+    "PiiRedactionIncompleteError",
     "PiiSession",
+    "PiiUncoveredEndpointError",
     "RedactResult",
     "StreamRestorer",
     "aredact",

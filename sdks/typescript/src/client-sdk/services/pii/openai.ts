@@ -1,10 +1,12 @@
 import type { StreamRestorer } from "./restore";
 /**
- * Redact-and-restore around an OpenAI client's chat completions. Outgoing
- * messages are redacted, so the model only sees placeholders. In the answer,
- * tool call arguments and content are restored, so the app's tools run with
- * real values. Tool results sent back on the next turn are redacted again
- * with the same numbering, since the session carries the mapping.
+ * Redact-and-restore around an OpenAI client's chat completions (`create`
+ * and `parse`, streams included). Outgoing messages are redacted, so the
+ * model only sees placeholders. In the answer, tool call arguments, parsed
+ * output and content are restored, so the app's tools run with real values.
+ * Tool results sent back on the next turn are redacted again with the same
+ * numbering, since the session carries the mapping. Every other endpoint
+ * that sends input to a model throws instead of sending it unredacted.
  */
 import { PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
 
@@ -32,30 +34,74 @@ export const openAIMessageSlots = (messages: AnyRecord[]): TextSlot[] => {
   return slots;
 };
 
-const restoreCompletion = (
-  completion: AnyRecord,
+/** An endpoint the wrapper does not redact was called on a wrapped client. */
+export class PiiUncoveredEndpointError extends Error {
+  readonly code = "pii_uncovered_endpoint";
+  constructor(readonly endpoint: string) {
+    super(
+      `${endpoint} is not covered by PII redaction, so it was not sent. Use chat.completions.create or chat.completions.parse, or call it on the unwrapped client for input without personal data.`,
+    );
+  }
+}
+
+/** Client namespaces whose calls send input to a model. */
+const UNCOVERED_NAMESPACES = new Set([
+  "audio",
+  "beta",
+  "completions",
+  "conversations",
+  "embeddings",
+  "images",
+  "moderations",
+  "realtime",
+  "responses",
+  "videos",
+]);
+/** `chat.completions` helpers that send messages but are not redacted. */
+const UNCOVERED_COMPLETION_METHODS = new Set(["stream", "runTools", "runFunctions"]);
+
+/** A stand-in whose every call throws `PiiUncoveredEndpointError`. */
+const refuse = (path: string): any =>
+  new Proxy(function uncovered() {
+    // Only a call target: the proxy traps every use.
+  }, {
+    get: (_target, property) =>
+      typeof property === "symbol" || property === "then"
+        ? undefined
+        : refuse(`${path}.${property}`),
+    apply: () => {
+      throw new PiiUncoveredEndpointError(path);
+    },
+    construct: () => {
+      throw new PiiUncoveredEndpointError(path);
+    },
+  });
+
+const restoreMessage = (
+  message: AnyRecord,
   session: PiiSession,
   mappingId: string | undefined,
 ): void => {
-  for (const choice of (completion?.choices ?? []) as AnyRecord[]) {
-    const message = choice.message as AnyRecord | undefined;
-    if (!message) continue;
-    if (typeof message.content === "string") {
-      const raw = message.content;
-      message.content = session.restore(raw, { mappingId });
-      session.remember(message.content, raw);
+  if (typeof message.content === "string") {
+    const raw = message.content;
+    message.content = session.restore(raw, { mappingId });
+    session.remember(message.content, raw);
+  }
+  if (message.parsed != null) message.parsed = session.restore(message.parsed, { mappingId });
+  for (const toolCall of (message.tool_calls ?? []) as AnyRecord[]) {
+    const fn = toolCall.function as AnyRecord | undefined;
+    if (typeof fn?.arguments === "string") {
+      const raw = fn.arguments;
+      fn.arguments = session.restore(raw, { mappingId });
+      session.remember(fn.arguments, raw);
     }
-    for (const toolCall of (message.tool_calls ?? []) as AnyRecord[]) {
-      if (typeof toolCall.function?.arguments === "string") {
-        const raw = toolCall.function.arguments as string;
-        toolCall.function.arguments = session.restore(raw, { mappingId });
-        session.remember(toolCall.function.arguments, raw);
-      }
+    if (fn?.parsed_arguments != null) {
+      fn.parsed_arguments = session.restore(fn.parsed_arguments, { mappingId });
     }
   }
 };
 
-async function* restoreStream(
+async function* restoreChunks(
   stream: AsyncIterable<AnyRecord>,
   session: PiiSession,
   mappingId: string | undefined,
@@ -96,6 +142,29 @@ async function* restoreStream(
   }
 }
 
+/**
+ * The same kind of stream the SDK returned (`Stream`, with its `controller`,
+ * `tee()` and `toReadableStream()`), reading restored chunks. A plain async
+ * iterable from another client comes back as an async generator.
+ */
+const restoreStream = (
+  stream: AnyRecord,
+  session: PiiSession,
+  mappingId: string | undefined,
+): AsyncIterable<AnyRecord> => {
+  const StreamClass = stream?.constructor as
+    | (new (iterator: () => AsyncIterator<AnyRecord>, controller: AbortController, client?: unknown) => AsyncIterable<AnyRecord>)
+    | undefined;
+  if (typeof StreamClass === "function" && stream.controller instanceof AbortController) {
+    return new StreamClass(
+      () => restoreChunks(stream as AsyncIterable<AnyRecord>, session, mappingId),
+      stream.controller,
+      stream._client,
+    );
+  }
+  return restoreChunks(stream as AsyncIterable<AnyRecord>, session, mappingId);
+};
+
 export interface PiiOpenAIOptions extends PiiSessionOptions {
   /** Share one session between clients, or keep it across requests. */
   session?: PiiSession;
@@ -104,7 +173,9 @@ export interface PiiOpenAIOptions extends PiiSessionOptions {
 /**
  * Wrap an `OpenAI` client so the model never sees PII. Use one wrapped
  * client (or one `session`) per conversation to keep the numbering stable.
- * The session is on `client.piiSession`.
+ * The session is on `client.piiSession`. `create` and `parse` keep the
+ * SDK's `APIPromise` helpers (`withResponse()`, `asResponse()`), and a
+ * stream keeps the SDK's `Stream` helpers.
  */
 export const wrapOpenAI = <T extends object>(
   client: T,
@@ -113,26 +184,61 @@ export const wrapOpenAI = <T extends object>(
   const session = options.session ?? new PiiSession(options);
   const source = client as AnyRecord;
   const completions = source.chat.completions as AnyRecord;
+  // The SDK hands the same parsed answer to `then` and `withResponse`, so
+  // each answer is restored once.
+  const restored = new WeakMap<object, unknown>();
 
-  const create = async (body: AnyRecord, requestOptions?: unknown) => {
-    const messages = structuredClone(body.messages ?? []) as AnyRecord[];
-    await session.redactSlots(openAIMessageSlots(messages));
-    const mappingId = session.mappingId;
-    const response = await completions.create.call(
-      completions,
-      { ...body, messages },
-      requestOptions,
-    );
-    if (body.stream) {
-      return restoreStream(response as AsyncIterable<AnyRecord>, session, mappingId);
+  const restoreAnswer = (data: unknown, stream: boolean, mappingId: string | undefined) => {
+    if (!data || typeof data !== "object") return data;
+    if (!restored.has(data)) {
+      if (stream) {
+        restored.set(data, restoreStream(data as AnyRecord, session, mappingId));
+      } else {
+        for (const choice of ((data as AnyRecord).choices ?? []) as AnyRecord[]) {
+          if (choice.message) restoreMessage(choice.message as AnyRecord, session, mappingId);
+        }
+        restored.set(data, data);
+      }
     }
-    restoreCompletion(response as AnyRecord, session, mappingId);
-    return response;
+    return restored.get(data);
   };
 
+  const covered = (method: "create" | "parse") => (body: AnyRecord, requestOptions?: unknown) => {
+    const sent = (async () => {
+      const messages = structuredClone(body.messages ?? []) as AnyRecord[];
+      await session.redactSlots(openAIMessageSlots(messages));
+      const mappingId = session.mappingId;
+      // Kept inside an object so the SDK's APIPromise is not awaited here.
+      const call = completions[method].call(completions, { ...body, messages }, requestOptions);
+      return { call: call as AnyRecord, mappingId };
+    })();
+    const stream = method === "create" && Boolean(body.stream);
+    const answer = sent.then(async ({ call, mappingId }) =>
+      restoreAnswer(await (call as PromiseLike<unknown>), stream, mappingId),
+    );
+    // A caller using only `withResponse()` handles its own rejection.
+    answer.catch(() => undefined);
+    return Object.assign(answer, {
+      withResponse: () =>
+        sent.then(async ({ call, mappingId }) => {
+          const response = (await call.withResponse()) as AnyRecord;
+          return { ...response, data: restoreAnswer(response.data, stream, mappingId) };
+        }),
+      asResponse: () => sent.then(({ call }) => call.asResponse() as Promise<Response>),
+    });
+  };
+  const create = covered("create");
+  const parse = covered("parse");
+
   const wrappedCompletions = new Proxy(completions, {
-    get: (target, property, receiver) =>
-      property === "create" ? create : Reflect.get(target, property, receiver),
+    get: (target, property, receiver) => {
+      if (property === "create") return create;
+      if (property === "parse") return parse;
+      if (typeof property === "string" && UNCOVERED_COMPLETION_METHODS.has(property)) {
+        return refuse(`chat.completions.${property}`);
+      }
+      return Reflect.get(target, property, receiver);
+    },
   });
   const wrappedChat = new Proxy(source.chat as AnyRecord, {
     get: (target, property, receiver) =>
@@ -142,6 +248,12 @@ export const wrapOpenAI = <T extends object>(
     get: (target, property, receiver) => {
       if (property === "chat") return wrappedChat;
       if (property === "piiSession") return session;
+      if (property === "withOptions" && typeof target.withOptions === "function") {
+        return (...args: unknown[]) => wrapOpenAI(target.withOptions(...args), { session });
+      }
+      if (typeof property === "string" && UNCOVERED_NAMESPACES.has(property)) {
+        return refuse(property);
+      }
       return Reflect.get(target, property, receiver);
     },
   }) as T & { piiSession: PiiSession };

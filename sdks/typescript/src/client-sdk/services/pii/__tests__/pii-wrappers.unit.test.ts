@@ -1,18 +1,19 @@
 /**
  * The wrappers: the model sees placeholders, the app sees real values, and
- * the numbering stays the same across turns. The redact endpoint and the
- * model are fakes that record what they received.
+ * the numbering stays the same across turns. The SDK's own PiiApiService
+ * runs; the redact endpoint's HTTP answer and the model are doubles that
+ * record what they received.
  */
 import { describe, expect, it } from "vitest";
 
 import { piiMiddleware } from "../ai-sdk";
 import { wrapOpenAI } from "../openai";
-import { PiiSession } from "../session";
-import { FakePiiService } from "./fake-pii-service";
+import { PiiRedactionIncompleteError, PiiSession } from "../session";
+import { PiiEndpointDouble } from "./pii-endpoint-double";
 
 const newSession = () => {
-  const service = new FakePiiService();
-  return { service, session: new PiiSession({ service }) };
+  const endpoint = new PiiEndpointDouble();
+  return { service: endpoint, session: new PiiSession({ service: endpoint.service }) };
 };
 
 const completion = (message: Record<string, unknown>) => ({
@@ -82,6 +83,56 @@ describe("PiiSession", () => {
     expect(service.requests.map((request) => request.texts?.length)).toEqual([1000, 1000, 500]);
     expect(redacted[2499]).toBe("note 2499 for [NAME_1]");
     expect(service.requests[2]?.mapping).toEqual({ "[NAME_1]": "Alice Smith" });
+  });
+});
+
+describe("PiiSession, given two redact calls at the same time", () => {
+  it("runs them one at a time, so no number is handed out twice", async () => {
+    const { service, session } = newSession();
+    const [alice, bob] = await Promise.all([
+      session.redactTexts(["Alice Smith wrote"]),
+      session.redactTexts(["Bob Jones wrote"]),
+    ]);
+    expect(alice).toEqual(["[NAME_1] wrote"]);
+    expect(bob).toEqual(["[NAME_2] wrote"]);
+    expect(service.requests[1]?.mapping).toEqual({ "[NAME_1]": "Alice Smith" });
+    expect(service.requests[1]?.mappingId).toBe("pii_map_test1");
+    expect(session.mappingId).toBe("pii_map_test1");
+    expect(session.restore("[NAME_1] and [NAME_2]")).toBe("Alice Smith and Bob Jones");
+  });
+
+  it("keeps going after a call that failed", async () => {
+    const { service, session } = newSession();
+    service.rewrite = () => ({ mapping: {}, mappingId: "pii_map_test1", entities: [] });
+    await expect(session.redactTexts(["Alice Smith wrote"])).rejects.toThrow(
+      PiiRedactionIncompleteError,
+    );
+    service.rewrite = undefined;
+    expect(await session.redactTexts(["Bob Jones wrote"])).toEqual(["[NAME_1] wrote"]);
+  });
+});
+
+describe("PiiSession, given an answer that leaves texts out", () => {
+  it("throws instead of answering with the original text", async () => {
+    const { service, session } = newSession();
+    service.rewrite = (body) => ({ ...body, texts: (body.texts as string[]).slice(0, 1) });
+    await expect(session.redactTexts(["Alice Smith wrote", "Bob Jones wrote"])).rejects.toThrow(
+      PiiRedactionIncompleteError,
+    );
+  });
+
+  it("throws when the answer has no texts at all, and the model is never called", async () => {
+    const { service, session } = newSession();
+    service.rewrite = ({ texts: _texts, ...body }) => body;
+    const raw = fakeOpenAI([completion({ role: "assistant", content: "hi" })]);
+    const client = wrapOpenAI(raw, { session });
+    await expect(
+      client.chat.completions.create({
+        model: "m",
+        messages: [{ role: "user", content: "Hi, I am Alice Smith" }],
+      }),
+    ).rejects.toThrow(PiiRedactionIncompleteError);
+    expect(raw.calls).toEqual([]);
   });
 });
 

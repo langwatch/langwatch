@@ -33,12 +33,13 @@ export {
 } from "./restore";
 export {
   PiiMappingMismatchError,
+  PiiRedactionIncompleteError,
   PiiSession,
   createPiiSession,
   type PiiSessionOptions,
   type TextSlot,
 } from "./session";
-export { wrapOpenAI, type PiiOpenAIOptions } from "./openai";
+export { PiiUncoveredEndpointError, wrapOpenAI, type PiiOpenAIOptions } from "./openai";
 export { piiMiddleware, type PiiMiddlewareOptions } from "./ai-sdk";
 
 /**

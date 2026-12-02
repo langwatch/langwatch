@@ -15,10 +15,10 @@ from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
-from langwatch.pii import PiiSession
-from langwatch.pii.langchain import PIIPseudonymizeMiddleware
 from pii_fake_server import FakePiiServer, FakeRestClient
 
+from langwatch.pii import PiiSession
+from langwatch.pii.langchain import PIIPseudonymizeMiddleware
 
 SEEN: list[list[Any]] = []
 

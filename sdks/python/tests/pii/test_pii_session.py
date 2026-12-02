@@ -2,9 +2,10 @@
 
 import httpx
 import pytest
+from pii_fake_server import FakePiiServer, FakeRestClient
+
 from langwatch.api_errors import LangWatchApiAuthenticationError
 from langwatch.pii import PiiSession
-from pii_fake_server import FakePiiServer, FakeRestClient
 
 
 def test_sends_the_mapping_so_far_and_merges_the_answer():

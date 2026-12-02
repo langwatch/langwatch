@@ -58,7 +58,7 @@ const restoreContent = (
 ): void => {
   for (const part of content ?? []) {
     if ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string") {
-      const raw = part.text as string;
+      const raw = part.text;
       part.text = session.restore(raw, { mappingId });
       session.remember(part.text, raw);
     } else if (part.type === "tool-call" && part.input !== undefined) {

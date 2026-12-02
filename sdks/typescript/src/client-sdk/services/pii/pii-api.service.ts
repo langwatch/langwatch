@@ -4,7 +4,7 @@ import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled
 import { buildRequestHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint } from "@/internal/endpoint";
-import { langwatchFetch } from "@/internal/http/langwatchFetch";
+import { createLangWatchFetch, langwatchFetch, type LangWatchFetch } from "@/internal/http/langwatchFetch";
 
 export type PiiLevel = "essential" | "strict";
 
@@ -59,6 +59,8 @@ export interface PiiApiConfig {
   apiKey?: string;
   endpoint?: string;
   projectId?: string;
+  /** The transport, for a proxying client or a test double. Redirects follow LangWatch's rule. */
+  fetch?: typeof globalThis.fetch;
 }
 
 /** POST /api/v1/pii/redact. Restoring needs no call: see `restore`. */
@@ -66,8 +68,10 @@ export class PiiApiService {
   private readonly apiKey: string;
   private readonly endpoint: string;
   private readonly configuredProjectId: string | undefined;
+  private readonly send: LangWatchFetch;
 
   constructor(config?: PiiApiConfig) {
+    this.send = config?.fetch ? createLangWatchFetch({ fetch: config.fetch }) : langwatchFetch;
     this.apiKey = config?.apiKey ?? scopedApiKey() ?? process.env.LANGWATCH_API_KEY ?? "";
     this.endpoint = resolveEndpoint(config?.endpoint);
     this.configuredProjectId = config?.projectId;
@@ -79,7 +83,7 @@ export class PiiApiService {
       apiKey: this.apiKey,
       endpoint: this.endpoint,
     });
-    const response = await langwatchFetch(`${this.endpoint}/api/v1/pii/redact`, {
+    const response = await this.send(`${this.endpoint}/api/v1/pii/redact`, {
       method: "POST",
       headers: {
         ...buildRequestHeaders({ apiKey: this.apiKey, projectId }),

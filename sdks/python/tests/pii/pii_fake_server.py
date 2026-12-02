@@ -6,8 +6,11 @@ mapping. Detection is a fixed list, since the client logic under test never
 depends on how values are found.
 """
 
+import asyncio
 import json
 import re
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -25,6 +28,11 @@ class FakePiiServer:
         self.requests: list[dict[str, Any]] = []
         self.answer_mapping_id: str | None = None
         """When set, every answer carries this mapping id instead of the right one."""
+        self.rewrite: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+        """When set, rewrites the answer body before it is sent."""
+        self.delay = 0.0
+        """Seconds each answer waits, so calls that are not queued overlap."""
+        self._issued = 0
 
     def _redact(self, text: str, mapping: dict[str, str]) -> str:
         text = re.sub(
@@ -46,6 +54,20 @@ class FakePiiServer:
         return text
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if self.delay:
+            time.sleep(self.delay)
+        return self._answer(request)
+
+    async def async_handler(self, request: httpx.Request) -> httpx.Response:
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return self._answer(request)
+
+    def _issue_mapping_id(self) -> str:
+        self._issued += 1
+        return f"pii_map_test{self._issued}"
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
         assert request.url.path == "/api/v1/pii/redact"
         body = json.loads(request.content)
@@ -64,9 +86,11 @@ class FakePiiServer:
             answer["messages"] = messages
         answer["mapping"] = mapping
         answer["mappingId"] = (
-            self.answer_mapping_id or body.get("mappingId") or "pii_map_test1"
+            self.answer_mapping_id or body.get("mappingId") or self._issue_mapping_id()
         )
         answer["entities"] = []
+        if self.rewrite is not None:
+            answer = self.rewrite(answer)
         return httpx.Response(200, json=answer)
 
 
@@ -74,10 +98,12 @@ class FakeRestClient:
     """The two methods the PII session uses from the generated client."""
 
     def __init__(self, server: FakePiiServer) -> None:
-        transport = httpx.MockTransport(server.handler)
-        self._sync = httpx.Client(base_url="http://langwatch.test", transport=transport)
+        self._sync = httpx.Client(
+            base_url="http://langwatch.test", transport=httpx.MockTransport(server.handler)
+        )
         self._async = httpx.AsyncClient(
-            base_url="http://langwatch.test", transport=transport
+            base_url="http://langwatch.test",
+            transport=httpx.MockTransport(server.async_handler),
         )
 
     def get_httpx_client(self) -> httpx.Client:

@@ -1,10 +1,14 @@
 """Redact-and-restore around an OpenAI client's chat completions.
 
-Outgoing messages are redacted before they leave, so the model only sees
-placeholders. In the answer, tool call arguments and the assistant's content
-are restored, so the app's tools run with real values and the user reads
-real values. Tool results sent back on the next turn are redacted again with
-the same numbering, because the session carries the mapping across calls.
+``chat.completions.create`` and ``chat.completions.parse`` are covered,
+streams included. Outgoing messages are redacted before they leave, so the
+model only sees placeholders. In the answer, tool call arguments, parsed
+output and the assistant's content are restored, so the app's tools run with
+real values and the user reads real values. Tool results sent back on the
+next turn are redacted again with the same numbering, because the session
+carries the mapping across calls. Every other endpoint that sends input to a
+model raises :class:`PiiUncoveredEndpointError` instead of sending it
+unredacted.
 """
 
 import inspect
@@ -13,6 +17,66 @@ from typing import Any
 
 from ._restore import StreamRestorer
 from ._session import PiiLevel, PiiSession
+
+
+class PiiUncoveredEndpointError(RuntimeError):
+    """An endpoint the wrapper does not redact was called on a wrapped client."""
+
+    def __init__(self, endpoint: str) -> None:
+        self.endpoint = endpoint
+        super().__init__(
+            f"{endpoint} is not covered by PII redaction, so it was not sent. Use "
+            "chat.completions.create or chat.completions.parse, or call it on the "
+            "unwrapped client for input without personal data."
+        )
+
+
+# Client namespaces whose calls send input to a model, and the raw-response
+# views that would skip the wrapper.
+_UNCOVERED_NAMESPACES = frozenset(
+    {
+        "audio",
+        "beta",
+        "completions",
+        "conversations",
+        "embeddings",
+        "images",
+        "moderations",
+        "realtime",
+        "responses",
+        "videos",
+        "with_raw_response",
+        "with_streaming_response",
+    }
+)
+_UNCOVERED_COMPLETION_ATTRIBUTES = frozenset(
+    {"stream", "with_raw_response", "with_streaming_response"}
+)
+
+
+class _Refused:
+    """A stand-in whose every call raises :class:`PiiUncoveredEndpointError`."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+
+    def __getattr__(self, name: str) -> "_Refused":
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _Refused(f"{self._path}.{name}")
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        raise PiiUncoveredEndpointError(self._path)
+
+
+def _restore_value(value: Any, session: PiiSession, mapping_id: str | None) -> Any:
+    """Restore parsed output: a pydantic model is rebuilt from restored data."""
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return type(value).model_validate(
+            session.restore(dump(), mapping_id=mapping_id)
+        )
+    return session.restore(value, mapping_id=mapping_id)
 
 
 def _restore_completion(
@@ -26,6 +90,8 @@ def _restore_completion(
             raw = message.content
             message.content = session.restore(raw, mapping_id=mapping_id)
             session.remember(message.content, raw)
+        if getattr(message, "parsed", None) is not None:
+            message.parsed = _restore_value(message.parsed, session, mapping_id)
         for tool_call in getattr(message, "tool_calls", None) or []:
             function = getattr(tool_call, "function", None)
             if function is not None and isinstance(
@@ -34,6 +100,10 @@ def _restore_completion(
                 raw = function.arguments
                 function.arguments = session.restore(raw, mapping_id=mapping_id)
                 session.remember(function.arguments, raw)
+            if function is not None and getattr(function, "parsed_arguments", None) is not None:
+                function.parsed_arguments = _restore_value(
+                    function.parsed_arguments, session, mapping_id
+                )
     return completion
 
 
@@ -152,28 +222,38 @@ class _Completions:
         ) or type(completions).__name__.startswith("Async")
 
     def create(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("create", args, kwargs)
+
+    def parse(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("parse", args, kwargs)
+
+    def _call(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
         if self._is_async:
-            return self._acreate(*args, **kwargs)
+            return self._acall(method, args, kwargs)
         if kwargs.get("messages") is not None:
             kwargs["messages"] = self._session.redact_openai_messages(list(kwargs["messages"]))
         mapping_id = self._session.mapping_id
-        response = self._completions.create(*args, **kwargs)
-        if kwargs.get("stream"):
+        response = getattr(self._completions, method)(*args, **kwargs)
+        if method == "create" and kwargs.get("stream"):
             return _RestoringStream(response, self._session, mapping_id)
         return _restore_completion(response, self._session, mapping_id)
 
-    async def _acreate(self, *args: Any, **kwargs: Any) -> Any:
+    async def _acall(
+        self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> Any:
         if kwargs.get("messages") is not None:
             kwargs["messages"] = await self._session.aredact_openai_messages(
                 list(kwargs["messages"])
             )
         mapping_id = self._session.mapping_id
-        response = await self._completions.create(*args, **kwargs)
-        if kwargs.get("stream"):
+        response = await getattr(self._completions, method)(*args, **kwargs)
+        if method == "create" and kwargs.get("stream"):
             return _AsyncRestoringStream(response, self._session, mapping_id)
         return _restore_completion(response, self._session, mapping_id)
 
     def __getattr__(self, name: str) -> Any:
+        if name in _UNCOVERED_COMPLETION_ATTRIBUTES:
+            return _Refused(f"chat.completions.{name}")
         return getattr(self._completions, name)
 
 
@@ -189,8 +269,10 @@ class _Chat:
 class PiiOpenAI:
     """An OpenAI client whose chat completions redact and restore PII.
 
-    Everything other than ``chat.completions.create`` is the wrapped client's
-    own. ``pii_session`` holds the mapping for the whole conversation.
+    ``chat.completions.create`` and ``parse`` redact and restore; endpoints
+    that send input to a model without redaction raise
+    :class:`PiiUncoveredEndpointError`; the rest is the wrapped client's own.
+    ``pii_session`` holds the mapping for the whole conversation.
     """
 
     def __init__(self, client: Any, session: PiiSession) -> None:
@@ -198,7 +280,15 @@ class PiiOpenAI:
         self.pii_session = session
         self.chat = _Chat(client.chat, session)
 
+    def with_options(self, *args: Any, **kwargs: Any) -> "PiiOpenAI":
+        return PiiOpenAI(self._client.with_options(*args, **kwargs), self.pii_session)
+
+    def copy(self, *args: Any, **kwargs: Any) -> "PiiOpenAI":
+        return PiiOpenAI(self._client.copy(*args, **kwargs), self.pii_session)
+
     def __getattr__(self, name: str) -> Any:
+        if name in _UNCOVERED_NAMESPACES:
+            return _Refused(name)
         return getattr(self._client, name)
 
 

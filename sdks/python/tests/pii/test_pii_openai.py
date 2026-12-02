@@ -8,9 +8,10 @@ import json
 from typing import Any
 
 import pytest
-from langwatch.pii import PiiSession, wrap_openai
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from pii_fake_server import FakePiiServer, FakeRestClient
+
+from langwatch.pii import PiiSession, wrap_openai
 
 
 def completion(message: dict[str, Any]) -> ChatCompletion:

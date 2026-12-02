@@ -11,9 +11,10 @@ from typing import Any
 
 import httpx
 import pytest
-from langwatch.pii import PiiSession, wrap_openai
 from openai import AsyncOpenAI
 from pii_fake_server import FakePiiServer, FakeRestClient
+
+from langwatch.pii import PiiSession, wrap_openai
 
 PROMPT = "Send a welcome mail to Alice Smith at alice@acme.com"
 
@@ -109,8 +110,8 @@ async def test_openai_agents_sdk():
 @pytest.mark.asyncio
 async def test_pydantic_ai():
     pydantic_ai = pytest.importorskip("pydantic_ai")
-    OpenAIChatModel = pytest.importorskip("pydantic_ai.models.openai").OpenAIChatModel
-    OpenAIProvider = pytest.importorskip("pydantic_ai.providers.openai").OpenAIProvider
+    OpenAIChatModel = pytest.importorskip("pydantic_ai.models.openai", exc_type=ImportError).OpenAIChatModel
+    OpenAIProvider = pytest.importorskip("pydantic_ai.providers.openai", exc_type=ImportError).OpenAIProvider
 
     model = ScriptedChatCompletions()
     sent: list[dict[str, str]] = []

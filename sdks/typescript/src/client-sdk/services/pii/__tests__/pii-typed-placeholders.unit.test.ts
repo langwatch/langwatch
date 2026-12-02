@@ -9,7 +9,7 @@ import { piiMiddleware } from "../ai-sdk";
 import { wrapOpenAI } from "../openai";
 import { restore, restoreJsonText, restoreText, StreamRestorer } from "../restore";
 import { PiiMappingMismatchError, PiiSession } from "../session";
-import { FakePiiService } from "./fake-pii-service";
+import { PiiEndpointDouble } from "./pii-endpoint-double";
 
 const MAPPING = { "[NAME_1]": "Alice Smith", "[ADDRESS_1]": "12 Main Street" };
 const THIS_CONVERSATION = "pii_map_thisconversation000001";
@@ -75,26 +75,26 @@ describe("restore of escaped placeholders", () => {
 
 describe("PiiSession mapping id", () => {
   it("keeps the issued mapping id and sends it back", async () => {
-    const service = new FakePiiService();
-    const session = new PiiSession({ service });
+    const endpoint = new PiiEndpointDouble();
+    const session = new PiiSession({ service: endpoint.service });
 
     const first = await session.redact({ texts: ["Alice Smith wrote"] });
     await session.redact({ texts: ["Bob Jones replied"] });
 
     expect(first.mappingId).toMatch(/^pii_map_/);
     expect(session.mappingId).toBe(first.mappingId);
-    expect(service.requests[0]?.mappingId).toBeUndefined();
-    expect(service.requests[1]?.mappingId).toBe(first.mappingId);
+    expect(endpoint.requests[0]?.mappingId).toBeUndefined();
+    expect(endpoint.requests[1]?.mappingId).toBe(first.mappingId);
   });
 
   /** @scenario "Restoring with the mapping of another conversation is refused" */
   it("refuses an answer for another conversation's mapping and keeps its own", async () => {
-    const service = new FakePiiService();
-    const session = new PiiSession({ service });
+    const endpoint = new PiiEndpointDouble();
+    const session = new PiiSession({ service: endpoint.service });
     await session.redact({ texts: ["Alice Smith wrote"] });
     const before = session.mapping;
 
-    service.answerMappingId = ANOTHER_CONVERSATION;
+    endpoint.answerMappingId = ANOTHER_CONVERSATION;
     await expect(session.redact({ texts: ["Bob Jones replied"] })).rejects.toBeInstanceOf(
       PiiMappingMismatchError,
     );
@@ -103,7 +103,7 @@ describe("PiiSession mapping id", () => {
 
   it("refuses to restore text redacted under another mapping id", () => {
     const session = new PiiSession({
-      service: new FakePiiService(),
+      service: new PiiEndpointDouble().service,
       mapping: MAPPING,
       mappingId: THIS_CONVERSATION,
     });
@@ -121,8 +121,8 @@ describe("PiiSession mapping id", () => {
 describe("wrapOpenAI with a typed placeholder", () => {
   /** @scenario "A tool call that copies the typed placeholder never gets the real value" */
   it("runs the tool with the typed text, not the other person's address", async () => {
-    const service = new FakePiiService();
-    const session = new PiiSession({ service });
+    const endpoint = new PiiEndpointDouble();
+    const session = new PiiSession({ service: endpoint.service });
     const openai = fakeOpenAI([
       completion({ role: "assistant", content: "Who should get it?" }),
       completion({
@@ -156,9 +156,9 @@ describe("wrapOpenAI with a typed placeholder", () => {
   });
 
   it("refuses to send when the platform answers another conversation's mapping id", async () => {
-    const service = new FakePiiService();
-    service.answerMappingId = ANOTHER_CONVERSATION;
-    const session = new PiiSession({ service, mapping: MAPPING, mappingId: THIS_CONVERSATION });
+    const endpoint = new PiiEndpointDouble();
+    endpoint.answerMappingId = ANOTHER_CONVERSATION;
+    const session = new PiiSession({ service: endpoint.service, mapping: MAPPING, mappingId: THIS_CONVERSATION });
     const openai = fakeOpenAI([completion({ role: "assistant", content: "[NAME_1]" })]);
     const client = wrapOpenAI(openai, { session });
 
@@ -174,7 +174,7 @@ describe("wrapOpenAI with a typed placeholder", () => {
 
 describe("piiMiddleware with a typed placeholder", () => {
   it("gives the tool call input the typed text", async () => {
-    const session = new PiiSession({ service: new FakePiiService(), mapping: MAPPING });
+    const session = new PiiSession({ service: new PiiEndpointDouble().service, mapping: MAPPING });
     const middleware = piiMiddleware({ session });
 
     const params = await middleware.transformParams({

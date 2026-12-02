@@ -1,7 +1,9 @@
 /**
  * One conversation's mapping from placeholders to values. Every redact call
  * sends the mapping so far, so a value seen on an earlier turn keeps its
- * placeholder, and merges the platform's answer back in.
+ * placeholder, and merges the platform's answer back in. Calls on one
+ * session run one at a time, so each sends the mapping and `mappingId` the
+ * previous one produced and two calls never hand out the same number.
  */
 import {
   type PiiApiConfig,
@@ -30,11 +32,18 @@ export class PiiMappingMismatchError extends Error {
   readonly code = "pii_mapping_mismatch";
 }
 
+/** The platform's answer did not cover every text sent, so nothing reaches the model. */
+export class PiiRedactionIncompleteError extends Error {
+  readonly code = "pii_redaction_incomplete";
+}
+
 export class PiiSession {
   readonly level: PiiLevel;
   private readonly values: Record<string, string>;
   private readonly service: Pick<PiiApiService, "redact">;
   private readonly known = new Map<string, string>();
+  /** The tail of the queue of redact calls; see `exclusive`. */
+  private queue: Promise<unknown> = Promise.resolve();
   /** The id the platform gave this conversation's mapping, sent back on every call. */
   mappingId: string | undefined;
 
@@ -51,7 +60,18 @@ export class PiiSession {
   }
 
   /** Redact texts or chat messages, keeping the numbering of earlier calls. */
-  async redact(input: {
+  redact(input: { texts?: string[]; messages?: PiiChatMessage[] }): Promise<PiiRedactResponse> {
+    return this.exclusive(() => this.redactNow(input));
+  }
+
+  /** Runs `task` after every call queued before it has settled. */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async redactNow(input: {
     texts?: string[];
     messages?: PiiChatMessage[];
   }): Promise<PiiRedactResponse> {
@@ -77,17 +97,26 @@ export class PiiSession {
   /**
    * Redact a list of strings, answering them in the same order. A text this
    * session already redacted is answered from memory, so a growing
-   * conversation history is only sent once.
+   * conversation history is only sent once. Throws, and never answers with
+   * the original text, when the platform leaves a text out.
    */
-  async redactTexts(texts: string[]): Promise<string[]> {
-    for (const batch of this.pending(texts)) {
-      const redacted = (await this.redact({ texts: batch })).texts ?? [];
-      batch.forEach((text, index) => {
-        const answer = redacted[index];
-        if (answer !== undefined) this.known.set(text, answer);
-      });
-    }
-    return texts.map((text) => this.known.get(text) ?? text);
+  redactTexts(texts: string[]): Promise<string[]> {
+    return this.exclusive(async () => {
+      for (const batch of this.pending(texts)) {
+        const redacted = (await this.redactNow({ texts: batch })).texts;
+        if (
+          !Array.isArray(redacted) ||
+          redacted.length !== batch.length ||
+          !redacted.every((answer) => typeof answer === "string")
+        ) {
+          throw new PiiRedactionIncompleteError(
+            `The PII redaction answer covered ${Array.isArray(redacted) ? redacted.length : 0} of ${batch.length} texts`,
+          );
+        }
+        batch.forEach((text, index) => this.known.set(text, redacted[index]!));
+      }
+      return texts.map((text) => (text ? this.known.get(text)! : text));
+    });
   }
 
   /**
@@ -148,7 +177,7 @@ export class PiiSession {
    */
   async redactSlots(slots: TextSlot[]): Promise<void> {
     const redacted = await this.redactTexts(slots.map((slot) => slot.text));
-    slots.forEach((slot, index) => slot.set(redacted[index] ?? slot.text));
+    slots.forEach((slot, index) => slot.set(redacted[index]!));
   }
 }
 

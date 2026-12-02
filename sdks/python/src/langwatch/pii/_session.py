@@ -2,10 +2,15 @@
 
 Every redact call sends the mapping so far, so a value seen on an earlier turn
 keeps its placeholder, and merges the platform's answer back in. Restoring
-reads the same mapping.
+reads the same mapping. Calls on one session run one at a time (sync calls
+under a thread lock, async calls under an asyncio lock), so each sends the
+mapping and ``mappingId`` the previous one produced and two calls never hand
+out the same number.
 """
 
+import asyncio
 import copy
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -158,6 +163,10 @@ class PiiMappingMismatchError(ValueError):
     """The platform answered, or a text was redacted, under another conversation's mapping."""
 
 
+class PiiRedactionIncompleteError(RuntimeError):
+    """The platform's answer did not cover every text sent, so nothing reaches the model."""
+
+
 class PiiSession:
     """Redacts and restores across the turns of one conversation.
 
@@ -180,6 +189,17 @@ class PiiSession:
         every call so the mapping keeps it."""
         self._known: dict[str, str] = {}
         self._rest_api_client = rest_api_client
+        self._lock = threading.RLock()
+        self._async_lock: asyncio.Lock | None = None
+        self._async_lock_loop: asyncio.AbstractEventLoop | None = None
+
+    def _alock(self) -> asyncio.Lock:
+        """The asyncio lock for the running event loop."""
+        loop = asyncio.get_running_loop()
+        if self._async_lock is None or self._async_lock_loop is not loop:
+            self._async_lock = asyncio.Lock()
+            self._async_lock_loop = loop
+        return self._async_lock
 
     @property
     def mapping(self) -> dict[str, str]:
@@ -229,6 +249,10 @@ class PiiSession:
         messages: list[Any] | None = None,
     ) -> RedactResult:
         """Redact texts or chat messages, keeping the numbering of earlier calls."""
+        with self._lock:
+            return self._redact_now(texts, messages)
+
+    def _redact_now(self, texts: list[str] | None, messages: list[Any] | None) -> RedactResult:
         body = self._body(texts, messages)
         response = self._client().get_httpx_client().post(REDACT_PATH, json=body)
         return self._absorb(response)
@@ -240,6 +264,12 @@ class PiiSession:
         messages: list[Any] | None = None,
     ) -> RedactResult:
         """Async :meth:`redact`."""
+        async with self._alock():
+            return await self._aredact_now(texts, messages)
+
+    async def _aredact_now(
+        self, texts: list[str] | None, messages: list[Any] | None
+    ) -> RedactResult:
         body = self._body(texts, messages)
         response = await self._client().get_async_httpx_client().post(
             REDACT_PATH, json=body
@@ -264,8 +294,18 @@ class PiiSession:
             batches.append(batch)
         return batches
 
-    def _learn(self, originals: list[str], redacted: list[str] | None) -> None:
-        for original, text in zip(originals, redacted or []):
+    def _learn(self, originals: list[str], redacted: Any) -> None:
+        """Record the answers, or raise when the platform left a text out."""
+        if (
+            not isinstance(redacted, list)
+            or len(redacted) != len(originals)
+            or not all(isinstance(text, str) for text in redacted)
+        ):
+            count = len(redacted) if isinstance(redacted, list) else 0
+            raise PiiRedactionIncompleteError(
+                f"The PII redaction answer covered {count} of {len(originals)} texts"
+            )
+        for original, text in zip(originals, redacted):
             self._known[original] = text
 
     def remember(self, original: str, redacted: str) -> None:
@@ -281,16 +321,21 @@ class PiiSession:
         """Redact a list of strings, answering them in the same order.
 
         A text this session already redacted is answered from memory, so a
-        growing conversation history is only sent once.
+        growing conversation history is only sent once. Raises
+        :class:`PiiRedactionIncompleteError`, and never answers with the
+        original text, when the platform leaves a text out.
         """
-        for batch in self._pending(texts):
-            self._learn(batch, self.redact(batch).texts)
-        return [self._known.get(text, text) for text in texts]
+        with self._lock:
+            for batch in self._pending(texts):
+                self._learn(batch, self._redact_now(batch, None).texts)
+            return [self._known[text] if text else text for text in texts]
 
     async def aredact_texts(self, texts: list[str]) -> list[str]:
-        for batch in self._pending(texts):
-            self._learn(batch, (await self.aredact(batch)).texts)
-        return [self._known.get(text, text) for text in texts]
+        """Async :meth:`redact_texts`."""
+        async with self._alock():
+            for batch in self._pending(texts):
+                self._learn(batch, (await self._aredact_now(batch, None)).texts)
+            return [self._known[text] if text else text for text in texts]
 
     def redact_openai_messages(self, messages: list[Any]) -> list[dict[str, Any]]:
         """Copies of OpenAI chat messages with every text field redacted.

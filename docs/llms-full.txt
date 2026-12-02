@@ -59457,7 +59457,7 @@ pip install langwatch
 
 ## OpenAI SDK
 
-`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not.
+`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not, for `chat.completions.create` and `chat.completions.parse`. Other endpoints that send input to a model, such as `responses.create` or `with_raw_response`, raise `PiiUncoveredEndpointError` instead of sending text unredacted.
 
 ```python
 import json
@@ -66905,7 +66905,7 @@ npm install langwatch
 
 ## OpenAI SDK
 
-`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. Streams are restored chunk by chunk.
+`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It covers `chat.completions.create` and `chat.completions.parse`. Streams are restored chunk by chunk and keep the SDK's `Stream` helpers. Other endpoints that send input to a model, such as `responses.create` or `chat.completions.stream`, throw `PiiUncoveredEndpointError` instead of sending text unredacted.
 
 ```typescript
 import OpenAI from "openai";
@@ -66977,7 +66977,7 @@ Pass `pii.piiMiddleware({ session })` to keep one mapping across several models 
 
 ## Mastra
 
-Mastra agents take an AI SDK model, so the same middleware applies. Tool calls are restored before your Mastra tools run:
+Mastra agents take an AI SDK model, so the same middleware applies. Tool calls are restored before your Mastra tools run. Build the agent per conversation, so each conversation gets its own middleware and mapping:
 
 ```typescript
 import { openai } from "@ai-sdk/openai";
@@ -66985,13 +66985,15 @@ import { Agent } from "@mastra/core/agent";
 import { wrapLanguageModel } from "ai";
 import { pii } from "langwatch";
 
-const agent = new Agent({
-  name: "mailer",
-  instructions: "You send emails for the user.",
-  model: wrapLanguageModel({ model: openai("gpt-5-mini"), middleware: pii.piiMiddleware() }),
-  tools: { sendEmail },
-});
+const mailerAgent = () =>
+  new Agent({
+    name: "mailer",
+    instructions: "You send emails for the user.",
+    model: wrapLanguageModel({ model: openai("gpt-5-mini"), middleware: pii.piiMiddleware() }),
+    tools: { sendEmail },
+  });
 
+const agent = mailerAgent(); // one per conversation
 const result = await agent.generate("Email Alice at alice@acme.com that her order shipped");
 console.log(result.text);
 ```
