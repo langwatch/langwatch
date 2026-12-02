@@ -1,5 +1,5 @@
 /**
- * Names reserved by RFC 2606 and RFC 6761 that can never receive mail.
+ * Names reserved by RFC 2606 and RFC 6761 that can never receive mail, plus abused domains.
  * Kept apart from the generated disposable list, which this file never edits.
  * Spec: specs/auth/sign-up-disposable-email.feature
  */
@@ -7,6 +7,8 @@ const RESERVED_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
   "example.com",
   "example.net",
   "example.org",
+  // Not reserved by an RFC: refused after abuse of sign-up.
+  "ripelane.com",
 ]);
 
 const RESERVED_EMAIL_SUFFIXES: readonly string[] = ["example", "test", "invalid", "localhost"];

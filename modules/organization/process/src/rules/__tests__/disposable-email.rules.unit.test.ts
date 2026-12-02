@@ -35,6 +35,8 @@ describe("isDisposableEmailDomain", () => {
         "Example.NET",
         "mail.example.org",
         "example.com.",
+        "ripelane.com",
+        "mail.ripelane.com",
         "corp.test",
         "a.b.invalid",
         "app.localhost",
@@ -48,7 +50,13 @@ describe("isDisposableEmailDomain", () => {
     });
 
     it("does not match look-alikes that merely contain a reserved name", () => {
-      for (const domain of ["notexample.com", "example.com.acme.io", "testing.com", "example.co"]) {
+      for (const domain of [
+        "notexample.com",
+        "example.com.acme.io",
+        "testing.com",
+        "example.co",
+        "notripelane.com",
+      ]) {
         expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
       }
     });

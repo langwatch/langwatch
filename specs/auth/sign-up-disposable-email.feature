@@ -34,7 +34,7 @@ Feature: Sign-up refuses disposable email addresses
   @unit
   Scenario: A reserved address that can never receive mail is refused like a disposable one
     Given the installation refuses disposable email addresses
-    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" signs up
+    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" or "sam@ripelane.com" signs up
     Then the sign-up is refused as a disposable address
     But "sam@notexample.com" and "sam@example.com.acme.io" are admitted
 
