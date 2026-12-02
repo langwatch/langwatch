@@ -103,3 +103,20 @@ export class PiiPriceNotAcceptedError extends HandledError {
     this.name = "PiiPriceNotAcceptedError";
   }
 }
+
+/** The PII model answered a redact with no redacted text; nothing was charged, so a retry may. */
+export class PiiModelUnansweredError extends HandledError {
+  declare readonly code: "hosted_service_unavailable";
+
+  constructor() {
+    super(
+      "hosted_service_unavailable",
+      "The PII model answered no redacted text; retry the call.",
+      {
+        httpStatus: 503,
+        fault: "provider",
+      },
+    );
+    this.name = "PiiModelUnansweredError";
+  }
+}

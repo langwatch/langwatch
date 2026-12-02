@@ -188,6 +188,11 @@ export abstract class GatewayVirtualKeyRepository {
     input: SetGatewayVirtualKeyDisabledInput,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /** A derived managed key made ACTIVE again: revocation, disablement cleared; revision bumped. */
+  abstract reactivateManaged(
+    input: { id: string; organizationId: string },
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
   /**
    * Replaces the platform services a CONNECT key may serve and bumps its
    * revision. False when no such CONNECT key exists in the organization.

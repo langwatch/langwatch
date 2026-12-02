@@ -176,7 +176,7 @@ export class GatewayInternalKeyResolutionService {
       await this.keyResolution({
         vk: resolution.key,
         notAfter: resolution.key.expiresAt,
-        secretNotAfter: nowInstant().add({ seconds: LANGWATCH_KEY_TOKEN_SECONDS }),
+        tokenNotAfter: nowInstant().add({ seconds: LANGWATCH_KEY_TOKEN_SECONDS }),
         langwatchModelsOnly: true,
       }),
     );
@@ -272,12 +272,14 @@ export class GatewayInternalKeyResolutionService {
     vk,
     notAfter,
     secretNotAfter,
+    tokenNotAfter,
     connectServices,
     langwatchModelsOnly,
   }: {
     vk: GatewayVirtualKeyRecord;
     notAfter: Instant | null;
     secretNotAfter?: Instant | null;
+    tokenNotAfter?: Instant;
     connectServices?: string[];
     langwatchModelsOnly?: boolean;
   }) {
@@ -295,6 +297,7 @@ export class GatewayInternalKeyResolutionService {
       revision: vk.revision.toString(),
       notAfter,
       ...(secretNotAfter ? { secretNotAfter } : {}),
+      ...(tokenNotAfter ? { tokenNotAfter } : {}),
       ...(connectServices ? { connect_services: connectServices } : {}),
       ...(langwatchModelsOnly ? { langwatch_models_only: true } : {}),
     });

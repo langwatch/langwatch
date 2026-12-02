@@ -10,6 +10,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { VirtualKeyCryptoService } from "../../features/virtual-key/services/virtual-key-crypto.service.ts";
+import { VirtualKeyLangwatchModelsService } from "../../features/virtual-key/services/virtual-key-langwatch-models.service.ts";
+import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
 import { GatewayAuthDecisionService } from "../gateway-auth-decision.service.ts";
 import { GatewayInternalKeyResolutionService } from "../gateway-internal-key-resolution.service.ts";
 import { GatewayJwtService } from "../gateway-jwt.service.ts";
@@ -58,7 +61,7 @@ function managedKeyRow({
     name: "LangWatch models",
     description: null,
     status: "ACTIVE",
-    purpose: "USER",
+    purpose: "LANGWATCH_MODELS",
     externalId: null,
     metadata: {},
     disabledAt: null,
@@ -104,14 +107,17 @@ function harness({
   credential = fullAccessKey,
   granted = "every",
   flagOn = true,
+  store,
 }: {
   credential?: ResolvedApiKeyCredential | null;
   granted?: "every" | readonly string[];
   flagOn?: boolean;
+  /** The real managed-key store, in place of a double that answers an active key. */
+  store?: VirtualKeyLangwatchModelsService;
 } = {}) {
   const tokens = new Map<string, ResolvedApiKeyCredential>(credential ? [[TOKEN, credential]] : []);
-  const ensure = vi.fn<LangwatchModelsManagedKeys["ensureForProjectInternal"]>(
-    async ({ id, projectId }) => managedKeyRow({ id, projectId }),
+  const ensure = vi.fn<LangwatchModelsManagedKeys["ensureForProjectInternal"]>(async (input) =>
+    store ? store.ensure(input) : managedKeyRow(input),
   );
   const managedKeys = createApiFixture<LangwatchModelsManagedKeys>({
     ensureForProjectInternal: ensure,
@@ -235,6 +241,22 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
     });
   });
 
+  describe("when the key stays in use past the first minute", () => {
+    /** @scenario "A key that stays in use keeps working past the first minute" */
+    it("caps only the token's life, so the gateway re-resolves instead of reading the key as ended", async () => {
+      const { resolve } = harness();
+
+      const first = await resolve();
+      const claims = claimsOf((first.body as { jwt: string }).jwt);
+      const again = await resolve();
+
+      expect(claims.exp - claims.iat).toBeLessThanOrEqual(60);
+      expect(claims).not.toHaveProperty("secret_valid_until");
+      expect(claims.vk_expires_at).toBeNull();
+      expect(again.status).toBe(200);
+    });
+  });
+
   describe("when the same key resolves twice", () => {
     // supports: "Resolving the same key twice reuses one managed model key"
     it("answers both with the managed model key ensured on id lwm_<projectId>", async () => {
@@ -262,6 +284,51 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
 
       expect(answers.map((answered) => answered.status)).toEqual([200, 200]);
       expect(ensure.mock.calls.map(([sent]) => sent.id)).toEqual([MANAGED_ID, MANAGED_ID]);
+    });
+  });
+
+  describe("when the project's managed model key was revoked", () => {
+    /** The real store over memory repositories, its managed key revoked as a suspension does. */
+    async function revokedStore() {
+      const repositories = MemoryGatewayRepositories.create();
+      const store = VirtualKeyLangwatchModelsService.create({
+        transactions: repositories.transactions,
+        repository: repositories.virtualKeys,
+        changeEvents: repositories.changeEvents,
+        crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
+      });
+      const managed = { id: MANAGED_ID, organizationId: "org-1", projectId: "project-1" };
+      await store.ensure(managed);
+      await repositories.virtualKeys.revoke({ ...managed, revokedById: "user_operator" });
+      return { store, row: () => repositories.virtualKeys.findByIdGlobal(MANAGED_ID) };
+    }
+
+    /** @scenario "A revoked managed model key heals while the LangWatch key is valid" */
+    it("makes the managed model key active again and resolves to it", async () => {
+      const { store, row } = await revokedStore();
+      const { resolve } = harness({ granted: ["models:call"], store });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(200);
+      expect(answered.body).toMatchObject({ key_id: MANAGED_ID });
+      expect(await row()).toMatchObject({ status: "ACTIVE", revokedAt: null });
+    });
+
+    // Suspension revokes the person's keys and every key of their sole-member organizations,
+    // forgetting each cached answer (api-key-lifecycle.suspension.unit.test.ts), and a revoked
+    // key no longer resolves; so the key reads as unknown here and nothing reaches the store.
+    /** @scenario "A suspended account's LangWatch key reaches no model" */
+    it("refuses the key before the managed model key, which stays revoked", async () => {
+      const { store, row } = await revokedStore();
+      const { ensure, resolve } = harness({ credential: null, store });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(401);
+      expect(answered.body).toMatchObject({ error: { type: "invalid_api_key" } });
+      expect(ensure).not.toHaveBeenCalled();
+      expect(await row()).toMatchObject({ status: "REVOKED" });
     });
   });
 

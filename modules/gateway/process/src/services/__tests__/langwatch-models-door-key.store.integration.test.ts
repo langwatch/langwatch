@@ -97,4 +97,22 @@ describe.skipIf(!databaseUrl)("the managed model key store (real PG)", () => {
       expect(await prisma.virtualKey.count({ where: { id: input.id } })).toBe(1);
     });
   });
+
+  describe("when the managed model key was revoked and is ensured again", () => {
+    // supports: "A revoked managed model key heals while the LangWatch key is valid"
+    it("writes the row back to ACTIVE with its revocation cleared and a new revision", async () => {
+      const input = { id: `lwm_${PROJECTS[0]}`, organizationId: ORG_ID, projectId: PROJECTS[0] };
+      await repository.ensureLangwatchModelsKeyInternal(input);
+      const revoked = await prisma.virtualKey.update({
+        where: { id: input.id },
+        data: { status: "REVOKED", revokedAt: new Date(), revokedById: "user_operator" },
+      });
+
+      await repository.ensureLangwatchModelsKeyInternal(input);
+
+      const stored = await prisma.virtualKey.findUnique({ where: { id: input.id } });
+      expect(stored).toMatchObject({ status: "ACTIVE", revokedAt: null, revokedById: null });
+      expect(stored?.revision).toBeGreaterThan(revoked.revision);
+    });
+  });
 });

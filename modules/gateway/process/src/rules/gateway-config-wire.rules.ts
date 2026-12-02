@@ -20,7 +20,11 @@ import {
  * looks like in the bundle.
  */
 import type { LangyMirrorTier } from "@langwatch/langy-contract";
-import { type LangWatchHostedModel, modelProviders } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_HOSTED_MODELS,
+  type LangWatchHostedModel,
+  modelProviders,
+} from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
 
 type GuardrailWire = {
@@ -652,5 +656,38 @@ export function langwatchModelsBundleWire({
               }
             : { per_1m_characters_usd: model.listedPrice.usdPer1M },
       })),
+  };
+}
+
+/** A LangWatch models key dispatches to no provider of its project, so none is excluded either. */
+export const NO_PROVIDER_EXCLUSIONS = {
+  routing_excluded_providers: [],
+  access_excluded_providers: [],
+  routing_policy_name: null,
+} as const satisfies Pick<
+  GatewayConfigPayload,
+  "routing_excluded_providers" | "access_excluded_providers" | "routing_policy_name"
+>;
+
+/**
+ * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
+ * project's provider credentials, agent targets or budgets (ruling 2); any other key, as built.
+ */
+export function confineToLangwatchModels({
+  vkId,
+  payload,
+}: {
+  vkId: string;
+  payload: GatewayConfigPayload;
+}): GatewayConfigPayload {
+  if (!isLangwatchModelsKeyId(vkId)) return payload;
+  return {
+    ...payload,
+    ...langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }),
+    ...NO_PROVIDER_EXCLUSIONS,
+    providers: [],
+    fallback: { ...payload.fallback, chain: [] },
+    budgets: [],
+    a2a_targets: [],
   };
 }

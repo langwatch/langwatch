@@ -2,6 +2,8 @@
  * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
  * One on the metered judge, PII on data-privacy. Spec: specs/ai-gateway/systemone-endpoint.feature.
  */
+import { createHash } from "node:crypto";
+
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type {
@@ -22,6 +24,9 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   judge: Pick<InstantEvalJudgeApi, "judge">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
 }>;
+
+/** Evals sends each question to the router on its own, so one call asks at most this many. */
+const EVALS_MAX_QUESTIONS = 20;
 
 /** The refusal statuses this door answers with; anything else a peer raises reads as 503. */
 const LANGWATCH_MODELS_REFUSAL_STATUSES = [400, 402, 403, 404, 409, 429, 503] as const;
@@ -105,17 +110,22 @@ function readJson(raw: string): unknown {
 
 /**
  * The judge's or PII model's request key: the caller's idempotency key namespaced by operation and
- * project, so no two tenants share a charge; a call without one is its own charge.
+ * project, so no two tenants share a charge, and bound to the validated body, so a reused key on
+ * another call is charged again. A call without one is its own charge.
  */
 function getRequestKey({
   operation,
   envelope,
+  body,
 }: {
   operation: LangwatchModelsOperation;
   envelope: Envelope;
+  body: unknown;
 }): string {
-  const callKey = envelope.idempotency_key ?? generate("gateway").toString();
-  return `langwatch-models:${operation}:${envelope.project_id}:${callKey}`;
+  const scope = `langwatch-models:${operation}:${envelope.project_id}`;
+  if (!envelope.idempotency_key) return `${scope}:${generate("gateway").toString()}`;
+  const bodyHash = createHash("sha256").update(JSON.stringify(body)).digest("base64url");
+  return `${scope}:${envelope.idempotency_key}:${bodyHash}`;
 }
 
 function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
@@ -198,6 +208,13 @@ export class LangwatchModelsDoorService {
     if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals")) {
       return refusal(400, "model_not_allowed", `${requested} does not answer System One`);
     }
+    if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
+      return refusal(
+        400,
+        "invalid_request",
+        `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`,
+      );
+    }
     if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
       return refusal(400, "invalid_request", "a score question's min must be below its max");
     }
@@ -205,7 +222,7 @@ export class LangwatchModelsDoorService {
       projectId: envelope.project_id,
       text,
       questions: questions.map(judgeQuestionOf),
-      requestKey: getRequestKey({ operation: "systemone", envelope }),
+      requestKey: getRequestKey({ operation: "systemone", envelope, body: parsed.data }),
       ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
     });
     if (answered.outcome === "refused") {
@@ -242,7 +259,7 @@ export class LangwatchModelsDoorService {
     const input: PiiCallInput = {
       organizationId: envelope.organization_id,
       projectId: envelope.project_id,
-      requestKey: getRequestKey({ operation, envelope }),
+      requestKey: getRequestKey({ operation, envelope, body: parsed.data }),
       text: parsed.data.text,
       ...(parsed.data.entities ? { entities: parsed.data.entities } : {}),
     };

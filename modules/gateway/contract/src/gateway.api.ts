@@ -338,6 +338,8 @@ export type GatewayJwtClaimsInput = {
   principal_id: string | null;
   revision: string;
   notAfter?: Instant | null;
+  /** Ends the token alone, with no claim: the gateway re-resolves rather than ending the key. */
+  tokenNotAfter?: Instant | null;
   /** The hosted services of the license a CONNECT key runs under; absent otherwise. */
   connect_services?: string[];
   /** A LangWatch API key's managed model key: it may call only the LangWatch models (ruling 2). */

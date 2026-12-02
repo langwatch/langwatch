@@ -13,7 +13,6 @@ import {
 } from "@langwatch/gateway-contract";
 import { resolveLangyMirrorTier } from "@langwatch/langy-contract";
 import {
-  LANGWATCH_HOSTED_MODELS,
   type ModelProviderApi,
   ModelProviderCustomKeysMissingError,
   ModelProviderNotFoundError,
@@ -28,8 +27,9 @@ import {
   type GatewayConfigAssembly,
   type GatewayModelProviderCredentials,
   budgetToWire,
+  confineToLangwatchModels,
   isLangwatchModelsKeyId,
-  langwatchModelsBundleWire,
+  NO_PROVIDER_EXCLUSIONS,
   buildProviderSlot,
   cacheRuleToWire,
   toExpiresAtWire,
@@ -169,6 +169,7 @@ export class GatewayConfigMaterialiserService {
       routing_policy_name: string | null;
     };
   }> {
+    if (isLangwatchModelsKeyId(vk.id)) return { providers: [], exclusions: NO_PROVIDER_EXCLUSIONS };
     const providers = allowed
       ? eligibleProviders.filter((mp) => allowed.includes(mp.id))
       : eligibleProviders;
@@ -271,7 +272,7 @@ export class GatewayConfigMaterialiserService {
     const slots = await this.providerSlots({ organizationId: vk.organizationId, providers });
     const { bundle, otlpToken, a2aTargets } = await this.persistedSlices(vk, traceProject, config);
 
-    return {
+    const payload: GatewayConfigPayload = {
       revision: vk.revision.toString(),
       vk_id: vk.id,
       status: vk.status === "ACTIVE" ? "active" : "revoked",
@@ -292,9 +293,6 @@ export class GatewayConfigMaterialiserService {
               { LANGY_MIRROR_PROJECT_ID: this.langyMirrorProjectId },
             )
           : "skip",
-      ...(isLangwatchModelsKeyId(vk.id)
-        ? langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS })
-        : {}),
       providers: slots,
       fallback: {
         chain: slots.map((slot) => slot.id),
@@ -325,6 +323,7 @@ export class GatewayConfigMaterialiserService {
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
     };
+    return confineToLangwatchModels({ vkId: vk.id, payload });
   }
 
   /** The slices other Gateway services own: cache rules, guardrails, export token, A2A targets. */

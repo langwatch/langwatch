@@ -3,7 +3,11 @@
  * per idempotency key and only to the key's project. Specs: specs/ai-gateway/systemone-endpoint,
  * pii-endpoints and langwatch-models-api-key-door (.feature).
  */
-import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacyApi,
+  type PiiCallInput,
+  PiiModelUnansweredError,
+} from "@langwatch/data-privacy-contract";
 import {
   INSTANT_EVAL_PRICING,
   type InstantEvalJudgeAnswer,
@@ -284,13 +288,62 @@ describe("the LangWatch models door", () => {
       await call("systemone", envelope({ payload }));
       await call("systemone", envelope({ payload }));
 
-      const keys = judge.judge.mock.calls.map(([sent]) => sent.requestKey);
-      expect(keys).toHaveLength(5);
-      expect(keys[0]).toBeDefined();
-      expect(keys[1]).toBe(keys[0]);
-      expect(keys[2]).not.toBe(keys[0]);
-      expect(keys[3] === undefined || keys[3] !== keys[4]).toBe(true);
-      expect(judge.facts).toHaveLength(4);
+      const [repeated, again, otherKey, keyless, keylessAgain] = judge.judge.mock.calls.map(
+        ([sent]) => sent.requestKey,
+      );
+      expect(repeated).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
+      expect(again).toBe(repeated);
+      expect(otherKey).toMatch(/^langwatch-models:systemone:project-1:idem-2:/);
+      expect(keyless).toMatch(/^langwatch-models:systemone:project-1:/);
+      expect(keylessAgain).toMatch(/^langwatch-models:systemone:project-1:/);
+      expect(new Set([repeated, otherKey, keyless, keylessAgain]).size).toBe(4);
+    });
+  });
+
+  describe("when two different System One calls reuse one idempotency key", () => {
+    /** @scenario "Reusing an idempotency key for a different System One call charges that call too" */
+    it("asks the judge with a different request key for each, so two priced facts are recorded", async () => {
+      const { judge, call } = doorOver();
+      const polite = systemOne("langwatch/instant-preview");
+      const rude = { ...polite, text: "Stop wasting my time." };
+
+      await call("systemone", envelope({ idempotencyKey: "idem-1", payload: polite }));
+      await call("systemone", envelope({ idempotencyKey: "idem-1", payload: rude }));
+
+      const [first, second] = judge.judge.mock.calls.map(([sent]) => sent.requestKey);
+      expect(second).not.toBe(first);
+      expect(judge.facts).toHaveLength(2);
+      expect(first).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
+      expect(second).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
+    });
+  });
+
+  describe("when a System One call on Evals asks more than 20 questions", () => {
+    /** @scenario "A System One call on Evals is capped at 20 questions" */
+    it("refuses with 400 and never reaches the judge router, while 20 still pass", async () => {
+      const { judge, call } = doorOver();
+      const questions = (count: number) =>
+        Array.from({ length: count }, (_, at) => ({
+          id: `q${at}`,
+          kind: "yes_no",
+          question: `Is point ${at} covered?`,
+        }));
+
+      const over = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/evals-preview", questions(21)) }),
+      );
+      const chargedBeforeWithin = judge.facts.length;
+      const within = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/evals-preview", questions(20)) }),
+      );
+
+      expect(over?.status).toBe(400);
+      expect(over?.body).toMatchObject({ error: { code: "invalid_request" } });
+      expect(chargedBeforeWithin).toBe(0);
+      expect(within?.status).toBe(200);
+      expect(judge.judge).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -380,6 +433,20 @@ describe("the LangWatch models door", () => {
         expect.objectContaining({ projectId: "project-2", organizationId: "org-2" }),
         expect.objectContaining({ projectId: "project-1", organizationId: "org-1" }),
       ]);
+    });
+  });
+
+  describe("when the PII model could not answer a redact", () => {
+    // supports: "A redact call the model could not answer is not charged"
+    it("answers 503 hosted_service_unavailable itself", async () => {
+      const pii = piiDouble();
+      pii.redactPii.mockRejectedValueOnce(new PiiModelUnansweredError());
+      const { call } = doorOver({ pii });
+
+      const answered = await call("pii-redact", envelope({ payload: { text: "Mail jane@x.io" } }));
+
+      expect(answered?.status).toBe(503);
+      expect(answered?.body).toMatchObject({ error: { code: "hosted_service_unavailable" } });
     });
   });
 

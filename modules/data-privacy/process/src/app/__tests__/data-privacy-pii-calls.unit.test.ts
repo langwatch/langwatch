@@ -39,7 +39,7 @@ async function piiCaller({
   answer,
 }: {
   accepted?: boolean;
-  answer: { anonymized: string; results: Finding[] };
+  answer: { anonymized?: string; results: Finding[] };
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   model.answerWith({
@@ -152,5 +152,19 @@ describe("given a public PII redact call", () => {
     expect(await priced()).toEqual([
       expect.objectContaining({ characters: 2_000, priceNanoUsd: 2_000 * 500 }),
     ]);
+  });
+
+  describe("when the model answers without a redacted text", () => {
+    /** @scenario "A redact call the model could not answer is not charged" */
+    it("refuses with hosted_service_unavailable and charges nothing", async () => {
+      const text = "Maria Lopez asked about her order.";
+      const { app, priced, modelCalls } = await piiCaller({ answer: { results: [] } });
+
+      await expect(
+        app.redactPii({ ...caller, requestKey: "redact-unanswered", text }),
+      ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
+      expect(modelCalls()).toHaveLength(1);
+      expect(await priced()).toEqual([]);
+    });
   });
 });

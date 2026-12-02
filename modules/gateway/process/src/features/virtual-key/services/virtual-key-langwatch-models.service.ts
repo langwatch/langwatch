@@ -6,6 +6,7 @@ import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import {
   defaultVirtualKeyConfig,
   virtualKeyConfigSchema,
+  VirtualKeyNotFoundError,
   type VirtualKeyWithScopes,
 } from "@langwatch/gateway-contract";
 
@@ -13,6 +14,16 @@ import type { GatewayChangeEventsRepository } from "../../../repositories/gatewa
 import type { GatewayTransactionRepository } from "../../../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
+
+type ManagedKeyInput = { id: string; organizationId: string; projectId: string };
+
+/** A row on the project's id serves only as that project's own managed model key. */
+function ownManagedKey(key: VirtualKeyWithScopes, input: ManagedKeyInput): VirtualKeyWithScopes {
+  if (key.purpose !== "LANGWATCH_MODELS" || key.organizationId !== input.organizationId) {
+    throw new VirtualKeyNotFoundError();
+  }
+  return key;
+}
 
 type VirtualKeyLangwatchModelsCollaborators = Readonly<{
   transactions: GatewayTransactionRepository;
@@ -30,15 +41,15 @@ export class VirtualKeyLangwatchModelsService {
 
   private constructor(private readonly collaborators: VirtualKeyLangwatchModelsCollaborators) {}
 
-  /** Inserted once: a concurrent insert that lost on the primary key reads the winner back. */
-  async ensure(input: {
-    id: string;
-    organizationId: string;
-    projectId: string;
-  }): Promise<VirtualKeyWithScopes> {
+  /**
+   * Inserted once: a concurrent insert that lost on the primary key reads the winner back. The key
+   * is derived (the LangWatch key, models:call and the flag are checked on every resolve), so a
+   * revoked or disabled one is healed rather than refused.
+   */
+  async ensure(input: ManagedKeyInput): Promise<VirtualKeyWithScopes> {
     const { transactions, repository, changeEvents, crypto } = this.collaborators;
     const existing = await repository.findByIdGlobal(input.id);
-    if (existing) return existing;
+    if (existing) return this.healed(ownManagedKey(existing, input));
     const secret = crypto.mintSecret();
     const { displayPrefix } = crypto.parseSecret(secret);
     const hashedSecret = crypto.hashSecret(secret);
@@ -67,8 +78,19 @@ export class VirtualKeyLangwatchModelsService {
       });
     } catch (error) {
       const raced = await repository.findByIdGlobal(input.id);
-      if (raced) return raced;
+      if (raced) return this.healed(ownManagedKey(raced, input));
       throw error;
     }
+  }
+
+  private async healed(key: VirtualKeyWithScopes): Promise<VirtualKeyWithScopes> {
+    if (key.status === "ACTIVE") return key;
+    const { transactions, repository, changeEvents } = this.collaborators;
+    const { id, organizationId } = key;
+    return transactions.run(async (tx) => {
+      const vk = await repository.reactivateManaged({ id, organizationId }, tx);
+      await changeEvents.append({ organizationId, kind: "VK_ENABLED", virtualKeyId: id }, tx);
+      return vk;
+    });
   }
 }

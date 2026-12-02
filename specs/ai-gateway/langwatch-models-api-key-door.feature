@@ -72,3 +72,39 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
     Given the release flag "release_langwatch_models_api" is off for the organization
     When the gateway resolves the key
     Then the call is refused with code "invalid_api_key"
+
+  @unit
+  Scenario: A LangWatch models key reaches only the LangWatch model routes
+    Given the key resolved to the project's managed model key
+    When the client calls GET /v1/usage, POST /a2a/<agent> or POST /v1/embeddings with the key
+    Then each call is refused with code "model_not_allowed"
+    And GET /v1/models, POST /v1/systemone, POST /v1/pii/detect and POST /v1/pii/redact are still answered
+
+  @unit
+  Scenario: A LangWatch models key carries no provider keys or agent targets
+    When the gateway config for the project's managed model key is built
+    Then it holds the hosted models and no provider credentials, agent targets or budgets of the project
+
+  @unit
+  Scenario: A key that stays in use keeps working past the first minute
+    Given the key resolved earlier to the project's managed model key
+    When the client calls once, waits more than 60 seconds, and calls again
+    Then both calls are answered
+
+  @unit
+  Scenario: Taking models:call away stops the key within a minute
+    Given the key resolved earlier to the project's managed model key
+    When models:call is taken away from the key
+    Then the gateway refuses the key with code "permission_denied" within 60 seconds
+
+  @unit
+  Scenario: A revoked managed model key heals while the LangWatch key is valid
+    Given the project's managed model key was revoked
+    When a valid LangWatch key holding models:call resolves
+    Then the managed model key is active again and the key resolves
+
+  @unit
+  Scenario: A suspended account's LangWatch key reaches no model
+    Given the key's organization or owner is suspended
+    When the gateway resolves the key
+    Then the call is refused and the managed model key stays as it is

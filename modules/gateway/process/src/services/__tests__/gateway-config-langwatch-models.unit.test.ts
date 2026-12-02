@@ -1,21 +1,29 @@
 /**
  * The configuration the gateway builds for a project's managed model key carries `hosted_models`
- * with the exact names the Go decoder reads (config_wire.go).
- * Spec: specs/ai-gateway/langwatch-models-catalogue.feature
+ * with the exact names the Go decoder reads (config_wire.go), and none of the project's reach.
+ * Specs: specs/ai-gateway/langwatch-models-catalogue.feature, langwatch-models-api-key-door.feature
  */
 import type { ModelProvider, VirtualKeyWithScopes } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { memoryBudgetSeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import {
   GatewayScopeResolutionRepository,
   type GatewayRoutingPolicyOrder,
 } from "../../repositories/gateway-scope-resolution.repository.ts";
-import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
+import { MemoryGatewayA2aTargetRepository } from "../../repositories/memory/memory.gateway-a2a-target.repository.ts";
+import { MemoryGatewayChangeEventsRepository } from "../../repositories/memory/memory.gateway-change-event.repository.ts";
+import { MemoryGatewayScopeResolutionRepository } from "../../repositories/memory/memory.gateway-scope-resolution.repository.ts";
+import {
+  MemoryGatewayStore,
+  memoryGatewayModelProvider,
+} from "../../repositories/memory/memory.gateway.store.ts";
+import { GatewayA2aTargetService } from "../gateway-a2a-target.service.ts";
 import { GatewayConfigAssemblyService } from "../gateway-config-assembly.service.ts";
 import { GatewayConfigMaterialiserService } from "../gateway-config-materialisation.service.ts";
 import { GatewayScopeResolutionService } from "../gateway-scope-resolution.service.ts";
@@ -103,7 +111,111 @@ async function bundleFor(key: VirtualKeyWithScopes) {
   return JSON.parse(JSON.stringify(await materialiser.materialise(key))) as Record<string, unknown>;
 }
 
+/** A project with its own provider (and a key for it), an organization budget and an agent. */
+async function bundleInReachingProject(key: VirtualKeyWithScopes) {
+  const store = MemoryGatewayStore.create({
+    modelProviders: [
+      memoryGatewayModelProvider({
+        id: "mp_project",
+        name: "Project OpenAI",
+        provider: "openai",
+        organizationId: "org-1",
+        scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+      }),
+    ],
+  });
+  const budget = memoryBudgetSeed({
+    id: "b_org",
+    organizationId: "org-1",
+    scopeType: "ORGANIZATION",
+    scopeId: "org-1",
+  });
+  store.budgets.set(budget.id, budget);
+  const projects = createApiFixture<ProjectApi>({
+    listNamesByIds: async () => [],
+    findTraceDestination: async () => null,
+  });
+  const a2aTargets = GatewayA2aTargetService.create({
+    repository: MemoryGatewayA2aTargetRepository.create(),
+    changeEvents: MemoryGatewayChangeEventsRepository.create(),
+    auditLog: { append: async () => {} },
+    projects,
+    transactions: { run: (work) => work({}) },
+    destinationPolicy: { blockLocal: false, allowedHosts: [] },
+  });
+  await a2aTargets.create({
+    organizationId: "org-1",
+    projectId: null,
+    name: "billing",
+    agentName: "Billing agent",
+    cardUrl: "https://billing.acme.test/.well-known/agent-card.json",
+    upstreamUrl: "https://billing.acme.test/a2a",
+    actorUserId: "user_1",
+  });
+  const getGatewayCustomKeys = vi.fn<ModelProviderApi["getGatewayCustomKeys"]>(
+    async ({ modelProviderId }) => ({
+      id: modelProviderId,
+      provider: "openai",
+      organizationId: "org-1",
+      customKeys: { OPENAI_API_KEY: "sk-project-openai" },
+    }),
+  );
+  const repository = MemoryGatewayScopeResolutionRepository.create(store);
+  const platformProviders = createApiFixture<ModelProviderApi>({
+    platformProviderChain: async () => [],
+  });
+  const materialiser = GatewayConfigMaterialiserService.create({
+    scopeResolution: GatewayScopeResolutionService.create({
+      repository,
+      platformProviders,
+      projects,
+    }),
+    projects,
+    chRepo: null,
+    budgetDecisions: memoryGatewayService({ store, projects }).service,
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getGatewayCustomKeys,
+      getGatewayKeysEpoch: () => "",
+    }),
+    assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
+    a2aTargets,
+  });
+  const wire = JSON.parse(JSON.stringify(await materialiser.materialise(key))) as {
+    hosted_models?: unknown[];
+    providers: unknown[];
+    fallback: { chain: unknown[] };
+    budgets: unknown[];
+    a2a_targets: unknown[];
+  };
+  return { wire, getGatewayCustomKeys };
+}
+
 describe("the configuration of a project's managed model key", () => {
+  describe("when the project has its own provider, a budget and an agent", () => {
+    // supports: "A LangWatch models key carries no provider keys or agent targets"
+    it("gives a customer's own key in that project all three", async () => {
+      const { wire } = await bundleInReachingProject(keyOf({ id: "vk-customer", purpose: "USER" }));
+
+      expect(wire.providers).toHaveLength(1);
+      expect(wire.budgets).toHaveLength(1);
+      expect(wire.a2a_targets).toHaveLength(1);
+    });
+
+    /** @scenario "A LangWatch models key carries no provider keys or agent targets" */
+    it("gives the managed model key the hosted models and none of them", async () => {
+      const { wire, getGatewayCustomKeys } = await bundleInReachingProject(
+        keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
+      );
+
+      expect(wire.hosted_models).toHaveLength(3);
+      expect(wire.providers).toEqual([]);
+      expect(wire.fallback.chain).toEqual([]);
+      expect(wire.budgets).toEqual([]);
+      expect(wire.a2a_targets).toEqual([]);
+      expect(getGatewayCustomKeys).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the key is the project's LangWatch models key", () => {
     // supports: "A full-access LangWatch key is accepted for the LangWatch models"
     it("lists the offered LangWatch models under the Go names, a 0 price sent as 0", async () => {

@@ -70,3 +70,14 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Given a virtual key with an OpenAI provider
     When the client POSTs /v1/systemone
     Then the call is refused with code "model_not_allowed"
+
+  @unit
+  Scenario: Reusing an idempotency key for a different System One call charges that call too
+    When the client POSTs two different System One calls with the same Idempotency-Key
+    Then two priced facts are recorded
+
+  @unit
+  Scenario: A System One call on Evals is capped at 20 questions
+    When the client POSTs /v1/systemone with model "langwatch/evals-preview" and 21 questions
+    Then the response is 400
+    And nothing is charged

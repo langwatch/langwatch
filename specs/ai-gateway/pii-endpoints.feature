@@ -51,3 +51,10 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     When the client POSTs /v1/pii/redact with no text
     Then the response is 400
     And nothing is charged
+
+  @unit
+  Scenario: A redact call the model could not answer is not charged
+    Given the PII model returns no redacted text
+    When the client POSTs /v1/pii/redact
+    Then the call is refused with code "hosted_service_unavailable"
+    And nothing is charged

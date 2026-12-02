@@ -7,6 +7,7 @@ import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
+  PiiModelUnansweredError,
   PiiPriceNotAcceptedError,
   type PiiRedaction,
 } from "@langwatch/data-privacy-contract";
@@ -34,7 +35,13 @@ type PiiGatewayCallDependencies = {
   now: () => number;
 };
 
-type AnsweredCall = { entities: PiiEntity[]; anonymized: unknown; usage: PiiDetection["usage"] };
+type AnsweredCall<Text> = { entities: PiiEntity[]; text: Text; usage: PiiDetection["usage"] };
+
+/** A redact's answer: the model's redacted text, or a failure before anything is charged. */
+function redactedTextOf(anonymized: unknown): string {
+  if (typeof anonymized !== "string") throw new PiiModelUnansweredError();
+  return anonymized;
+}
 
 export class PiiGatewayCallService {
   static create(input: PiiGatewayCallDependencies): PiiGatewayCallService {
@@ -44,17 +51,23 @@ export class PiiGatewayCallService {
   private constructor(private readonly deps: PiiGatewayCallDependencies) {}
 
   async detect(input: PiiCallInput): Promise<PiiDetection> {
-    const { entities, usage } = await this.#call(input);
+    const { entities, usage } = await this.#call({ input, readText: () => null });
     return { entities, usage };
   }
 
   async redact(input: PiiCallInput): Promise<PiiRedaction> {
-    const { entities, anonymized, usage } = await this.#call(input);
-    if (typeof anonymized !== "string") throw new Error("the model answered no redacted text");
-    return { text: anonymized, entities, usage };
+    const { entities, text, usage } = await this.#call({ input, readText: redactedTextOf });
+    return { text, entities, usage };
   }
 
-  async #call(input: PiiCallInput): Promise<AnsweredCall> {
+  /** `readText` reads the answer before the charge, so a call it fails is never charged. */
+  async #call<Text>({
+    input,
+    readText,
+  }: {
+    input: PiiCallInput;
+    readText: (anonymized: unknown) => Text;
+  }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
@@ -75,6 +88,7 @@ export class PiiGatewayCallService {
     });
     const durationMs = this.deps.now() - startedAt;
     const findings = presidioFindingsSchema.parse(answer.findings ?? []);
+    const text = readText(answer.anonymized);
 
     await this.deps.spend.record({
       organizationId,
@@ -92,7 +106,7 @@ export class PiiGatewayCallService {
         end,
         score,
       })),
-      anonymized: answer.anonymized,
+      text,
       usage: {
         characters,
         costUsd: piiRedactionPriceNanoUsd({ characters, free }) / NANO_USD_PER_USD,
