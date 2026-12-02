@@ -1,12 +1,10 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** The most projects one outcome count reads; each is its own tenant-scoped query. */
-export const EVALUATOR_OUTCOME_MAX_PROJECTS = 50;
-
-/** Online evaluator runs scheduled in `[since, until)`, epoch milliseconds, per project. */
+/** Online evaluator runs scheduled in `[since, until)`, epoch milliseconds, per project; the
+ *  projects are one organization's, any number of them. */
 const evaluatorOutcomeCountQuerySchemaDefinition = z.object({
-  projectIds: z.array(z.string().min(1)).max(EVALUATOR_OUTCOME_MAX_PROJECTS),
+  projectIds: z.array(z.string().min(1)),
   since: z.number().int(),
   until: z.number().int(),
 });

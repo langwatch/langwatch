@@ -72,6 +72,13 @@ Feature: Activity ops functions
     When the agent calls it for 27 weeks, or for 0
     Then it is refused 422 with "staff_function_bad_input"
 
+  @unit
+  Scenario: org.activity_weekly reads a large organization's projects in sets of at most 1,000
+    Given an organization with thousands of projects
+    When its daily coding agent sessions, gateway spend, Instant Eval runs or scenario runs are counted
+    Then each count reads one set of at most 1,000 projects at a time, one after another
+    And every project's figures land under that project
+
   @integration
   Scenario: scenarios.runs_by_org answers organizations that ran scenarios, by id and plan
     Given ACME ran scenarios in the range and Globex ran none

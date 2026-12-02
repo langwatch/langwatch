@@ -1050,7 +1050,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewaySpendDay[]>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
-  /** Requests in `[since, until)` per project, UTC day, virtual key and provider row. */
+  /**
+   * Requests in `[since, until)` per project, UTC day, virtual key and provider row.
+   * The projects are one organization's, read as one set.
+   */
   findDailyKeySpend(input: {
     projectIds: readonly string[];
     since: number;

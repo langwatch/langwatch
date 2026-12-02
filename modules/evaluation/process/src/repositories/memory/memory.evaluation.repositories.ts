@@ -37,6 +37,14 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
   }
 
   async findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]> {
+    return [...new Set(input.tenantIds)].flatMap((tenantId) =>
+      this.findTenantOutcomeRows({ ...input, tenantId }),
+    );
+  }
+
+  private findTenantOutcomeRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "tenantIds"> & { tenantId: string },
+  ): EvaluatorOutcomeRow[] {
     const rows = new Map<string, EvaluatorOutcomeRow>();
     for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
@@ -45,6 +53,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       const errorCode = isError ? evaluatorErrorCodeOf(run.error) : "";
       const key = `${run.evaluatorId}\u0000${errorCode}`;
       const row = rows.get(key) ?? {
+        tenantId: input.tenantId,
         evaluatorId: run.evaluatorId,
         evaluatorType: run.evaluatorType,
         errorCode,
@@ -62,7 +71,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       }
       rows.set(key, row);
     }
-    return [...rows.values()].slice(0, input.limit);
+    return [...rows.values()].slice(0, input.limitPerTenant);
   }
 
   async findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]> {
