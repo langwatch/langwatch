@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -111,4 +112,20 @@ func TestCodeBlock_ChildProcessesAreHeldToTheSameRules(t *testing.T) {
 		"    return {'raw': raw.stdout.strip()}\n"
 	res := runCode(t, codeblock.Options{}, code, nil, "raw")
 	assert.Equal(t, "-1", res.Outputs["raw"])
+}
+
+// @scenario "a code block reaches a host the operator allow-listed"
+func TestCodeBlock_AcceptsBytesHostnames(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hi")) }))
+	defer srv.Close()
+	code := "import socket\n" +
+		"def execute(port: int):\n" +
+		"    info = socket.getaddrinfo(b'127.0.0.1', port)\n" +
+		"    s = socket.create_connection((b'127.0.0.1', port), timeout=5)\n" +
+		"    s.sendall(b'GET / HTTP/1.0\\r\\n\\r\\n')\n" +
+		"    return {'ok': b'hi' in s.recv(4096), 'n': len(info)}\n"
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	n, _ := strconv.Atoi(port)
+	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"port": n}, "ok", "n")
+	assert.Equal(t, true, res.Outputs["ok"])
 }

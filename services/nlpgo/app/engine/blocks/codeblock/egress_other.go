@@ -11,3 +11,6 @@ func newEgressProxy(Options) (*egressProxy, error) { return nil, nil }
 func (p *egressProxy) socketName() string { return "" }
 
 func (p *egressProxy) close() {}
+
+// confinementAvailable reports false off Linux: no seccomp filter can be installed.
+func confinementAvailable() bool { return false }

@@ -356,6 +356,9 @@ def route_network_through(channel: str) -> None:
     import errno
     import socket as _socket
 
+    def _text(host):
+        return host.decode("idna") if isinstance(host, (bytes, bytearray)) else host
+
     real = _socket.socket
     inet = (_socket.AF_INET, _socket.AF_INET6)
     address = "\0" + channel
@@ -386,7 +389,7 @@ def route_network_through(channel: str) -> None:
         def connect(self, target):
             if not self._via_proxy:
                 return super().connect(target)
-            host, port = target[0], target[1]
+            host, port = _text(target[0]), target[1]
             wait = self.gettimeout()
             self.settimeout(wait if wait else 30)
             try:
@@ -416,6 +419,7 @@ def route_network_through(channel: str) -> None:
 
     def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         # The proxy resolves the name, so the address it checks is the one it dials.
+        host = _text(host)
         number = int(port) if not isinstance(port, str) or port.isdigit() else _socket.getservbyname(port)
         v6 = host is not None and ":" in host
         return [(_socket.AF_INET6 if v6 else _socket.AF_INET, type or _socket.SOCK_STREAM,
