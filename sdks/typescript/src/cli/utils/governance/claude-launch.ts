@@ -69,6 +69,32 @@ export function readClaudeLaunch({
   return parseClaudeLaunchArgs(args);
 }
 
+/** Claude options whose value is the next argument, as tools running claude helpers pass them. */
+const VALUE_OPTIONS = new Set(["--model", "--output-format", "--resume", "-r", "--settings"]);
+
+/**
+ * The launcher words and the options in front of claude's first bare argument, from a
+ * command line split on spaces. A prompt's words can look like flags, so they and
+ * everything after them are dropped.
+ */
+export function leadingOptions(words: readonly string[]): string[] {
+  let index = 0;
+  while (index < words.length && isLauncherWord(words[index]!)) index++;
+  const kept = words.slice(0, index);
+  while (index < words.length && words[index]!.startsWith("-")) {
+    const word = words[index]!;
+    kept.push(word);
+    index++;
+    if (VALUE_OPTIONS.has(word) && index < words.length) kept.push(words[index++]!);
+  }
+  return kept;
+}
+
+/** A path or the bare name of the program that runs claude. */
+function isLauncherWord(word: string): boolean {
+  return !word.startsWith("-") && (word.includes("/") || ["claude", "node", "bun"].includes(word));
+}
+
 /**
  * A process's command line. Linux keeps it NUL-separated under /proc, exact.
  * macOS has no /proc, so `ps` prints it joined by spaces: split back on them,
@@ -92,7 +118,7 @@ export function readProcessArgs(pid: number): string[] | null {
       stdio: ["ignore", "pipe", "ignore"],
     });
     const line = joined.trim();
-    return line === "" ? null : line.split(/\s+/);
+    return line === "" ? null : leadingOptions(line.split(/\s+/));
   } catch {
     return null;
   }

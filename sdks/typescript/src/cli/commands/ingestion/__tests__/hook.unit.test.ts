@@ -309,6 +309,26 @@ describe("the session context hook", () => {
       expect(attributes).not.toHaveProperty("langwatch.session.title");
     });
 
+    /** @scenario "A placeholder an older hook posted is dropped" */
+    it("sends the placeholder even outside a git repository", async () => {
+      fs.mkdirSync(hook.claudeRegistryDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(hook.claudeRegistryDir, "83315.json"),
+        JSON.stringify({
+          pid: 83315,
+          sessionId: SESSION_ID,
+          name: "root-09",
+          nameSource: "derived",
+          updatedAt: 1,
+        }),
+      );
+
+      await hook.runHook({ git: {} });
+
+      expect(posted).toHaveLength(1);
+      expect(attributesOf(posted[0]!)["langwatch.session.placeholder_name"]).toBe("root-09");
+    });
+
     /** @scenario "Claude's placeholder name never names a session" */
     it("still posts a name the person gave the session", async () => {
       fs.mkdirSync(hook.claudeRegistryDir, { recursive: true });

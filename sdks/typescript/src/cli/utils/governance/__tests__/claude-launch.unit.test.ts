@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parseClaudeLaunchArgs, readClaudeLaunch } from "../claude-launch";
+import { leadingOptions, parseClaudeLaunchArgs, readClaudeLaunch } from "../claude-launch";
 
 const PARENT = "7e4be06f-063c-4e16-bf28-112cc2734b3e";
 
@@ -96,6 +96,30 @@ describe("readClaudeLaunch()", () => {
       });
 
       expect(launch).toEqual({ isHelper: true, forkedFrom: PARENT });
+    });
+  });
+
+  describe("leadingOptions()", () => {
+    it("keeps the launcher and the options before the first bare word", () => {
+      const words = "node /usr/lib/claude -p --model haiku --no-session-persistence --tools".split(" ");
+
+      expect(leadingOptions(words)).toEqual(words);
+    });
+
+    it("drops a prompt's words even when they look like flags", () => {
+      const words = "claude -p Explain --no-session-persistence in Claude".split(" ");
+
+      expect(leadingOptions(words)).toEqual(["claude", "-p"]);
+      expect(parseClaudeLaunchArgs(leadingOptions(words)).isHelper).toBe(false);
+    });
+
+    it("keeps the session a --resume names", () => {
+      const words = `claude -p --resume ${PARENT} --fork-session --no-session-persistence`.split(" ");
+
+      expect(parseClaudeLaunchArgs(leadingOptions(words))).toEqual({
+        isHelper: true,
+        forkedFrom: PARENT,
+      });
     });
   });
 });

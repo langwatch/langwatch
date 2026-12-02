@@ -641,7 +641,8 @@ async function postOwnSessionContext({
   // lineage, and either alone is worth a post: the name labels the session
   // before its first prompt, the lineage keeps a helper run off the list.
   const context = readSessionContext({ directory, runGit }) ?? {};
-  if (!context.repository && !name && !lineageParent && !auxiliary) {
+  const hasIdentity = Boolean(name ?? lineageParent ?? placeholderName) || auxiliary;
+  if (!context.repository && !hasIdentity) {
     debug({
       message: `no git repository with an origin remote at ${directory}`,
       env,

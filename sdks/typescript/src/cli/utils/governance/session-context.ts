@@ -194,12 +194,17 @@ export function sessionContextFingerprint(
 ): string {
   const repo = repository ? `${repository.host}/${repository.owner}/${repository.name}` : "";
   // The titles are part of the identity on purpose: a renamed session must
-  // re-post, or the rename never reaches the platform. The lineage only
-  // shows when present, so a plain session keeps the fingerprint it had.
-  const parent = titles?.parentSessionId ? `^${titles.parentSessionId}` : "";
-  const auxiliary = titles?.auxiliary ? "*auxiliary" : "";
-  const placeholder = titles?.placeholderName ? `?${titles.placeholderName}` : "";
-  return `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}${parent}${auxiliary}${placeholder}`;
+  // re-post, or the rename never reaches the platform. The lineage fields come
+  // after a NUL as a JSON tuple, only when present, so a plain session keeps
+  // the fingerprint it had and no name can collide with them.
+  const legacy = `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}`;
+  const lineage = [
+    titles?.parentSessionId ?? null,
+    titles?.auxiliary === true,
+    titles?.placeholderName ?? null,
+  ] as const;
+  const hasLineage = lineage[0] !== null || lineage[1] || lineage[2] !== null;
+  return hasLineage ? `${legacy}\u0000${JSON.stringify(lineage)}` : legacy;
 }
 
 /**
