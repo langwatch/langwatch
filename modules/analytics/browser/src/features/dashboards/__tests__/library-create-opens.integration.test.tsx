@@ -7,12 +7,13 @@
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
+import { LiveAddress } from "../../../model/analytics-address-written.ts";
 import { AnalyticsHostProvider } from "../../../model/analytics-host.ts";
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import DashboardsLibraryScreen from "../ui/sections/dashboards-library.screen.tsx";
@@ -56,6 +57,13 @@ class NavigatingHost extends StubAnalyticsHost {
     this.query = Object.fromEntries(new URLSearchParams(search));
     this.onNavigate();
   }
+
+  /** Back or Forward: the address moves without the host asking. */
+  popTo(to: string): void {
+    this.dashboardId = to.split("/").at(-1);
+    this.query = {};
+    this.onNavigate();
+  }
 }
 
 /** Stands in for the sidebar: it holds the project's list from before the create. */
@@ -65,25 +73,42 @@ function HeldList() {
 }
 
 /**
- * A new host on every address change that, like the router's, reads the address it was drawn at,
- * while `addressNow` answers its own last write. The same double underneath records it all.
+ * A new host on every address change that, like the mount's, reads the address it was drawn at
+ * and answers `addressNow` from the mount's shared `LiveAddress`. The double underneath records.
  */
-function drawnAt(host: NavigatingHost): NavigatingHost {
+function drawnAt(host: NavigatingHost, live: LiveAddress): NavigatingHost {
   const reading = host.route();
   return new Proxy(host, {
     get: (target, key) => {
       if (key === "route") return () => reading;
-      if (key === "addressNow") return () => target.route();
+      if (key === "addressNow") return () => live.now(reading);
+      if (key === "setQuery") {
+        return (next: Query, options?: { replace?: boolean }) => {
+          live.wrote({ from: reading, query: next });
+          target.setQuery(next, options);
+        };
+      }
+      if (key === "navigate") {
+        return (to: string, options?: { replace?: boolean }) => {
+          live.navigated();
+          target.navigate(to, options);
+        };
+      }
       return Reflect.get(target, key);
     },
   });
 }
 
+/** Like the router, an address change is drawn in a transition. */
 function Pages({ host }: { host: NavigatingHost }) {
-  const [atAddress, setAtAddress] = useState(() => drawnAt(host));
+  const [live] = useState(() => new LiveAddress());
+  const [atAddress, setAtAddress] = useState(() => drawnAt(host, live));
   useEffect(() => {
-    host.onNavigate = () => setAtAddress(drawnAt(host));
-  }, [host]);
+    host.onNavigate = () => startTransition(() => setAtAddress(drawnAt(host, live)));
+  }, [host, live]);
+  useEffect(() => {
+    live.drew(atAddress.route());
+  }, [live, atAddress]);
   return (
     <AnalyticsHostProvider value={atAddress}>
       <HeldList />
@@ -93,7 +118,14 @@ function Pages({ host }: { host: NavigatingHost }) {
 }
 
 /** The server: the new board is in every read made after the create, and in none before. */
-function server({ calls }: { calls: UiProcedureCall[] }) {
+function server({
+  calls,
+  stored = Promise.resolve(),
+}: {
+  calls: UiProcedureCall[];
+  /** Held until it settles, so the store is still waiting on the server. */
+  stored?: Promise<void>;
+}) {
   const made: { id: string; name: string; scope: string; description?: string | null }[] = [];
   const listed = () =>
     made.map(({ id, name, scope, description = null }) => ({
@@ -130,7 +162,7 @@ function server({ calls }: { calls: UiProcedureCall[] }) {
       case "boards.createAtScope": {
         const board = { id: "board-new", name: String(input.name), scope: String(input.scope) };
         made.push(board);
-        return Promise.resolve({ ...listed()[0], ...board });
+        return stored.then(() => ({ ...listed()[0], ...board }));
       }
       case "boards.resolve": {
         const board = made.find(({ id }) => id === input.dashboardId);
@@ -287,6 +319,63 @@ describe("a board made in the library", () => {
 
       const heading = await screen.findByRole("heading", { name: "Untitled dashboard 1" });
       expect(heading).toBeInTheDocument();
+      expect(host.navigations).toEqual(["/dashboards/new"]);
+    });
+  });
+
+  describe("when the store is still waiting on the server", () => {
+    /** Opens a new board from the library and starts "I'll build it myself" on it. */
+    async function startBuildingOnADraft(stored: Promise<void>) {
+      const host = new NavigatingHost({
+        flags: { release_dashboards: true, release_langy_enabled: true },
+        permissions: [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"],
+        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+      });
+      renderDashboards({
+        element: <Pages host={host} />,
+        host,
+        answer: server({ calls: [], stored }),
+      });
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
+      if (!newDashboard) throw new Error("no New dashboard button");
+      await user.click(newDashboard);
+      await user.click(await screen.findByRole("radio", { name: /Organization/ }));
+      await user.click(screen.getByRole("button", { name: "Create" }));
+      await screen.findByRole("heading", { name: "Untitled dashboard 1" });
+      await user.click(screen.getAllByRole("button", { name: /Add a widget/ })[0]!);
+      await user.click(await screen.findByRole("button", { name: "I'll build it myself" }));
+      await screen.findByRole("tab", { name: "API / MCP" });
+      return host;
+    }
+
+    /** @scenario "The widget editor stays open when the draft is stored" */
+    it("stores it with the editor's key once the server answers", async () => {
+      const answer = Promise.withResolvers<void>();
+      const host = await startBuildingOnADraft(answer.promise);
+
+      answer.resolve();
+
+      await waitFor(() =>
+        expect(host.replacements).toEqual(["/dashboards/board-new?editWidget=new"]),
+      );
+    });
+
+    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    it("leaves the reader where Back took them when the server answers late", async () => {
+      const answer = Promise.withResolvers<void>();
+      const host = await startBuildingOnADraft(answer.promise);
+
+      act(() => host.popTo("/dashboards/board_1"));
+      await act(async () => {
+        answer.resolve();
+        await answer.promise;
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("tab", { name: "API / MCP" })).not.toBeInTheDocument(),
+      );
+
+      expect(host.replacements).toEqual([]);
       expect(host.navigations).toEqual(["/dashboards/new"]);
     });
   });

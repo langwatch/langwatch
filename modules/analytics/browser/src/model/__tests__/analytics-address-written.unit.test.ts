@@ -1,43 +1,50 @@
 import { describe, expect, it } from "vitest";
 
-import { addressNow, retireDrawnWrite } from "../analytics-address-written.ts";
+import { LiveAddress } from "../analytics-address-written.ts";
 
 const draft = { params: { dashboardId: "new" }, query: { addBlock: "open" } };
+const editing = { params: { dashboardId: "new" }, query: { editWidget: "new" } };
+const older = { params: { dashboardId: "board_1" }, query: {} };
 
-describe("addressNow", () => {
-  it("answers the query just written while the drawn reading is still the one it came from", () => {
-    const written = { from: draft, query: { editWidget: "new" } };
-    expect(addressNow({ reading: draft, written })).toEqual({
-      params: { dashboardId: "new" },
-      query: { editWidget: "new" },
-    });
+/** An address drawn at the draft, with "Add a widget" writing the editor's key. */
+function drawnAtDraftThenWritten(): LiveAddress {
+  const address = new LiveAddress();
+  address.drew(draft);
+  address.wrote({ from: draft, query: editing.query });
+  return address;
+}
+
+describe("LiveAddress", () => {
+  it("answers the query just written while the drawn address is still the one it came from", () => {
+    expect(drawnAtDraftThenWritten().now(draft)).toEqual(editing);
   });
 
-  it("answers the drawn reading once the address has moved on", () => {
-    const written = { from: draft, query: { editWidget: "new" } };
-    const moved = { params: { dashboardId: "new" }, query: { range: "7d" } };
-    expect(addressNow({ reading: moved, written })).toBe(moved);
+  it("answers the drawn address when nothing was written", () => {
+    const address = new LiveAddress();
+    address.drew(draft);
+    expect(address.now(draft)).toBe(draft);
   });
 
-  it("answers the drawn reading when nothing was written", () => {
-    expect(addressNow({ reading: draft, written: null })).toBe(draft);
-  });
-});
-
-describe("retireDrawnWrite", () => {
-  const written = { from: draft, query: { editWidget: "new" } };
-
-  it("keeps the write while the drawn address is still the one it came from", () => {
-    const cell = { last: written };
-    retireDrawnWrite({ cell, drawn: draft });
-    expect(cell.last).toBe(written);
+  it("answers the fallback before any render was drawn", () => {
+    expect(new LiveAddress().now(draft)).toBe(draft);
   });
 
-  it("retires the write once it is drawn, so Back to the old address reads as it is", () => {
-    const cell = { last: written };
-    retireDrawnWrite({ cell, drawn: { params: draft.params, query: { editWidget: "new" } } });
+  it("retires the write once drawn, so a query-only Back to its origin reads as it is", () => {
+    const address = drawnAtDraftThenWritten();
+    address.drew(editing);
+    address.drew(draft);
+    expect(address.now(draft)).toBe(draft);
+  });
 
-    expect(cell.last).toBeNull();
-    expect(addressNow({ reading: draft, written: cell.last })).toBe(draft);
+  it("answers where Back went for a host drawn before it, as a store awaiting the server is", () => {
+    const address = drawnAtDraftThenWritten();
+    address.drew(older);
+    expect(address.now(draft)).toBe(older);
+  });
+
+  it("drops the write when the host navigates", () => {
+    const address = drawnAtDraftThenWritten();
+    address.navigated();
+    expect(address.now(draft)).toBe(draft);
   });
 });

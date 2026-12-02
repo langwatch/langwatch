@@ -5,39 +5,37 @@
 
 import type { AnalyticsRouteReading } from "./analytics-host.ts";
 
-/** The last query a host wrote, and the reading it was written from. */
-export type WrittenQuery = {
-  from: AnalyticsRouteReading;
-  query: Readonly<Record<string, string | undefined>>;
-};
-
-/** One per mount, shared by every host it makes, so a host from an older render sees the write. */
-export type WrittenQueryCell = { last: WrittenQuery | null };
-
-/** The write while the drawn reading is still the one it was made from; else the drawn reading. */
-export function addressNow({
-  reading,
-  written,
-}: {
-  reading: AnalyticsRouteReading;
-  written: WrittenQuery | null;
-}): AnalyticsRouteReading {
-  if (!written || !isSameReading(written.from, reading)) return reading;
-  return { params: reading.params, query: written.query };
-}
+type Query = Readonly<Record<string, string | undefined>>;
 
 /**
- * Once a render has drawn an address other than the one the write came from, the write has been
- * drawn (or overtaken) and retires, so a later Back to that address is read as it is.
+ * One per mount, shared by every host it makes. It holds the last address a committed render drew
+ * and the host's last query write, so a host from an older render (a store still awaiting the
+ * server) reads where the reader is now, not where it was when the work began.
  */
-export function retireDrawnWrite({
-  cell,
-  drawn,
-}: {
-  cell: WrittenQueryCell;
-  drawn: AnalyticsRouteReading;
-}): void {
-  if (cell.last && !isSameReading(cell.last.from, drawn)) cell.last = null;
+export class LiveAddress {
+  private drawn: AnalyticsRouteReading | null = null;
+  private written: { from: AnalyticsRouteReading; query: Query } | null = null;
+
+  /** A committed render drew this address; a write made from another one has landed or lost. */
+  drew(reading: AnalyticsRouteReading): void {
+    this.drawn = reading;
+    if (this.written && !isSameReading(this.written.from, reading)) this.written = null;
+  }
+
+  wrote({ from, query }: { from: AnalyticsRouteReading; query: Query }): void {
+    this.written = { from, query };
+  }
+
+  navigated(): void {
+    this.written = null;
+  }
+
+  /** The write while the drawn address is still its origin; else the drawn address. */
+  now(fallback: AnalyticsRouteReading): AnalyticsRouteReading {
+    const at = this.drawn ?? fallback;
+    if (!this.written || !isSameReading(this.written.from, at)) return at;
+    return { params: at.params, query: this.written.query };
+  }
 }
 
 function isSameReading(a: AnalyticsRouteReading, b: AnalyticsRouteReading): boolean {
