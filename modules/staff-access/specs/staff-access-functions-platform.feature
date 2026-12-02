@@ -89,6 +89,19 @@ Feature: Platform ops functions
     When the agent calls "org.retention" with an organization or project field
     Then it is refused 422 with "staff_function_bad_input"
 
+  @unit
+  Scenario: org.retention reads only the projects of the page it answers
+    Given a redeemed "org:metadata" session on an organization with 3,000 projects naming "org.retention"
+    When the agent calls "org.retention" with a limit of 1, then with the cursor it answered
+    Then each call reads retention days, rewrites and monthly traces for its one project only
+    And it still counts all 3,000 projects in total
+
+  @unit
+  Scenario: org.retention reads at most 8 projects at a time
+    Given a redeemed "org:metadata" session on an organization with 3,000 projects naming "org.retention"
+    When the agent calls "org.retention" with a limit of 200
+    Then it reads the 200 projects of the page, never more than 8 at a time
+
   @integration
   Scenario: evaluators.platform_usage answers runs and failures per evaluator type across the platform
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"

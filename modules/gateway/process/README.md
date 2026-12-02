@@ -757,7 +757,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Ga
 
 #### `findDailyKeySpend`
 
-Requests in `[since, until)` per project, UTC day, virtual key and provider row.
+Requests in `[since, until)` per project, UTC day, virtual key and provider row. The projects are one organization's, read as one set.
 
 ```typescript
 findDailyKeySpend(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<GatewayDailyKeySpend[]>;

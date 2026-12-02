@@ -1173,7 +1173,7 @@ countTracesInLastDay(input: { projectId: string }): Promise<number>;
 
 #### `countIngestionByProject`
 
-A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range takes every day it touches.
+A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range takes every day it touches. The projects are one organization's, read as one set.
 
 ```typescript
 countIngestionByProject(input: { projectIds: string[]; since: number; until: number; }): Promise<TraceIngestionCount[]>;

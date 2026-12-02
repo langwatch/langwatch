@@ -10,7 +10,7 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseTraceExistenceRepository } from "../trace-existence.repository.ts";
-import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
+import { traceQueryClientFor, traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
@@ -108,7 +108,10 @@ async function storeSpan({
 describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)", () => {
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: traceResolverFor(ch) });
+    repo = ClickHouseTraceExistenceRepository.create({
+      resolveClient: traceResolverFor(ch),
+      clickhouse: traceQueryClientFor(ch),
+    });
     const latestInRange = `trace-${nanoid()}`;
     await storeSummary({
       tenantId: project,
@@ -190,6 +193,30 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
           { projectId: otherProject, traces: 1, lastTraceAt: rangeStart + HOUR_MS },
           { projectId: emptyProject, traces: 0, lastTraceAt: null },
         ]);
+      });
+    });
+
+    describe("when the two projects sit in different chunks of 1,000 asked projects", () => {
+      /** @scenario Ingestion is counted per asked project over a time range */
+      it("gives each project the same count and latest time, and zeros to the rest", async () => {
+        const empties = Array.from({ length: 1_500 }, (_, index) => `${emptyProject}-${index}`);
+
+        const rows = await repo.countTracesByProject({
+          projectIds: [project, ...empties, otherProject],
+          since: rangeStart,
+          until: rangeEnd,
+        });
+
+        expect(rows).toHaveLength(1_502);
+        expect(rows[0]).toEqual({ projectId: project, traces: 2, lastTraceAt: rangeEnd - HOUR_MS });
+        expect(rows.at(-1)).toEqual({
+          projectId: otherProject,
+          traces: 1,
+          lastTraceAt: rangeStart + HOUR_MS,
+        });
+        expect(rows.slice(1, -1).every((row) => row.traces === 0 && row.lastTraceAt === null)).toBe(
+          true,
+        );
       });
     });
   });

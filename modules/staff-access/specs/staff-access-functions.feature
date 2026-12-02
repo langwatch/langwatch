@@ -150,6 +150,12 @@ Feature: Ops functions
     And its creator's user id, and when and why it was paused when it is off
     And no error message
 
+  @unit
+  Scenario: org.evaluator_errors reads monitors at most 8 projects at a time
+    Given an organization whose evaluators ran in 300 projects
+    When the agent calls "org.evaluator_errors"
+    Then it reads every project's monitors, never more than 8 projects at a time
+
   @integration
   Scenario: queues.tenant answers the queue groups of one organization
     When the agent calls "queues.tenant"

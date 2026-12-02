@@ -23,6 +23,9 @@ import { isoText } from "./staff-access.rules.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The most projects one function reads at once (a few reads each), so no call floods a store. */
+export const PROJECT_READS_IN_FLIGHT = 8;
+
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
 export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (input: {
   input: StaffAccessFunctionInput<Name>;
