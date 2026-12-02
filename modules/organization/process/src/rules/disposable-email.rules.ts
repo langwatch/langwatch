@@ -1,7 +1,6 @@
 /**
  * Whether an address's domain belongs to a disposable (throwaway) email service.
- * List: `disposable-email-domains.generated.json`, read at the commit `.source.json` names,
- * plus `disposable-email-domains.supplement.json`: hand-maintained, one domain per entry, never regenerated.
+ * List: `.generated.json` (pinned by `.source.json`) plus the hand-kept `.supplement.json`.
  * Spec: specs/auth/sign-up-disposable-email.feature
  */
 import type { SignUpDisposableEmails } from "@langwatch/organization-contract";
