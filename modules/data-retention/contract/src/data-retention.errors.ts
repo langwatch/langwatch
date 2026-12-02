@@ -46,34 +46,6 @@ export class RetentionNotOnPlanError extends HandledError {
   }
 }
 
-/** The length asked for is under the floor this plan sells. */
-export class RetentionLengthBelowPlanMinimumError extends HandledError {
-  declare readonly code: "data_retention_length_below_plan_minimum";
-
-  constructor(readonly minimumDays: number) {
-    super(
-      "data_retention_length_below_plan_minimum",
-      `Retention must be at least ${minimumDays} days on this plan.`,
-      { httpStatus: 403, meta: { minimumDays } },
-    );
-    this.name = "RetentionLengthBelowPlanMinimumError";
-  }
-}
-
-/** The length asked for is not one of the lengths this plan offers. */
-export class RetentionLengthNotOnPlanError extends HandledError {
-  declare readonly code: "data_retention_length_not_on_plan";
-
-  constructor() {
-    super(
-      "data_retention_length_not_on_plan",
-      "That retention length is not available on this plan.",
-      { httpStatus: 403 },
-    );
-    this.name = "RetentionLengthNotOnPlanError";
-  }
-}
-
 /** The caller may not write a retention override at the tier they aimed at. */
 export class ScopeWriteForbiddenError extends HandledError {
   declare readonly code: "data_retention_scope_write_forbidden";

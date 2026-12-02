@@ -82,7 +82,7 @@ and returns `appliedRetentionDays` so the UI shows the truth, not the form.
 | Constant                           | Value | Purpose                                                                                                                               |
 | ---------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `PLATFORM_DEFAULT_RETENTION_DAYS`  | 49    | What new rows get stamped when no override resolves. Default-on.                                                                      |
-| `MIN_RETENTION_DAYS`               | 49    | Floor for any override; below this, ClickHouse TTL churn ROI collapses.                                                               |
+| `MIN_RETENTION_DAYS`               | 7     | Floor for any override on any paid plan, one week (lowered from 49 on 2026-12-02).                                                   |
 | `MAX_RETENTION_DAYS`               | 65534 | UInt16 max, kept week-aligned.                                                                                                        |
 | `RETENTION_WEEK_DAYS`              | 7     | Tables are weekly-partitioned; values must be multiples of 7.                                                                         |
 | `INDEFINITE_RETENTION_DAYS`        | 0     | Sentinel. Platform-admin only. Maps to year-2106 TTL expiry.                                                                          |
@@ -186,7 +186,7 @@ const retentionDays =
 
 `_size_bytes` is `MATERIALIZED` — CH computes it server-side at insert
 from the payload columns; the app must never pass it (CH rejects the row).
-Floor is 49 in production for policy-bound rows. Zero is reserved for the
+Policy-bound rows default to 49 and a policy may go as low as 7. Zero is reserved for the
 explicitly indefinite security families.
 
 ### Retroactive (`retroactiveUpdate.service.ts`)

@@ -8,26 +8,24 @@ const PAID = { free: false, type: "LAUNCH" };
 describe("RetentionPlanService", () => {
   describe("when the organization is on a paid, non-enterprise plan", () => {
     /** @scenario "A self-hosted deployment gets the full retention range on any paid plan" */
-    it("is uncapped on a self-hosted deployment", async () => {
+    it("is configurable and bills no storage on a self-hosted deployment", async () => {
       const plans = RetentionPlanService.create({
         entitlement: createDataRetentionTestEntitlement(PAID),
         isSaas: false,
       });
       await expect(plans.getPlan({ organizationId: "org_1", userId: null })).resolves.toEqual({
         free: false,
-        uncapped: true,
         billsStorage: false,
       });
     });
 
-    it("stays capped on SaaS", async () => {
+    it("is configurable and bills no storage on SaaS", async () => {
       const plans = RetentionPlanService.create({
         entitlement: createDataRetentionTestEntitlement(PAID),
         isSaas: true,
       });
       await expect(plans.getPlan({ organizationId: "org_1", userId: null })).resolves.toEqual({
         free: false,
-        uncapped: false,
         billsStorage: false,
       });
     });

@@ -6,9 +6,9 @@ keywords: data retention, retention policy, delete data, ttl, retention period, 
 
 <Note>
   **Available on paid plans.** Configuring retention needs a paid plan. On the Free plan every
-  project keeps data for the platform default of 49 days. Enterprise plans and self-hosted
-  deployments with a license also get the longer presets and a custom period. Retained data over the
-  plan volume is billed per extra GB, see the [pricing page](/pricing).
+  project keeps data for the platform default of 49 days. Every paid plan, and every self-hosted
+  deployment with a license, can set any period from 7 days up, as a preset or a custom value.
+  Retained data over the plan volume is billed per extra GB, see the [pricing page](/pricing).
 </Note>
 
 ## What retention covers
@@ -42,18 +42,21 @@ The **Data Retention** panel at the top of the page shows the period that applie
 
 ## Periods
 
-Periods are whole weeks. The presets round up so that the label is always covered:
+Periods are whole weeks, because every retention-managed table is partitioned by week. The presets round up so that the label is always covered. Every paid plan gets the same list:
 
-| Preset   | Days                                                                                    | Plans                         |
-| -------- | --------------------------------------------------------------------------------------- | ----------------------------- |
-| 1 month  | 35                                                                                      | Paid, Enterprise, self-hosted |
-| 2 months | 63                                                                                      | Paid, Enterprise, self-hosted |
-| 3 months | 91                                                                                      | Paid, Enterprise, self-hosted |
-| 1 year   | 371                                                                                     | Enterprise, self-hosted       |
-| 5 years  | 1827                                                                                    | Enterprise, self-hosted       |
-| Custom   | 49 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks | Enterprise, self-hosted       |
+| Preset   | Days                                                                                  |
+| -------- | ------------------------------------------------------------------------------------- |
+| 7 days   | 7                                                                                     |
+| 14 days  | 14                                                                                    |
+| 30 days  | 35                                                                                    |
+| 60 days  | 63                                                                                    |
+| 90 days  | 91                                                                                    |
+| 180 days | 182                                                                                   |
+| 1 year   | 371                                                                                   |
+| 5 years  | 1827                                                                                  |
+| Custom   | 7 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks |
 
-The longest period is 65,534 days.
+The shortest period is 7 days and the longest is 65,534 days. Deletion runs in the background, so data can stay on disk for up to about one more week after its period ends. On the Growth plan a period over 90 days adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
@@ -67,7 +70,7 @@ Open **Settings > Data Retention**. Reading the page needs `project:view`. Writi
     The picker is multi-select. One **Create** writes the same period to every scope you pick.
   </Step>
   <Step title="Pick the retention period">
-    Choose a preset, or **Custom...** on Enterprise and self-hosted, and enter an amount and a unit.
+    Choose a preset, or **Custom...** and enter an amount and a unit.
   </Step>
   <Step title="Decide about existing data">
     **Apply this change to existing data** is off by default. Off: the period applies to data
@@ -93,6 +96,6 @@ Shortening a period without **Apply this change to existing data** leaves stored
 
 Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so deleting a trace never deletes its files. LangWatch removes them when the project is deleted. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
 
-Without a license the deployment keeps the platform default of 49 days and cannot add a policy. An Enterprise license opens the same presets and custom period as the Enterprise plan.
+Without a license the deployment keeps the platform default of 49 days and cannot add a policy. A license opens the same presets and custom period as a paid plan, from 7 days up.
 
 **Also check:** [Data Privacy](/platform/data-privacy) for what LangWatch stores in the first place, and [self-hosting](/self-hosting/overview) for the storage setup.

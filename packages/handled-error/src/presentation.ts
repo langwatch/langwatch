@@ -4660,21 +4660,6 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
-    describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
-    },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
-  },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so
     // the reader can ask an administrator for the right thing.

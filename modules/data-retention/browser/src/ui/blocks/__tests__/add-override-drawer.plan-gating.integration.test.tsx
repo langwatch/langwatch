@@ -25,7 +25,6 @@ function renderDrawer(props: Partial<React.ComponentProps<typeof AddOverrideDraw
         available={available}
         currentProjectId="proj-1"
         isPlatformAdmin={false}
-        isEnterprise={false}
         isSaving={false}
         onSave={() => {}}
         scopePicker={scopePicker}
@@ -46,8 +45,8 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
     it("hands over only the scopes and the period, with no switch to rewrite stored data", () => {
       const onSave = vi.fn();
       // Add mode defaults the scope to the current project and the retention to
-      // the first plan preset, so Create is enabled without further input.
-      renderDrawer({ isEnterprise: true, onSave });
+      // the default preset, so Create is enabled without further input.
+      renderDrawer({ onSave });
       expect(screen.queryByText("Apply this change to existing data")).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -57,23 +56,25 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
         "retentionDays",
         "scopes",
       ]);
+      // A new policy opens on "30 days", not the shortest one-week preset.
+      expect(onSave.mock.calls[0]?.[0]).toMatchObject({ retentionDays: 35 });
     });
   });
 
-  describe("when a paid org edits a grandfathered out-of-menu value", () => {
+  describe("when a non-admin edits a keep-forever value a platform admin set", () => {
     const legacyTarget: RetentionEditTarget = {
       scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
       scopeName: "Acme",
-      retentionDays: 1827, // enterprise-only value, not on the paid menu
+      retentionDays: 0,
     };
 
     /** @scenario "A grandfathered value is shown but never silently changed" */
     it("surfaces it as read-only 'current (legacy)' and refuses to save it until changed", () => {
       const onSave = vi.fn();
-      renderDrawer({ isEnterprise: false, editTarget: legacyTarget, onSave });
+      renderDrawer({ editTarget: legacyTarget, onSave });
       // The label shows in both the selected-value readout and the option list,
       // so assert at least one occurrence rather than a unique match.
-      expect(screen.getAllByText("Current: 1827 days (legacy)").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Current: keep forever (legacy)").length).toBeGreaterThan(0);
       // Grandfathering: never coerce or silently shorten. Save is clickable, says why it
       // cannot save the read-only legacy value, and never reaches onSave.
       const save = screen.getByRole("button", { name: "Save changes" });
@@ -85,6 +86,29 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
     });
   });
 
+  describe("when a paid org edits a stored custom value", () => {
+    const threeWeeksTarget: RetentionEditTarget = {
+      scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
+      scopeName: "Acme",
+      retentionDays: 21,
+    };
+
+    /** @scenario "A paid organization can save a custom retention" */
+    it("prefills the custom field in weeks and saves the same days", () => {
+      const onSave = vi.fn();
+      renderDrawer({ editTarget: threeWeeksTarget, onSave });
+
+      expect(screen.queryByText(/\(legacy\)/)).toBeNull();
+      expect((screen.getByPlaceholderText("e.g. 8") as HTMLInputElement).value).toBe("3");
+      expect(screen.getByText("Stored as 21 days.")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0]?.[0]).toMatchObject({ retentionDays: 21 });
+    });
+  });
+
   describe("when a paid org edits a stored 91-day value", () => {
     const threeMonthsTarget: RetentionEditTarget = {
       scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
@@ -92,10 +116,10 @@ describe("AddOverrideDrawer plan-gated behavior", () => {
       retentionDays: 91,
     };
 
-    /** @scenario "A paid organization sees only the fixed Growth options" */
+    /** @scenario "A paid organization sees the full menu and a custom value" */
     it("shows it as the 90 days preset and saves it instead of refusing it as legacy", () => {
       const onSave = vi.fn();
-      renderDrawer({ isEnterprise: false, editTarget: threeMonthsTarget, onSave });
+      renderDrawer({ editTarget: threeMonthsTarget, onSave });
 
       expect(screen.queryByText(/\(legacy\)/)).toBeNull();
       expect(screen.getAllByText("90 days").length).toBeGreaterThan(0);

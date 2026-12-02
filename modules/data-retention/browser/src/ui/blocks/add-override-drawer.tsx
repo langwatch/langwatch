@@ -1,7 +1,7 @@
 import {
-  ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS,
   INDEFINITE_RETENTION_DAYS,
   MAX_RETENTION_DAYS,
+  MIN_RETENTION_DAYS,
   RETENTION_WEEK_DAYS,
   type ScopeAssignment,
 } from "@langwatch/data-retention-contract";
@@ -24,11 +24,11 @@ import {
   buildRetentionMenuItems,
   CUSTOM_PRESET_VALUE,
   DAYS_PER_UNIT,
+  DEFAULT_RETENTION_PRESET_VALUE,
   INDEFINITE_PRESET_VALUE,
   LEGACY_PRESET_VALUE,
-  type RetentionPreset,
+  RETENTION_PRESETS,
   type RetentionUnit,
-  retentionPresetsForTier,
   retentionUnitCollection,
   SCOPE_ICON,
 } from "../../model/retention-constants.ts";
@@ -41,20 +41,15 @@ export type RetentionEditTarget = {
   retentionDays: number;
 };
 
-/** Map a stored day count back onto the drawer's controls, given what the
- *  org's plan can represent. Stored values are always week-aligned, so the
- *  custom fallback round-trips through whole weeks cleanly. A value the current
- *  plan can't offer (a grandfathered high paid value, or indefinite for a
- *  non-admin) maps to the read-only legacy option rather than being coerced. */
+/** Map a stored day count back onto the drawer's controls. Stored values are
+ *  week-aligned, so the custom fallback round-trips through whole weeks. A value
+ *  the reader can't pick (indefinite for a non-admin, or one outside the custom
+ *  range) maps to the read-only legacy option rather than being coerced. */
 function initialRetentionState({
   days,
-  presets,
-  isEnterprise,
   isPlatformAdmin,
 }: {
   days: number;
-  presets: RetentionPreset[];
-  isEnterprise: boolean;
   isPlatformAdmin: boolean;
 }): {
   preset: string;
@@ -66,15 +61,9 @@ function initialRetentionState({
       ? { preset: INDEFINITE_PRESET_VALUE, amount: "", unit: "weeks" }
       : { preset: LEGACY_PRESET_VALUE, amount: "", unit: "weeks" };
   }
-  const match = presets.find((p) => p.days === days);
+  const match = RETENTION_PRESETS.find((p) => p.days === days);
   if (match) return { preset: match.value, amount: "", unit: "weeks" };
-  // Only enterprise/self-hosted has a custom field, and only for values that
-  // clear its floor and align to whole weeks. Anything else is grandfathered.
-  const isCustomEligible =
-    isEnterprise &&
-    days >= ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS &&
-    days % RETENTION_WEEK_DAYS === 0;
-  if (isCustomEligible) {
+  if (isCustomRetentionDays(days)) {
     return {
       preset: CUSTOM_PRESET_VALUE,
       amount: String(days / RETENTION_WEEK_DAYS),
@@ -90,7 +79,6 @@ export function AddOverrideDrawer({
   available,
   currentProjectId,
   isPlatformAdmin,
-  isEnterprise,
   billedLocked = false,
   isSaving,
   onSave,
@@ -102,9 +90,6 @@ export function AddOverrideDrawer({
   available: { projects: { id: string }[] };
   currentProjectId: string;
   isPlatformAdmin: boolean;
-  /** True for enterprise (and self-hosted, which resolves to enterprise). Paid
-   *  non-enterprise orgs get the fixed short menu with no custom field. */
-  isEnterprise: boolean;
   /** The plan bills storage above 90 days and the reader lacks `subscription:manage`. */
   billedLocked?: boolean;
   isSaving: boolean;
@@ -122,10 +107,7 @@ export function AddOverrideDrawer({
     onChange: (value: ScopeAssignment[]) => void;
   }) => React.ReactNode;
 }) {
-  // The retention menu is plan-gated: paid orgs get a fixed short pair, while
-  // enterprise/self-hosted get the full list plus a custom field.
-  const presets = retentionPresetsForTier(isEnterprise);
-  const defaultPreset = presets[0]?.value ?? CUSTOM_PRESET_VALUE;
+  const defaultPreset = DEFAULT_RETENTION_PRESET_VALUE;
 
   const [scopes, setScopes] = useState<ScopeAssignment[]>([]);
   const [preset, setPreset] = useState<string>(defaultPreset);
@@ -135,18 +117,14 @@ export function AddOverrideDrawer({
 
   const isEditing = !!editTarget;
 
-  // When editing a policy whose stored value the current plan can't offer
-  // (a grandfathered paid value, or indefinite for a non-admin), surface it as
-  // a read-only legacy option so the user sees the truth and isn't forced to
-  // coerce it. Absent from Add mode — new policies only pick allowed values.
-  const legacyDays = legacyRetentionDays({ editTarget, presets, isEnterprise, isPlatformAdmin });
+  // A stored value the reader can't pick (indefinite for a non-admin) shows as a
+  // read-only legacy option, so it is never coerced. Absent from Add mode.
+  const legacyDays = legacyRetentionDays({ editTarget, isPlatformAdmin });
 
-  // Menu = [legacy?] + plan presets + [keep-forever (admin)] + [custom
-  // (enterprise/self-hosted only)]. Paid orgs get neither custom nor
-  // keep-forever, so their entire menu is the fixed short pair. Built by a pure
-  // helper (unit-tested) so the plan gating doesn't depend on rendering.
+  // Menu = [legacy?] + presets + [keep-forever (admin)] + custom. Built by a pure
+  // helper (unit-tested) so the gating doesn't depend on rendering.
   const presetCollection = createListCollection({
-    items: buildRetentionMenuItems({ isEnterprise, isPlatformAdmin, legacyDays, billedLocked }),
+    items: buildRetentionMenuItems({ isPlatformAdmin, legacyDays, billedLocked }),
   });
 
   useEffect(() => {
@@ -157,8 +135,6 @@ export function AddOverrideDrawer({
       setScopes([editTarget.scope]);
       const init = initialRetentionState({
         days: editTarget.retentionDays,
-        presets,
-        isEnterprise,
         isPlatformAdmin,
       });
       setPreset(init.preset);
@@ -176,10 +152,10 @@ export function AddOverrideDrawer({
     setPreset(defaultPreset);
     setCustomAmount("");
     setCustomUnit("weeks");
-    // Reinit when drawer opens, edit target changes, or plan/admin flags settle.
+    // Reinit when drawer opens, edit target changes, or the admin flag settles.
     // Exclude currentProjectId and available.projects to avoid wiping edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editTarget, isEnterprise, isPlatformAdmin]);
+  }, [open, editTarget, isPlatformAdmin]);
 
   const resolvedDays = resolveRetentionDays({ preset, customAmount, customUnit });
   const daysValid = isRetentionDaysValid({ preset, resolvedDays });
@@ -279,7 +255,6 @@ export function AddOverrideDrawer({
                 customAmount,
                 daysValid,
                 resolvedDays,
-                isEnterprise,
               })}
             </Field.HelperText>
           )}
@@ -292,20 +267,14 @@ export function AddOverrideDrawer({
 /** The stored value an edited policy keeps when the plan can no longer offer it. */
 function legacyRetentionDays({
   editTarget,
-  presets,
-  isEnterprise,
   isPlatformAdmin,
 }: {
   editTarget: RetentionEditTarget | null | undefined;
-  presets: RetentionPreset[];
-  isEnterprise: boolean;
   isPlatformAdmin: boolean;
 }): number | null {
   if (!editTarget) return null;
   const { preset } = initialRetentionState({
     days: editTarget.retentionDays,
-    presets,
-    isEnterprise,
     isPlatformAdmin,
   });
   return preset === LEGACY_PRESET_VALUE ? editTarget.retentionDays : null;
@@ -330,10 +299,19 @@ function resolveRetentionDays({
   return n * DAYS_PER_UNIT[customUnit];
 }
 
+/** Whether a custom length is in range: whole weeks from one week up to the ceiling. */
+function isCustomRetentionDays(days: number): boolean {
+  return (
+    Number.isInteger(days) &&
+    days >= MIN_RETENTION_DAYS &&
+    days <= MAX_RETENTION_DAYS &&
+    days % RETENTION_WEEK_DAYS === 0
+  );
+}
+
 /**
  * Indefinite (0) is only reachable via the admin-only preset, and a curated preset is
- * pre-vetted, so neither needs a range check. Only the custom field
- * (enterprise/self-hosted) needs the floor, the ceiling and week alignment.
+ * pre-vetted, so neither needs a range check. Only the custom field does.
  */
 function isRetentionDaysValid({
   preset,
@@ -345,12 +323,7 @@ function isRetentionDaysValid({
   if (resolvedDays === INDEFINITE_RETENTION_DAYS) return true;
   if (preset === LEGACY_PRESET_VALUE) return false;
   if (preset !== CUSTOM_PRESET_VALUE) return true;
-  return (
-    Number.isInteger(resolvedDays) &&
-    resolvedDays >= ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS &&
-    resolvedDays <= MAX_RETENTION_DAYS &&
-    resolvedDays % RETENTION_WEEK_DAYS === 0
-  );
+  return isCustomRetentionDays(resolvedDays);
 }
 
 /** Moves focus to the first control that stopped the save, in visual order. */
@@ -374,7 +347,7 @@ function focusFirstProblem({
 
 const LEGACY_NOTE =
   "This length isn't available on your plan. Pick an option above to change it; leaving it keeps the current value.";
-const CUSTOM_RANGE_NOTE = `Must be between ${ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, in whole weeks.`;
+const CUSTOM_RANGE_NOTE = `Must be between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, in whole weeks.`;
 
 /** What is wrong with the chosen length: only the legacy option and a custom value can fail. */
 function retentionProblem({ preset }: { preset: string }): string {
@@ -438,13 +411,11 @@ function retentionHelperText({
   customAmount,
   daysValid,
   resolvedDays,
-  isEnterprise,
 }: {
   preset: string;
   customAmount: string;
   daysValid: boolean;
   resolvedDays: number;
-  isEnterprise: boolean;
 }): string {
   if (preset === INDEFINITE_PRESET_VALUE) {
     return "Data will be kept indefinitely (exempt from automatic deletion).";
@@ -454,10 +425,7 @@ function retentionHelperText({
     return `Stored as ${resolvedDays} days.`;
   }
   if (preset === CUSTOM_PRESET_VALUE && customAmount && !daysValid) return CUSTOM_RANGE_NOTE;
-  if (isEnterprise) {
-    return `Custom values start at ${ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS} days (7 weeks) and round to whole weeks.`;
-  }
-  return "Retention length is set by your plan.";
+  return `Custom values start at ${MIN_RETENTION_DAYS} days (1 week) and round to whole weeks.`;
 }
 
 function ScopeReadout({

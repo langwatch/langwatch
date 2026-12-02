@@ -169,9 +169,6 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   // disable retention; the route enforces this independently. It decides
   // nothing here but whether the drawer offers the "No retention" option.
   const isPlatformAdmin = host.isPlatformAdmin();
-  // Enterprise (and self-hosted, which resolves to enterprise) gets the full
-  // retention menu + custom; paid non-enterprise gets the fixed short pair.
-  const isEnterprise = host.isEnterprise();
   const { isSaaS } = useUiDeployment();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -391,7 +388,6 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
             available={available}
             currentProjectId={projectId}
             isPlatformAdmin={isPlatformAdmin}
-            isEnterprise={isEnterprise}
             billedLocked={billedLocked}
             isSaving={setForScope.isPending || setBilledForScope.isPending}
             scopePicker={({ value, onChange }) => (

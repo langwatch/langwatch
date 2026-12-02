@@ -1,5 +1,5 @@
 import { isGrowthSeatEventPlan } from "@langwatch/enterprise-billing-contract";
-import { isEnterpriseTier, type EntitlementApi } from "@langwatch/entitlement-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 
 /**
  * Organization's retention plan permissions; only the booleans affecting
@@ -11,19 +11,13 @@ export type DataRetentionPlan = Readonly<{
    * write gate starts here.
    */
   free: boolean;
-  /**
-   * Whether the plan may persist a whole-week value at or above the enterprise
-   * custom floor. An unrecognised tier must resolve to `false` — fails CLOSED
-   * to the restrictive menu, the data-loss-safe direction.
-   */
-  uncapped: boolean;
   /** A Growth seat plan on SaaS: a length above 90 days, or forever, adds storage to its bill. */
   billsStorage: boolean;
 }>;
 
 /**
- * The plan behind a retention gate, reduced to the facts retention tiers on. Which plan
- * types count as enterprise is entitlement's answer; an unknown tier fails closed.
+ * The plan behind a retention gate, reduced to the facts retention tiers on: whether it is free
+ * and whether a longer length bills storage.
  */
 export class RetentionPlanService {
   static create(options: {
@@ -49,7 +43,6 @@ export class RetentionPlanService {
 
     return {
       free: plan.free,
-      uncapped: !this.isSaas || isEnterpriseTier(plan.type),
       billsStorage: this.isSaas && isGrowthSeatEventPlan(plan.type),
     };
   }

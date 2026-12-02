@@ -204,10 +204,6 @@ class TestRetentionHost extends DataRetentionHostApi {
     return this.platformAdmin;
   }
 
-  isEnterprise(): boolean {
-    return true;
-  }
-
   route(): RetentionRouteReading {
     return { params: {}, query: this.query };
   }

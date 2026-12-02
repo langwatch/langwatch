@@ -98,9 +98,8 @@ export const unpinTraceInputSchema: UnpinTraceInputSchema = unpinTraceInputSchem
 export type UnpinTraceInput = z.infer<typeof unpinTraceInputSchema>;
 
 export const RETENTION_WEEK_DAYS = 7;
-export const MIN_RETENTION_DAYS = 35;
-export const ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS = 49;
-export const PAID_RETENTION_PRESET_DAYS = [35, 63, 91, 182, 371] as const;
+/** One whole week: the shortest retention any paid plan may set, preset or custom. */
+export const MIN_RETENTION_DAYS = RETENTION_WEEK_DAYS;
 export const MAX_RETENTION_DAYS = 65534;
 export const INDEFINITE_RETENTION_DAYS = 0;
 export const MIGRATION_DEFAULT_RETENTION_DAYS = 308;
@@ -172,19 +171,11 @@ export const platformDefaultRetentionDaysSchema = z
 export const retentionDaysSchema = z
   .number()
   .int()
-  .min(MIN_RETENTION_DAYS)
+  .min(MIN_RETENTION_DAYS, { message: `Retention must be at least ${MIN_RETENTION_DAYS} days.` })
   .max(MAX_RETENTION_DAYS)
   .refine((days) => days % RETENTION_WEEK_DAYS === 0, {
     message: `Retention must be a whole number of weeks (a multiple of ${RETENTION_WEEK_DAYS} days).`,
-  })
-  .refine(
-    (days) =>
-      PAID_RETENTION_PRESET_DAYS.includes(days as (typeof PAID_RETENTION_PRESET_DAYS)[number]) ||
-      days >= ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS,
-    {
-      message: `Retention under ${ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS} days is only available as a fixed plan option.`,
-    },
-  );
+  });
 
 const retentionDaysInputSchemaDefinition = z.union([
   z.literal(INDEFINITE_RETENTION_DAYS),
