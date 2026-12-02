@@ -76406,7 +76406,9 @@ The restriction applies to email and password sign-up, passkey sign-up, and firs
 
 Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) widget to put a challenge on the sign-up page. A new address is sent its confirmation link only after the person passes it, which covers both email and password sign-up and passkey sign-up, since both start from that link. Add the install's own hostname to the widget in the Cloudflare dashboard.
 
-The challenge is off unless both keys are set, so an install without a Cloudflare account sees no change. The sign-up page shows it before it knows whether an address has an account, but the server checks it only for a new address: an address that already has an account is answered as before. Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
+The challenge is off unless both keys are set, so an install without a Cloudflare account sees no change. The sign-up page shows it before it knows whether an address has an account, but the server checks it only for a new address: an address that already has an account is answered as before.
+
+Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
 
 ## Network and Access
 
