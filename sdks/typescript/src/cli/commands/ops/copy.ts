@@ -298,10 +298,19 @@ const printReport = (report: CopyReport): void => {
       .join(", ") || "Nothing to copy.",
   );
   if (report.stoppedBecause) {
-    console.log(
-      chalk.yellow(
-        `Stopped early (${sanitizeTerminalText(report.stoppedBecause)}): an approval ended.`,
-      ),
-    );
+    const words = Object.hasOwn(STOP_REASON_WORDS, report.stoppedBecause)
+      ? STOP_REASON_WORDS[report.stoppedBecause]
+      : undefined;
+    const reason = sanitizeTerminalText(report.stoppedBecause);
+    console.log(chalk.yellow(`Stopped early (${reason})${words ? `: ${words}` : ""}.`));
   }
+};
+
+/** Why a running copy stopped, in plain words; a reason this CLI does not know prints as is. */
+const STOP_REASON_WORDS: Readonly<Record<string, string>> = {
+  source_approval_ended: "the source approval ended",
+  target_approval_ended: "the target approval ended",
+  access_unavailable: "ops agent access was switched off",
+  operator_lost: "the approving operator no longer holds the platform-operator grant",
+  liveness_unreadable: "it could not check that it was still allowed to go on",
 };

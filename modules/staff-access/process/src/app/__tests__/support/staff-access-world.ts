@@ -156,6 +156,8 @@ export function staffAccessWorld({
     cloudOps: true,
     flag: true,
     operators: [OLIVIA, PEDRO],
+    /** The operator grants cannot be read: listing them fails. */
+    operatorsUnreadable: false,
     passkeys: new Set([OLIVIA]),
     audit: [] as RecordAuditLogCommand[],
     auditRefused: false,
@@ -210,7 +212,10 @@ export function staffAccessWorld({
 
   const ops = createApiFixture<OpsApi>({
     offersCloudOps: () => state.cloudOps,
-    listPlatformOperators: async () => operators(),
+    listPlatformOperators: async () => {
+      if (state.operatorsUnreadable) throw new Error("the grant store is unreachable");
+      return operators();
+    },
     ...platformPeers.ops(state.platform),
     countQueueGroupsForTenants: async ({ tenantIds }) => [
       {

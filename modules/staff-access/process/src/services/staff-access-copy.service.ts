@@ -49,6 +49,7 @@ import {
   holdsScopes,
 } from "../rules/staff-access-copy.rules.ts";
 import { hasPassed, parseToken, secretMatches } from "../rules/staff-access.rules.ts";
+import type { StaffAccessAvailabilityService } from "./staff-access-availability.service.ts";
 import { StaffAccessCopyRunService } from "./staff-access-copy-run.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
@@ -69,6 +70,7 @@ type CopyDeps = Readonly<{
   events: StaffAccessEventRepository;
   ledger: StaffAccessCopyLedgerRepository;
   ops: Pick<OpsApi, "listPlatformOperators">;
+  availability: Pick<StaffAccessAvailabilityService, "isOpen">;
   organizations: Pick<OrganizationApi, "findProvisioningSummary" | "listTeams">;
   projects: Pick<ProjectApi, "listByOrganization" | "findById" | "createInOrganization">;
   evaluators: Pick<EvaluatorApi, "getAll" | "create">;
@@ -212,8 +214,29 @@ export class StaffAccessCopyService {
     };
   }
 
-  /** Rereads both approvals: a revoke, kill switch or lapse on either side stops the copy. */
+  /**
+   * What the door asks on every request (ADR-202), asked before each item: both approvals live,
+   * the surface open, the approving operator still one. A check that cannot be read stops it too.
+   */
   private async stopReason({
+    source,
+    target,
+  }: {
+    source: Side;
+    target: Side;
+  }): Promise<string | null> {
+    try {
+      return await this.endedReason({ source, target });
+    } catch (error) {
+      logger.error(
+        { error, sourceApproval: source.row.id, targetApproval: target.row.id },
+        "a running copy could not check that it may go on",
+      );
+      return "liveness_unreadable";
+    }
+  }
+
+  private async endedReason({
     source,
     target,
   }: {
@@ -228,6 +251,10 @@ export class StaffAccessCopyService {
       const [row] = await this.deps.requests.findById({ id: side.row.id });
       if (!row || !isLive({ row, at })) return reason;
     }
+    if (!(await this.deps.availability.isOpen())) return "access_unavailable";
+    const operators = await this.deps.ops.listPlatformOperators();
+    const approver = source.row.ownerUserId;
+    if (!operators.some((operator) => operator.userId === approver)) return "operator_lost";
     return null;
   }
 
