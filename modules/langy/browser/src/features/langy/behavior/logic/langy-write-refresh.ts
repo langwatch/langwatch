@@ -232,6 +232,8 @@ export function settledWriteOf(part: unknown): LangySettledWrite | null {
 
 const PROJECT_DASHBOARDS = /^\/([^/]+)\/dashboards(?:\/|$)/;
 const ORGANIZATION_DASHBOARDS = /^\/dashboards(?:\/|$)/;
+const PROJECT_BOARD = /^\/[^/]+\/dashboards\/([^/?#]+)/;
+const ORGANIZATION_BOARD = /^\/dashboards\/([^/?#]+)/;
 
 /**
  * Where to take a reader who is on a dashboards page when Langy makes a new board: that board,
@@ -266,6 +268,7 @@ export function createdBoardDestination({
 /** The board id a same-origin board address ends with, for a reader who keeps their own area. */
 function boardIdOf({ url, origin }: { url: string | null; origin: string }): string | null {
   const href = url ? toRelativeSameOriginHref({ url, origin }) : null;
-  const match = href ? /\/dashboards\/([^/?#]+)/.exec(href) : null;
+  // A project's board first, as the area check reads it, so a project slugged "dashboards" counts.
+  const match = href ? (PROJECT_BOARD.exec(href) ?? ORGANIZATION_BOARD.exec(href)) : null;
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
