@@ -87,7 +87,10 @@ func Run(ctx context.Context, opts Options) error {
 	)
 
 	httpExec := newHTTPExecutor(cfg.Engine, ssrfOpts)
-	codeExec, err := newCodeExecutor(cfg.Engine, os.Getenv, deps.Logger)
+	// Code blocks use the operator allow-list the HTTP block uses.
+	codeOptions := codeExecutorOptions(cfg.Engine, os.Getenv, deps.Logger)
+	codeOptions.EgressAllowedHosts = allowedProxyHosts
+	codeExec, err := codeblock.New(codeOptions)
 	if err != nil {
 		return err
 	}

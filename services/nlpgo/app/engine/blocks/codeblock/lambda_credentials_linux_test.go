@@ -270,7 +270,7 @@ func TestLambdaCredentials_ARunThatCannotBeConfinedReadsNoCredential(t *testing.
 // allowed, and the process in it is gone once the run returns or times out.
 func runCageRefused(t *testing.T, timesOut bool) {
 	t.Helper()
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	spool := filepath.Join(t.TempDir(), "pid")
 	code, timeout := leftBehind, 30*time.Second
@@ -309,7 +309,7 @@ def execute(spool):
 // it started to be gone once the run returns.
 func runLeftBehind(t *testing.T) {
 	t.Helper()
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	spool := filepath.Join(t.TempDir(), "pid")
 	res, err := exe.Execute(context.Background(), codeblock.Request{
@@ -347,7 +347,7 @@ func runLambdaProbe(t *testing.T, name string) {
 		router = srv.URL
 	}
 	codeblock.AlsoTreatAsAmbientCredential(roleSecretEnv)
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	res, err := exe.Execute(context.Background(), codeblock.Request{
 		Code: credentialProbe,
@@ -426,7 +426,7 @@ func TestCodeBlock_ExecOnlyInterpreterLeavesNothingBehindBesideALiveRun(t *testi
 	// The marks teardown reads are closed on an execute-only interpreter's
 	// processes, and the older live run below keeps the age rule from
 	// claiming an orphan, so only the process group can hold the run.
-	exe, err := codeblock.New(codeblock.Options{Python: execOnlyCopy(t, mustLookPath(t, "python3"))})
+	exe, err := codeblock.New(codeblock.Options{Python: execOnlyCopy(t, mustLookPath(t, "python3")), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	older := make(chan *codeblock.Result, 1)
 	go func() {

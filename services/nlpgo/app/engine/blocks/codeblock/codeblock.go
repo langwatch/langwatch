@@ -120,6 +120,10 @@ type Options struct {
 	// an endpoint with no key, gives agent code half a credential and one
 	// failure it cannot read.
 	SandboxEndpoint string
+	// EgressAllowedHosts names hosts a code block may reach although they are
+	// not globally routable (an operator's ALLOWED_PROXY_HOSTS). The sandbox
+	// endpoint is always among them; link-local and metadata never are.
+	EgressAllowedHosts []string
 	// Logger reports what teardown could not finish. Optional: a nil logger
 	// discards those reports rather than failing an execution.
 	Logger *zap.Logger
@@ -180,6 +184,7 @@ type Executor struct {
 	// payload is how an execution's payload reaches its interpreter, nil
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
+	egress  *egressProxy
 	// mode is decided once in New; see hideModeFor.
 	mode hideMode
 	// exposure is what disabled code blocks, empty in strict mode.
@@ -289,13 +294,23 @@ func New(opts Options) (*Executor, error) {
 	if err != nil {
 		return nil, err
 	}
-	scratchRoot, err := newScratchRoot()
+	egress, err := newEgressProxy(opts)
 	if err != nil {
 		channel.close()
 		return nil, err
 	}
+	scratchRoot, err := newScratchRoot()
+	if err != nil {
+		channel.close()
+		egress.close()
+		return nil, err
+	}
 	exposure := detectExposure(opts.Python)
 	teardown := runTeardownFor(opts.Python)
+	if teardown == teardownStrays && egress != nil {
+		opts.logger().Warn("codeblock_network_unconfined",
+			zap.String("reason", "the platform refuses seccomp filters"))
+	}
 	return &Executor{
 		mode:           resolveHideMode(exposure, teardown, opts.logger()),
 		exposure:       exposure,
@@ -305,6 +320,7 @@ func New(opts Options) (*Executor, error) {
 		fakeDspySource: fakeDspySource,
 		scratchRoot:    scratchRoot,
 		payload:        channel,
+		egress:         egress,
 	}, nil
 }
 
@@ -482,6 +498,17 @@ func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
 }
 
+// egressSocket names the proxy the runner routes through, or nothing where the
+// platform refuses the seccomp filter that makes it the only way out (AWS
+// Lambda). There the network is bounded by the function's own network
+// configuration, which is outside this process, and the executor says so.
+func (e *Executor) egressSocket() string {
+	if e.teardown == teardownStrays {
+		return ""
+	}
+	return e.egress.socketName()
+}
+
 // childEnv builds the environment handed to the user-code subprocess from
 // the configured allowlist. It always returns a non-nil slice — even when
 // no allowlisted variable is present — so the caller can assign it to
@@ -602,6 +629,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		"work_dir":              runDir,
 		"nonce":                 nonce,
 		"confine_process_group": e.teardown == teardownConfined,
+		"egress_socket":         e.egressSocket(),
 		"env":                   runnerEnv(sandboxCredential(req.SandboxAPIKey, e.opts.SandboxEndpoint), runDir, token),
 	})
 	if err != nil {

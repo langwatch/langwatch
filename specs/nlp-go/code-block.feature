@@ -332,12 +332,33 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
+  Rule: Network traffic from user code goes only to public destinations
+
     @integration
-    Scenario: the bundled Python interpreter does not have network access by default
-      Given a code node whose body opens a TCP connection to "8.8.8.8:53"
+    Scenario: a code block cannot open a socket to a loopback or private address
+      Given a code node whose body opens a TCP connection to a listener on 127.0.0.1
       When I POST /go/studio/execute_sync
-      Then the node's status is "success" (today's parity — no network restriction is added by the migration)
-      # Note: tightening egress is tracked as a follow-up hardening item, not blocking this PR.
+      Then the connection is refused
+      And the listener never sees a connection
+
+    @integration
+    Scenario: a code block cannot open a socket to the instance metadata address
+      Given a code node whose body opens a TCP connection to "169.254.169.254:80"
+      Or to "10.0.0.1:80", "[fd00:ec2::254]:80" or "metadata.google.internal:80"
+      When I POST /go/studio/execute_sync
+      Then each connection is refused with a permission error
+
+    @integration
+    Scenario: a code block cannot create an IP socket by any API
+      Given a code node whose body calls socket(2) through ctypes for IPv4, IPv6, packet and netlink
+      When I POST /go/studio/execute_sync
+      Then every call fails with EPERM
+
+    @integration
+    Scenario: a code block reaches the LangWatch endpoint it was given
+      Given a code node whose body fetches the run's LangWatch endpoint with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the response body
 
   Rule: A standard-library HTTP call from user code is not refused for its User-Agent
 
