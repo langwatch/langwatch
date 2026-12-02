@@ -284,6 +284,14 @@ Rule: The session's own name outranks every derived title
     When the agent generates a new title
     Then the row wears the generated title
 
+  @unit @integration
+  Scenario: A placeholder name an older hook posted is taken back
+    Given a claude session an older hook named with claude's placeholder "widgets-81"
+    When a context record names that placeholder and carries the first typed prompt as its title
+    Then the row wears the first typed prompt as its title
+    And a generated title later replaces it
+    And a session named by the person keeps its name
+
 Rule: A session lists every pull request it drove
 
   @unit
@@ -527,3 +535,10 @@ Rule: A helper thread the agent ran for itself is not a session
     When a later version marks it auxiliary
     And the sessions list is read
     Then the session is not in the list
+
+  @unit @integration
+  Scenario: A claude run a tool started for its own job stays off the list
+    Given a claude session and a claude run a tool started from it for a summary or a side question
+    And the run's context record marks it auxiliary and names the session as its parent
+    When the sessions list is read
+    Then only the session is listed

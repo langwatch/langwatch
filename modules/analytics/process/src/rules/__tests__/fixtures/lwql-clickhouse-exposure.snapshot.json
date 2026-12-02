@@ -89,7 +89,8 @@
     "CompletedAt <- CompletedAt",
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
-    "CapturedInputs <- Inputs [input]"
+    "CapturedInputs <- Inputs [input]",
+    "EvaluatorVersion <- EvaluatorVersion"
   ],
   "simulations <- simulation_runs": [
     "TenantId <- TenantId",

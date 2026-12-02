@@ -230,10 +230,10 @@ removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
 
 #### `atLabelOrLatest`
 
-The evaluator at a label, or the latest when the label points nowhere (a monitor's pin).
+The evaluator at a label, or the latest when no label is given or it points nowhere (a monitor's pin). `version` names the version it reads; null when the evaluator has none.
 
 ```typescript
-atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator>;
+atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
 ```
 
 #### `copy`

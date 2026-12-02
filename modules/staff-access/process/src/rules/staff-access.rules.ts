@@ -4,6 +4,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
+import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
@@ -94,6 +95,9 @@ export function organizationNameMatches({
   return actual !== null && typed !== undefined && typed.trim() === actual.trim();
 }
 
+/** A person's suspension as the suspension module reads it; opaque here, compared whole. */
+export type SubjectBasis = AccountSuspensionBasis;
+
 /** Exactly what the approval page shows and the operator chose, signed by the passkey. */
 export type StaffAccessApprovalFields = Readonly<{
   requestId: string;
@@ -108,6 +112,8 @@ export type StaffAccessApprovalFields = Readonly<{
   copyGrant: readonly string[];
   /** The people a suspend request names (ADR-209); left out of the hash when there are none. */
   subjectUserIds: readonly string[];
+  /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
+  subjectBases: readonly SubjectBasis[];
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -140,6 +146,13 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
     ...(fields.subjectUserIds.length === 0
       ? {}
       : { subjectUserIds: fields.subjectUserIds.toSorted() }),
+    ...(fields.subjectBases.length === 0
+      ? {}
+      : {
+          subjectBases: fields.subjectBases
+            .map(({ userId, basis, liftUnfinished }) => [userId, basis, liftUnfinished] as const)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+        }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
@@ -330,9 +343,11 @@ export function pendingRequestRow({
 export function approvalFieldsOf({
   row,
   spendApproved,
+  subjectBases,
 }: {
   row: StaffAccessRequestRow;
   spendApproved: boolean;
+  subjectBases: readonly SubjectBasis[];
 }): StaffAccessApprovalFields {
   return {
     requestId: row.id,
@@ -344,6 +359,7 @@ export function approvalFieldsOf({
     counterpartOrganizationName: row.counterpartOrganizationName,
     copyGrant: row.copyGrant,
     subjectUserIds: row.subjectUserIds,
+    subjectBases,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:137`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
 
 #### `create`
 
@@ -104,6 +104,14 @@ Revokes a staff access key and forgets its cached answer. Idempotent; silent on 
 
 ```typescript
 revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+```
+
+#### `revokeSystemManagedKey`
+
+Revokes a key the platform minted for itself (a Langy session key) and releases its grants. Answers false for a key already revoked, unknown or not system-managed.
+
+```typescript
+revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
 ```
 
 #### `revokeForSuspension`
@@ -957,10 +965,10 @@ Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:211`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:212`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:213`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:215`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:213`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:214`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:215`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:217`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

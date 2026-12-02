@@ -22,6 +22,13 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     Then the hashes differ
     And naming the same people in another order gives the same hash
 
+  @unit
+  Scenario: The passkey signs each person's suspension as it is when they sign
+    Given a pending "account:suspend" request naming Sam and Tom
+    When the approval hash is computed over another basis for Sam, or with a lift of Sam's still under way
+    Then the hashes differ
+    And the same bases in another order give the same hash
+
   @integration
   Scenario: The approval page shows the account to suspend
     Given a pending "account:suspend" request naming Sam
@@ -98,6 +105,21 @@ Feature: An agent suspends accounts after its operator approves with a passkey
     Given a redeemed "account:suspend" session naming Sam and Tom
     When the agent asks to suspend only Sam, or Sam, Tom and Ravi
     Then it is refused with "staff_suspend_subject_mismatch" and nobody is suspended
+
+  @integration
+  Scenario: An approval never runs after a signed person's suspension changed
+    Given a redeemed "account:suspend" session naming Sam, signed over Sam's suspension as it was then
+    When Sam's suspension is lifted, a lift under way when it was signed finishes, or Sam is suspended anew
+    And the agent suspends Sam
+    Then it is refused with "account_suspension_decision_changed" and nobody is suspended
+    And the session is ended and the trail row records the refusal
+    And a batch where only one person's suspension changed is refused whole
+
+  @integration
+  Scenario: An unchanged approval runs over the bases it signed
+    Given a redeemed "account:suspend" session naming Sam, whose suspension is open, and Tom, never suspended
+    When the agent suspends them and neither person's suspension changed
+    Then the suspension runs with the basis the passkey signed for each person
 
   @integration
   Scenario: One refused person does not stop the rest of an approved batch

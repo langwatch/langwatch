@@ -36,18 +36,21 @@ export function suspensionBasisOf(row: AccountSuspensionRow | undefined): string
 
 /**
  * What an operator's passkey signs in Ops (ADR-209, decisions 6 and 12): the sorted people, each
- * with their basis, so a first run or a lift changes it (a rerun does not) and the order does not.
+ * with their basis and a lift still under way, so a first run or a lift changes it (a rerun does
+ * not) and the order does not.
  */
 export function decisionChallengeOf(fields: {
   action: "suspend" | "unsuspend";
-  bases: readonly { userId: string; basis: string }[];
+  bases: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   reason: string;
   operatorUserId: string;
   issuedAtMs: number;
 }): string {
   const people = fields.bases
-    .map(({ userId, basis }) => [userId, basis] as const)
-    .toSorted(([a], [b]) => byCodeUnits(a, b));
+    .toSorted((a, b) => byCodeUnits(a.userId, b.userId))
+    .map(({ userId, basis, liftUnfinished }) =>
+      liftUnfinished === true ? [userId, basis, "lift-unfinished"] : [userId, basis],
+    );
   const canonical = {
     kind: "account-suspension",
     action: fields.action,

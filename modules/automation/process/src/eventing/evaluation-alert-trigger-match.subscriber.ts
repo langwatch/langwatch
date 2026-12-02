@@ -1,6 +1,7 @@
 import type { TriggerMatchRecordedEventData } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { isTraceOlderThanMaxAge } from "@langwatch/trace-contract";
 
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
@@ -47,11 +48,17 @@ export async function handleEvaluationAlertTriggerMatch(
   event: EvaluationEvent,
   context: { tenantId: string; state: EvaluationState },
 ): Promise<void> {
-  if (isStaleEvaluationEvent({ event, now: nowInstant().epochMilliseconds })) return;
+  const now = nowInstant().epochMilliseconds;
+  if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;
+  // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
+  const triggers = (
+    await deps.automation.findActiveTraceTriggersForProject(context.tenantId)
+  ).filter((candidate) => deps.evaluationFilters.readsEvaluations(candidate));
+  if (triggers.length === 0) return;
   const traceSummary = await deps.traces.findSummary({
     projectId: context.tenantId,
     traceId,
@@ -63,11 +70,9 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
-  const triggers = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
+  if (isTraceOlderThanMaxAge({ trace: traceSummary, now })) return;
   let recorded = 0;
-  for (const trigger of triggers.filter((candidate) =>
-    deps.evaluationFilters.readsEvaluations(candidate),
-  )) {
+  for (const trigger of triggers) {
     // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
     // idempotency-key inputs (triggerId, traceId, occurredAt) derive from
     // the committed event or trigger config — never wall-clock at handling
