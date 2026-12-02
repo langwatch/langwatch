@@ -353,6 +353,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch writes the key rows to that server and keeps them current, and refuses runs while they are missing or partial. `postgres`: the server reads them through its PostgreSQL link. Any other value refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |

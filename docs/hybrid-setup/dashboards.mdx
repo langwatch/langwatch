@@ -77,6 +77,18 @@ your projects, dashboards show empty results and do not refuse. A missing
 key map table can make the probe fail and refuse dashboards with
 `lwql_not_provisioned`.
 
+**Pushed mode.** In `pushed` mode LangWatch writes your organisation's key rows
+to your ClickHouse over the existing link. It keeps them current when projects
+change and every five minutes. A run whose key map is missing or partial is
+refused, not answered empty. Feedback and other data LangWatch holds only in
+PostgreSQL is not on your server: such a dataset is refused with
+`lwql_dataset_not_on_server`, and feedback is not available on that server.
+
+Set `pushed` only after a full rollout. Before you deploy an older release,
+unset `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` and remove
+`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>`. The older release
+then refuses dashboards instead of showing empty ones.
+
 ### 5. Provisioning runs by itself
 
 After each LangWatch upgrade, LangWatch connects to your ClickHouse with the
