@@ -144,6 +144,19 @@ export class ApiKeyLifecycleService {
     return this.grantAndActivate(await this.writeDisabled(input));
   }
 
+  /**
+   * A personal key whose owner's live grants cap it on every request, never at mint: a CLI
+   * login key bound to a whole organization reaches what the person can open, read live (ADR-210).
+   */
+  async createFollowingOwner(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
+    if (!input.userId) {
+      throw new ApiKeyScopeViolationError("A key that follows its owner needs an owner");
+    }
+    return this.grantAndActivate(
+      await this.writeRow(await this.prepare(input, { ownerCeilingAtCheck: true })),
+    );
+  }
+
   /** Validates and writes the key's row revoked; nothing is granted and no token is live yet. */
   async writeDisabled(input: CreateApiKeyInput): Promise<DisabledApiKey> {
     return this.writeRow(await this.prepare(input));
@@ -189,7 +202,10 @@ export class ApiKeyLifecycleService {
   }
 
   /** Parses and validates a create; the bindings and permissions it would grant. */
-  private async prepare(input: CreateApiKeyInput): Promise<PreparedKey> {
+  private async prepare(
+    input: CreateApiKeyInput,
+    { ownerCeilingAtCheck = false }: { ownerCeilingAtCheck?: boolean } = {},
+  ): Promise<PreparedKey> {
     const parsed = createApiKeyInputSchema.parse(input);
     if (!parsed.isSystemManaged && RESERVED_NAMES.has(parsed.name)) {
       throw new ApiKeyReservedNameError(parsed.name);
@@ -209,6 +225,7 @@ export class ApiKeyLifecycleService {
       organizationId: parsed.organizationId,
       bindings,
       permissions,
+      ownerCeilingAtCheck,
     });
     const effectiveBindings =
       parsed.userId || bindings.length

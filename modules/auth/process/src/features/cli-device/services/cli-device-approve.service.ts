@@ -8,6 +8,7 @@ import {
   CliDeviceFlowRefusedError,
   approveRequestSchema,
   logoutRequestSchema,
+  type CliLoginReach,
 } from "@langwatch/auth-contract";
 import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization";
 import type { FeatureFlagKey, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
@@ -21,8 +22,10 @@ import {
   answer,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
+import { loginOrganizationOf } from "../rules/cli-login.rules.ts";
 import type { CliBrowserSession, CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import { type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
 
 const logger = createLogger("langwatch:auth-cli");
@@ -106,11 +109,13 @@ async function assertGovernanceEnabled({
 async function approve({
   flow,
   keys,
+  logins,
   raw,
   headers,
 }: {
   flow: CliDeviceFlowCollaborators;
   keys: CliDeviceKeysService;
+  logins: CliDeviceLoginService;
   raw: string;
   headers: Headers;
 }): Promise<CliDeviceFlowAnswer> {
@@ -124,10 +129,25 @@ async function approve({
     throw refused("invalid_request", "user_code and organization_id are required", 400);
   }
 
-  const { user_code, organization_id, project_id } = parsed.data;
+  const { user_code, organization_id, project_id, reach } = parsed.data;
 
   // An operator acting as a member holds no grant to issue credentials as them (F05).
   if (person.impersonator) throw new ImpersonationCannotMintCredentialError();
+
+  if (reach) {
+    return approveLogin({
+      flow,
+      logins,
+      person,
+      userCode: user_code,
+      reach,
+      home: organization_id,
+    });
+  }
+
+  if (!organization_id) {
+    throw refused("invalid_request", "user_code and organization_id are required", 400);
+  }
 
   // Verify the caller is an ACTIVE member of the organization they are issuing
   // a credential for: a membership an admin disabled to reclaim its seat must
@@ -171,6 +191,60 @@ async function approve({
   });
 
   return answer({ ok: true, organization_id });
+}
+
+/**
+ * A login across organizations (ADR-210): the parts are planned and checked now, so a refusal
+ * stamps nothing; the keys are minted at the exchange. The page's organization anchors the
+ * session when the login reaches it, else the first part does.
+ */
+async function approveLogin({
+  flow,
+  logins,
+  person,
+  userCode,
+  reach,
+  home,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
+  person: CliBrowserSession;
+  userCode: string;
+  reach: CliLoginReach;
+  home: string | undefined;
+}): Promise<CliDeviceFlowAnswer> {
+  const record = await pendingRecordFor({ flow, userCode });
+  const isDeviceSession = (record.credential_type ?? "device_session") === "device_session";
+  if (record.multi_organization !== true || !isDeviceSession) {
+    throw refused(
+      "invalid_request",
+      "This CLI signs in to one organization at a time. Update the CLI to reach all your organizations.",
+      400,
+    );
+  }
+
+  const plan = await logins.planLogin({
+    person,
+    reach,
+    managementRequested: record.management === true,
+  });
+  const homeOrganizationId =
+    plan.find((part) => part.organization_id === home)?.organization_id ?? plan[0]!.organization_id;
+  await assertGovernanceEnabled({ flow, person, organizationId: homeOrganizationId });
+
+  await flow.sessions().approveDeviceCode({
+    deviceCode: record.device_code,
+    userId: person.id,
+    organizationId: homeOrganizationId,
+    reach,
+    loginPlan: plan,
+  });
+
+  return answer({
+    ok: true,
+    organization_id: homeOrganizationId,
+    organizations: plan.map(loginOrganizationOf),
+  });
 }
 
 /**
@@ -272,9 +346,11 @@ async function approveProject({
  */
 async function logout({
   flow,
+  logins,
   raw,
 }: {
   flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
   raw: string;
 }): Promise<CliDeviceFlowAnswer> {
   const parsed = logoutRequestSchema.safeParse(posted(raw));
@@ -290,6 +366,13 @@ async function logout({
   const seen = new Set<string>();
 
   for (const record of records) {
+    if (record.login) {
+      const ended = record.login.parts.map((part) => part.api_key_id);
+      if (ended.every((id) => seen.has(id))) continue;
+      for (const id of ended) seen.add(id);
+      await logins.endLogin({ userId: record.user_id, login: record.login });
+      continue;
+    }
     const apiKeyId = record.cli_api_key_id;
 
     if (!apiKeyId || seen.has(apiKeyId)) continue;
@@ -318,23 +401,26 @@ export class CliDeviceApproveService {
   static create({
     flow,
     keys,
+    logins,
   }: {
     flow: CliDeviceFlowCollaborators;
     keys: CliDeviceKeysService;
+    logins: CliDeviceLoginService;
   }): CliDeviceApproveService {
-    return new CliDeviceApproveService(flow, keys);
+    return new CliDeviceApproveService(flow, keys, logins);
   }
 
   private constructor(
     private readonly flow: CliDeviceFlowCollaborators,
     private readonly keys: CliDeviceKeysService,
+    private readonly logins: CliDeviceLoginService,
   ) {}
 
   approveDeviceCode(input: { raw: string; headers: Headers }): Promise<CliDeviceFlowAnswer> {
-    return approve({ flow: this.flow, keys: this.keys, ...input });
+    return approve({ flow: this.flow, keys: this.keys, logins: this.logins, ...input });
   }
 
   endSession({ raw }: { raw: string }): Promise<CliDeviceFlowAnswer> {
-    return logout({ flow: this.flow, raw });
+    return logout({ flow: this.flow, logins: this.logins, raw });
   }
 }

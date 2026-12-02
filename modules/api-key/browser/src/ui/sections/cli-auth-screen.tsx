@@ -51,6 +51,12 @@ import {
 } from "../blocks/permission-category-list.tsx";
 import { StatusCard } from "../blocks/status-card.tsx";
 import { CliAuthContainer } from "./cli-auth-container.tsx";
+import {
+  CliMultiOrgApproval,
+  MultiOrganizationLoginDone,
+  sendMultiOrganizationApproval,
+  type MultiOrganizationApproval,
+} from "./cli-multi-org-approval.tsx";
 import { FirstTraceRedirect } from "./first-trace-redirect.tsx";
 
 type ActionState =
@@ -63,6 +69,8 @@ type ActionState =
       credentialType: CliCredentialType;
       projectName?: string;
       client: CliDeviceClient | null;
+      /** What a multi-organization login reaches, one name each. */
+      reachedNames?: string[];
     }
   | { kind: "error"; message: string }
   | { kind: "denied"; client: CliDeviceClient | null };
@@ -136,6 +144,74 @@ async function approveDeviceLogin({
     projectName,
     client,
   };
+}
+
+/** Sends a multi-organization approval; the success line names what the login reaches. */
+async function approveMultiOrganizationLogin({
+  host,
+  userCode,
+  approval,
+}: {
+  host: ApiKeyHostApi;
+  userCode: string;
+  approval: MultiOrganizationApproval;
+}): Promise<ActionState> {
+  const result = await sendMultiOrganizationApproval({ host, userCode, approval });
+  if (result.outcome === "failed") return { kind: "error", message: result.message };
+  return {
+    kind: "success",
+    organizationId: approval.organizationId,
+    organizationName: "your organization",
+    credentialType: "device_session",
+    client: null,
+    reachedNames: result.reachedNames,
+  };
+}
+
+/**
+ * A CLI that logs in to every organization gets the reach card; an older one, and only a
+ * device session, gets the scope and permission picker that reads the reader's bindings.
+ */
+function loginShapeOf({
+  lookup,
+  requiresProject,
+}: {
+  lookup: DeviceCodeLookupState;
+  requiresProject: boolean;
+}): { isMultiOrganization: boolean; needsAccessPicker: boolean } {
+  if (lookup.kind !== "ready" || requiresProject) {
+    return { isMultiOrganization: false, needsAccessPicker: false };
+  }
+  return {
+    isMultiOrganization: lookup.multiOrganization,
+    needsAccessPicker: !lookup.multiOrganization,
+  };
+}
+
+function isConfirmedCode({
+  userCode,
+  isLookupCurrent,
+  confirmedUserCode,
+}: {
+  userCode: string;
+  isLookupCurrent: boolean;
+  confirmedUserCode: string | null;
+}): boolean {
+  return !!userCode && isLookupCurrent && confirmedUserCode === userCode;
+}
+
+/** Step two is the reach card for a multi-organization CLI, the access picker otherwise. */
+function approvalStepFor({
+  isApprovalReady,
+  isCodeConfirmed,
+  isMultiOrganization,
+}: {
+  isApprovalReady: boolean;
+  isCodeConfirmed: boolean;
+  isMultiOrganization: boolean;
+}): "none" | "reach" | "access" {
+  if (!isApprovalReady || !isCodeConfirmed) return "none";
+  return isMultiOrganization ? "reach" : "access";
 }
 
 /**
@@ -397,13 +473,14 @@ export default function CliAuthScreen() {
   const client = clientOf({ lookup, requiresProject });
   // `langwatch login --management` asked for management access on the key.
   const requestsManagement = lookup.kind === "ready" && !requiresProject && lookup.management;
+  const { isMultiOrganization, needsAccessPicker } = loginShapeOf({ lookup, requiresProject });
 
   // The user's own role bindings in the picked org: the ceiling the CLI key
   // can never exceed. Drives the scope defaults and which permission rows
   // are available in the customize list.
   const myBindings = apiKeyApi.apiKey.myBindings.useQuery(
     { organizationId: selectedOrgId ?? "" },
-    { enabled: !!selectedOrgId && lookup.kind === "ready" && !requiresProject },
+    { enabled: !!selectedOrgId && needsAccessPicker },
   );
 
   const keyScopes = useCliKeyScopes({
@@ -472,6 +549,13 @@ export default function CliAuthScreen() {
     );
   };
 
+  const handleMultiOrganizationApprove = async (approval: MultiOrganizationApproval) => {
+    // The approval may only go out for the code the user confirmed.
+    if (!isConfirmedCode({ userCode, isLookupCurrent, confirmedUserCode })) return;
+    setAction({ kind: "submitting" });
+    setAction(await approveMultiOrganizationLogin({ host, userCode, approval }));
+  };
+
   const handleDeny = () => denyDeviceLogin({ host, userCode, client, setAction });
 
   if (sessionStatus === "loading" || (sessionStatus === "unauthenticated" && userCode)) {
@@ -479,6 +563,7 @@ export default function CliAuthScreen() {
   }
 
   const isSubmitting = action.kind === "submitting";
+  const step = approvalStepFor({ isApprovalReady, isCodeConfirmed, isMultiOrganization });
 
   return (
     <CliAuthContainer {...screenHeadingFor({ requiresProject, client })}>
@@ -497,7 +582,20 @@ export default function CliAuthScreen() {
           />
         )}
 
-        {isApprovalReady && isCodeConfirmed && (
+        {step === "reach" && (
+          <CliMultiOrgApproval
+            organizations={organizations ?? []}
+            currentUserId={currentUserId}
+            preferredOrganizationId={scope.organizationId ?? selectedOrgId}
+            management={requestsManagement}
+            isSubmitting={isSubmitting}
+            errorMessage={action.kind === "error" ? action.message : null}
+            onApprove={(approval) => void handleMultiOrganizationApprove(approval)}
+            denyButton={<DenyButton isSubmitting={isSubmitting} onDeny={() => void handleDeny()} />}
+          />
+        )}
+
+        {step === "access" && (
           <>
             <OrganizationChooser
               organizations={organizations ?? []}
@@ -1011,6 +1109,14 @@ function ActionOutcome({ action }: { action: ActionState }) {
         {action.organizationName}) is on its way to your terminal, and the CLI will save it to your{" "}
         <InlineCode>.env</InlineCode>. You can close this tab.
       </StatusCard>
+    );
+  }
+  if (action.reachedNames) {
+    return (
+      <>
+        <MultiOrganizationLoginDone reachedNames={action.reachedNames} />
+        <FirstTraceRedirect organizationId={action.organizationId} />
+      </>
     );
   }
   return (

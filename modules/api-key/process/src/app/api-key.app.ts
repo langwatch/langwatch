@@ -530,6 +530,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }> {
     return this.#service.mintCliLoginKey(input);
   }

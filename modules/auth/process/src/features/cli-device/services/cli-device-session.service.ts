@@ -8,6 +8,7 @@ import type { CliKeySelection } from "@langwatch/api-key-contract";
 import {
   CliDeviceFlowRefusedError,
   CliSessionRecordNotFoundError,
+  type CliLoginReach,
   type CliTokenRecordEntry,
   cliAccessTokenKey,
   cliRefreshTokenKey,
@@ -42,6 +43,7 @@ import {
   type CliMintedSession,
   type CliRefreshTokenRecord,
 } from "../rules/cli-device-session.rules.ts";
+import type { CliLogin, CliLoginPlannedPart } from "../rules/cli-login.rules.ts";
 import {
   CliDeviceRotationReplayService,
   spentRefreshToken,
@@ -122,6 +124,7 @@ export class CliDeviceSessionService {
     credentialType: CliCredentialType;
     management?: boolean | undefined;
     client?: CliDeviceClient | undefined;
+    multiOrganization?: boolean | undefined;
   }): Promise<CliDeviceCodeRecord> {
     const now = nowInstant().epochMilliseconds;
     const record: CliDeviceCodeRecord = {
@@ -133,6 +136,7 @@ export class CliDeviceSessionService {
       credential_type: input.credentialType,
       ...(input.management ? { management: true } : {}),
       ...(input.client ? { client: input.client } : {}),
+      ...(input.multiOrganization ? { multi_organization: true } : {}),
     };
     await this.store.set({
       key: deviceCodeKey(record.device_code),
@@ -254,6 +258,8 @@ export class CliDeviceSessionService {
     organizationId: string;
     project?: CliDeviceCodeRecord["project"];
     keySelection?: CliKeySelection | undefined;
+    reach?: CliLoginReach | undefined;
+    loginPlan?: CliLoginPlannedPart[] | undefined;
   }): Promise<{ approved: boolean }> {
     const record = await this.#storedDeviceCode(input.deviceCode).catch((error: unknown) => {
       if (isRecordNotFound(error)) return undefined;
@@ -278,6 +284,8 @@ export class CliDeviceSessionService {
       organization_id: input.organizationId,
       project: input.project,
       key_selection: input.keySelection,
+      ...(input.reach ? { reach: input.reach } : {}),
+      ...(input.loginPlan ? { login_plan: input.loginPlan } : {}),
     };
     await this.rewriteDeviceCode(updated);
     await this.peers.settlements.publish({ deviceCode: input.deviceCode, status: "approved" });
@@ -336,6 +344,8 @@ export class CliDeviceSessionService {
     familyId?: string | undefined;
     /** Files the pair as a child of this family, so ending the family ends it. */
     parentFamilyId?: string | undefined;
+    /** A login across organizations, carried across rotations (ADR-210). */
+    login?: CliLogin | undefined;
   }): Promise<CliMintedSession> {
     const accessToken = `lw_at_${randomBytes(32).toString("base64url")}`;
     const refreshToken = `lw_rt_${randomBytes(32).toString("base64url")}`;
@@ -350,6 +360,7 @@ export class CliDeviceSessionService {
       ...(input.projectLocked ? { project_locked: true } : {}),
       family_id: input.familyId ?? randomBytes(16).toString("base64url"),
       ...(input.parentFamilyId ? { parent_family_id: input.parentFamilyId } : {}),
+      ...(input.login ? { login: input.login } : {}),
     };
     await this.store.set({
       key: cliAccessTokenKey(accessToken),

@@ -1,0 +1,675 @@
+/**
+ * @vitest-environment node
+ * One CLI login reaching every organization a person belongs to (ADR-210), over the real
+ * device flow and session service, with the key registry and directory held in memory.
+ * @see specs/ai-gateway/governance/cli-login-organizations.feature
+ */
+import { ApiKeyScopeViolationError } from "@langwatch/api-key-contract";
+import { createRestRuntime } from "@langwatch/api/rest";
+import { cliRefreshTokenKey } from "@langwatch/auth-contract";
+import { OrganizationNotFoundError } from "@langwatch/organization-contract";
+import { ProjectNotFoundError } from "@langwatch/project-contract";
+import { MemorySharedCredentialStore } from "@langwatch/secrets/shared-credential";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { MemoryCliDeviceSettlementChannel } from "../../channels/memory/memory.cli-device-settlement.channel.ts";
+import type { CliDeviceDirectory } from "../../features/cli-device/services/cli-device-directory.service.ts";
+import {
+  CliDeviceFlowService,
+  type CliDeviceFlowCollaborators,
+  type CliLoginAuditEntry,
+} from "../../features/cli-device/services/cli-device-flow.service.ts";
+import { CliDeviceSessionService } from "../../features/cli-device/services/cli-device-session.service.ts";
+import { MemoryCliDeviceSessionRepository } from "../../repositories/memory/memory.cli-device-session.repository.ts";
+import { authCliDeviceFlowRest, type AuthCliDeviceFlowApi } from "../auth-cli-device-flow.rest.ts";
+
+const USER_ID = "user-rogerio";
+const LANGWATCH = { id: "org-langwatch", name: "LangWatch", slug: "langwatch" };
+const PERSONAL = { id: "org-personal", name: "Rogerio Chaves Personal", slug: "rogerio-personal" };
+const ACME = { id: "org-acme", name: "ACME", slug: "acme" };
+const LATER = { id: "org-later", name: "Later Inc", slug: "later" };
+const ORGANIZATIONS = [LANGWATCH, PERSONAL, ACME, LATER];
+const DAY_MS = 24 * 60 * 60 * 1000;
+const grantSchema = z.object({ device_code: z.string(), user_code: z.string() });
+
+type Organization = (typeof ORGANIZATIONS)[number];
+type Project = {
+  id: string;
+  slug: string;
+  name: string;
+  teamId: string;
+  apiKey: string;
+  isPersonal: boolean;
+  ownerUserId: string | null;
+  kind: string;
+  organizationId: string;
+};
+type Selection = { bindings: { scopeType: string; scopeId: string }[]; permissions: string[] };
+type HeldKey = {
+  id: string;
+  organizationId: string;
+  deviceLabel: string;
+  selection: Selection;
+  followsOwner: boolean;
+  revokedAt: Date | null;
+  revocationCause: string | null;
+};
+
+function project(slug: string, organizationId: string, overrides: Partial<Project> = {}): Project {
+  return {
+    id: `project-${slug}`,
+    slug,
+    name: slug,
+    teamId: `team-${organizationId}`,
+    apiKey: `sk-lw-${slug}`,
+    isPersonal: false,
+    ownerUserId: null,
+    kind: "application",
+    organizationId,
+    ...overrides,
+  };
+}
+
+const SUPPORT_AGENT = project("support-agent", ACME.id);
+const CHECKOUT = project("checkout", ACME.id);
+const BILLING = project("billing", LANGWATCH.id);
+const SECRET = project("secret", ACME.id);
+
+/** Rogerio: Admin in LangWatch, Admin of his personal organization, Member in ACME. */
+function loginWorld() {
+  const world = {
+    roles: new Map<string, string>([
+      [LANGWATCH.id, "ADMIN"],
+      [PERSONAL.id, "ADMIN"],
+      [ACME.id, "MEMBER"],
+    ]),
+    deactivated: false,
+    /** Projects he can open; SECRET is in ACME but on a team he is not in. */
+    visible: new Set([SUPPORT_AGENT.id, CHECKOUT.id, BILLING.id]),
+    /** Organizations where he holds management permissions. */
+    manages: new Set([LANGWATCH.id, PERSONAL.id]),
+    maxSessionDays: new Map<string, number>(),
+    keys: new Map<string, HeldKey>(),
+    audits: [] as CliLoginAuditEntry[],
+  };
+  const projects = [SUPPORT_AGENT, CHECKOUT, BILLING, SECRET];
+  const organizationOf = (id: string): Organization => {
+    const found = ORGANIZATIONS.find((organization) => organization.id === id);
+    if (!found) throw new OrganizationNotFoundError();
+    return found;
+  };
+  const isMember = (organizationId: string) =>
+    !world.deactivated && world.roles.has(organizationId);
+
+  const directory: CliDeviceDirectory = {
+    getOrganizationIdBySsoDomain: () => Promise.reject(new OrganizationNotFoundError()),
+    getPerson: () => Promise.resolve({ id: USER_ID, name: "Rogerio", email: "rogerio@acme.test" }),
+    getOrganization: (id) => Promise.resolve(organizationOf(id)),
+    maxSessionDurationDays: (id) => Promise.resolve(world.maxSessionDays.get(id) ?? 0),
+    hasActiveMembership: ({ organizationId }) => Promise.resolve(isMember(organizationId)),
+    findActiveMemberRole: ({ organizationId }) =>
+      Promise.resolve(isMember(organizationId) ? (world.roles.get(organizationId) ?? null) : null),
+    getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
+    getLiveProjectByRef: () => Promise.reject(new ProjectNotFoundError()),
+    listActiveOrganizationIds: () =>
+      Promise.resolve(world.deactivated ? [] : [...world.roles.keys()]),
+    findLiveProjectAnywhere: (id) =>
+      Promise.resolve(projects.find((candidate) => candidate.id === id) ?? null),
+  };
+
+  let minted = 0;
+  const revoke = (id: string, cause: string) => {
+    const key = world.keys.get(id);
+    if (key && key.revokedAt === null) {
+      key.revokedAt = new Date();
+      key.revocationCause = cause;
+    }
+  };
+  const apiKeys = {
+    mintCliLoginKey: (input: {
+      organizationId: string;
+      deviceLabel: string;
+      selection: Selection;
+      followsOwner?: boolean;
+    }) => {
+      if (!isMember(input.organizationId)) {
+        return Promise.reject(new ApiKeyScopeViolationError("not a member"));
+      }
+      minted += 1;
+      const id = `key-${minted}`;
+      world.keys.set(id, {
+        id,
+        organizationId: input.organizationId,
+        deviceLabel: input.deviceLabel,
+        selection: input.selection,
+        followsOwner: input.followsOwner === true,
+        revokedAt: null,
+        revocationCause: null,
+      });
+      const projectIds = input.selection.bindings
+        .filter((binding) => binding.scopeType === "PROJECT")
+        .map((binding) => binding.scopeId);
+      return Promise.resolve({
+        token: `lw_cli_${id}`,
+        apiKeyId: id,
+        scope: {
+          kind: projectIds.length > 0 ? ("projects" as const) : ("organization" as const),
+          projectIds,
+          permissions: input.selection.permissions,
+        },
+      });
+    },
+    validateCliSelection: (input: { organizationId: string; selection: Selection }) => {
+      const asksManagement = input.selection.permissions.some((permission) =>
+        ["organization:manage", "team:manage"].includes(permission),
+      );
+      if (asksManagement && !world.manages.has(input.organizationId)) {
+        return Promise.reject(new ApiKeyScopeViolationError("beyond ceiling"));
+      }
+      return Promise.resolve(input.selection);
+    },
+    findDefaultCliSelection: () => Promise.resolve({ bindings: [], permissions: [] }),
+    findById: ({ id }: { id: string }) => Promise.resolve(world.keys.get(id) ?? null),
+    extendCliLoginKeyExpiry: () => Promise.resolve(),
+    revokeCliLoginKeyForLogout: ({ apiKeyId }: { apiKeyId: string }) => {
+      revoke(apiKeyId, "session");
+      return Promise.resolve();
+    },
+    revokeCliSessionKey: ({ apiKeyId, cause }: { apiKeyId: string; cause?: string }) => {
+      revoke(apiKeyId, cause ?? "session");
+      return Promise.resolve({ loginKeyRevoked: true, ingestKeysRevoked: 0 });
+    },
+    revokeCliLoginKeysForDevice: (input: { organizationId: string; deviceLabel: string }) => {
+      for (const key of world.keys.values()) {
+        if (key.organizationId === input.organizationId && key.deviceLabel === input.deviceLabel) {
+          revoke(key.id, "session");
+        }
+      }
+      return Promise.resolve();
+    },
+  };
+
+  const store = MemoryCliDeviceSessionRepository.create();
+  const sessions = CliDeviceSessionService.create({
+    store,
+    settlements: MemoryCliDeviceSettlementChannel.create(),
+    rotations: MemorySharedCredentialStore.create(),
+  });
+  const collaborators: CliDeviceFlowCollaborators = {
+    sessions: () => sessions,
+    directory: () => directory,
+    session: () => Promise.resolve({ id: USER_ID, name: "Rogerio", email: "rogerio@acme.test" }),
+    apiKeys: () => apiKeys as never,
+    ensurePersonalWorkspace: () =>
+      Promise.resolve({
+        kind: "ready",
+        workspace: {
+          team: { id: "team-personal", name: "Personal", slug: "personal", createdAtMs: 0 },
+          project: {
+            id: "project-personal",
+            slug: "rogerio-personal",
+            name: "Rogerio",
+            apiKey: "key-personal",
+            createdAtMs: 0,
+          },
+        },
+      }),
+    canViewProject: ({ projectId }) => Promise.resolve(world.visible.has(projectId)),
+    featureFlags: () => ({ isEnabled: () => Promise.resolve(true) }) as never,
+    publicBaseUrl: () => "https://app.test",
+    audit: (entry) => {
+      world.audits.push(entry);
+      return Promise.resolve();
+    },
+  };
+  const flow = CliDeviceFlowService.create({ collaborators });
+  const door: AuthCliDeviceFlowApi = {
+    startCliDeviceCode: (input) => flow.startDeviceCode(input),
+    exchangeCliDeviceCode: (input) => flow.exchangeDeviceCode(input),
+    refreshCliDeviceSession: (input) => flow.refreshSession(input),
+    lookupCliDeviceCode: (input) => flow.lookupDeviceCode(input),
+    approveCliDeviceCode: (input) => flow.approveDeviceCode(input),
+    denyCliDeviceCode: (input) => flow.denyDeviceCode(input),
+    endCliDeviceSession: (input) => flow.endSession(input),
+    watchCliDeviceApproval: (input) => flow.watchDeviceApproval(input),
+  };
+  const liveKeys = () => [...world.keys.values()].filter((key) => key.revokedAt === null);
+
+  return Object.assign(world, { door, store, liveKeys, api: mount(door) });
+}
+
+type World = ReturnType<typeof loginWorld>;
+
+function mount(door: AuthCliDeviceFlowApi) {
+  const runtime = createRestRuntime({
+    audit: { record: () => {} },
+    authorization: restTestAuthorization(),
+    identity: {
+      authenticate: () => {
+        throw new Error("the device grant resolves its own credential.");
+      },
+    },
+  });
+  const hono = runtime.mount(authCliDeviceFlowRest.router(), {
+    app: () => door,
+    credential: "public",
+    onError: (error, context) => {
+      const code = Reflect.get(error as object, "code");
+      const status = Reflect.get(error as object, "httpStatus");
+      return typeof code === "string"
+        ? context.json({ error: code, message: (error as Error).message }, status ?? 500)
+        : context.json({ error: "server_error" }, 500);
+    },
+  });
+  const post = (path: string, body: unknown) =>
+    hono.fetch(
+      new Request(`http://api.test${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  return {
+    post,
+    get: (path: string) => hono.fetch(new Request(`http://api.test${path}`)),
+  };
+}
+
+type Reach =
+  | { kind: "all" }
+  | { kind: "organizations"; organization_ids: string[] }
+  | { kind: "projects"; project_ids: string[] };
+
+type LoginAnswer = {
+  reach: Reach;
+  default_organization_id: string;
+  organizations: {
+    id: string;
+    name: string;
+    slug: string;
+    role: string | null;
+    cli_api_key?: string;
+    cli_api_key_scope?: { kind: string; project_ids: string[]; permissions: string[] };
+    personal_project?: { id: string };
+  }[];
+  removed: { id: string; reason: string }[];
+};
+type SessionAnswer = {
+  access_token: string;
+  refresh_token: string;
+  organization: { id: string };
+  cli_api_key?: string;
+  login?: LoginAnswer;
+};
+
+async function startGrant(
+  world: World,
+  body: Record<string, unknown> = { multi_organization: true },
+) {
+  return grantSchema.parse(await (await world.api.post("/api/auth/cli/device-code", body)).json());
+}
+
+/** Starts a multi-organization login, approves it with a reach and exchanges it. */
+async function logIn(
+  world: World,
+  { reach = { kind: "all" }, management = false }: { reach?: Reach; management?: boolean } = {},
+) {
+  const grant = await startGrant(world, {
+    multi_organization: true,
+    ...(management ? { management: true } : {}),
+  });
+  const approved = await world.api.post("/api/auth/cli/approve", {
+    user_code: grant.user_code,
+    organization_id: LANGWATCH.id,
+    reach,
+  });
+  expect(approved.status).toBe(200);
+  const exchanged = await world.api.post("/api/auth/cli/exchange", {
+    device_code: grant.device_code,
+    client_info: { hostname: "rogerio-mac", device_label: "rogerio-mac" },
+  });
+  expect(exchanged.status).toBe(200);
+  return (await exchanged.json()) as SessionAnswer;
+}
+
+async function refresh(world: World, refreshToken: string) {
+  const response = await world.api.post("/api/auth/cli/refresh", { refresh_token: refreshToken });
+  return {
+    status: response.status,
+    body: (await response.json()) as SessionAnswer & { error?: string; message?: string },
+  };
+}
+
+const reached = (login: LoginAnswer | undefined) =>
+  (login?.organizations ?? []).map((organization) => organization.id).toSorted();
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("given Rogerio in LangWatch, his personal organization and ACME", () => {
+  describe("when he approves a login with the default reach", () => {
+    /** @scenario "The default login reaches every organization he belongs to" */
+    it("mints one key per organization, each following his live access", async () => {
+      const world = loginWorld();
+
+      const session = await logIn(world);
+
+      expect(reached(session.login)).toEqual([ACME.id, LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(session.login?.reach).toEqual({ kind: "all" });
+      expect(session.organization.id).toBe(LANGWATCH.id);
+      expect(session.cli_api_key).toBeDefined();
+      expect(world.liveKeys()).toHaveLength(3);
+      expect(world.liveKeys().every((key) => key.followsOwner)).toBe(true);
+      const acme = session.login?.organizations.find(({ id }) => id === ACME.id);
+      expect(acme?.role).toBe("MEMBER");
+      expect(acme?.cli_api_key_scope?.kind).toBe("organization");
+    });
+
+    /** @scenario "Approval is in each reached organization's audit log" */
+    it("writes an approval row in each reached organization's audit log, naming the device", async () => {
+      const world = loginWorld();
+
+      await logIn(world);
+
+      const approvals = world.audits.filter(({ action }) => action === "auth.cli_login.approved");
+      expect(approvals.map(({ organizationId }) => organizationId).toSorted()).toEqual(
+        [ACME.id, LANGWATCH.id, PERSONAL.id].toSorted(),
+      );
+      expect(approvals.every(({ deviceLabel }) => deviceLabel === "rogerio-mac")).toBe(true);
+    });
+  });
+
+  describe("when a new CLI starts the login", () => {
+    /** @scenario "The approval page says what the login will reach" */
+    it("tells the approval page the login can reach more than one organization", async () => {
+      const world = loginWorld();
+      const grant = await startGrant(world);
+
+      const looked = await world.api.get(`/api/auth/cli/lookup?user_code=${grant.user_code}`);
+
+      await expect(looked.json()).resolves.toMatchObject({ multi_organization: true });
+    });
+  });
+
+  describe("when an older CLI starts the login", () => {
+    /** @scenario "An older CLI gets the one-organization approval page" */
+    it("is a one-organization login, and a reach on its approval is refused", async () => {
+      const world = loginWorld();
+      const grant = await startGrant(world, {});
+
+      const looked = await world.api.get(`/api/auth/cli/lookup?user_code=${grant.user_code}`);
+      await expect(looked.json()).resolves.toMatchObject({ multi_organization: false });
+
+      const approved = await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        reach: { kind: "all" },
+      });
+      expect(approved.status).toBe(400);
+      await expect(approved.json()).resolves.toMatchObject({ error: "invalid_request" });
+    });
+  });
+
+  describe("when he narrows the login to organizations", () => {
+    /** @scenario "The approval page lets him narrow the login to organizations or projects" */
+    /** @scenario "A login narrowed to organizations reaches only those" */
+    it("reaches only the organizations he picked", async () => {
+      const world = loginWorld();
+
+      const session = await logIn(world, {
+        reach: { kind: "organizations", organization_ids: [ACME.id] },
+      });
+
+      expect(reached(session.login)).toEqual([ACME.id]);
+      expect(session.organization.id).toBe(ACME.id);
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).toEqual([ACME.id]);
+    });
+  });
+
+  describe("when he narrows the login to projects", () => {
+    /** @scenario "A login narrowed to projects reaches only those projects" */
+    it("mints project-bound keys, one per organization holding a picked project", async () => {
+      const world = loginWorld();
+
+      const session = await logIn(world, {
+        reach: { kind: "projects", project_ids: [SUPPORT_AGENT.id, BILLING.id] },
+      });
+
+      expect(session.login?.reach).toMatchObject({ kind: "projects" });
+      expect(reached(session.login)).toEqual([ACME.id, LANGWATCH.id].toSorted());
+      const acme = session.login?.organizations.find(({ id }) => id === ACME.id);
+      expect(acme?.cli_api_key_scope).toMatchObject({
+        kind: "projects",
+        project_ids: [SUPPORT_AGENT.id],
+      });
+    });
+
+    /** @scenario "Approving a project he cannot open is refused" */
+    it("refuses a project he cannot open and mints nothing", async () => {
+      const world = loginWorld();
+      const grant = await startGrant(world);
+
+      const approved = await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        reach: { kind: "projects", project_ids: [SUPPORT_AGENT.id, SECRET.id] },
+      });
+
+      expect(approved.status).toBe(403);
+      await expect(approved.json()).resolves.toMatchObject({
+        error: "forbidden",
+        error_description: "You do not have access to project secret.",
+      });
+      expect(world.keys.size).toBe(0);
+    });
+  });
+
+  describe("when he approves an organization he is not a member of", () => {
+    /** @scenario "Approving an organization he is not a member of is refused" */
+    it("is refused and mints nothing", async () => {
+      const world = loginWorld();
+      const grant = await startGrant(world);
+
+      const approved = await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        reach: { kind: "organizations", organization_ids: [ACME.id, LATER.id] },
+      });
+
+      expect(approved.status).toBe(403);
+      expect(world.keys.size).toBe(0);
+    });
+  });
+
+  describe("when he joins an organization after logging in", () => {
+    /** @scenario "An organization joined later is reached by a login for all organizations" */
+    it("a login for all organizations mints a key there at the next refresh", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.set(LATER.id, "MEMBER");
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(200);
+      const later = refreshed.body.login?.organizations.find(({ id }) => id === LATER.id);
+      expect(later?.cli_api_key).toBeDefined();
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).toContain(LATER.id);
+    });
+
+    /** @scenario "An organization joined later is not reached by a narrowed login" */
+    /** @scenario "A token refresh never adds reach to a narrowed login" */
+    it("a narrowed login stays as approved", async () => {
+      const world = loginWorld();
+      const session = await logIn(world, {
+        reach: { kind: "organizations", organization_ids: [ACME.id] },
+      });
+      world.roles.set(LATER.id, "MEMBER");
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(200);
+      expect(reached(refreshed.body.login)).toEqual([ACME.id]);
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).toEqual([ACME.id]);
+    });
+  });
+
+  describe("when he asks for management", () => {
+    /** @scenario "Management stays opt-in and applies to organization-wide parts only" */
+    it("adds management only where he holds it, and never to a project-narrowed login", async () => {
+      const world = loginWorld();
+
+      await logIn(world, { management: true });
+
+      const byOrganization = new Map(
+        world.liveKeys().map((key) => [key.organizationId, key.selection.permissions]),
+      );
+      expect(byOrganization.get(LANGWATCH.id)).toContain("organization:manage");
+      expect(byOrganization.get(ACME.id)).not.toContain("organization:manage");
+
+      const plain = loginWorld();
+      await logIn(plain);
+      expect(
+        plain.liveKeys().some((key) => key.selection.permissions.includes("organization:manage")),
+      ).toBe(false);
+
+      const narrowed = loginWorld();
+      const grant = await startGrant(narrowed, { multi_organization: true, management: true });
+      const approved = await narrowed.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        reach: { kind: "projects", project_ids: [SUPPORT_AGENT.id] },
+      });
+      expect(approved.status).toBe(400);
+      await expect(approved.json()).resolves.toMatchObject({
+        error: "management_needs_organization",
+      });
+    });
+  });
+
+  describe("when he is removed from ACME", () => {
+    /** @scenario "Removal from an organization ends the login there only" */
+    it("retires the ACME key and the login goes on elsewhere, saying why", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.delete(ACME.id);
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(200);
+      expect(reached(refreshed.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(refreshed.body.login?.removed).toEqual([
+        expect.objectContaining({ id: ACME.id, reason: "offboarded" }),
+      ]);
+      const acmeKey = [...world.keys.values()].find(
+        ({ organizationId }) => organizationId === ACME.id,
+      );
+      expect(acmeKey?.revocationCause).toBe("offboarded");
+    });
+  });
+
+  describe("when his account is deactivated", () => {
+    /** @scenario "A deactivated person's login is refused everywhere" */
+    it("refuses the next refresh and retires every key", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.deactivated = true;
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(401);
+      expect(refreshed.body.error).toBe("invalid_grant");
+      expect(world.liveKeys()).toEqual([]);
+    });
+  });
+
+  describe("when he logs out", () => {
+    /** @scenario "Logging out ends the login in every organization" */
+    it("revokes every key of the login and notes it in each audit log", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+
+      const out = await world.api.post("/api/auth/cli/logout", {
+        refresh_token: session.refresh_token,
+        access_token: session.access_token,
+      });
+
+      expect(out.status).toBe(200);
+      expect(world.liveKeys()).toEqual([]);
+      const ended = world.audits.filter(({ action }) => action === "auth.cli_login.ended");
+      expect(ended).toHaveLength(3);
+      expect((await refresh(world, session.refresh_token)).status).toBe(401);
+    });
+  });
+
+  describe("when an ACME admin revokes his ACME key", () => {
+    /** @scenario "An organization admin revokes only their part" */
+    it("drops ACME at the next refresh, never mints it again, and keeps the rest", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      const acmeKey = world.liveKeys().find(({ organizationId }) => organizationId === ACME.id);
+      acmeKey!.revokedAt = new Date();
+      acmeKey!.revocationCause = "user";
+
+      const first = await refresh(world, session.refresh_token);
+      const second = await refresh(world, first.body.refresh_token);
+
+      expect(reached(first.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(first.body.login?.removed).toEqual([
+        expect.objectContaining({ id: ACME.id, reason: "revoked" }),
+      ]);
+      expect(reached(second.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(world.liveKeys().some(({ organizationId }) => organizationId === ACME.id)).toBe(false);
+    });
+  });
+
+  describe("when ACME limits sessions to one day", () => {
+    /** @scenario "Each organization's session limit applies to its part" */
+    it("ends the ACME part once its limit passes, the others go on", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const world = loginWorld();
+      world.maxSessionDays.set(ACME.id, 1);
+      const session = await logIn(world);
+      vi.setSystemTime(Date.now() + 2 * DAY_MS);
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(200);
+      expect(reached(refreshed.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(refreshed.body.login?.removed).toEqual([
+        expect.objectContaining({ id: ACME.id, reason: "expired" }),
+      ]);
+    });
+  });
+
+  describe("when the CLI holds a login from before this change", () => {
+    /** @scenario "A login from before this change keeps working" */
+    it("approves, exchanges and refreshes as one organization with no login list", async () => {
+      const world = loginWorld();
+      const grant = await startGrant(world, {});
+      await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: LANGWATCH.id,
+      });
+      const exchanged = (await (
+        await world.api.post("/api/auth/cli/exchange", { device_code: grant.device_code })
+      ).json()) as SessionAnswer;
+
+      const refreshed = await refresh(world, exchanged.refresh_token);
+
+      expect(exchanged.organization.id).toBe(LANGWATCH.id);
+      expect(exchanged.login).toBeUndefined();
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.body.login).toBeUndefined();
+    });
+  });
+
+  describe("when a stored login record is read back", () => {
+    it("keeps every part in the refresh record", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+
+      const record = JSON.parse(await world.store.get(cliRefreshTokenKey(session.refresh_token)));
+
+      expect(record.login.parts).toHaveLength(3);
+    });
+  });
+});

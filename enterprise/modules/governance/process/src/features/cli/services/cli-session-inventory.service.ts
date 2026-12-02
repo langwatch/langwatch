@@ -45,6 +45,7 @@ export class DefaultGovernanceCliSessionInventoryService {
         const fresh = bucket.records.reduce((left, right) =>
           left.issuedAtMs >= right.issuedAtMs ? left : right,
         );
+        const login = fresh.login;
 
         return {
           sessionStartedAtMs,
@@ -57,6 +58,20 @@ export class DefaultGovernanceCliSessionInventoryService {
           lastSeenMs: Math.max(...bucket.records.map(({ issuedAtMs }) => issuedAtMs)),
           expiresAtMs: Math.max(...bucket.records.map(({ expiresAtMs }) => expiresAtMs)),
           tokenKeys: bucket.tokenKeys,
+          reach: login?.reach ?? null,
+          projectCount: login?.projectCount ?? null,
+          ...(login
+            ? {
+                organizations: login.parts.map((part) => ({
+                  id: part.organizationId,
+                  name: part.organizationName,
+                })),
+                loginKeys: login.parts.map(({ organizationId, apiKeyId }) => ({
+                  organizationId,
+                  apiKeyId,
+                })),
+              }
+            : {}),
         };
       })
       .toSorted((left, right) => right.lastSeenMs - left.lastSeenMs);
@@ -89,7 +104,7 @@ export class DefaultGovernanceCliSessionInventoryService {
     return { revokedTokens: revokedCount, revokedKeys };
   }
 
-  /** A login key that cannot be retired never fails the session's revoke, as on main. */
+  /** Every key of the login, one per organization it reaches (ADR-210), or its one key. */
   private async revokeLoginKey({
     userId,
     session,
@@ -97,17 +112,32 @@ export class DefaultGovernanceCliSessionInventoryService {
     userId: string;
     session: CliSession;
   }): Promise<number> {
-    if (!session.cliApiKeyId) return 0;
+    const keys =
+      session.loginKeys ??
+      (session.cliApiKeyId
+        ? [{ organizationId: session.organizationId, apiKeyId: session.cliApiKeyId }]
+        : []);
+    let revoked = 0;
+    for (const key of keys) revoked += await this.revokeOneKey({ userId, ...key });
+    return revoked;
+  }
+
+  /** A login key that cannot be retired never fails the session's revoke, as on main. */
+  private async revokeOneKey({
+    userId,
+    organizationId,
+    apiKeyId,
+  }: {
+    userId: string;
+    organizationId: string;
+    apiKeyId: string;
+  }): Promise<number> {
     try {
-      const result = await this.loginKeys.revokeCliSessionKey({
-        apiKeyId: session.cliApiKeyId,
-        userId,
-        organizationId: session.organizationId,
-      });
+      const result = await this.loginKeys.revokeCliSessionKey({ apiKeyId, userId, organizationId });
       return (result.loginKeyRevoked ? 1 : 0) + result.ingestKeysRevoked;
     } catch (error) {
       logger.warn(
-        { error, userId, apiKeyId: session.cliApiKeyId },
+        { error, userId, apiKeyId },
         "could not revoke the login key of a revoked CLI session",
       );
       return 0;

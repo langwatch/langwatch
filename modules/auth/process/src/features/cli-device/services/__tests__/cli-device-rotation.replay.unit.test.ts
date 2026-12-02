@@ -57,6 +57,8 @@ function rotationWorld() {
     hasActiveMembership: () => Promise.resolve(state.activeMembership),
     findActiveMemberRole: () => Promise.resolve(state.activeMembership ? "ADMIN" : null),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
+    listActiveOrganizationIds: () => Promise.resolve([]),
+    findLiveProjectAnywhere: () => Promise.resolve(null),
     getLiveProjectByRef: () =>
       state.otherProjectReachable
         ? Promise.resolve(OTHER_PROJECT)
@@ -75,6 +77,7 @@ function rotationWorld() {
     canViewProject: () => Promise.resolve(state.otherProjectReachable),
     featureFlags: () =>
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
+    audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
   };
   const rotation = CliDeviceRotationService.create({ flow });

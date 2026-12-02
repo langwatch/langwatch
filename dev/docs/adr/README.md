@@ -121,6 +121,7 @@ Reusable framework decisions live with their packages:
 | [207](./207-a-long-strict-span-is-split-across-model-calls-by-the-caller.md)          | A long Strict span is split across PII redaction model calls by the caller                                                 | Accepted                  |
 | [208](./208-a-privacy-rule-may-name-api-keys.md)                                      | A privacy rule may name API keys among who sees its restricted content                                                     | Accepted                  |
 | [209](./209-suspend-an-abusive-account-in-one-step.md)                                | Suspend an abusive account in one step, through each owner's API, and undo it                                              | Accepted                  |
+| [210](./210-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

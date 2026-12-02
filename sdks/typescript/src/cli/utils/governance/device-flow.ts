@@ -69,6 +69,40 @@ export interface ExchangeCliApiKeyScope {
   permissions?: string[];
 }
 
+/** One organization a multi-organization login reaches, as the exchange or a refresh sends it. */
+export interface ExchangeLoginOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  role?: string;
+  /** Sent by the exchange, and by a refresh only for a part minted at that refresh. */
+  cli_api_key?: string;
+  cli_api_key_scope?: ExchangeCliApiKeyScope;
+  personal_project?: { id: string; slug: string; name: string };
+}
+
+/** An organization the login lost, and why. */
+export interface ExchangeRemovedOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  reason: string;
+}
+
+/**
+ * The multi-organization login: one key per organization it reaches, grouped as one login.
+ * Absent on a server or a login from before one login reached several organizations.
+ */
+export interface ExchangeLogin {
+  reach?:
+    | { kind: "all" }
+    | { kind: "organizations"; organization_ids: string[] }
+    | { kind: "projects"; project_ids: string[] };
+  default_organization_id?: string;
+  organizations: ExchangeLoginOrganization[];
+  removed?: ExchangeRemovedOrganization[];
+}
+
 /**
  * "device_session": user-scoped OAuth token pair, for the `claude`/`codex`
  * wrappers. "project_api_key": the project-scoped SDK key verbatim. Same
@@ -92,6 +126,8 @@ export interface ExchangeDeviceSessionResult {
    */
   cli_api_key?: string;
   cli_api_key_scope?: ExchangeCliApiKeyScope;
+  /** Every organization the login reaches; absent for a one-organization login. */
+  login?: ExchangeLogin;
   endpoint?: string;
 }
 
@@ -136,6 +172,8 @@ export interface RefreshResult {
   expires_in: number;
   /** The project the pair is capped at, where it is capped at one. */
   project?: ExchangeProject;
+  /** The multi-organization login as it stands now; absent for a one-organization login. */
+  login?: ExchangeLogin;
 }
 
 export class DeviceFlowError extends Error {
@@ -162,10 +200,17 @@ export interface DeviceFlowOptions {
  */
 export async function startDeviceCode(
   opts: DeviceFlowOptions,
-  init: { credentialType?: CredentialType; management?: boolean } = {},
+  init: {
+    credentialType?: CredentialType;
+    management?: boolean;
+    /** Ask for one login across every organization; only for a device session. */
+    multiOrganization?: boolean;
+  } = {},
 ): Promise<DeviceCode> {
   const body: Record<string, unknown> = {};
   if (init.credentialType) body.credential_type = init.credentialType;
+  const isDeviceSession = (init.credentialType ?? "device_session") === "device_session";
+  if (init.multiOrganization && isDeviceSession) body.multi_organization = true;
   // Sent only when asked, so a login without --management reads exactly as
   // it did before the flag existed.
   if (init.management) body.management = true;

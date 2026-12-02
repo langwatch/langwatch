@@ -174,6 +174,8 @@ export class ApiKeyCliService {
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    /** The owner's live grants cap the key on every request instead of at mint (ADR-210). */
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }> {
     // An approval stamped before validation dropped these can still reach the exchange.
     const permissions = input.selection.permissions.filter(
@@ -193,7 +195,7 @@ export class ApiKeyCliService {
             maxSessionDurationDays: input.maxSessionDurationDays ?? 0,
             refreshWindowMs: input.refreshWindowMs ?? 0,
           });
-    const created = await this.lifecycle.create({
+    const keyInput = {
       name: `${CLI_LOGIN_KEY_NAME_PREFIX}${input.deviceLabel}`,
       userId: input.userId,
       createdByUserId: input.userId,
@@ -206,7 +208,10 @@ export class ApiKeyCliService {
       })),
       createdByDeviceLabel: input.deviceLabel,
       ...(expiresAt === void 0 ? {} : { expiresAt: toDate(expiresAt) }),
-    });
+    };
+    const created = input.followsOwner
+      ? await this.lifecycle.createFollowingOwner(keyInput)
+      : await this.lifecycle.create(keyInput);
     try {
       await this.revokeCliLoginKeysForDevice({
         userId: input.userId,

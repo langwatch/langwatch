@@ -92,8 +92,61 @@ describe("the governance CLI session inventory", () => {
         lastSeenMs: 200,
         expiresAtMs: 1_000,
         tokenKeys: ["lwcli:access:a", "lwcli:refresh:r"],
+        reach: null,
+        projectCount: null,
       },
     ]);
+  });
+
+  describe("when the login reaches three organizations (ADR-210)", () => {
+    const login: CliTokenRecordEntry = {
+      tokenKey: "lwcli:access:box",
+      organizationId: "org-langwatch",
+      cliApiKeyId: "ak_langwatch",
+      issuedAtMs: 200,
+      expiresAtMs: 1_000,
+      clientInfo: { deviceLabel: "box", sessionStartedAtMs: 100 },
+      login: {
+        reach: "all",
+        projectCount: null,
+        parts: [
+          {
+            organizationId: "org-langwatch",
+            organizationName: "LangWatch",
+            apiKeyId: "ak_langwatch",
+          },
+          { organizationId: "org-personal", organizationName: "Personal", apiKeyId: "ak_personal" },
+          { organizationId: "org-acme", organizationName: "ACME", apiKeyId: "ak_acme" },
+        ],
+      },
+    };
+
+    /** @scenario "The devices page shows what each login reaches" */
+    it("lists the organizations the login reaches", async () => {
+      const { service } = inventory(undefined, [login]);
+
+      const [session] = await service.listForUser({ userId: "rogerio" });
+
+      expect(session?.reach).toBe("all");
+      expect(session?.organizations?.map(({ name }) => name)).toEqual([
+        "LangWatch",
+        "Personal",
+        "ACME",
+      ]);
+    });
+
+    /** @scenario "Revoking from devices ends the login in every organization" */
+    it("revokes the login's key in every organization it reaches", async () => {
+      const { service, loginKeyRevoke } = inventory(undefined, [login]);
+
+      await service.revokeSession({ userId: "rogerio", sessionStartedAtMs: 100 });
+
+      expect(loginKeyRevoke.mock.calls.map(([input]) => input)).toEqual([
+        { apiKeyId: "ak_langwatch", userId: "rogerio", organizationId: "org-langwatch" },
+        { apiKeyId: "ak_personal", userId: "rogerio", organizationId: "org-personal" },
+        { apiKeyId: "ak_acme", userId: "rogerio", organizationId: "org-acme" },
+      ]);
+    });
   });
 
   /** @scenario Revoking a device from the devices tab retires its login key and its ingest keys */

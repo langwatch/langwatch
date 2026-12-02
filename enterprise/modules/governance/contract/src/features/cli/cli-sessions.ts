@@ -38,6 +38,14 @@ const cliSessionSchemaDefinition = z
     lastSeenMs: z.number().int().nonnegative(),
     expiresAtMs: z.number().int().nonnegative(),
     tokenKeys: z.array(z.string().min(1)),
+    /** The organizations a login reaches (ADR-210); absent on a login from before it. */
+    organizations: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+    /** What the login was approved for; null on a login from before ADR-210. */
+    reach: z.enum(["all", "organizations", "projects"]).nullable().optional(),
+    /** How many projects a login narrowed to projects reaches. */
+    projectCount: z.number().int().nonnegative().nullable().optional(),
+    /** Every key the login holds, one per organization; revoking the login revokes each. */
+    loginKeys: z.array(z.object({ organizationId: z.string(), apiKeyId: z.string() })).optional(),
   })
   .strict();
 export interface CliSessionSchema extends Named<typeof cliSessionSchemaDefinition> {}
@@ -52,6 +60,7 @@ export type CliSession = z.infer<typeof cliSessionSchema>;
 const cliSessionCardSchemaDefinition = cliSessionSchema.omit({
   tokenKeys: true,
   organizationId: true,
+  loginKeys: true,
 });
 export interface CliSessionCardSchema extends Named<typeof cliSessionCardSchemaDefinition> {}
 export const cliSessionCardSchema: CliSessionCardSchema = cliSessionCardSchemaDefinition;

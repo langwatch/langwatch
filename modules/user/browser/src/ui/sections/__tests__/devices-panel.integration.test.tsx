@@ -277,6 +277,77 @@ describe("DevicesPanel", () => {
     });
   });
 
+  describe("given CLI logins that reach several organizations", () => {
+    const ORGANIZATIONS = [
+      { id: "org-lw", name: "LangWatch" },
+      { id: "org-personal", name: "Rogerio Chaves Personal" },
+      { id: "org-acme", name: "ACME" },
+    ];
+
+    beforeEach(() => {
+      state.sessions = [
+        laptopSession({
+          sessionStartedAtMs: 2_000,
+          deviceLabel: "box",
+          hostname: "box",
+          platform: "linux",
+          cliApiKeyId: "key_login_box",
+          organizations: ORGANIZATIONS,
+          reach: "all",
+          projectCount: null,
+        } as Partial<SessionRow>),
+        laptopSession({
+          organizations: [ORGANIZATIONS[0], ORGANIZATIONS[2]],
+          reach: "projects",
+          projectCount: 2,
+        } as Partial<SessionRow>),
+      ];
+    });
+
+    /** @scenario "The devices page shows what each login reaches" */
+    it("lists the organizations each login reaches", () => {
+      renderPanel();
+
+      const box = within(card("box"));
+      expect(box.getByText("All your organizations")).toBeTruthy();
+      for (const { name } of ORGANIZATIONS) expect(box.getByText(name)).toBeTruthy();
+
+      const laptop = within(card("MacBook Pro"));
+      expect(laptop.getByText("2 projects")).toBeTruthy();
+      expect(laptop.getByText("LangWatch")).toBeTruthy();
+      expect(laptop.getByText("ACME")).toBeTruthy();
+      expect(laptop.queryByText("All your organizations")).toBeNull();
+      expect(
+        screen.getByText(
+          "Everywhere you're signed in. Revoking a CLI login ends it in every organization at once.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("asks before revoking, naming every organization the login ends in", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+
+      await user.click(within(card("box")).getByRole("button", { name: "Revoke" }));
+
+      expect(
+        screen.getByText(
+          'Revoke the login on box? It stops working at once in LangWatch, Rogerio Chaves Personal and ACME. Agents on box that use it get "login revoked" on their next command.',
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  describe("given a login from before multi-organization logins", () => {
+    it("shows no reach chips and no intro line", () => {
+      state.sessions = [laptopSession()];
+      renderPanel();
+
+      expect(within(card("MacBook Pro")).queryByTestId("cli-login-reach")).toBeNull();
+      expect(screen.queryByText(/Revoking a CLI login ends it in every organization/)).toBeNull();
+    });
+  });
+
   describe("given nothing signed in and no keys", () => {
     it("offers the way to sign a device in", () => {
       renderPanel();

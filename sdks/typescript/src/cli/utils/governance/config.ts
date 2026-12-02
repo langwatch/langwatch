@@ -16,6 +16,57 @@ export interface CliLocation {
   entry: string;
 }
 
+/** What a login key reaches in one organization, as the exchange reported it. */
+export interface CliApiKeyScope {
+  kind: "organization" | "projects";
+  project_ids: string[];
+  /** The permission slugs the key was minted with; absent when the login predates the field. */
+  permissions?: string[];
+}
+
+/** A project in the index the CLI keeps of what each organization's login key reaches. */
+export interface IndexedProject {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/**
+ * One organization a multi-organization login reaches: its own key, what the key reaches, the
+ * person's seat role at mint time, and the projects the key listed last.
+ * @see specs/ai-gateway/governance/cli-login-organizations.feature
+ */
+export interface LoginOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  /** The seat role when the key was minted (ADMIN, MEMBER, EXTERNAL); the live role decides. */
+  role?: string;
+  cli_api_key?: string;
+  cli_api_key_scope?: CliApiKeyScope;
+  personal_project?: IndexedProject;
+  /** The projects this organization's key listed last; refreshed when a lookup misses. */
+  projects?: IndexedProject[];
+}
+
+/** What the login was approved to reach. */
+export type LoginReach =
+  | { kind: "all" }
+  | { kind: "organizations"; organization_ids: string[] }
+  | { kind: "projects"; project_ids: string[] };
+
+/** Why a login lost an organization: an admin revoked it, the person left, or its limit ran out. */
+export type RemovedReason = "revoked" | "offboarded" | "expired";
+
+/** An organization the login lost, kept so a command there says why. */
+export interface RemovedOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  /** A `RemovedReason`, or a reason a newer server added. */
+  reason: string;
+}
+
 export interface GovernanceConfig {
   /** AI Gateway base URL (e.g. https://gateway.langwatch.ai). */
   gateway_url: string;
@@ -63,16 +114,27 @@ export interface GovernanceConfig {
    * means every project of the organization, now and later; `projects` means
    * the listed ids only. Read by `langwatch whoami` to summarise the login.
    */
-  cli_api_key_scope?: {
-    kind: "organization" | "projects";
-    project_ids: string[];
-    /**
-     * The permission slugs the key was minted with, so `whoami` can say what
-     * the key can do beside where it reaches. Absent when the login predates
-     * the field.
-     */
-    permissions?: string[];
-  };
+  cli_api_key_scope?: CliApiKeyScope;
+
+  /**
+   * Every organization a multi-organization login reaches, each with its own key. Absent on a
+   * login made before one login reached several organizations; the fields above then describe
+   * its one organization, and they always mirror the home organization.
+   */
+  organizations?: LoginOrganization[];
+  /** What the multi-organization login was approved to reach. */
+  login_reach?: LoginReach;
+  /** The machine name and the approval time (epoch seconds) of the login, for its messages. */
+  login_device?: string;
+  login_approved_at?: number;
+  /** Unix epoch (seconds) a multi-organization login was last confirmed live by a refresh. */
+  login_validated_at?: number;
+  /** Organizations the login lost, with the reason, kept for the login's life. */
+  removed_organizations?: RemovedOrganization[];
+  /** The default project, set by `langwatch switch` or the question after login. */
+  default_project?: { id: string; organization_id: string };
+  /** The default organization, set by `langwatch switch --org`. */
+  default_organization?: { id: string };
 
   /**
    * Personal ingest keys (write-only, `ik-lw-{lookupId}_{secret}`), keyed by
@@ -201,6 +263,29 @@ function isWellFormedCliKeyScope(scope: GovernanceConfig["cli_api_key_scope"]): 
   return true;
 }
 
+/** Drops hand-edited organization entries the resolver could not use, and blank keys. */
+function sanitizeLoginOrganizations(cfg: GovernanceConfig): void {
+  if (cfg.organizations === undefined) return;
+  if (!Array.isArray(cfg.organizations)) {
+    delete cfg.organizations;
+    return;
+  }
+  cfg.organizations = cfg.organizations
+    .filter((org) => typeof org?.id === "string" && org.id !== "")
+    .map((org) => {
+      const clean = { ...org };
+      if (typeof clean.cli_api_key !== "string" || clean.cli_api_key.trim() === "") {
+        delete clean.cli_api_key;
+        delete clean.cli_api_key_scope;
+      } else if (!isWellFormedCliKeyScope(clean.cli_api_key_scope)) {
+        delete clean.cli_api_key_scope;
+      }
+      if (!Array.isArray(clean.projects)) delete clean.projects;
+      return clean;
+    });
+  if (!Array.isArray(cfg.removed_organizations)) delete cfg.removed_organizations;
+}
+
 /**
  * Returns the absolute path to the config file. Override with
  * LANGWATCH_CLI_CONFIG for tests / non-default homes.
@@ -266,6 +351,7 @@ export function loadConfig(): GovernanceConfig {
     } else if (!isWellFormedCliKeyScope(cfg.cli_api_key_scope)) {
       delete cfg.cli_api_key_scope;
     }
+    sanitizeLoginOrganizations(cfg);
     return cfg;
   } catch (err) {
     throw new Error(`Failed to parse ${p}: ${(err as Error).message}`);

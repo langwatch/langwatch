@@ -13,6 +13,7 @@ import {
   saveConfig,
 } from "./config";
 import * as deviceFlow from "./device-flow";
+import { mergeRefreshLogin } from "./login-organizations";
 
 /**
  * Treat an access token as spent this many seconds before its stated
@@ -79,6 +80,7 @@ function applyRefreshResult(
   cfg.access_token = result.access_token;
   cfg.refresh_token = result.refresh_token;
   cfg.expires_at = Math.floor(Date.now() / 1000) + result.expires_in;
+  if (result.login) mergeRefreshLogin({ cfg, login: result.login });
   try {
     saveImpl(cfg);
   } catch (err) {

@@ -42,6 +42,8 @@ export class ApiKeyBindingValidationService {
     organizationId: string;
     bindings: ApiKeyScope[];
     permissions: string[] | undefined;
+    /** The owner's live grants cap the key on every request instead of here (ADR-210). */
+    ownerCeilingAtCheck?: boolean;
   }): Promise<void> {
     if (input.userId) {
       await this.grants.ensureCallerIsOrgMember({
@@ -73,6 +75,7 @@ export class ApiKeyBindingValidationService {
     }
 
     for (const principal of principals) {
+      if (input.ownerCeilingAtCheck && principal.type === "user") continue;
       await this.grants.assertCeiling({
         principal,
         organizationId: input.organizationId,

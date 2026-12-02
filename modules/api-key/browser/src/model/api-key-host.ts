@@ -45,6 +45,9 @@ export type ApiKeyOrganizationTeam = {
 export type ApiKeyOrganization = {
   id: string;
   name: string;
+  slug?: string | null;
+  /** The reader's own seat role here (ADMIN, MEMBER, EXTERNAL, DEVELOPER), when known. */
+  role?: string | null;
   teams?: ApiKeyOrganizationTeam[] | null;
 };
 
@@ -99,6 +102,8 @@ export type CliDeviceCodeLookup =
       management: boolean;
       /** The known app connecting a project, named on the page; null for the CLI. */
       client: CliDeviceClient | null;
+      /** A CLI whose login reaches every organization; false keeps the one-organization page. */
+      multiOrganization: boolean;
     }
   | { outcome: "expired"; client: CliDeviceClient | null }
   | { outcome: "unknown" }
@@ -114,10 +119,23 @@ export type CliDeviceApproval = {
     bindings: { scopeType: string; scopeId: string }[];
     permissions: string[];
   };
+  /** What a multi-organization login reaches; sent instead of a key selection. */
+  reach?: CliLoginReach;
 };
 
+/** What one CLI login reaches across the reader's organizations. */
+export type CliLoginReach =
+  | { kind: "all" }
+  | { kind: "organizations"; organizationIds: string[] }
+  | { kind: "projects"; projectIds: string[] };
+
+/** An organization a multi-organization approval answered as reached. */
+export type CliReachedOrganization = { id: string; name: string; slug: string };
+
 /** What an approve or a deny came back as. */
-export type CliDeviceActionResult = { outcome: "ok" } | { outcome: "failed"; message: string };
+export type CliDeviceActionResult =
+  | { outcome: "ok"; organizations?: CliReachedOrganization[] }
+  | { outcome: "failed"; message: string };
 
 /** The one thing the screens are handed. */
 export abstract class ApiKeyHostApi {
