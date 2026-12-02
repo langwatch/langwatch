@@ -26,12 +26,10 @@ const pageRowsSchema = z.array(
 );
 
 /** Topic clustering's two reads of trace_summaries, as topic ran them before trace owned them. */
-type UnassignedFrom = NonNullable<
-  Parameters<TraceClusteringSampleRepository["findPageRows"]>[0]["unassignedFrom"]
->;
+type TopicSets = { topicIds: readonly string[]; subtopicIds: readonly string[] };
 
-/** A trace with no known topic; a label naming a missing topic also counts, at any age. */
-function unassignedCondition({ topicIds, subtopicIds, newSinceMs }: UnassignedFrom): string {
+/** A trace with no known topic: no label, or one that names a topic no longer stored. */
+function unassignedCondition({ topicIds, subtopicIds }: TopicSets): string {
   const topicCondition =
     topicIds.length > 0
       ? `(argMax(TopicId, UpdatedAt) IS NULL OR argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))`
@@ -40,12 +38,16 @@ function unassignedCondition({ topicIds, subtopicIds, newSinceMs }: UnassignedFr
     subtopicIds.length > 0
       ? `(argMax(SubTopicId, UpdatedAt) IS NULL OR argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))`
       : "1=1";
-  const unassigned = `(${topicCondition} OR ${subtopicCondition})`;
-  if (newSinceMs === undefined) return unassigned;
-
-  const dangling = `((argMax(TopicId, UpdatedAt) IS NOT NULL AND argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)})) OR (argMax(SubTopicId, UpdatedAt) IS NOT NULL AND argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)})))`;
-  return `((toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) >= {newSinceMs:UInt64} AND ${unassigned}) OR ${dangling})`;
+  return `(${topicCondition} OR ${subtopicCondition})`;
 }
+
+/** A label naming a missing topic. An empty label is the "repair tried" mark, never counted. */
+const DANGLING_CONDITION = `(
+  (argMax(TopicId, UpdatedAt) IS NOT NULL AND argMax(TopicId, UpdatedAt) != ''
+    AND argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))
+  OR (argMax(SubTopicId, UpdatedAt) IS NOT NULL AND argMax(SubTopicId, UpdatedAt) != ''
+    AND argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))
+)`;
 
 export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSampleRepository {
   static create(options: {
@@ -101,22 +103,24 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
     tenantId: string;
     windowStartMs: number;
     windowEndMs?: number;
-    unassignedFrom?: {
-      topicIds: readonly string[];
-      subtopicIds: readonly string[];
-      newSinceMs?: number;
-    };
+    unassignedFrom?: TopicSets;
+    /** Only traces labelled with a missing topic; takes the place of `unassignedFrom`. */
+    danglingFrom?: TopicSets;
+    /** Rows per page; 2000 when absent. */
+    limit?: number;
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]> {
     const windowEnd =
       input.windowEndMs === undefined
         ? "now64(3)"
         : "fromUnixTimestamp64Milli({fetchWindowEndMs:UInt64})";
-    const topicIds = input.unassignedFrom?.topicIds ?? [];
-    const subtopicIds = input.unassignedFrom?.subtopicIds ?? [];
+    const known = input.danglingFrom ?? input.unassignedFrom;
+    const topicIds = known?.topicIds ?? [];
+    const subtopicIds = known?.subtopicIds ?? [];
     const pageHaving: string[] = [];
 
-    if (input.unassignedFrom) pageHaving.push(unassignedCondition(input.unassignedFrom));
+    if (input.danglingFrom) pageHaving.push(DANGLING_CONDITION);
+    else if (input.unassignedFrom) pageHaving.push(unassignedCondition(input.unassignedFrom));
 
     if (input.searchAfter) {
       // Mixed sort (OccurredAt DESC, TraceId ASC), so a tuple comparison cannot express it.
@@ -143,7 +147,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           GROUP BY TenantId, TraceId
           ${pageHavingClause}
           ORDER BY argMax(OccurredAt, UpdatedAt) DESC, TraceId ASC
-          LIMIT 2000
+          LIMIT {pageLimit:UInt32}
         )
         SELECT
           t.TraceId AS TraceId,
@@ -169,9 +173,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
         tenantId: input.tenantId,
         fetchWindowStartMs: input.windowStartMs,
         ...(input.windowEndMs === undefined ? {} : { fetchWindowEndMs: input.windowEndMs }),
-        ...(input.unassignedFrom?.newSinceMs === undefined
-          ? {}
-          : { newSinceMs: input.unassignedFrom.newSinceMs }),
+        pageLimit: input.limit ?? 2000,
         topicIds: topicIds.length > 0 ? [...topicIds] : ["__none__"],
         subtopicIds: subtopicIds.length > 0 ? [...subtopicIds] : ["__none__"],
         ...(input.searchAfter

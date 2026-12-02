@@ -11,10 +11,6 @@ import type {
   TraceClusteringSampleRow,
 } from "../repositories/trace-clustering-sample.repository.ts";
 
-type TraceClusteringUnassignedFrom = NonNullable<
-  Parameters<TraceClusteringSampleRepository["findPageRows"]>[0]["unassignedFrom"]
->;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_WINDOW_DAYS = 30;
 /** The mode window reads light columns only, so it spans the project's whole year. */
@@ -22,24 +18,8 @@ const CLUSTERING_MODE_WINDOW_DAYS = 365;
 /** The fetch window reads the heavy input column, so it stays on the hot tier. */
 const CLUSTERING_FETCH_WINDOW_DAYS = 49;
 const MAX_INPUT_CHARACTERS = 8192;
-
-function unassignedFilter({
-  input,
-  hotTierStartMs,
-}: {
-  input: TraceTopicClusteringPageInput;
-  hotTierStartMs: number;
-}): { unassignedFrom?: TraceClusteringUnassignedFrom } {
-  const { topicIds, subtopicIds, occurredSinceMs } = input;
-  if (!input.isIncrementalProcessing || (topicIds.length === 0 && subtopicIds.length === 0)) {
-    return {};
-  }
-  const newSinceMs =
-    occurredSinceMs === undefined ? undefined : Math.max(hotTierStartMs, occurredSinceMs);
-  return {
-    unassignedFrom: { topicIds, subtopicIds, ...(newSinceMs === undefined ? {} : { newSinceMs }) },
-  };
-}
+/** One run's repair of labels naming a missing topic; the surplus waits for the next run. */
+const DANGLING_REPAIR_LIMIT = 2000;
 
 /** The traces topic clustering counts and pages, read from trace's own summaries. */
 export class TraceTopicClusteringReadService {
@@ -76,11 +56,15 @@ export class TraceTopicClusteringReadService {
   async readPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage> {
     const { topicIds, subtopicIds } = input;
     const hotTierStartMs = this.now() - CLUSTERING_FETCH_WINDOW_DAYS * DAY_MS;
+    const knownTopics =
+      input.isIncrementalProcessing && (topicIds.length > 0 || subtopicIds.length > 0);
+    const windowEnd =
+      input.occurredBeforeMs === undefined ? {} : { windowEndMs: input.occurredBeforeMs };
     const rawRows = await this.repository.findPageRows({
       tenantId: input.projectId,
-      windowStartMs: hotTierStartMs,
-      ...(input.occurredBeforeMs === undefined ? {} : { windowEndMs: input.occurredBeforeMs }),
-      ...unassignedFilter({ input, hotTierStartMs }),
+      windowStartMs: Math.max(hotTierStartMs, input.occurredSinceMs ?? hotTierStartMs),
+      ...windowEnd,
+      ...(knownTopics ? { unassignedFrom: { topicIds, subtopicIds } } : {}),
       ...(input.searchAfter ? { searchAfter: input.searchAfter } : {}),
     });
 
@@ -88,19 +72,14 @@ export class TraceTopicClusteringReadService {
     const rows = TraceTopicClusteringReadService.firstPerTrace(
       rawRows.toSorted((a, b) => TraceTopicClusteringReadService.pageOrder(a, b)),
     );
-    const traces = rows
-      .map((row): TraceTopicClusteringTrace | null => {
-        const inputText = TraceTopicClusteringReadService.extractInput(row.computedInput);
-        if (!inputText || inputText === "<empty>") return null;
-
-        return {
-          trace_id: row.traceId,
-          input: inputText.slice(0, MAX_INPUT_CHARACTERS),
-          topic_id: row.topicId && topicIds.includes(row.topicId) ? row.topicId : null,
-          subtopic_id:
-            row.subtopicId && subtopicIds.includes(row.subtopicId) ? row.subtopicId : null,
-        };
-      })
+    const repairRows =
+      knownTopics && !input.searchAfter
+        ? await this.findRepairRows({ input, hotTierStartMs, windowEnd })
+        : [];
+    const seen = new Set(rows.map((row) => row.traceId));
+    const readRows = [...rows, ...repairRows.filter((row) => !seen.has(row.traceId))];
+    const traces = readRows
+      .map((row) => TraceTopicClusteringReadService.toTrace({ row, topicIds, subtopicIds }))
       .filter((trace): trace is TraceTopicClusteringTrace => trace !== null);
     const lastRow = rows[rows.length - 1];
 
@@ -108,8 +87,72 @@ export class TraceTopicClusteringReadService {
       traces,
       lastSort: lastRow ? [lastRow.occurredAtMs, lastRow.traceId] : undefined,
       returnedCount: rows.length,
-      occurredAtMsByTraceId: Object.fromEntries(rows.map((row) => [row.traceId, row.occurredAtMs])),
+      occurredAtMsByTraceId: Object.fromEntries(
+        readRows.map((row) => [row.traceId, row.occurredAtMs]),
+      ),
+      danglingByTraceId: knownTopics
+        ? TraceTopicClusteringReadService.danglingLabels({ rows: readRows, topicIds, subtopicIds })
+        : {},
     };
+  }
+
+  /** A separate bounded pass, once per run: it never moves the cursor the walk follows. */
+  private async findRepairRows({
+    input,
+    hotTierStartMs,
+    windowEnd,
+  }: {
+    input: TraceTopicClusteringPageInput;
+    hotTierStartMs: number;
+    windowEnd: { windowEndMs?: number };
+  }): Promise<TraceClusteringSampleRow[]> {
+    const rows = await this.repository.findPageRows({
+      tenantId: input.projectId,
+      windowStartMs: hotTierStartMs,
+      ...windowEnd,
+      danglingFrom: { topicIds: input.topicIds, subtopicIds: input.subtopicIds },
+      limit: DANGLING_REPAIR_LIMIT,
+    });
+    return TraceTopicClusteringReadService.firstPerTrace(rows);
+  }
+
+  private static toTrace({
+    row,
+    topicIds,
+    subtopicIds,
+  }: {
+    row: TraceClusteringSampleRow;
+    topicIds: readonly string[];
+    subtopicIds: readonly string[];
+  }): TraceTopicClusteringTrace | null {
+    const inputText = TraceTopicClusteringReadService.extractInput(row.computedInput);
+    if (!inputText || inputText === "<empty>") return null;
+
+    return {
+      trace_id: row.traceId,
+      input: inputText.slice(0, MAX_INPUT_CHARACTERS),
+      topic_id: row.topicId && topicIds.includes(row.topicId) ? row.topicId : null,
+      subtopic_id: row.subtopicId && subtopicIds.includes(row.subtopicId) ? row.subtopicId : null,
+    };
+  }
+
+  /** Which side of a trace's label names a topic that is not stored; an empty label is the mark. */
+  private static danglingLabels({
+    rows,
+    topicIds,
+    subtopicIds,
+  }: {
+    rows: TraceClusteringSampleRow[];
+    topicIds: readonly string[];
+    subtopicIds: readonly string[];
+  }): TraceTopicClusteringPage["danglingByTraceId"] {
+    const dangling: Record<string, { topic: boolean; subtopic: boolean }> = {};
+    for (const row of rows) {
+      const topic = !!row.topicId && !topicIds.includes(row.topicId);
+      const subtopic = !!row.subtopicId && !subtopicIds.includes(row.subtopicId);
+      if (topic || subtopic) dangling[row.traceId] = { topic, subtopic };
+    }
+    return dangling;
   }
 
   /** OccurredAt descending, then TraceId ascending: the cursor's order. */

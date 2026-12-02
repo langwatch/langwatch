@@ -50,6 +50,8 @@ type ClusteringPageOutcome = TopicClusteringPageOutcome;
 interface ClusteringRunContext {
   runId: string;
   page: number;
+  /** An earlier page of this run recorded topics; absent on a page that predates the marker. */
+  topicsRecorded?: boolean;
 }
 
 interface ClusteringStoreSummary {
@@ -111,11 +113,16 @@ export class TopicClusteringRunner implements TopicClusteringRun {
     runId: string;
     page: number;
     window?: TopicClusteringRunWindow | null;
+    topicsRecorded?: boolean;
   }): Promise<TopicClusteringPageOutcome> {
     return clusterTopicsForProject(this.deps, {
       projectId: params.projectId,
       searchAfter: params.searchAfter ?? undefined,
-      runContext: { runId: params.runId, page: params.page },
+      runContext: {
+        runId: params.runId,
+        page: params.page,
+        ...(params.topicsRecorded === undefined ? {} : { topicsRecorded: params.topicsRecorded }),
+      },
       ...(params.window ? { window: params.window } : {}),
     });
   }
@@ -235,7 +242,7 @@ export const clusterTopicsForProject = async (
     "Starting trace search for topic clustering",
   );
 
-  const { traces, lastSort, returnedCount, occurredAtMsByTraceId } =
+  const { traces, lastSort, returnedCount, occurredAtMsByTraceId, danglingByTraceId } =
     await deps.traces.readTopicClusteringPage({
       projectId,
       isIncrementalProcessing,
@@ -282,7 +289,14 @@ export const clusterTopicsForProject = async (
   }
 
   const outcome = isIncrementalProcessing
-    ? await incrementalClustering({ deps, projectId, traces, runContext, occurredAtMsByTraceId })
+    ? await incrementalClustering({
+        deps,
+        projectId,
+        traces,
+        runContext,
+        occurredAtMsByTraceId,
+        danglingByTraceId,
+      })
     : await batchClusterTraces({ deps, projectId, traces, runContext, occurredAtMsByTraceId });
 
   logger.info({ projectId }, "done! project");
@@ -426,12 +440,14 @@ const incrementalClustering = async ({
   traces,
   runContext,
   occurredAtMsByTraceId,
+  danglingByTraceId = {},
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
   traces: TopicClusteringTrace[];
   runContext?: ClusteringRunContext;
   occurredAtMsByTraceId: Readonly<Record<string, number>>;
+  danglingByTraceId?: DanglingLabels;
 }): Promise<ClusteringRunOutcome> => {
   logger.info({ tracesLength: traces.length, projectId }, "incremental topic clustering");
 
@@ -500,6 +516,7 @@ const incrementalClustering = async ({
       isIncremental: true,
       runContext,
       occurredAtMsByTraceId,
+      danglingByTraceId,
     }),
   };
 };
@@ -518,8 +535,8 @@ const recordClusteredTopics = async ({
   runContext?: ClusteringRunContext;
 }): Promise<void> => {
   const { topics, subtopics } = clusteringResult;
-  // Only a run's first page replaces; later pages merge, or they delete earlier pages' topics.
-  const isFirstPageOfRun = (runContext?.page ?? 1) === 1;
+  // The first page that records topics replaces; later pages merge, or they delete earlier ones.
+  const earlierPageRecorded = runContext?.topicsRecorded ?? (runContext?.page ?? 1) > 1;
   const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
   // No clustering topics_recorded may be appended before the project's
   // pre-ownership history is on the stream: per-aggregate log order then
@@ -530,7 +547,7 @@ const recordClusteredTopics = async ({
   await deps.commands.recordTopics({
     tenantId: projectId,
     occurredAt: nowInstant().epochMilliseconds,
-    mode: !isIncremental && topics.length > 0 && isFirstPageOfRun ? "replace" : "merge",
+    mode: !isIncremental && topics.length > 0 && !earlierPageRecorded ? "replace" : "merge",
     source: "clustering",
     dedupeKey: runContext
       ? `run:${runContext.runId}:page-${runContext.page}`
@@ -565,6 +582,7 @@ export const storeResults = async ({
   isIncremental,
   runContext,
   occurredAtMsByTraceId = {},
+  danglingByTraceId = {},
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
@@ -573,9 +591,13 @@ export const storeResults = async ({
   runContext?: ClusteringRunContext;
   /** Each trace's own OccurredAt; its assignment folds at that time (now when unknown). */
   occurredAtMsByTraceId?: Readonly<Record<string, number>>;
+  danglingByTraceId?: DanglingLabels;
 }): Promise<ClusteringStoreSummary> => {
   const { topics, subtopics, cost } = clusteringResult;
-  const tracesToAssign = mergeAssignmentsPerTrace(clusteringResult.traces);
+  const tracesToAssign = markTriedRepairs({
+    assignments: mergeAssignmentsPerTrace(clusteringResult.traces),
+    danglingByTraceId,
+  });
 
   logger.info(
     {
@@ -642,6 +664,31 @@ export const storeResults = async ({
     subtopicsCount: subtopics.length,
   };
 };
+
+type DanglingLabels = Readonly<Record<string, { topic: boolean; subtopic: boolean }>>;
+
+/**
+ * A repaired trace the service left unassigned keeps its missing label, because a null never
+ * overwrites one. An empty label marks the repair as tried, so later runs skip it.
+ */
+function markTriedRepairs({
+  assignments,
+  danglingByTraceId,
+}: {
+  assignments: TopicClusteringResponse["traces"];
+  danglingByTraceId: DanglingLabels;
+}): TopicClusteringResponse["traces"] {
+  const byTrace = new Map(assignments.map((assignment) => [assignment.trace_id, assignment]));
+  for (const [traceId, missing] of Object.entries(danglingByTraceId)) {
+    const assigned = byTrace.get(traceId);
+    byTrace.set(traceId, {
+      trace_id: traceId,
+      topic_id: assigned?.topic_id ?? (missing.topic ? "" : null),
+      subtopic_id: assigned?.subtopic_id ?? (missing.subtopic ? "" : null),
+    });
+  }
+  return [...byTrace.values()];
+}
 
 /** One assignment per trace: the service lists a trace twice when a new subtopic claims it. */
 function mergeAssignmentsPerTrace(
