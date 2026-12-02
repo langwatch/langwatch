@@ -1,7 +1,7 @@
 /**
  * An organization-level board that only its project lists (Project scope, or Only me) makes that
- * project the one in view, so the sidebar's project-scoped list shows the board it is on. A personal
- * project is never remembered as the one in view, so a board stored in one leaves it as it is.
+ * project the one in view, so the sidebar's project-scoped list shows the board it is on. A board
+ * in a personal project leaves the project in view as it is: a personal one is never remembered.
  */
 
 import { useEffect } from "react";
