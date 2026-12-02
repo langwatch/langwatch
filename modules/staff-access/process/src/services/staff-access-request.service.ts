@@ -416,10 +416,9 @@ export class StaffAccessRequestService {
         throw new StaffAccessAccountEmailMismatchError();
       }
     }
-    const subjectBases =
-      row.subjectUserIds.length === 0
-        ? []
-        : await this.deps.accountSuspensions.findSuspensionBases({ userIds: row.subjectUserIds });
+    const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
+      userIds: row.subjectUserIds,
+    });
     const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved, subjectBases }));
     return { row, challenge, spendApproved };
   }
