@@ -81,7 +81,7 @@ class GetApiV1QuerySchemaResponse200AppFunctionsItemGatesItemType1(str, Enum):
     LANGYUPDATE = "langy:update"
     LANGYVIEW = "langy:view"
     MEMBERSVIEW = "members:view"
-    OPSBANDOMAINCREATE = "opsBanDomain:create"
+    MODELSCALL = "models:call"
     OPSCOPYCREATE = "opsCopy:create"
     OPSMANAGE = "ops:manage"
     OPSREADVIEW = "opsRead:view"
