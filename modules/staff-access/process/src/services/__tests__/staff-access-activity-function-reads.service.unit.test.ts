@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { DAY_MS } from "../../rules/staff-access-function.rules.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
+import { cursorBeforeTheScan, organizationStore, walkPages } from "./support/organization-store.ts";
 
 const AT = Temporal.Instant.from("2026-11-04T10:00:00Z");
 const DAY = Date.parse("2026-11-02T00:00:00Z");
@@ -104,6 +105,88 @@ describe("the activity ops function reads", () => {
       const weeks = answered.items.map((row) => Date.parse(row.week));
       expect(Math.min(...spans.map((span) => span.since))).toBe(weeks[0]);
       expect(Math.max(...spans.map((span) => span.until))).toBe((weeks.at(-1) ?? 0) + 7 * DAY_MS);
+    });
+  });
+});
+
+const RAN = ["org_0", "org_4", "org_599", "org_1200"];
+
+function runReads() {
+  const store = organizationStore({ count: 1201 });
+  const checked = { count: 0 };
+  const reads = StaffAccessActivityFunctionReadsService.create({
+    organizations: createApiFixture<OrganizationApi>({
+      listAllIds: store.listAllIds,
+      listProvisioningSummaries: async () =>
+        store.ids.map((id) => ({ id, slug: id, name: id, createdAt: AT })),
+    }),
+    projects: createApiFixture<ProjectApi>({
+      listIdsByOrganization: async ({ organizationId }) => {
+        checked.count += 1;
+        return [`${organizationId}_project`];
+      },
+    }),
+    codingAgents: createApiFixture<CodingAgentApi>({}),
+    gateway: createApiFixture<GatewayApi>({}),
+    instantEvals: createApiFixture<InstantEvalApi>({}),
+    traces: createApiFixture<TraceApi>({}),
+    evaluations: createApiFixture<EvaluationApi>({}),
+    scenarios: createApiFixture<ScenarioApi>({
+      findRunCountsByProject: async ({ projectIds }) =>
+        projectIds
+          .filter((projectId) =>
+            RAN.some((organizationId) => projectId === `${organizationId}_project`),
+          )
+          .map((projectId) => ({ projectId, runs: 2, suites: 1, failedRuns: 0 })),
+    }),
+    auth: createApiFixture<AuthApi>({}),
+    entitlements: createApiFixture<EntitlementApi>({
+      getUsageLimits: async () => ({ plan: "GROWTH" }) as never,
+    }),
+  }).reads;
+  return { reads, checked };
+}
+
+describe("the scenario runs scan", () => {
+  describe("when the install holds more organizations than one call checks", () => {
+    /** @scenario "scenarios.runs_by_org checks at most 500 organizations a call and pages through every one" */
+    it("checks at most 500 a call and answers each organization that ran once, in store order", async () => {
+      const { reads, checked } = runReads();
+
+      const { rows, checksPerCall } = await walkPages({
+        checked,
+        read: (cursor) =>
+          reads["scenarios.runs_by_org"]({
+            input: {
+              since: "2026-10-28T10:00:00Z",
+              limit: 1,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+            organizationId: "",
+            at: AT,
+          }),
+      });
+
+      expect(Math.max(...checksPerCall)).toBeLessThanOrEqual(500);
+      expect(rows.map((row) => row.organizationId)).toEqual(RAN);
+    });
+  });
+
+  describe("when the agent reads on with a cursor handed out before the scan was bounded", () => {
+    /** @scenario "scenarios.runs_by_org refuses a cursor handed out before scans were bounded" */
+    it("refuses it as a bad cursor", async () => {
+      const { reads } = runReads();
+
+      await expect(
+        reads["scenarios.runs_by_org"]({
+          input: {
+            since: "2026-10-28T10:00:00Z",
+            cursor: cursorBeforeTheScan({ name: "scenarios.runs_by_org", key: "org_0" }),
+          },
+          organizationId: "",
+          at: AT,
+        }),
+      ).rejects.toMatchObject({ code: "staff_function_bad_cursor" });
     });
   });
 });

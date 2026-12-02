@@ -301,7 +301,7 @@ export function staffAccessWorld({
       invitedUserIds: organizationId === ACME.id ? ["user_acme_ben"] : [],
     }),
     organizationIdsForMember: async (input) => peopleOrganizationIds(input),
-    listAllIds: async () => ({ ids: [ACME.id, GLOBEX.id, "org_empty"], next: null }),
+    listAllIds: async () => ({ ids: summaries.map((summary) => summary.id), next: null }),
     countMemberSeats: async ({ organizationId }) => peopleSeats({ organizationId }),
     findProvisioningSummary: async (id: string) =>
       state.organizationsGone.has(id)
