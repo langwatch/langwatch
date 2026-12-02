@@ -16,26 +16,37 @@ export class LiveAddress {
   private drawn: AnalyticsRouteReading | null = null;
   private written: { origins: readonly AnalyticsRouteReading[]; query: Query } | null = null;
 
-  /** A committed render drew this address; a write made from another one has landed or lost. */
+  /** A committed render drew this address: the write has landed, is still on its way, or lost. */
   drew(reading: AnalyticsRouteReading): void {
     this.drawn = reading;
-    if (this.written && !this.isOrigin(reading)) this.written = null;
+    if (!this.written) return;
+    const landed = isSameQuery({ left: reading.query, right: this.written.query });
+    if (landed || !this.isOrigin(reading)) this.written = null;
   }
 
   /**
-   * A write counts against the host's own reading and the one drawn last: a host an older render
-   * made writes onto the address drawn now, and one a newer render made may write before the
-   * mount's layout effect records that render as drawn.
+   * A write lands on the address drawn now, whichever render's host made it, and a pending write
+   * it builds on is a step on its way. A write that changes nothing about that address is none.
    */
   wrote({ from, query }: { from: AnalyticsRouteReading; query: Query }): void {
-    this.written = { origins: this.drawn ? [from, this.drawn] : [from], query };
+    const at = this.drawn ?? from;
+    if (isSameQuery({ left: at.query, right: query })) {
+      this.written = null;
+      return;
+    }
+    const pending = this.written && this.isOrigin(at) ? this.written : null;
+    const steps = pending ? [...pending.origins, { params: at.params, query: pending.query }] : [];
+    this.written = { origins: [from, at, ...steps], query };
   }
 
   navigated(): void {
     this.written = null;
   }
 
-  /** The write while the drawn address is still one of its origins; else the drawn address. */
+  /**
+   * The write while the drawn address is still one of its origins; else the drawn address. A
+   * child's layout effect runs before the mount's records a new render, so read it from an effect.
+   */
   now(fallback: AnalyticsRouteReading): AnalyticsRouteReading {
     const at = this.drawn ?? fallback;
     if (!this.written || !this.isOrigin(at)) return at;
@@ -48,6 +59,17 @@ export class LiveAddress {
   }
 }
 
+/** Keys with no value are absent ones, and key order is not part of an address. */
+function isSameQuery({ left, right }: { left: Query; right: Query }): boolean {
+  const entries = (query: Query) =>
+    JSON.stringify(
+      Object.entries(query)
+        .filter(([, value]) => value !== void 0)
+        .toSorted(([left], [right]) => left.localeCompare(right)),
+    );
+  return entries(left) === entries(right);
+}
+
 function isSameReading({
   left,
   right,
@@ -55,5 +77,6 @@ function isSameReading({
   left: AnalyticsRouteReading;
   right: AnalyticsRouteReading;
 }): boolean {
-  return JSON.stringify([left.params, left.query]) === JSON.stringify([right.params, right.query]);
+  const sameParams = JSON.stringify(left.params) === JSON.stringify(right.params);
+  return sameParams && isSameQuery({ left: left.query, right: right.query });
 }

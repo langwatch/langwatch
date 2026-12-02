@@ -257,7 +257,15 @@ export function createdBoardDestination({
       ? toRelativeSameOriginHref({ url: board.platformUrl, origin })
       : null;
   if (precise) return precise;
-  if (!board.id) return null;
-  const id = encodeURIComponent(board.id);
+  const boardId = board.id ?? boardIdOf({ url: board.platformUrl, origin });
+  if (!boardId) return null;
+  const id = encodeURIComponent(boardId);
   return project ? `/${project[1]}/dashboards/${id}` : `/dashboards/${id}`;
+}
+
+/** The board id a same-origin board address ends with, for a reader who keeps their own area. */
+function boardIdOf({ url, origin }: { url: string | null; origin: string }): string | null {
+  const href = url ? toRelativeSameOriginHref({ url, origin }) : null;
+  const match = href ? /\/dashboards\/([^/?#]+)/.exec(href) : null;
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
 }

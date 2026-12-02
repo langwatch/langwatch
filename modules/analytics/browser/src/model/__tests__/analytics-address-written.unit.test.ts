@@ -59,6 +59,24 @@ describe("LiveAddress", () => {
     expect(address.now(draft)).toEqual(editing);
   });
 
+  it("keeps a later write while the router draws the one it built on", () => {
+    const address = drawnAtDraftThenWritten();
+    const closed = { params: draft.params, query: { editWidget: "new", pick: "chart" } };
+    address.wrote({ from: draft, query: closed.query });
+    address.drew(editing);
+    expect(address.now(editing)).toEqual(closed);
+    address.drew(closed);
+    expect(address.now(closed)).toBe(closed);
+  });
+
+  it("holds nothing for a write that leaves the drawn query as it is", () => {
+    const address = new LiveAddress();
+    address.drew(older);
+    address.wrote({ from: draft, query: { ...older.query, addBlock: void 0 } });
+    address.drew(draft);
+    expect(address.now(draft)).toBe(draft);
+  });
+
   it("drops the write when the host navigates", () => {
     const address = drawnAtDraftThenWritten();
     address.navigated();
