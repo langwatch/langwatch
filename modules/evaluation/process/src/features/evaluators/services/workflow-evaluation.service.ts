@@ -5,10 +5,36 @@ import {
 import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
+import {
+  WORKFLOW_INVALID_RESULTS_DETAILS,
+  workflowErrorResultDetailsOf,
+  workflowFailureDetailsOf,
+} from "../../../rules/workflow-evaluation-error.rules.ts";
+
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["idle", "waiting", "running", "success", "error", "skipped"]),
 });
+
+function errorOutcome(
+  details: string,
+  status: ExecutionStatus = "error",
+): {
+  result: SingleEvaluationResult;
+  status: ExecutionStatus;
+} {
+  return {
+    status,
+    result: singleEvaluationResultSchema.parse({
+      status: "error",
+      // No message and no stack off a caught error: this result is served back
+      // to the browser, and a Node stack carries absolute server paths.
+      details,
+      error_type: "WORKFLOW_ERROR",
+      traceback: [],
+    }),
+  };
+}
 
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
 export class WorkflowEvaluationService {
@@ -16,7 +42,11 @@ export class WorkflowEvaluationService {
     return new WorkflowEvaluationService(workflows);
   }
 
-  private constructor(private readonly workflows: Pick<WorkflowApi, "run">) {}
+  private readonly workflows: Pick<WorkflowApi, "run">;
+
+  private constructor(workflows: Pick<WorkflowApi, "run">) {
+    this.workflows = workflows;
+  }
 
   async run(input: {
     workflowId: string;
@@ -26,8 +56,9 @@ export class WorkflowEvaluationService {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
+    let response: unknown;
     try {
-      const response = await this.workflows.run({
+      response = await this.workflows.run({
         workflowId: input.workflowId,
         projectId: input.projectId,
         inputs: input.inputs,
@@ -42,37 +73,27 @@ export class WorkflowEvaluationService {
         causalityDepth: input.causalityDepth ?? 0,
         parentTrace: input.parentTrace,
       });
-
-      return this.normalize(response);
-    } catch {
-      return {
-        status: "error",
-        result: singleEvaluationResultSchema.parse({
-          status: "error",
-          // No message and no stack off the caught error: this result is
-          // served back to the browser, and a Node stack carries absolute
-          // server paths.
-          details: "Workflow execution failed",
-          error_type: "WORKFLOW_ERROR",
-          traceback: [],
-        }),
-      };
+    } catch (error) {
+      return errorOutcome(workflowFailureDetailsOf(error));
     }
+
+    return this.normalize(response);
   }
 
   private normalize(value: unknown): {
     result: SingleEvaluationResult;
     status: ExecutionStatus;
   } {
-    const response = workflowExecutionResponseSchema.parse(value);
-    if (!response.result) {
-      throw new Error("Workflow execution returned an invalid result.");
+    const parsedResponse = workflowExecutionResponseSchema.safeParse(value);
+    if (!parsedResponse.success || !parsedResponse.data.result) {
+      return errorOutcome(WORKFLOW_INVALID_RESULTS_DETAILS);
     }
 
-    const score = response.result.score;
-    const passed = response.result.passed;
+    const { result, status } = parsedResponse.data;
+    const score = result.score;
+    const passed = result.passed;
     const normalized: Record<string, unknown> = {
-      ...response.result,
+      ...result,
       ...(typeof score === "number" || typeof score === "string"
         ? { score: Number.parseFloat(String(score)) || 0 }
         : {}),
@@ -80,28 +101,32 @@ export class WorkflowEvaluationService {
         ? { passed: passed === true || passed === "true" }
         : {}),
     };
-    if (response.status === "success") {
-      return {
-        status: response.status,
-        result: singleEvaluationResultSchema.parse({
-          ...normalized,
-          status: "processed",
-        }),
-      };
+
+    if (status === "success") {
+      const processed = singleEvaluationResultSchema.safeParse({
+        ...normalized,
+        status: "processed",
+      });
+      if (!processed.success) {
+        return errorOutcome(WORKFLOW_INVALID_RESULTS_DETAILS);
+      }
+
+      return { status, result: processed.data };
     }
 
-    return {
-      status: response.status,
-      result: singleEvaluationResultSchema.parse({
-        status: "error",
-        details:
-          typeof normalized.details === "string" ? normalized.details : "Workflow execution failed",
-        error_type:
-          typeof normalized.error_type === "string" ? normalized.error_type : "WORKFLOW_ERROR",
-        traceback: Array.isArray(normalized.traceback)
-          ? normalized.traceback.filter((entry): entry is string => typeof entry === "string")
-          : [],
-      }),
-    };
+    const errored = singleEvaluationResultSchema.safeParse({
+      status: "error",
+      details: workflowErrorResultDetailsOf(normalized),
+      error_type:
+        typeof normalized.error_type === "string" ? normalized.error_type : "WORKFLOW_ERROR",
+      traceback: Array.isArray(normalized.traceback)
+        ? normalized.traceback.filter((entry): entry is string => typeof entry === "string")
+        : [],
+    });
+    if (!errored.success) {
+      return errorOutcome(WORKFLOW_INVALID_RESULTS_DETAILS, status);
+    }
+
+    return { status, result: errored.data };
   }
 }
