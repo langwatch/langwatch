@@ -31,9 +31,12 @@ import {
   type LongRequestBody,
 } from "./lifecycle/request-body-deadline.ts";
 import {
+  DEFAULT_SHUTDOWN_DEADLINE_MS,
   HANDLER_UNWIND_MS,
   HTTP_CLOSE_PHASE_MS,
   HTTP_DRAIN_GRACE_MS,
+  httpClosePhaseMs,
+  httpDrainGraceMs,
 } from "./lifecycle/shutdown-deadline.ts";
 import { ResourceScope } from "./resource-scope.ts";
 
@@ -71,6 +74,8 @@ export type ServerOptions = Readonly<{
   longRequestBodies?: readonly LongRequestBody[];
   /** The short bound, Node's 300s unless a test shortens it. */
   requestBodyTimeoutMs?: number;
+  /** Configured queue drain timeout; derives the application drain grace and phase ceiling. */
+  queueDrainMs?: number;
 }>;
 
 /**
@@ -138,6 +143,9 @@ export class Server {
     });
     server.longRequestBodies = options.longRequestBodies ?? [];
     server.requestBodyTimeoutMs = options.requestBodyTimeoutMs ?? REQUEST_BODY_TIMEOUT_MS;
+    server.httpClosePhaseMs = httpClosePhaseMs(options.queueDrainMs);
+    server.httpDrainGraceMs = httpDrainGraceMs(options.queueDrainMs);
+    server.shutdownDeadlineMs = options.shutdownDeadlineMs ?? DEFAULT_SHUTDOWN_DEADLINE_MS;
     // Hosted first, so it stops LAST: the health door outlives every drain
     // phase, and a probe during shutdown still sees the process as alive.
     server.health = server.createHealthComponent(options.healthPort);
@@ -166,6 +174,9 @@ export class Server {
   private healthListener: http.Server | undefined;
   private longRequestBodies: readonly LongRequestBody[] = [];
   private requestBodyTimeoutMs = REQUEST_BODY_TIMEOUT_MS;
+  private httpClosePhaseMs = HTTP_CLOSE_PHASE_MS;
+  private httpDrainGraceMs = HTTP_DRAIN_GRACE_MS;
+  private shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS;
   /** Set by `run`: a process with no HTTP surface answers liveness off its main loop. */
   private livenessOffLoop = false;
   private livenessThread: LivenessThread | undefined;
@@ -499,12 +510,12 @@ export class Server {
     });
     // An event stream never finishes on its own; its client reconnects to a pod still serving.
     for (const stream of this.streams) stream.destroy();
-    const graceExpired = delay(HTTP_DRAIN_GRACE_MS, false as const, { ref: false });
+    const graceExpired = delay(this.httpDrainGraceMs, false as const, { ref: false });
     const drained = await Promise.race([this.whenIdle().then(() => true as const), graceExpired]);
     if (!drained) {
       this.logger.info(
         {
-          graceMs: HTTP_DRAIN_GRACE_MS,
+          graceMs: this.httpDrainGraceMs,
           requests: this.inFlight.size,
           handlers: this.handlers.size,
         },
@@ -519,7 +530,19 @@ export class Server {
 
   private async whenAllHandlersSettled(): Promise<void> {
     if (this.handlers.size === 0) return;
-    await Promise.allSettled(this.handlers);
+    const outcome = await Promise.race([
+      Promise.allSettled(this.handlers).then(() => "settled" as const),
+      delay(this.shutdownDeadlineMs, "timed_out" as const, { ref: false }),
+    ]);
+    if (outcome === "timed_out") {
+      this.logger.warn(
+        {
+          handlers: this.handlers.size,
+          shutdownDeadlineMs: this.shutdownDeadlineMs,
+        },
+        `${this.name}: tracked handlers outlived the shutdown barrier, proceeding with teardown`,
+      );
+    }
   }
 
   private async whenHandlersSettle(): Promise<void> {
@@ -689,7 +712,13 @@ export class Server {
     this.graceful.phase({
       name: `${this.name} application requests`,
       run: () => this.drainApplication(),
-      timeoutMs: HTTP_CLOSE_PHASE_MS,
+      timeoutMs: this.httpClosePhaseMs,
+    });
+    // Wait for any remaining tracked handlers to settle before components close feature API bindings.
+    this.graceful.phase({
+      name: `${this.name} handler barrier`,
+      run: () => this.whenAllHandlersSettled(),
+      timeoutMs: this.shutdownDeadlineMs,
     });
     // After the drain, so a store that stops reconnecting does so once no request still needs it.
     this.graceful.phase({
@@ -708,10 +737,7 @@ export class Server {
     }
     this.graceful.phase({
       name: `${this.name} resources`,
-      run: async () => {
-        await this.whenAllHandlersSettled();
-        await this.resources.close();
-      },
+      run: () => this.resources.close(),
     });
     this.started = true;
   }

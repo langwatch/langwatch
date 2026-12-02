@@ -34,5 +34,14 @@ export function httpClosePhaseMs(queueDrainMs: number | undefined): number {
 /** What in-flight requests get; the ceiling keeps 2s for the session teardown and the reap. */
 export const HTTP_DRAIN_GRACE_MS = HTTP_CLOSE_PHASE_MS - 2_000;
 
+/**
+ * Derives the HTTP drain grace window from `queueDrainMs` when configured,
+ * falling back to `HTTP_DRAIN_GRACE_MS` when unset.
+ */
+export function httpDrainGraceMs(queueDrainMs: number | undefined): number {
+  const phaseMs = httpClosePhaseMs(queueDrainMs);
+  return Math.max(phaseMs - 2_000, 0);
+}
+
 /** After a cut, what a handler gets to unwind before the stores close; half the 2s above. */
 export const HANDLER_UNWIND_MS = 1_000;

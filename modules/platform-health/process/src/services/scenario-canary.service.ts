@@ -192,7 +192,7 @@ export class ScenarioCanaryService {
         );
         return {
           ...(scenarioRunId ? { scenarioRunId } : {}),
-          verdict: { healthy: false, reason: "run_failed", cause: "interrupted_by_shutdown" },
+          verdict: { interrupted: true },
         };
       }
       logger.error(
