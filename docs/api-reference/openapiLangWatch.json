@@ -87,7 +87,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
           },
           "columnTypes": {
             "type": "array",
@@ -139,7 +139,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
           }
         },
         "required": [
@@ -5401,7 +5401,8 @@
                               "workflow",
                               "http",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ],
                             "description": "The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API."
                           },
@@ -5501,7 +5502,7 @@
                               ],
                               "additionalProperties": false
                             },
-                            "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                            "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                           },
                           "owner": {
                             "anyOf": [
@@ -5858,7 +5859,8 @@
                         "workflow",
                         "http",
                         "connected",
-                        "voice"
+                        "voice",
+                        "connector"
                       ],
                       "description": "The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API."
                     },
@@ -5958,7 +5960,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -6450,6 +6452,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "configId": {
                             "type": "string"
                           },
@@ -6827,6 +6896,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "timeoutMs": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -7111,6 +7247,73 @@
                           "behave_as": {
                             "type": "string",
                             "const": "evaluator"
+                          },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "workflow_id": {
                             "type": "string"
@@ -7538,6 +7741,73 @@
                             "type": "string",
                             "const": "evaluator"
                           },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "url": {
                             "type": "string",
                             "minLength": 1
@@ -7844,6 +8114,376 @@
                       "type",
                       "config"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      "commitMessage": {
+                        "description": "What changed, kept on the version this write creates.",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "workflowId": {
+                        "type": "string"
+                      },
+                      "copiedFromAgentId": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "connector"
+                      },
+                      "config": {
+                        "type": "object",
+                        "properties": {
+                          "_library_ref": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "cls": {
+                            "type": "string"
+                          },
+                          "parameters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "identifier": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "str",
+                                    "image",
+                                    "file",
+                                    "float",
+                                    "int",
+                                    "bool",
+                                    "list",
+                                    "list[str]",
+                                    "list[float]",
+                                    "list[int]",
+                                    "list[bool]",
+                                    "dict",
+                                    "json_schema",
+                                    "chat_messages",
+                                    "signature",
+                                    "llm",
+                                    "prompting_technique",
+                                    "dataset",
+                                    "code"
+                                  ]
+                                },
+                                "optional": {
+                                  "type": "boolean"
+                                },
+                                "value": {},
+                                "desc": {
+                                  "type": "string"
+                                },
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                },
+                                "json_schema": {
+                                  "type": "object",
+                                  "properties": {},
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "identifier",
+                                "type"
+                              ]
+                            }
+                          },
+                          "inputs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "identifier": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "str",
+                                    "image",
+                                    "file",
+                                    "float",
+                                    "int",
+                                    "bool",
+                                    "list",
+                                    "list[str]",
+                                    "list[float]",
+                                    "list[int]",
+                                    "list[bool]",
+                                    "dict",
+                                    "json_schema",
+                                    "chat_messages",
+                                    "signature",
+                                    "llm",
+                                    "prompting_technique",
+                                    "dataset",
+                                    "code"
+                                  ]
+                                },
+                                "optional": {
+                                  "type": "boolean"
+                                },
+                                "value": {},
+                                "desc": {
+                                  "type": "string"
+                                },
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                },
+                                "json_schema": {
+                                  "type": "object",
+                                  "properties": {},
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "identifier",
+                                "type"
+                              ]
+                            }
+                          },
+                          "outputs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "identifier": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "str",
+                                    "image",
+                                    "file",
+                                    "float",
+                                    "int",
+                                    "bool",
+                                    "list",
+                                    "list[str]",
+                                    "list[float]",
+                                    "list[int]",
+                                    "list[bool]",
+                                    "dict",
+                                    "json_schema",
+                                    "chat_messages",
+                                    "signature",
+                                    "llm",
+                                    "prompting_technique",
+                                    "dataset",
+                                    "code"
+                                  ]
+                                },
+                                "optional": {
+                                  "type": "boolean"
+                                },
+                                "value": {},
+                                "desc": {
+                                  "type": "string"
+                                },
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                },
+                                "json_schema": {
+                                  "type": "object",
+                                  "properties": {},
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "identifier",
+                                "type"
+                              ]
+                            }
+                          },
+                          "isCustom": {
+                            "type": "boolean"
+                          },
+                          "behave_as": {
+                            "type": "string",
+                            "const": "evaluator"
+                          },
+                          "runParameters": {
+                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "defaultValue": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "options": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "call": {
+                            "type": "object",
+                            "properties": {
+                              "language": {
+                                "type": "string",
+                                "enum": [
+                                  "python"
+                                ]
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "language",
+                              "code"
+                            ]
+                          },
+                          "setup": {
+                            "type": "object",
+                            "properties": {
+                              "language": {
+                                "type": "string",
+                                "enum": [
+                                  "python"
+                                ]
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "language",
+                              "code"
+                            ]
+                          },
+                          "teardown": {
+                            "type": "object",
+                            "properties": {
+                              "language": {
+                                "type": "string",
+                                "enum": [
+                                  "python"
+                                ]
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "language",
+                              "code"
+                            ]
+                          },
+                          "secretNames": {
+                            "default": [],
+                            "maxItems": 50,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9_]*$"
+                            }
+                          },
+                          "fixturesDatasetId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "timeoutMs": {
+                            "type": "integer",
+                            "minimum": 6000,
+                            "maximum": 300000
+                          }
+                        },
+                        "required": [
+                          "call"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "type",
+                      "config"
+                    ]
                   }
                 ]
               }
@@ -7877,7 +8517,8 @@
                         "workflow",
                         "http",
                         "connected",
-                        "voice"
+                        "voice",
+                        "connector"
                       ],
                       "description": "The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API."
                     },
@@ -7977,7 +8618,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -8305,7 +8946,8 @@
                         "workflow",
                         "http",
                         "connected",
-                        "voice"
+                        "voice",
+                        "connector"
                       ],
                       "description": "The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API."
                     },
@@ -8405,7 +9047,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -8681,7 +9323,8 @@
                       "workflow",
                       "http",
                       "connected",
-                      "voice"
+                      "voice",
+                      "connector"
                     ]
                   },
                   "config": {
@@ -8758,7 +9401,8 @@
                         "workflow",
                         "http",
                         "connected",
-                        "voice"
+                        "voice",
+                        "connector"
                       ],
                       "description": "The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API."
                     },
@@ -8858,7 +9502,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind."
+                      "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                     },
                     "owner": {
                       "anyOf": [
@@ -9134,7 +9778,8 @@
                       "workflow",
                       "http",
                       "connected",
-                      "voice"
+                      "voice",
+                      "connector"
                     ]
                   },
                   "config": {
@@ -9211,7 +9856,8 @@
                         "workflow",
                         "http",
                         "connected",
-                        "voice"
+                        "voice",
+                        "connector"
                       ]
                     },
                     "archivedAt": {
@@ -9308,7 +9954,8 @@
                               "workflow",
                               "http",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "config": {
@@ -17100,7 +17747,10 @@
                                           "braids:manage",
                                           "spans:braided",
                                           "gatewayA2aTargets:view",
-                                          "gatewayA2aTargets:manage"
+                                          "gatewayA2aTargets:manage",
+                                          "opsRead:view",
+                                          "opsCopy:create",
+                                          "opsSuspend:create"
                                         ]
                                       }
                                     ]
@@ -17332,7 +17982,10 @@
                                     "braids:manage",
                                     "spans:braided",
                                     "gatewayA2aTargets:view",
-                                    "gatewayA2aTargets:manage"
+                                    "gatewayA2aTargets:manage",
+                                    "opsRead:view",
+                                    "opsCopy:create",
+                                    "opsSuspend:create"
                                   ]
                                 }
                               ]
@@ -17964,7 +18617,10 @@
                                                   "braids:manage",
                                                   "spans:braided",
                                                   "gatewayA2aTargets:view",
-                                                  "gatewayA2aTargets:manage"
+                                                  "gatewayA2aTargets:manage",
+                                                  "opsRead:view",
+                                                  "opsCopy:create",
+                                                  "opsSuspend:create"
                                                 ]
                                               }
                                             ]
@@ -18196,7 +18852,10 @@
                                             "braids:manage",
                                             "spans:braided",
                                             "gatewayA2aTargets:view",
-                                            "gatewayA2aTargets:manage"
+                                            "gatewayA2aTargets:manage",
+                                            "opsRead:view",
+                                            "opsCopy:create",
+                                            "opsSuspend:create"
                                           ]
                                         }
                                       ]
@@ -18649,7 +19308,10 @@
                                         "braids:manage",
                                         "spans:braided",
                                         "gatewayA2aTargets:view",
-                                        "gatewayA2aTargets:manage"
+                                        "gatewayA2aTargets:manage",
+                                        "opsRead:view",
+                                        "opsCopy:create",
+                                        "opsSuspend:create"
                                       ]
                                     }
                                   ]
@@ -50853,6 +51515,12 @@
                     }
                   ]
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
+                }
               }
             }
           },
@@ -50981,7 +51649,7 @@
             }
           }
         },
-        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted.",
+        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.",
         "summary": "Run an evaluator",
         "tags": [
           "Evaluations"
@@ -51198,6 +51866,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }
@@ -51553,6 +52227,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }
@@ -117460,7 +118140,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "prompts:update"
+            "prompts:update",
+            "prompts:manage"
           ]
         },
         "parameters": [
@@ -122460,6 +123141,119 @@
                               }
                             ]
                           },
+                          "hooks": {
+                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                            "type": "object",
+                            "properties": {
+                              "setup": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "teardown": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ok",
+                                      "failed",
+                                      "timed_out",
+                                      "skipped",
+                                      "not_run"
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "traceId": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "returned": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "stateTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "durationMs"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "platformUrl": {
                             "type": "string",
                             "format": "uri"
@@ -122828,6 +123622,119 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "hooks": {
+                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                      "type": "object",
+                      "properties": {
+                        "setup": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "teardown": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "failed",
+                                "timed_out",
+                                "skipped",
+                                "not_run"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "traceId": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "returned": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "stateTooLarge": {
+                              "type": "boolean"
+                            },
+                            "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "refused": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "durationMs"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "platformUrl": {
                       "type": "string",
@@ -123445,7 +124352,8 @@
                                   "code",
                                   "workflow",
                                   "connected",
-                                  "voice"
+                                  "voice",
+                                  "connector"
                                 ]
                               },
                               "targetKey": {
@@ -129748,6 +130656,1587 @@
         }
       }
     },
+    "/api/v1/staff-access/requests": {
+      "post": {
+        "operationId": "createStaffAccessRequest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "approvalUrl": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "approvalUrl",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scopes": {
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ops:read",
+                        "copy:source",
+                        "copy:target",
+                        "org:metadata",
+                        "org:content",
+                        "org:support",
+                        "account:suspend"
+                      ]
+                    }
+                  },
+                  "organization": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "counterpartOrganization": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "codeChallenge": {
+                    "type": "string",
+                    "minLength": 43,
+                    "maxLength": 43,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "codeChallengeMethod": {
+                    "type": "string",
+                    "const": "S256"
+                  },
+                  "machine": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "functions": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "subjectUserIds": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "scopes",
+                  "reason",
+                  "codeChallenge",
+                  "codeChallengeMethod",
+                  "machine"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/requests/{requestId}": {
+      "get": {
+        "operationId": "getStaffAccessRequest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "approved",
+                        "denied",
+                        "redeemed",
+                        "expired",
+                        "revoked"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "accessExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "status",
+                    "expiresAt",
+                    "accessExpiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/requests/{requestId}/redeem": {
+      "post": {
+        "operationId": "redeemStaffAccessRequest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "apiKey": {
+                      "type": "string"
+                    },
+                    "opsToken": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ops:read",
+                          "copy:source",
+                          "copy:target",
+                          "org:metadata",
+                          "org:content",
+                          "org:support",
+                          "account:suspend"
+                        ]
+                      }
+                    },
+                    "functions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "projects",
+                    "scopes",
+                    "functions",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "codeVerifier": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._~-]{43,128}$"
+                  }
+                },
+                "required": [
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/requests/{requestId}/end": {
+      "post": {
+        "operationId": "endStaffAccessSession",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ended": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ended"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/requests/{requestId}/withdraw": {
+      "post": {
+        "operationId": "withdrawStaffAccessRequest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "withdrawn": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "withdrawn"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/functions": {
+      "get": {
+        "operationId": "listStaffAccessFunctions",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "lookup",
+                              "platform",
+                              "org"
+                            ]
+                          },
+                          "answers": {
+                            "type": "string"
+                          },
+                          "personal": {
+                            "type": "boolean"
+                          },
+                          "inputSchema": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "title",
+                          "scope",
+                          "answers",
+                          "personal",
+                          "inputSchema"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total",
+                    "truncated",
+                    "nextCursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        }
+      }
+    },
+    "/api/v1/staff-access/functions/{functionName}": {
+      "post": {
+        "operationId": "callStaffAccessFunction",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "output": {}
+                  },
+                  "required": [
+                    "name",
+                    "rows",
+                    "output"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": []
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "functionName",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/ops/organizations": {
+      "get": {
+        "operationId": "listStaffAccessOrganizations",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total",
+                    "truncated",
+                    "nextCursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsRead:view"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/ops/organizations/{organization}/usage": {
+      "get": {
+        "operationId": "getStaffAccessOrganizationUsage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organization": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "slug",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "at": {
+                      "type": "string"
+                    },
+                    "codingAgentSessions": {
+                      "type": "object",
+                      "properties": {
+                        "last7Days": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "last30Days": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "lastSessionAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "last7Days",
+                        "last30Days",
+                        "lastSessionAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "gateway": {
+                      "type": "object",
+                      "properties": {
+                        "requests30Days": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "spendUsd30Days": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "requests30Days",
+                        "spendUsd30Days"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "traces30Days": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "apiKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "lastUsedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "lastUsedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "membersSignedIn": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "classification": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "organization",
+                    "at",
+                    "codingAgentSessions",
+                    "gateway",
+                    "traces30Days",
+                    "apiKeys",
+                    "membersSignedIn",
+                    "classification"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsRead:view"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/v1/staff-access/ops/queues": {
+      "get": {
+        "operationId": "getStaffAccessQueueSummary",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "pendingGroupCount": {
+                            "type": "number"
+                          },
+                          "blockedGroupCount": {
+                            "type": "number"
+                          },
+                          "activeGroupCount": {
+                            "type": "number"
+                          },
+                          "parkedGroupCount": {
+                            "type": "number"
+                          },
+                          "totalPendingJobs": {
+                            "type": "number"
+                          },
+                          "dlqCount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "displayName",
+                          "pendingGroupCount",
+                          "blockedGroupCount",
+                          "activeGroupCount",
+                          "parkedGroupCount",
+                          "totalPendingJobs",
+                          "dlqCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "queues"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsRead:view"
+          ]
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/copies": {
+      "post": {
+        "operationId": "copyStaffAccessOrganization",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "slug",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "slug",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dryRun": {
+                      "type": "boolean"
+                    },
+                    "stoppedBecause": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "evaluator",
+                              "monitor",
+                              "prompt",
+                              "dataset"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "sourceId": {
+                            "type": "string"
+                          },
+                          "sourceProjectId": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "planned",
+                              "copied",
+                              "already_copied",
+                              "skipped",
+                              "failed",
+                              "stopped"
+                            ]
+                          },
+                          "targetId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "targetProjectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name",
+                          "sourceId",
+                          "sourceProjectId",
+                          "outcome",
+                          "targetId",
+                          "targetProjectId",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "enum": [
+                          "planned",
+                          "copied",
+                          "already_copied",
+                          "skipped",
+                          "failed",
+                          "stopped"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "required": [
+                        "planned",
+                        "copied",
+                        "already_copied",
+                        "skipped",
+                        "failed",
+                        "stopped"
+                      ],
+                      "properties": {
+                        "planned": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "copied": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "already_copied": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "skipped": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "stopped": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target",
+                    "dryRun",
+                    "stoppedBecause",
+                    "items",
+                    "totals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsCopy:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sourceOpsToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "projects": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "sourceOpsToken"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/suspensions": {
+      "post": {
+        "operationId": "suspendStaffAccessAccount",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "outcomes": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "const": "suspended"
+                              },
+                              "result": {
+                                "type": "object",
+                                "properties": {
+                                  "suspension": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "userId": {
+                                        "type": "string"
+                                      },
+                                      "userEmail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "suspending",
+                                          "active",
+                                          "failed",
+                                          "lifting",
+                                          "lifted"
+                                        ]
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "actor": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "operator"
+                                              },
+                                              "operatorUserId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "operatorUserId"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "agent"
+                                              },
+                                              "operatorUserId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "requesterId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "requesterName": {
+                                                "type": "string"
+                                              },
+                                              "requestId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "operatorUserId",
+                                              "requesterId",
+                                              "requesterName",
+                                              "requestId"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
+                                      "failedSteps": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "hold",
+                                            "account",
+                                            "api_keys",
+                                            "legacy_keys",
+                                            "virtual_keys",
+                                            "attributed_virtual_keys",
+                                            "runners",
+                                            "triggers",
+                                            "memberships",
+                                            "audit"
+                                          ]
+                                        }
+                                      },
+                                      "retries": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "counts": {
+                                        "type": "object",
+                                        "properties": {
+                                          "accountRetired": {
+                                            "type": "boolean"
+                                          },
+                                          "memberships": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "apiKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "legacyProjectKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "virtualKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "attributedVirtualKeys": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "triggers": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "runners": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "runnersConfigured": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "accountRetired",
+                                          "memberships",
+                                          "apiKeys",
+                                          "legacyProjectKeys",
+                                          "virtualKeys",
+                                          "attributedVirtualKeys",
+                                          "triggers",
+                                          "runners",
+                                          "runnersConfigured"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "needsHuman": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "organizationId": {
+                                              "type": "string"
+                                            },
+                                            "organizationName": {
+                                              "type": "string"
+                                            },
+                                            "otherActiveMembers": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "otherMembers": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "userId": {
+                                                    "type": "string"
+                                                  },
+                                                  "email": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "userId",
+                                                  "email"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "projects": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "organizationId",
+                                            "organizationName",
+                                            "otherActiveMembers",
+                                            "otherMembers",
+                                            "projects"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "suspendedAt": {
+                                        "type": "string"
+                                      },
+                                      "lastRunAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftedAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftedByUserId": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "liftReason": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "userId",
+                                      "userEmail",
+                                      "status",
+                                      "reason",
+                                      "actor",
+                                      "failedSteps",
+                                      "retries",
+                                      "counts",
+                                      "needsHuman",
+                                      "suspendedAt",
+                                      "lastRunAt",
+                                      "liftedAt",
+                                      "liftedByUserId",
+                                      "liftReason"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "changed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "accountRetired": {
+                                        "type": "boolean"
+                                      },
+                                      "memberships": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "apiKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "legacyProjectKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "virtualKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "attributedVirtualKeys": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "triggers": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "runners": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "runnersConfigured": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "accountRetired",
+                                      "memberships",
+                                      "apiKeys",
+                                      "legacyProjectKeys",
+                                      "virtualKeys",
+                                      "attributedVirtualKeys",
+                                      "triggers",
+                                      "runners",
+                                      "runnersConfigured"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "suspension",
+                                  "changed"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "outcome",
+                              "result"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "const": "refused"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "outcome",
+                              "code",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "outcomes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsSuspend:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userIds": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "userIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stored-objects/uploads": {
       "post": {
         "operationId": "createStoredObjectUpload",
@@ -129763,7 +132252,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                     },
                     "uploadUrl": {
                       "type": "string",
@@ -129830,7 +132319,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                    "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                   },
                   "purpose": {
                     "type": "string",
@@ -129882,13 +132371,13 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                     },
                     "id": {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                     },
                     "sha256": {
                       "type": "string",
@@ -129949,7 +132438,8 @@
                         "sso:view",
                         "seatRequests:view",
                         "members:view",
-                        "gatewayA2aTargets:view"
+                        "gatewayA2aTargets:view",
+                        "opsRead:view"
                       ]
                     }
                   },
@@ -129994,7 +132484,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
             },
             "required": true
           }
@@ -130010,7 +132500,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                    "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                   }
                 },
                 "required": [
@@ -130041,13 +132531,13 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 255,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                         },
                         "id": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 255,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                         },
                         "sha256": {
                           "type": "string",
@@ -130122,7 +132612,8 @@
                               "sso:view",
                               "seatRequests:view",
                               "members:view",
-                              "gatewayA2aTargets:view"
+                              "gatewayA2aTargets:view",
+                              "opsRead:view"
                             ]
                           }
                         },
@@ -130255,7 +132746,8 @@
                             "sso:view",
                             "seatRequests:view",
                             "members:view",
-                            "gatewayA2aTargets:view"
+                            "gatewayA2aTargets:view",
+                            "opsRead:view"
                           ]
                         },
                         "generation": {
@@ -130310,7 +132802,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
             },
             "required": true
           },
@@ -130321,7 +132813,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
             },
             "required": true
           },
@@ -130371,7 +132863,8 @@
                 "sso:view",
                 "seatRequests:view",
                 "members:view",
-                "gatewayA2aTargets:view"
+                "gatewayA2aTargets:view",
+                "opsRead:view"
               ]
             },
             "required": true
@@ -130392,7 +132885,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                     },
                     "generation": {
                       "type": "integer",
@@ -130442,7 +132935,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
             },
             "required": true
           }
@@ -130458,7 +132951,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                    "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._:-]*$"
                   },
                   "idempotencyKey": {
                     "type": "string",
@@ -130736,7 +133229,8 @@
                                 "code",
                                 "workflow",
                                 "connected",
-                                "voice"
+                                "voice",
+                                "connector"
                               ]
                             },
                             "referenceId": {
@@ -131132,7 +133626,8 @@
                                   "code",
                                   "workflow",
                                   "connected",
-                                  "voice"
+                                  "voice",
+                                  "connector"
                                 ]
                               },
                               "referenceId": {
@@ -131395,7 +133890,8 @@
                                 "code",
                                 "workflow",
                                 "connected",
-                                "voice"
+                                "voice",
+                                "connector"
                               ]
                             },
                             "referenceId": {
@@ -131812,7 +134308,8 @@
                               "code",
                               "workflow",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "referenceId": {
@@ -132313,7 +134810,8 @@
                                   "code",
                                   "workflow",
                                   "connected",
-                                  "voice"
+                                  "voice",
+                                  "connector"
                                 ]
                               },
                               "referenceId": {
@@ -134334,7 +136832,8 @@
                                   "code",
                                   "workflow",
                                   "connected",
-                                  "voice"
+                                  "voice",
+                                  "connector"
                                 ]
                               },
                               "referenceId": {
@@ -134560,7 +137059,8 @@
                             "code",
                             "workflow",
                             "connected",
-                            "voice"
+                            "voice",
+                            "connector"
                           ]
                         },
                         "referenceId": {
@@ -134893,7 +137393,8 @@
                                 "code",
                                 "workflow",
                                 "connected",
-                                "voice"
+                                "voice",
+                                "connector"
                               ]
                             },
                             "referenceId": {
@@ -135190,7 +137691,8 @@
                               "code",
                               "workflow",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "referenceId": {
@@ -135450,7 +137952,8 @@
                             "code",
                             "workflow",
                             "connected",
-                            "voice"
+                            "voice",
+                            "connector"
                           ]
                         },
                         "referenceId": {
@@ -135700,7 +138203,8 @@
                               "code",
                               "workflow",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "referenceId": {
@@ -136014,7 +138518,8 @@
                               "code",
                               "workflow",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "referenceId": {
@@ -136276,7 +138781,8 @@
                             "code",
                             "workflow",
                             "connected",
-                            "voice"
+                            "voice",
+                            "connector"
                           ]
                         },
                         "referenceId": {
@@ -136623,7 +139129,8 @@
                               "code",
                               "workflow",
                               "connected",
-                              "voice"
+                              "voice",
+                              "connector"
                             ]
                           },
                           "referenceId": {
@@ -136875,7 +139382,8 @@
                                   "code",
                                   "workflow",
                                   "connected",
-                                  "voice"
+                                  "voice",
+                                  "connector"
                                 ]
                               },
                               "referenceId": {
@@ -137063,7 +139571,8 @@
                             "code",
                             "workflow",
                             "connected",
-                            "voice"
+                            "voice",
+                            "connector"
                           ]
                         },
                         "referenceId": {

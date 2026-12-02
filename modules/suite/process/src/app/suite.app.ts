@@ -29,6 +29,7 @@ import {
   type EvaluatorAttachment,
   type ScenarioApi as ScenarioApiType,
   type RunActor,
+  type RunTargetDeclarations,
   type ScenarioActor,
   type ScenarioCaller,
   type ScenarioRunConfig,
@@ -690,6 +691,8 @@ export interface SuiteExecution {
     scenarioVersions: Map<string, number>;
     scenarioConfigs: ScenarioRunConfig[];
     activeTargets: SuiteTarget[];
+    /** What each target's own agent declares, by reference id; absent declares none. */
+    targetDeclarations?: ReadonlyMap<string, RunTargetDeclarations>;
     repeatCount: number;
     skippedArchived: SuiteRunResult["skippedArchived"];
     idempotencyKey: string;

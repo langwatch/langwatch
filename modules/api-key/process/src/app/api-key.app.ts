@@ -46,6 +46,16 @@ import {
   type DocsSessionKeyMinted,
   type DocsSessionRevoked,
   type MintDocsSessionKeyInput,
+  type MintStaffAccessKeyInput,
+  type RevokeStaffAccessKeyInput,
+  type RevokeSystemManagedKeyInput,
+  revokeSystemManagedKeyInputSchema,
+  type StaffAccessKeyMinted,
+  type RevokeForSuspensionInput,
+  type RevokeLegacyProjectKeysInput,
+  type SuspensionKeysRevoked,
+  revokeForSuspensionInputSchema,
+  revokeLegacyProjectKeysInputSchema,
   type RevokeDocsSessionKeysInput,
   type BraidSignatureVerdict,
   type CreateSigningKeyInput,
@@ -56,6 +66,9 @@ import {
   type RotateSigningKeyInput,
   type SigningKey,
   type VerifyBraidSignatureInput,
+  apiKeyFactsInputSchema,
+  type ApiKeyFacts,
+  type ApiKeyFactsInput,
 } from "@langwatch/api-key-contract";
 import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization";
 import { AuthzApi, newAuthzGrantId } from "@langwatch/authz-contract";
@@ -95,6 +108,7 @@ import {
 } from "../services/project-provisioning.service.ts";
 import { RunKeyMintService } from "../services/run-key-mint.service.ts";
 import { SigningKeyService } from "../services/signing-key.service.ts";
+import { StaffAccessKeyService } from "../services/staff-access-key.service.ts";
 import type { ApiKeyOrganizationsDoorApi } from "../transport/api-key-organizations.rest.ts";
 import type { ApiKeyProjectsDoorApi } from "../transport/api-key-projects.rest.ts";
 
@@ -246,6 +260,11 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       projects: setup.dependencies.projects,
       docsOrigins: docsOriginsOf(setup.config),
     });
+    const staffAccessKeys = StaffAccessKeyService.create({
+      apiKeys: service,
+      lifecycle: service,
+      repository: setup.repositories.apiKeys,
+    });
     const ingestionKeys = IngestionKeyMintService.create({ apiKeys: service });
     const provisioning = ProjectProvisioningService.create({
       apiKeys: service,
@@ -278,6 +297,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       runKeys,
       sandboxKeys,
       docsSessionKeys,
+      staffAccessKeys,
       ingestionKeys,
       provisioning,
       organizationProvisioning,
@@ -292,6 +312,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     runKeys: RunKeyMintService;
     sandboxKeys: AgentSandboxKeyService;
     docsSessionKeys: DocsSessionKeyService;
+    staffAccessKeys: StaffAccessKeyService;
     ingestionKeys: IngestionKeyMintService;
     provisioning: ProjectProvisioningService;
     organizationProvisioning: OrganizationProvisioningService;
@@ -303,6 +324,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     this.#runKeys = deps.runKeys;
     this.#sandboxKeys = deps.sandboxKeys;
     this.#docsSessionKeys = deps.docsSessionKeys;
+    this.#staffAccessKeys = deps.staffAccessKeys;
     this.#ingestionKeys = deps.ingestionKeys;
     this.#provisioning = deps.provisioning;
     this.#organizationProvisioning = deps.organizationProvisioning;
@@ -315,6 +337,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   readonly #runKeys: RunKeyMintService;
   readonly #sandboxKeys: AgentSandboxKeyService;
   readonly #docsSessionKeys: DocsSessionKeyService;
+  readonly #staffAccessKeys: StaffAccessKeyService;
   readonly #ingestionKeys: IngestionKeyMintService;
   readonly #provisioning: ProjectProvisioningService;
   readonly #organizationProvisioning: OrganizationProvisioningService;
@@ -359,6 +382,27 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   revokeDocsSessionKeys(input: RevokeDocsSessionKeysInput): Promise<DocsSessionRevoked> {
     return this.#docsSessionKeys.revoke(input);
   }
+  mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted> {
+    return this.#staffAccessKeys.mint(input);
+  }
+  revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void> {
+    return this.#staffAccessKeys.revoke(input);
+  }
+  revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean> {
+    const { apiKeyId, organizationId } = revokeSystemManagedKeyInputSchema.parse(input);
+    return this.#service.revokeSystemManaged({
+      id: apiKeyId,
+      organizationId,
+      callerUserId: null,
+      cause: "user",
+    });
+  }
+  revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked> {
+    return this.#service.revokeForSuspension(revokeForSuspensionInputSchema.parse(input));
+  }
+  revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
+    return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
+  }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {
     return buildDocsPlaygroundRevocationPipeline({ docsSessionKeys: this.#docsSessionKeys });
@@ -391,6 +435,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   async listAll(input: { organizationId: string }): Promise<ApiKey[]> {
     return this.#service.listAll(input);
+  }
+  async findKeyFactsForOrganization(input: ApiKeyFactsInput): Promise<ApiKeyFacts[]> {
+    return this.#service.findKeyFactsForOrganization(apiKeyFactsInputSchema.parse(input));
   }
   async listForCaller(input: ApiKeyCredentialCheck): Promise<ApiKey[]> {
     return this.#service.listForCaller(input);

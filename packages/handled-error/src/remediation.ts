@@ -33,6 +33,18 @@ const registry = {
       "A key that reads exactly one project, such as a project API key, needs none: it defaults to that project",
     ],
   },
+  billing_facts_unavailable: {
+    tips: [
+      "Read billing facts from the LangWatch Cloud deployment that bills the organization",
+      "On Cloud, check that the Stripe secret key is configured when the price catalogue is refused",
+    ],
+  },
+  billing_price_catalogue_too_large: {
+    tips: [
+      "Archive retired prices in the Stripe dashboard to bring the catalogue under the read's cap",
+      "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",
@@ -68,6 +80,12 @@ const registry = {
   },
 
   // ---- identity ----
+  passkey_assertion_refused: {
+    tips: [
+      "meta.reason names the refusal: unknown_credential, wrong_user, user_verification_missing or bad_signature",
+      "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
@@ -986,6 +1004,15 @@ const registry = {
     docsPath: "/self-hosting/configuration/environment-variables",
   },
 
+  model_provider_credentials_required: {
+    tips: [
+      "Send the provider's credential in customKeys with the save, for example OPENAI_API_KEY for openai",
+      "A provider whose endpoint needs no key can be saved with its base URL instead, for example OPENAI_BASE_URL",
+      "Saving the provider with enabled false stores it without credentials; switch it on once they are added",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_provider_unavailable: {
     tips: [
       "meta.reason is not_configured when the project has no row for the provider, disabled when the row is switched off",
@@ -1179,6 +1206,53 @@ const registry = {
     tips: ["An update interrupted this reply; resend the message"],
   },
 
+  // ---- billing ----
+  seat_payment_unavailable: {
+    tips: [
+      "Stripe held the seat change for payment but answered no hosted invoice page; the invoice was voided",
+    ],
+  },
+  seat_payment_waiting: {
+    tips: [
+      "One seat payment waits per organization: pay or let the waiting seat invoice lapse first",
+    ],
+  },
+  seat_request_full_member: {
+    tips: [
+      "A seat request is for Lite Members: a full member refused an action is missing a permission instead",
+    ],
+  },
+  seat_request_no_email: {
+    tips: [
+      "A seat request is filed and answered by email: the account needs an email address, or an admin changes the role directly",
+    ],
+  },
+  seat_change_needs_support: {
+    tips: [
+      "The organization's active subscription is ENTERPRISE or carries limits an operator set, so no card checkout is offered",
+      "Change the seats in Ops on that subscription; billing does not adopt or close such a row on its own",
+    ],
+  },
+  seat_checkout_required: {
+    tips: [
+      "Open a seat checkout with subscription.createSeatCheckout; its completion links the existing row",
+      "The organization's only active subscription has no Stripe subscription id, usually an Ops-added row",
+    ],
+  },
+  subscription_ambiguous: {
+    tips: [
+      "Ops are alerted with the organization and both subscription ids; nothing was charged",
+      "In Ops, cancel the subscription that is not the live Stripe one, then retry the seat change",
+    ],
+  },
+
+  // ---- ops Cloud admin ----
+  ops_subscription_already_active: {
+    tips: [
+      "Keep the row linked to the live Stripe subscription; seat changes refuse while two are active",
+    ],
+  },
+
   // ---- licensing ----
   license_in_use: {
     tips: [
@@ -1337,6 +1411,145 @@ const registry = {
     tips: [
       "The report expired or was never stored; ask the install to send the step's diagnostics again",
     ],
+  },
+  staff_copy_source_invalid: {
+    tips: ["Request the source access again and pass its ops token"],
+  },
+  staff_copy_scope_missing: {
+    tips: [
+      "Request copy:source on the source and copy:target on the target, each naming the other organization",
+    ],
+  },
+  staff_copy_same_organization: {
+    tips: ["Copy into a different organization"],
+  },
+  staff_copy_approvals_mismatch: {
+    tips: ["Request both approvals from the same agent and approve them as the same operator"],
+  },
+  staff_copy_direction_mismatch: {
+    tips: ["Request both approvals again with langwatch ops copy, which names both organizations"],
+  },
+  staff_copy_window_closed: {
+    tips: ["Request both approvals again, so both are live together"],
+  },
+  staff_access_unavailable: {
+    tips: ["Staff access is off on this deployment; ask a platform operator"],
+  },
+  staff_access_revoked: {
+    tips: ["Ask an operator to approve a new request"],
+  },
+  staff_access_expired: {
+    tips: ["Ask an operator to approve a new request"],
+  },
+  staff_access_ip_mismatch: {
+    tips: ["Use the key from the machine that redeemed it, or request access again"],
+  },
+  staff_access_operator_lost: {
+    tips: ["Ask a current operator to approve a new request"],
+  },
+  staff_spend_not_approved: {
+    tips: ["Request support access again and ask the operator to allow runs"],
+  },
+  staff_content_not_approved: {
+    tips: ["Request access again with the org:content scope"],
+  },
+  staff_function_unknown: {
+    tips: ["Run langwatch ops functions to list every function"],
+  },
+  staff_function_not_approved: {
+    tips: ["Request access again naming this function with --function"],
+  },
+  staff_function_scope_mismatch: {
+    tips: ["Ask ops:read for lookup and platform functions, an org scope for org functions"],
+  },
+  staff_function_bad_input: {
+    tips: ["Check the input against the schema langwatch ops functions prints"],
+  },
+  staff_function_bad_cursor: {
+    tips: ["Start again without a cursor"],
+  },
+  staff_function_not_found: {
+    tips: ["Check the id against the organization's projects"],
+  },
+  staff_write_not_allowed: {
+    tips: ["Ask a member of the organization to make this change"],
+  },
+  staff_webhook_not_allowed: {
+    tips: [
+      "Use an email or Slack destination, or ask a member of the organization to add the webhook",
+    ],
+  },
+  staff_access_audit_unavailable: {
+    tips: ["Try again in a moment"],
+  },
+  already_redeemed: {
+    tips: ["Request access again from the agent"],
+  },
+  staff_access_not_configured: {
+    tips: ["Set the public base URL (BASE_HOST) on this deployment"],
+  },
+  staff_access_already_ended: {
+    tips: ["Refresh the page to see the session's current state"],
+  },
+  staff_access_confirmation_mismatch: {
+    tips: ['Type "revoke all" exactly'],
+  },
+  invalid_code_verifier: {
+    tips: ["Redeem from the same agent run that made the request"],
+  },
+  organization_name_mismatch: {
+    tips: ["Type the organization name exactly as the page shows it"],
+  },
+  passkey_required: {
+    tips: ["Add a passkey in your account settings, then try again"],
+  },
+  staff_access_rate_limited: {
+    tips: ["Wait an hour, or approve one of the pending requests"],
+  },
+  request_not_pending: {
+    tips: ["Ask the agent to request access again if it still needs it"],
+  },
+  request_expired: {
+    tips: ["Ask the agent to request access again"],
+  },
+  request_not_approved: {
+    tips: ["Wait for an operator to approve it, or request again"],
+  },
+  account_not_suspended: {
+    tips: ["Check the account in Ops: suspensions"],
+  },
+  account_suspension_decision_changed: {
+    tips: [
+      "Reload Ops: suspensions, check the account and sign again",
+      "An agent asks again with a new request for its operator to approve",
+    ],
+  },
+  account_suspension_decision_expired: {
+    tips: ["Start the suspension again and sign with your passkey"],
+  },
+  account_suspension_lift_unfinished: {
+    tips: ["Lift the account again on Ops: suspensions, then suspend it"],
+  },
+  account_suspension_operator_refused: {
+    tips: ["Remove the operator grant on Ops: operators first"],
+  },
+  account_suspension_self_refused: {
+    tips: ["Ask another platform operator"],
+  },
+  account_suspension_user_not_found: {
+    tips: ["Copy the user id from Ops: users"],
+  },
+  staff_suspend_subject_mismatch: {
+    tips: ["Request a new approval naming this account"],
+  },
+  staff_suspend_subject_without_email: {
+    tips: ["Suspend this account from Ops: suspensions, where no email is asked for"],
+  },
+  user_suspended: {
+    tips: ["Lift the suspension on Ops: suspensions"],
+  },
+  account_email_mismatch: {
+    tips: ["Type every email shown on the approval page, one per line"],
   },
 } as const satisfies Record<string, RemediationEntry>;
 

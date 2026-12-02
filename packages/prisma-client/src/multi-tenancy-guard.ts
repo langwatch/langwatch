@@ -131,6 +131,10 @@ const GLOBAL_MODELS = [
   // Identity's sign-in switch (sign-in-switch.feature): keyed by userId alone, read on the
   // sign-in path before any tenant is known, like AccountCredential; written in raw SQL only.
   "IdentitySignInSwitch",
+  // Staff access (ADR-202): an operator's enrolled agents and their passkey challenges, keyed by
+  // the operator, never a tenant, like Passkey.
+  "StaffAccessRequester",
+  "StaffAccessChallenge",
   // A person's opt-out of the weekly digest, keyed by userId alone and honoured in every
   // organization they belong to, like WebPushSubscription.
   "DigestSubscription",
@@ -139,6 +143,12 @@ const GLOBAL_MODELS = [
   // Nurturing's erased accounts, by a hash of the id alone: an erasure spans every organization,
   // like AuthzUserStanding; written in raw SQL only.
   "NurturingErasedUser",
+  // The organization copy ledger: one row spans a source and a target organization, written and
+  // read only by the staff-access copy, never by a customer surface.
+  "StaffAccessCopyLedger",
+  // An account suspension (ADR-209): keyed by userId alone and platform-wide, like
+  // AuthzUserStanding; one person's suspension spans every organization they belong to.
+  "AccountSuspension",
 ] as const;
 
 /**

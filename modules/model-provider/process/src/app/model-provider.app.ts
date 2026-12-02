@@ -503,6 +503,12 @@ export class ModelProviderModule implements ModelProviderApi {
           kind: "organization",
           organizationId,
         }),
+      // Off by default on a self-hosted install; a run there is refused whatever the flag says.
+      isJudgePreviewAllowed: ({ organizationId }) =>
+        dependencies.featureFlags.isEnabled("release_langwatch_judge_preview", {
+          kind: "organization",
+          organizationId,
+        }),
     });
     this.#providerAuthorization = ModelProviderWriteAuthorizationService.create(
       ModelProviderAuthorizationService.create(dependencies.permissions),
@@ -838,6 +844,14 @@ export class ModelProviderModule implements ModelProviderApi {
 
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
     return this.#modelProviders.getCustomKeys(input);
+  }
+
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
+    return this.#modelProviders.getGatewayCustomKeys(input);
+  }
+
+  getGatewayKeysEpoch(input: { organizationId: string }): string {
+    return this.#modelProviders.getGatewayKeysEpoch(input);
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {

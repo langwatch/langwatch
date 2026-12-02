@@ -13,6 +13,7 @@ import {
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
 import { batchCharactersOf, MODEL_CALL_RULES } from "./pii-redaction-model.rules.ts";
+import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** Most characters one split call carries (ADR-207 decision 3). */
 export const PII_REDACTION_MODEL_PIECE_CHARACTERS = 4_000;
@@ -41,23 +42,35 @@ type SpanPlan =
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
-/** Python's `str.isspace` set, which the model trims each entry with (saas `domain/pyunicode`). */
-const PYTHON_WHITESPACE: readonly (readonly [number, number])[] = [
-  [0x09, 0x0d],
-  [0x1c, 0x20],
-  [0x85, 0x85],
-  [0xa0, 0xa0],
-  [0x1680, 0x1680],
-  [0x2000, 0x200a],
-  [0x2028, 0x2029],
-  [0x202f, 0x202f],
-  [0x205f, 0x205f],
-  [0x3000, 0x3000],
-];
+/**
+ * Whether a text's answer in a batch of `batchCharacters` is the one it gets sent on its own: one
+ * call, a whole text packed into a split call, or a text long enough to be cut alone (cuts depend
+ * on the text only). A text cut only because its batch was long is answered differently alone.
+ */
+export function isAnsweredAsAlone({
+  text,
+  batchCharacters,
+}: {
+  text: string;
+  batchCharacters: number;
+}): boolean {
+  return (
+    batchCharacters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ||
+    text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS ||
+    text.length > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
+  );
+}
 
-function isPythonSpace(char: string | undefined): boolean {
-  const code = char?.codePointAt(0);
-  return code !== undefined && PYTHON_WHITESPACE.some(([low, high]) => code >= low && code <= high);
+/** Whether a batch of `characters` goes to Presidio for its length (decision 2). */
+export function isTooLongForModel({
+  characters,
+  splitting,
+}: {
+  characters: number;
+  splitting: boolean;
+}): boolean {
+  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return false;
+  return !splitting || characters > PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS;
 }
 
 /** The plan for a span batch; `splitting` says whether this batch may split (decisions 8, 9). */
@@ -69,10 +82,8 @@ export function planSpan({
   splitting: boolean;
 }): SpanPlan {
   const characters = batchCharactersOf(texts);
+  if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
-  if (!splitting || characters > PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS) {
-    return { kind: "too_long" };
-  }
   const pieces = texts.flatMap((text, index) =>
     text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS
       ? [{ text: index, start: 0, end: text.length, whole: true }]
@@ -200,15 +211,29 @@ export function pieceTextOf({
 
 /**
  * Whether the model's offsets for this cut piece index its raw characters (decision 5): no
- * backslash it could unfold as JSON, nothing at either end it would trim.
+ * backslash it could unfold, as it only does for a piece that reads as JSON, nothing at either
+ * end it would trim.
  */
 export function isPlaceablePiece(piece: string): boolean {
   return (
     piece.length > 0 &&
-    !piece.includes("\\") &&
+    !(piece.includes("\\") && mayReadAsJson(piece)) &&
     !isPythonSpace(piece[0]) &&
     !isPythonSpace(piece.at(-1))
   );
+}
+
+/**
+ * Whether the model could take the piece as JSON, its NaN and Infinity included. Errs towards
+ * yes: a token inside a string is replaced too, and any failure but a syntax error counts.
+ */
+function mayReadAsJson(piece: string): boolean {
+  try {
+    JSON.parse(piece.replace(/-?Infinity|NaN/g, "null"));
+    return true;
+  } catch (error) {
+    return !(error instanceof SyntaxError);
+  }
 }
 
 /** Each text cleared from every piece's answer, or `unplaceable` when any piece cannot be. */

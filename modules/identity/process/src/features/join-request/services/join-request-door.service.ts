@@ -4,6 +4,7 @@
  * the requester's address withheld from the organization until membership.
  */
 
+import { HandledError } from "@langwatch/handled-error";
 import {
   type IdentityDomainAdmission,
   type JoinAdmissionsApi,
@@ -24,6 +25,8 @@ import {
 import { Temporal, toDate } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { JoinRequestAudienceRepository } from "../repositories/join-request-audience.repository.ts";
+
 /** Shown where the ledger knows a requester's id but nobody's name. */
 const UNNAMED_COLLEAGUE = "A colleague";
 
@@ -35,6 +38,8 @@ interface JoinRequestDoorDependencies {
   };
   /** Display names, and the legacy verified address of somebody not on identifiers yet. */
   readonly users: Pick<UserApi, "getProfiles">;
+  /** What the organizations a person waits on are called. */
+  readonly organizations: Pick<JoinRequestAudienceRepository, "getOrganizationName">;
 }
 
 export class JoinRequestDoorService {
@@ -101,11 +106,26 @@ export class JoinRequestDoorService {
   /** Everything this person is waiting on. */
   async listOwn(input: Readonly<{ userId: string }>): Promise<JoinRequestMine> {
     const pending = await this.deps.joinRequests.pendingForUser(input);
+    const named = await Promise.all(
+      pending.map(async (request) =>
+        (await this.findOrganizationName(request.organizationId)).map((organizationName) => ({
+          ...waitingSince(request),
+          organizationId: request.organizationId,
+          organizationName,
+        })),
+      ),
+    );
+    return named.flat();
+  }
 
-    return pending.map((request) => ({
-      ...waitingSince(request),
-      organizationId: request.organizationId,
-    }));
+  /** Empty for an organization deleted since the request: nobody is left to answer it. */
+  private async findOrganizationName(organizationId: string): Promise<string[]> {
+    try {
+      return [await this.deps.organizations.getOrganizationName({ organizationId })];
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "organization_not_found") return [];
+      throw error;
+    }
   }
 
   async file(
@@ -214,7 +234,7 @@ export class JoinRequestDoorService {
 /** One waiting request, as both pending lists render it. */
 function waitingSince(
   request: JoinRequestAggregateState,
-): Omit<JoinRequestMine[number], "organizationId"> {
+): Omit<JoinRequestMine[number], "organizationId" | "organizationName"> {
   return {
     joinRequestId: request.joinRequestId,
     requestedAt: toDate(Temporal.Instant.fromEpochMilliseconds(request.createdAtMs)),

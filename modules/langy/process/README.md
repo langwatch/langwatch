@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:305`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:349`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -212,6 +212,22 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<LangyUsageCount>;
+```
+
+#### `findTurnOutcomeCounts`
+
+Turns created in `[since, until)` epoch ms across `projectIds`, grouped for ops (ADR-202).
+
+```typescript
+findTurnOutcomeCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<LangyTurnOutcomeCounts>;
+```
+
+#### `getTurnFacts`
+
+One conversation's turns; `LangyConversationNotFoundError` when the project holds none.
+
+```typescript
+getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]>;
 ```
 
 #### `getSetupSkillPrompt`
@@ -564,6 +580,14 @@ getEgressState(input: LangyPanelCall<typeof langyEgressGetInputSchema>): Promise
 setEgressState(input: LangyPanelCall<typeof langyEgressSetInputSchema>): Promise<z.infer<typeof langyEgressStateSchema>>;
 ```
 
+#### `getMirrorSettings`
+
+The project Langy's own traces are mirrored to, as this deployment configured it.
+
+```typescript
+getMirrorSettings(): LangyMirrorSettings;
+```
+
 ## REST transport
 
 ### `langyInternalRest`
@@ -788,7 +812,7 @@ Authenticated: the service bridges the session key to its owner and proves the c
 Answers at `/api/langy/local/calls`, `/api/v1/langy/local/calls`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/langy-local.rest.ts:106)
+// Rawbody: "text" (inline, src/transport/langy-local.rest.ts:107)
 // Response: startCallResponseSchema, ../contract/src/features/local-control/langy.local-control-http.ts:110
 interface Response {
   callId: string;
@@ -799,7 +823,7 @@ interface Response {
 
 The call's answer, or not found while it is still running.
 
-Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:118`.
+Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:119`.
 
 Answers at `/api/langy/local/calls/:callId`, `/api/v1/langy/local/calls/:callId`.
 
@@ -815,7 +839,7 @@ type Response = z.infer<typeof pollCallResponseSchema>; // ../contract/src/featu
 
 The cancelled call's own id.
 
-Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:132`.
+Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:133`.
 
 Answers at `/api/langy/local/calls/:callId/cancel`, `/api/v1/langy/local/calls/:callId/cancel`.
 
@@ -833,7 +857,7 @@ interface Response {
 
 The started wait's own id.
 
-Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:150`.
+Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:152`.
 
 Answers at `/api/langy/waits`, `/api/v1/langy/waits`.
 
@@ -849,7 +873,7 @@ interface Response {
 
 The answered question, or not found while it is still waiting.
 
-Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:162`.
+Authenticated: the service bridges the session key to its owner and proves the conversation is theirs. Declared at `src/transport/langy-local.rest.ts:165`.
 
 Answers at `/api/langy/waits/:waitId`, `/api/v1/langy/waits/:waitId`.
 
@@ -900,7 +924,7 @@ interface Body {
   adoptConversationId?: boolean;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-// Response: inline, src/transport/langy-turns.rest.ts:171
+// Response: inline, src/transport/langy-turns.rest.ts:172
 type Response = unknown;
 ```
 
@@ -908,7 +932,7 @@ type Response = unknown;
 
 Continue one Langy conversation with a turn. The turn surface answers 202 with the accepted turn, 200 with the settled reply under Prefer: wait, and a plain 404 when the rollout is dark for the project.
 
-Permission `langy:create`. Declared at `src/transport/langy-turns.rest.ts:185`.
+Permission `langy:create`. Declared at `src/transport/langy-turns.rest.ts:186`.
 
 Answers at `/api/langy/conversations/:conversationId/messages`, `/api/v1/langy/conversations/:conversationId/messages`.
 
@@ -929,7 +953,7 @@ interface Body {
   adoptConversationId?: boolean;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-// Response: inline, src/transport/langy-turns.rest.ts:191
+// Response: inline, src/transport/langy-turns.rest.ts:193
 type Response = unknown;
 ```
 
@@ -1410,7 +1434,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:307`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:312`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |

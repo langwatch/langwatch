@@ -939,6 +939,14 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
         page: "pages/ops/feature-flags",
       },
       { path: "/ops/foundry", page: "pages/ops/foundry" },
+      // Agent access: an operator's agents and the passkey approval page a request links to.
+      { path: "/ops/agents", page: "pages/ops/agents" },
+      {
+        path: "/ops/agents/approve/:requestId",
+        page: "pages/ops/agents/approve/[requestId]",
+      },
+      // Suspend an abusive account in one step, and lift it, each signed with a passkey.
+      { path: "/ops/suspensions", page: "pages/ops/suspensions" },
       {
         // Organization steps are the Organizations tab of the Upgrades page.
         path: "/ops/migrations",

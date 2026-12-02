@@ -122,6 +122,17 @@ Feature: Organization-wide Dashboards area
     Then the project in view stays as it is
     # Evidence: haven browser screenshot of the sidebar after opening such a board from a link
 
+  # A personal project is never remembered as the project in view, so its board never asks to be.
+  @integration
+  Scenario: A Coding agents board stored in my personal project opens in Coding agents
+    Given I made an Only me board from the Coding agents sidebar's "+", stored in my personal project
+    When its first edit stores it, or I open "/dashboards/<id>" from the Coding agents sidebar
+    Then it opens in the Coding agents chrome, listed and marked current in the Coding agents sidebar
+    And the project in view stays as it is, and the page never stops on a render error
+    When a board of "Shop" is moved to Coding agents and I open it from the Coding agents sidebar
+    Then it opens in the Coding agents chrome too, not in LLM Ops
+    # Evidence: haven browser screenshots of both boards in the Coding agents sidebar, light and dark
+
   # D2 (owner defaults, 2026-11-23): an LLM Ops board with no project reads the project in view,
   # switched from the LLM Ops top bar; Gateway and Governance boards read organization data.
   @integration @unimplemented

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:588`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:625`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -525,6 +525,22 @@ rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualK
 revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
 ```
 
+#### `revokeOrganizationVirtualKeys`
+
+Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too, each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
+
+```typescript
+revokeOrganizationVirtualKeys(input: GatewayOrganizationVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
+```
+
+#### `revokeVirtualKeysOfUser`
+
+Revokes the live virtual keys in these organizations created by or attributed to this person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+
+```typescript
+revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
+```
+
 #### `disableVirtualKey`
 
 ```typescript
@@ -737,6 +753,14 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
+```
+
+#### `findDailyKeySpend`
+
+Requests in `[since, until)` per project, UTC day, virtual key and provider row. The projects are one organization's, read as one set.
+
+```typescript
+findDailyKeySpend(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<GatewayDailyKeySpend[]>;
 ```
 
 #### `getPrincipalSpendSummary`
@@ -1994,17 +2018,19 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1184`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1185`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1186`          |
-| config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:27` |
-| config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:29` |
-| config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:31` |
-| config | `publicBaseUrl`               | `BASE_HOST`                             | `../contract/src/gateway.config.ts:33` |
-| config | `baseUrl`                     | `LW_GATEWAY_BASE_URL`                   | `../contract/src/gateway.config.ts:35` |
-| config | `publicUrl`                   | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/gateway.config.ts:37` |
-| config | `isSaas`                      | `IS_SAAS`                               | `../contract/src/gateway.config.ts:39` |
-| config | `allowLoopbackVoiceProviders` | `VOICE_UNSAFE_ALLOW_LOOPBACK_PROVIDERS` | `../contract/src/gateway.config.ts:41` |
-| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`      | `../contract/src/gateway.config.ts:42` |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1200`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1201`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1202`          |
+| config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:29` |
+| config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:31` |
+| config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:33` |
+| config | `publicBaseUrl`               | `BASE_HOST`                             | `../contract/src/gateway.config.ts:35` |
+| config | `baseUrl`                     | `LW_GATEWAY_BASE_URL`                   | `../contract/src/gateway.config.ts:37` |
+| config | `publicUrl`                   | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/gateway.config.ts:39` |
+| config | `isSaas`                      | `IS_SAAS`                               | `../contract/src/gateway.config.ts:41` |
+| config | `allowLoopbackVoiceProviders` | `VOICE_UNSAFE_ALLOW_LOOPBACK_PROVIDERS` | `../contract/src/gateway.config.ts:43` |
+| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`      | `../contract/src/gateway.config.ts:44` |
+| config | `blockLocalHttpCalls`         | `BLOCK_LOCAL_HTTP_CALLS`                | `../contract/src/gateway.config.ts:46` |
+| config | `allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`                   | `../contract/src/gateway.config.ts:47` |
 
 <!-- readme:generated:end -->

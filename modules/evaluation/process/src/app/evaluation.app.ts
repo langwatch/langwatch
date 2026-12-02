@@ -405,7 +405,10 @@ export class EvaluationModule implements EvaluationApiContract {
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
-    const monitorLookup = EvaluationMonitorLookupService.create(dependencies.monitors);
+    const monitorLookup = EvaluationMonitorLookupService.create({
+      monitors: dependencies.monitors,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+    });
     const datasets = EvaluationDatasetLookupService.create(dependencies.datasets);
     const costs = EvaluationCostService.create({ repository: repositories.costs });
     const azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
@@ -647,6 +650,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.getMonitorPerformance(input);
   findMonitorPerformance: EvaluationApiContract["findMonitorPerformance"] = (input) =>
     this.#monitorTrend.findForProject(input);
+  countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
+    this.#service.countEvaluatorOutcomes(input);
+  countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
+    this.#service.countEvaluatorUsageByType(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>
     this.#runner.runEvaluation(input);

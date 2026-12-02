@@ -29,6 +29,12 @@
     },
     {
       "path": "../../project/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../monitor/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../evaluator/process/tsconfig.build.json"
     }
   ],
   "exclude": [

@@ -438,6 +438,7 @@ type Output = {
   requestedAt: unknown;
   expiresAt: unknown | null;
   organizationId: string;
+  organizationName: string;
 }[];
 
 // identity.joinRequests.request

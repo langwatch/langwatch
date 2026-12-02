@@ -928,6 +928,7 @@ export class IdentityModule
         admissions: joinAdmissions,
         emails,
         users: setup.dependencies.users,
+        organizations: setup.repositories.joinRequestAudience,
       }),
       ssoActivity,
       ssoMigrationCallbacks,

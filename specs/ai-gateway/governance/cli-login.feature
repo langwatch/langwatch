@@ -51,6 +51,18 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
   # Code lifetime — a person often opens the link minutes after an agent sent it
   # ---------------------------------------------------------------------------
 
+  @unit @regression
+  Scenario: A CLI access token is refused once its person is deactivated or loses their seat
+    Given "jane@acme.com" holds a CLI access token for organization "acme"
+    When she is deactivated, or her seat in "acme" is disabled or removed
+    Then the token is refused as invalid credentials, for the session and for its project
+
+  @unit @regression
+  Scenario: A CLI refresh token is not rotated once its person is deactivated or loses their seat
+    Given "jane@acme.com" holds a CLI refresh token for organization "acme"
+    When she is deactivated, or her seat in "acme" is disabled or removed
+    Then exchanging the refresh token is refused and mints no new pair
+
   @integration
   Scenario: A device code lives 15 minutes
     When the CLI POSTs to "/api/auth/cli/device-code"

@@ -29,6 +29,9 @@ type Step struct {
 	With map[string]any    `yaml:"with"`
 	Env  map[string]string `yaml:"env"`
 
+	// WorkingDirectory is the step's working-directory, empty when unset.
+	WorkingDirectory string `yaml:"working-directory"`
+
 	// ContinueOnError is a bool or an expression string; a guard that needs a
 	// step to fail the job treats anything but a literal false as set.
 	ContinueOnError any `yaml:"continue-on-error"`
@@ -142,7 +145,9 @@ type Job struct {
 	TimeoutMinutes any               `yaml:"timeout-minutes"`
 	Permissions    Permissions       `yaml:"permissions"`
 	Env            map[string]string `yaml:"env"`
-	Steps          []Step            `yaml:"steps"`
+	// Services names the job's service containers; their settings are not modeled.
+	Services map[string]yaml.Node `yaml:"services"`
+	Steps    []Step               `yaml:"steps"`
 }
 
 // PullRequest is the `on.pull_request` trigger and the event types that fire
@@ -248,10 +253,12 @@ func (p *Permissions) UnmarshalYAML(node *yaml.Node) error {
 type Workflow struct {
 	// Path is repo-relative, so guard output is copy-pasteable.
 	Path        string
-	On          On             `yaml:"on"`
-	Permissions Permissions    `yaml:"permissions"`
-	Concurrency Concurrency    `yaml:"concurrency"`
-	Jobs        map[string]Job `yaml:"jobs"`
+	On          On          `yaml:"on"`
+	Permissions Permissions `yaml:"permissions"`
+	Concurrency Concurrency `yaml:"concurrency"`
+	// Env is the workflow-level env every step of every job can read.
+	Env  map[string]string `yaml:"env"`
+	Jobs map[string]Job    `yaml:"jobs"`
 }
 
 // WorkflowDir is where GitHub requires workflows to live.
