@@ -270,5 +270,10 @@ function boardIdOf({ url, origin }: { url: string | null; origin: string }): str
   const href = url ? toRelativeSameOriginHref({ url, origin }) : null;
   // A project's board first, as the area check reads it, so a project slugged "dashboards" counts.
   const match = href ? (PROJECT_BOARD.exec(href) ?? ORGANIZATION_BOARD.exec(href)) : null;
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 }

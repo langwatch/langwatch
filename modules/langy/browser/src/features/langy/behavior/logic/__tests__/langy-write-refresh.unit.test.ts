@@ -247,6 +247,11 @@ describe("createdBoardDestination", () => {
     );
   });
 
+  it("opens nothing for a server address whose board id cannot be read", () => {
+    const board = { id: null, platformUrl: `${origin}/demo/dashboards/a%E0` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards", origin })).toBeNull();
+  });
+
   it("takes the board's id from a server address in a project slugged dashboards", () => {
     const board = { id: null, platformUrl: `${origin}/dashboards/dashboards/y` };
     expect(createdBoardDestination({ board, pathname: "/dashboards", origin })).toBe(
