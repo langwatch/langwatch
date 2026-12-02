@@ -29,7 +29,13 @@ from ._restore import (
     restore_json_text,
     restore_text,
 )
-from ._session import PiiEntity, PiiLevel, PiiSession, RedactResult
+from ._session import (
+    PiiEntity,
+    PiiLevel,
+    PiiMappingMismatchError,
+    PiiSession,
+    RedactResult,
+)
 from .openai import PiiOpenAI, wrap_openai
 
 
@@ -84,6 +90,7 @@ __all__ = [
     "PLACEHOLDER_PATTERN",
     "PiiEntity",
     "PiiLevel",
+    "PiiMappingMismatchError",
     "PiiOpenAI",
     "PiiSession",
     "RedactResult",

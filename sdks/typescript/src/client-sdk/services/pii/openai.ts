@@ -1,3 +1,4 @@
+import type { StreamRestorer } from "./restore";
 /**
  * Redact-and-restore around an OpenAI client's chat completions. Outgoing
  * messages are redacted, so the model only sees placeholders. In the answer,
@@ -6,7 +7,6 @@
  * with the same numbering, since the session carries the mapping.
  */
 import { PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
-import type { StreamRestorer } from "./restore";
 
 type AnyRecord = Record<string, any>;
 
@@ -32,19 +32,23 @@ export const openAIMessageSlots = (messages: AnyRecord[]): TextSlot[] => {
   return slots;
 };
 
-const restoreCompletion = (completion: AnyRecord, session: PiiSession): void => {
+const restoreCompletion = (
+  completion: AnyRecord,
+  session: PiiSession,
+  mappingId: string | undefined,
+): void => {
   for (const choice of (completion?.choices ?? []) as AnyRecord[]) {
     const message = choice.message as AnyRecord | undefined;
     if (!message) continue;
     if (typeof message.content === "string") {
       const raw = message.content;
-      message.content = session.restore(raw);
+      message.content = session.restore(raw, { mappingId });
       session.remember(message.content, raw);
     }
     for (const toolCall of (message.tool_calls ?? []) as AnyRecord[]) {
       if (typeof toolCall.function?.arguments === "string") {
         const raw = toolCall.function.arguments as string;
-        toolCall.function.arguments = session.restore(raw);
+        toolCall.function.arguments = session.restore(raw, { mappingId });
         session.remember(toolCall.function.arguments, raw);
       }
     }
@@ -54,13 +58,14 @@ const restoreCompletion = (completion: AnyRecord, session: PiiSession): void => 
 async function* restoreStream(
   stream: AsyncIterable<AnyRecord>,
   session: PiiSession,
+  mappingId: string | undefined,
 ): AsyncGenerator<AnyRecord> {
   const content = new Map<number, StreamRestorer>();
   const args = new Map<string, StreamRestorer>();
   const restorerFor = <K>(store: Map<K, StreamRestorer>, key: K, json: boolean) => {
     let restorer = store.get(key);
     if (!restorer) {
-      restorer = session.streamRestorer({ json });
+      restorer = session.streamRestorer({ json, mappingId });
       store.set(key, restorer);
     }
     return restorer;
@@ -112,13 +117,16 @@ export const wrapOpenAI = <T extends object>(
   const create = async (body: AnyRecord, requestOptions?: unknown) => {
     const messages = structuredClone(body.messages ?? []) as AnyRecord[];
     await session.redactSlots(openAIMessageSlots(messages));
+    const mappingId = session.mappingId;
     const response = await completions.create.call(
       completions,
       { ...body, messages },
       requestOptions,
     );
-    if (body.stream) return restoreStream(response as AsyncIterable<AnyRecord>, session);
-    restoreCompletion(response as AnyRecord, session);
+    if (body.stream) {
+      return restoreStream(response as AsyncIterable<AnyRecord>, session, mappingId);
+    }
+    restoreCompletion(response as AnyRecord, session, mappingId);
     return response;
   };
 

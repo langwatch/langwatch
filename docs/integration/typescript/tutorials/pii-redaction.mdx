@@ -159,4 +159,10 @@ console.log(session.restore(answer)); // real values back
 session.restore({ phone: "[PHONE_1]" }); // works on objects, arrays and JSON strings
 ```
 
-`pii.redact({ texts, mapping, level })` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `pii.restore(text, result.mapping)`. For your own streaming loop, `session.streamRestorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
+`pii.redact({ texts, mapping, mappingId, level })` is the one-off form: pass the `mapping` and `mappingId` of an earlier result to keep its numbering, and restore with `pii.restore(text, result.mapping)`.
+
+Each conversation gets its own `mappingId`. A session refuses an answer issued for another `mappingId` with `PiiMappingMismatchError`, and `session.restore(text, { mappingId })` refuses text redacted under another one.
+
+Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, never to someone else's address.
+
+For your own streaming loop, `session.streamRestorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.

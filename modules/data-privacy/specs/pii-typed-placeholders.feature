@@ -50,8 +50,9 @@ Feature: Placeholders a person types never restore to someone else's personal da
       When the next request sends that mapping id and the mapping
       Then the answer carries the same mapping id
 
-    @unimplemented
+    @unit
     Scenario: Restoring with the mapping of another conversation is refused
       Given a PII session holding the mapping id of one conversation
       When the platform answers with a different mapping id
       Then the session refuses the answer and keeps its own mapping
+      And restoring text that was redacted under another mapping id is refused

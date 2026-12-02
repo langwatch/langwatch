@@ -25,6 +25,11 @@ export interface PiiSessionOptions extends PiiApiConfig {
   service?: Pick<PiiApiService, "redact">;
 }
 
+/** The platform answered, or a text was redacted, under another conversation's mapping. */
+export class PiiMappingMismatchError extends Error {
+  readonly code = "pii_mapping_mismatch";
+}
+
 export class PiiSession {
   readonly level: PiiLevel;
   private readonly values: Record<string, string>;
@@ -59,6 +64,11 @@ export class PiiSession {
       ...(Object.keys(this.values).length > 0 ? { mapping: { ...this.values } } : {}),
       ...(this.mappingId ? { mappingId: this.mappingId } : {}),
     });
+    if (this.mappingId && result.mappingId !== this.mappingId) {
+      throw new PiiMappingMismatchError(
+        "The PII redaction answer belongs to another conversation's mapping",
+      );
+    }
     Object.assign(this.values, result.mapping);
     if (result.mappingId) this.mappingId = result.mappingId;
     return { ...result, mapping: { ...this.values } };
@@ -108,14 +118,28 @@ export class PiiSession {
     return batches;
   }
 
-  /** Put the real values back into text or any structure. */
-  restore<T>(value: T): T {
+  /**
+   * Put the real values back into text or any structure. Pass the `mappingId`
+   * the text was redacted under to refuse restoring it with another
+   * conversation's mapping.
+   */
+  restore<T>(value: T, options: { mappingId?: string } = {}): T {
+    this.checkMappingId(options.mappingId);
     return restore(value, this.values);
   }
 
   /** A stream restorer reading this session's mapping as it grows. */
-  streamRestorer(options: { json?: boolean } = {}): StreamRestorer {
-    return new StreamRestorer(this.values, options);
+  streamRestorer(options: { json?: boolean; mappingId?: string } = {}): StreamRestorer {
+    this.checkMappingId(options.mappingId);
+    return new StreamRestorer(this.values, { json: options.json });
+  }
+
+  private checkMappingId(mappingId: string | undefined): void {
+    if (mappingId !== undefined && mappingId !== this.mappingId) {
+      throw new PiiMappingMismatchError(
+        "This text was redacted under another conversation's mapping",
+      );
+    }
   }
 
   /**

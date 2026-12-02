@@ -23,6 +23,8 @@ KNOWN_VALUES: list[tuple[str, str]] = [
 class FakePiiServer:
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self.answer_mapping_id: str | None = None
+        """When set, every answer carries this mapping id instead of the right one."""
 
     def _redact(self, text: str, mapping: dict[str, str]) -> str:
         text = re.sub(
@@ -61,7 +63,9 @@ class FakePiiServer:
                 messages.append(message)
             answer["messages"] = messages
         answer["mapping"] = mapping
-        answer["mappingId"] = body.get("mappingId") or "pii_map_test1"
+        answer["mappingId"] = (
+            self.answer_mapping_id or body.get("mappingId") or "pii_map_test1"
+        )
         answer["entities"] = []
         return httpx.Response(200, json=answer)
 

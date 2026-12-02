@@ -15,6 +15,8 @@ const KNOWN_VALUES: Array<[string, string]> = [
 
 export class FakePiiService {
   readonly requests: PiiRedactRequest[] = [];
+  /** When set, every answer carries this mapping id instead of the right one. */
+  answerMappingId: string | undefined;
 
   private redactText(text: string, mapping: Record<string, string>): string {
     text = text.replace(/\[([A-Z][A-Z0-9_]*_[1-9][0-9]*(?:_LITERAL)*)\]/g, "[$1_LITERAL]");
@@ -44,7 +46,7 @@ export class FakePiiService {
           : message,
       ),
       mapping,
-      mappingId: request.mappingId ?? "pii_map_test1",
+      mappingId: this.answerMappingId ?? request.mappingId ?? "pii_map_test1",
       entities: [],
     };
   }

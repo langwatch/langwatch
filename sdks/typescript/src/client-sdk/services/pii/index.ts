@@ -31,7 +31,13 @@ export {
   restoreText,
   type PiiMapping,
 } from "./restore";
-export { PiiSession, createPiiSession, type PiiSessionOptions, type TextSlot } from "./session";
+export {
+  PiiMappingMismatchError,
+  PiiSession,
+  createPiiSession,
+  type PiiSessionOptions,
+  type TextSlot,
+} from "./session";
 export { wrapOpenAI, type PiiOpenAIOptions } from "./openai";
 export { piiMiddleware, type PiiMiddlewareOptions } from "./ai-sdk";
 

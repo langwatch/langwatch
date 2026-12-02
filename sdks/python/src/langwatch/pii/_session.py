@@ -154,6 +154,10 @@ def _openai_message_slots(messages: list[dict[str, Any]]) -> list[Slot]:
     return slots
 
 
+class PiiMappingMismatchError(ValueError):
+    """The platform answered, or a text was redacted, under another conversation's mapping."""
+
+
 class PiiSession:
     """Redacts and restores across the turns of one conversation.
 
@@ -208,6 +212,10 @@ class PiiSession:
     def _absorb(self, response: httpx.Response) -> RedactResult:
         _raise_for_status(response)
         result = _parse(response.json())
+        if self.mapping_id and result.mapping_id != self.mapping_id:
+            raise PiiMappingMismatchError(
+                "The PII redaction answer belongs to another conversation's mapping"
+            )
         self._mapping.update(result.mapping)
         if result.mapping_id:
             self.mapping_id = result.mapping_id
@@ -306,10 +314,24 @@ class PiiSession:
             set_value(text)
         return copies
 
-    def restore(self, value: Any) -> Any:
-        """Put the real values back into text or any structure."""
+    def _check_mapping_id(self, mapping_id: str | None) -> None:
+        if mapping_id is not None and mapping_id != self.mapping_id:
+            raise PiiMappingMismatchError(
+                "This text was redacted under another conversation's mapping"
+            )
+
+    def restore(self, value: Any, *, mapping_id: str | None = None) -> Any:
+        """Put the real values back into text or any structure.
+
+        Pass the ``mapping_id`` the text was redacted under to refuse restoring
+        it with another conversation's mapping.
+        """
+        self._check_mapping_id(mapping_id)
         return restore(value, self._mapping)
 
-    def stream_restorer(self, *, json_mode: bool = False) -> StreamRestorer:
+    def stream_restorer(
+        self, *, json_mode: bool = False, mapping_id: str | None = None
+    ) -> StreamRestorer:
         """A :class:`StreamRestorer` reading this session's mapping."""
+        self._check_mapping_id(mapping_id)
         return StreamRestorer(self._mapping, json_mode=json_mode)

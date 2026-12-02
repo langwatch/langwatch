@@ -184,4 +184,10 @@ print(session.restore(answer))            # real values back
 args = session.restore({"phone": "[PHONE_1]"})  # works on dicts, lists and JSON strings
 ```
 
-`langwatch.pii.redact(texts, mapping=..., level=...)` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `langwatch.pii.restore(text, result.mapping)`. For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
+`langwatch.pii.redact(texts, mapping=..., mapping_id=..., level=...)` is the one-off form: pass the `mapping` and `mapping_id` of an earlier result to keep its numbering, and restore with `langwatch.pii.restore(text, result.mapping)`.
+
+Each conversation gets its own `mapping_id`. A session refuses an answer issued for another `mapping_id` with `PiiMappingMismatchError`, and `session.restore(text, mapping_id=...)` refuses text redacted under another one.
+
+Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, never to someone else's address.
+
+For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.

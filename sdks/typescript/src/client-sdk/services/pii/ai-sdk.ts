@@ -1,3 +1,4 @@
+import type { StreamRestorer } from "./restore";
 /**
  * Vercel AI SDK middleware for `wrapLanguageModel`: the prompt is redacted
  * before the provider sees it, and tool call inputs and text are restored in
@@ -5,7 +6,6 @@
  * dependency on `ai` or `@ai-sdk/provider`.
  */
 import { PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
-import type { StreamRestorer } from "./restore";
 
 type AnyRecord = Record<string, any>;
 
@@ -51,14 +51,18 @@ export const promptSlots = (prompt: AnyRecord[]): TextSlot[] => {
   return slots;
 };
 
-const restoreContent = (content: AnyRecord[] | undefined, session: PiiSession): void => {
+const restoreContent = (
+  content: AnyRecord[] | undefined,
+  session: PiiSession,
+  mappingId: string | undefined,
+): void => {
   for (const part of content ?? []) {
     if ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string") {
       const raw = part.text as string;
-      part.text = session.restore(raw);
+      part.text = session.restore(raw, { mappingId });
       session.remember(part.text, raw);
     } else if (part.type === "tool-call" && part.input !== undefined) {
-      part.input = session.restore(part.input);
+      part.input = session.restore(part.input, { mappingId });
     }
   }
 };
@@ -66,13 +70,14 @@ const restoreContent = (content: AnyRecord[] | undefined, session: PiiSession): 
 const restoreStream = (
   stream: ReadableStream<AnyRecord>,
   session: PiiSession,
+  mappingId: string | undefined,
 ): ReadableStream<AnyRecord> => {
   const text = new Map<string, StreamRestorer>();
   const toolInput = new Map<string, StreamRestorer>();
   const restorerFor = (store: Map<string, StreamRestorer>, id: string, json: boolean) => {
     let restorer = store.get(id);
     if (!restorer) {
-      restorer = session.streamRestorer({ json });
+      restorer = session.streamRestorer({ json, mappingId });
       store.set(id, restorer);
     }
     return restorer;
@@ -112,7 +117,7 @@ const restoreStream = (
             return;
           }
           case "tool-call":
-            controller.enqueue({ ...part, input: session.restore(part.input) });
+            controller.enqueue({ ...part, input: session.restore(part.input, { mappingId }) });
             return;
           default:
             controller.enqueue(part);
@@ -160,13 +165,15 @@ export const piiMiddleware = (options: PiiMiddlewareOptions = {}) => {
       return { ...params, prompt };
     },
     wrapGenerate: async ({ doGenerate }: { doGenerate: () => PromiseLike<any> }) => {
+      const mappingId = session.mappingId;
       const result = await doGenerate();
-      restoreContent(result.content, session);
+      restoreContent(result.content, session, mappingId);
       return result;
     },
     wrapStream: async ({ doStream }: { doStream: () => PromiseLike<any> }) => {
+      const mappingId = session.mappingId;
       const result = await doStream();
-      return { ...result, stream: restoreStream(result.stream, session) };
+      return { ...result, stream: restoreStream(result.stream, session, mappingId) };
     },
   };
 };

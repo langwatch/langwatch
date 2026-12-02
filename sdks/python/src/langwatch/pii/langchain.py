@@ -117,27 +117,27 @@ class PIIPseudonymizeMiddleware(AgentMiddleware):
     def name(self) -> str:
         return "PIIPseudonymizeMiddleware"
 
-    def _restore_result(self, result: Any) -> Any:
+    def _restore_result(self, result: Any, mapping_id: str | None) -> Any:
         if isinstance(result, BaseMessage):
-            return self._restore_message(result)
+            return self._restore_message(result, mapping_id)
         inner = getattr(result, "model_response", None)
         if inner is not None:
-            self._restore_result(inner)
+            self._restore_result(inner, mapping_id)
             return result
         messages = getattr(result, "result", None)
         if isinstance(messages, list):
-            result.result = [self._restore_result(message) for message in messages]
+            result.result = [self._restore_result(message, mapping_id) for message in messages]
         return result
 
-    def _restore_message(self, message: BaseMessage) -> BaseMessage:
+    def _restore_message(self, message: BaseMessage, mapping_id: str | None) -> BaseMessage:
         restored = message.model_copy(deep=True)
-        restored.content = self.session.restore(restored.content)
+        restored.content = self.session.restore(restored.content, mapping_id=mapping_id)
         if isinstance(restored.content, str) and isinstance(message.content, str):
             self.session.remember(restored.content, message.content)
         if isinstance(restored, AIMessage):
             for tool_call in restored.tool_calls:
                 raw_args = tool_call["args"]
-                tool_call["args"] = self.session.restore(raw_args)
+                tool_call["args"] = self.session.restore(raw_args, mapping_id=mapping_id)
                 self.session.remember(
                     json.dumps(tool_call["args"], ensure_ascii=False),
                     json.dumps(raw_args, ensure_ascii=False),
@@ -149,14 +149,18 @@ class PIIPseudonymizeMiddleware(AgentMiddleware):
         redacted = self.session.redact_texts([text for text, _ in slots])
         for (_, set_value), text in zip(slots, redacted):
             set_value(text)
-        return self._restore_result(handler(_override(request, messages, system)))
+        mapping_id = self.session.mapping_id
+        return self._restore_result(handler(_override(request, messages, system)), mapping_id)
 
     async def awrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], Any]) -> Any:
         messages, system, slots = _copy_messages(request)
         redacted = await self.session.aredact_texts([text for text, _ in slots])
         for (_, set_value), text in zip(slots, redacted):
             set_value(text)
-        return self._restore_result(await handler(_override(request, messages, system)))
+        mapping_id = self.session.mapping_id
+        return self._restore_result(
+            await handler(_override(request, messages, system)), mapping_id
+        )
 
 
 __all__ = ["PIIPseudonymizeMiddleware"]

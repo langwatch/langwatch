@@ -15,14 +15,16 @@ from ._restore import StreamRestorer
 from ._session import PiiLevel, PiiSession
 
 
-def _restore_completion(completion: Any, session: PiiSession) -> Any:
+def _restore_completion(
+    completion: Any, session: PiiSession, mapping_id: str | None
+) -> Any:
     for choice in getattr(completion, "choices", None) or []:
         message = getattr(choice, "message", None)
         if message is None:
             continue
         if isinstance(getattr(message, "content", None), str):
             raw = message.content
-            message.content = session.restore(raw)
+            message.content = session.restore(raw, mapping_id=mapping_id)
             session.remember(message.content, raw)
         for tool_call in getattr(message, "tool_calls", None) or []:
             function = getattr(tool_call, "function", None)
@@ -30,7 +32,7 @@ def _restore_completion(completion: Any, session: PiiSession) -> Any:
                 getattr(function, "arguments", None), str
             ):
                 raw = function.arguments
-                function.arguments = session.restore(raw)
+                function.arguments = session.restore(raw, mapping_id=mapping_id)
                 session.remember(function.arguments, raw)
     return completion
 
@@ -38,14 +40,17 @@ def _restore_completion(completion: Any, session: PiiSession) -> Any:
 class _ChunkRestorer:
     """Restores the deltas of a chat completion stream, chunk by chunk."""
 
-    def __init__(self, session: PiiSession) -> None:
+    def __init__(self, session: PiiSession, mapping_id: str | None) -> None:
         self._session = session
+        self._mapping_id = mapping_id
         self._content: dict[int, StreamRestorer] = {}
         self._arguments: dict[tuple[int, int], StreamRestorer] = {}
 
     def _restorer(self, store: dict[Any, StreamRestorer], key: Any, json_mode: bool) -> StreamRestorer:
         if key not in store:
-            store[key] = self._session.stream_restorer(json_mode=json_mode)
+            store[key] = self._session.stream_restorer(
+                json_mode=json_mode, mapping_id=self._mapping_id
+            )
         return store[key]
 
     def __call__(self, chunk: Any) -> Any:
@@ -93,9 +98,9 @@ class _ChunkRestorer:
 class _RestoringStream:
     """Wraps an OpenAI ``Stream``, restoring each chunk as it is read."""
 
-    def __init__(self, stream: Any, session: PiiSession) -> None:
+    def __init__(self, stream: Any, session: PiiSession, mapping_id: str | None) -> None:
         self._stream = stream
-        self._restore = _ChunkRestorer(session)
+        self._restore = _ChunkRestorer(session, mapping_id)
 
     def __iter__(self) -> Iterator[Any]:
         for chunk in self._stream:
@@ -114,9 +119,9 @@ class _RestoringStream:
 
 
 class _AsyncRestoringStream:
-    def __init__(self, stream: Any, session: PiiSession) -> None:
+    def __init__(self, stream: Any, session: PiiSession, mapping_id: str | None) -> None:
         self._stream = stream
-        self._restore = _ChunkRestorer(session)
+        self._restore = _ChunkRestorer(session, mapping_id)
 
     async def __aiter__(self) -> AsyncIterator[Any]:
         async for chunk in self._stream:
@@ -151,20 +156,22 @@ class _Completions:
             return self._acreate(*args, **kwargs)
         if kwargs.get("messages") is not None:
             kwargs["messages"] = self._session.redact_openai_messages(list(kwargs["messages"]))
+        mapping_id = self._session.mapping_id
         response = self._completions.create(*args, **kwargs)
         if kwargs.get("stream"):
-            return _RestoringStream(response, self._session)
-        return _restore_completion(response, self._session)
+            return _RestoringStream(response, self._session, mapping_id)
+        return _restore_completion(response, self._session, mapping_id)
 
     async def _acreate(self, *args: Any, **kwargs: Any) -> Any:
         if kwargs.get("messages") is not None:
             kwargs["messages"] = await self._session.aredact_openai_messages(
                 list(kwargs["messages"])
             )
+        mapping_id = self._session.mapping_id
         response = await self._completions.create(*args, **kwargs)
         if kwargs.get("stream"):
-            return _AsyncRestoringStream(response, self._session)
-        return _restore_completion(response, self._session)
+            return _AsyncRestoringStream(response, self._session, mapping_id)
+        return _restore_completion(response, self._session, mapping_id)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._completions, name)
