@@ -212,10 +212,18 @@ RETRY_MAX_WAIT_SECONDS = 10
 # A failure this quick (a 429, a refused connection) costs almost none of the
 # deadline, so it earns one more attempt even when the budget bought only one.
 FAST_FAILURE_SECONDS = 10
+# Only a transient provider error earns that extra attempt: a second judge call
+# is billed, and an auth, not-found or answer-parsing failure fails the same way.
+TRANSIENT_PROVIDER_ERRORS = (
+    litellm.RateLimitError,
+    litellm.InternalServerError,
+    litellm.ServiceUnavailableError,
+    litellm.APIConnectionError,
+)
 
 
 def stop_retrying(attempts: int) -> Callable[[RetryCallState], bool]:
-    """Stop after `attempts`, except that one fast failure that is not a timeout earns a retry."""
+    """Stop after `attempts`, except that one fast transient provider error earns a retry."""
 
     def should_stop(state: RetryCallState) -> bool:
         if state.attempt_number < attempts:
@@ -225,7 +233,8 @@ def stop_retrying(attempts: int) -> Callable[[RetryCallState], bool]:
         outcome = state.outcome
         failure = outcome.exception() if outcome is not None else None
         return (
-            isinstance(failure, litellm.Timeout)
+            not isinstance(failure, TRANSIENT_PROVIDER_ERRORS)
+            or isinstance(failure, litellm.Timeout)
             or state.seconds_since_start > FAST_FAILURE_SECONDS
         )
 

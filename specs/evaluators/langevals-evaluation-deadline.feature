@@ -73,9 +73,10 @@ Feature: A stuck evaluation cannot take the evaluation service down with it
     @unit
     Scenario: A fast provider failure gets one more try when the deadline bought only one
       Given an evaluation timeout that buys a single model call
-      When that call fails quickly with a rate limit or a server error
+      When that call fails quickly with a rate limit, a server error, a service unavailable or a connection error
       Then the entry tries the call once more
       But a call that timed out is not tried again
+      And a failed authentication, a missing model or an answer the evaluator cannot parse is not tried again
       And a second quick failure ends the entry with that failure
 
   Rule: A configured model timeout means the same thing every time

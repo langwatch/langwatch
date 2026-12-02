@@ -19,10 +19,12 @@ a hung socket looks like from here.
 """
 
 import asyncio
+import json
 import os
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import httpx
@@ -428,31 +430,132 @@ def test_the_resolved_model_timeout_is_the_one_litellm_applies():
     )
 
 
-def _flaky_exact_match(monkeypatch, failures: list[Exception]):
-    """ExactMatch whose first calls raise `failures` in order, then score normally."""
-    from langevals_core import base_evaluator
-    from langevals_langevals.exact_match import ExactMatchEvaluator
+class _ProviderFake:
+    """A local HTTP stand-in for the model provider, answering from a script.
 
+    Each request takes the next scripted answer: a status code, `"ok"` for a
+    judge verdict, or `"stall"` to hold the socket open past the model timeout.
+    """
+
+    def __init__(self, script: list):
+        self.script = list(script)
+        self.requests = 0
+        self.release = threading.Event()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("content-length", 0)))
+                fake.requests += 1
+                step = fake.script.pop(0) if fake.script else "ok"
+                if step == "stall":
+                    fake.release.wait(timeout=10)
+                    return
+                body = fake.body_for(step)
+                self.send_response(200 if step == "ok" else step)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+    @staticmethod
+    def body_for(step) -> bytes:
+        if step != "ok":
+            return json.dumps(
+                {"error": {"message": f"scripted {step}", "type": "scripted"}}
+            ).encode()
+        verdict = {"reasoning": "fine", "result": True}
+        return json.dumps(
+            {
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-5-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "evaluation",
+                                        "arguments": json.dumps(verdict),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+        ).encode()
+
+    def close(self):
+        self.release.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """Points the real judge's litellm call at a scripted local provider."""
+    import litellm
+    from langevals_core import base_evaluator
+    from langevals_core import litellm_patch
+
+    litellm_patch.patch_litellm()
     monkeypatch.setattr(base_evaluator, "RETRY_MIN_WAIT_SECONDS", 0)
     monkeypatch.setattr(base_evaluator, "RETRY_MAX_WAIT_SECONDS", 0)
-    real_evaluate = ExactMatchEvaluator.evaluate
-    calls: list[int] = []
+    monkeypatch.setattr(litellm, "request_timeout", 1)
+    # The OpenAI client retries a 429 on its own; the count under test is the evaluator's.
+    sent = litellm_patch.originals["completion"]
+    monkeypatch.setitem(
+        litellm_patch.originals,
+        "completion",
+        lambda *args, **kwargs: sent(*args, **{**kwargs, "max_retries": 0}),
+    )
+    fakes: list[_ProviderFake] = []
 
-    def flaky_evaluate(self, entry):
-        calls.append(1)
-        if len(calls) <= len(failures):
-            raise failures[len(calls) - 1]
-        return real_evaluate(self, entry)
+    def start(script: list) -> _ProviderFake:
+        fake = _ProviderFake(script)
+        fakes.append(fake)
+        monkeypatch.setenv("OPENAI_BASE_URL", fake.url)
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        return fake
 
-    monkeypatch.setattr(ExactMatchEvaluator, "evaluate", flaky_evaluate)
-    return calls
+    yield start
+    for fake in fakes:
+        fake.close()
 
 
-def _one_attempt_batch():
-    from langevals_langevals.exact_match import ExactMatchEntry, ExactMatchEvaluator
+def _one_attempt_judge_batch():
+    """A real boolean judge, one attempt bought, its model call going to the provider."""
+    from langevals_langevals.llm_boolean import (
+        CustomLLMBooleanEntry,
+        CustomLLMBooleanEvaluator,
+        CustomLLMBooleanSettings,
+    )
 
-    [result] = ExactMatchEvaluator().evaluate_batch(
-        [ExactMatchEntry(output="42", expected_output="42")],
+    judge = CustomLLMBooleanEvaluator(
+        settings=CustomLLMBooleanSettings(model="openai/gpt-5-mini", prompt="Is it polite?")
+    )
+    [result] = judge.evaluate_batch(
+        [CustomLLMBooleanEntry(input="hi", output="hello")],
         retries=1,
         max_seconds=30,
     )
@@ -460,66 +563,56 @@ def _one_attempt_batch():
 
 
 # @scenario "A fast provider failure gets one more try when the deadline bought only one"
-def test_a_fast_rate_limit_gets_one_retry_when_the_budget_bought_one_attempt(
-    monkeypatch,
-):
-    import litellm
+def test_a_fast_rate_limit_gets_one_retry_when_the_budget_bought_one_attempt(provider):
+    fake = provider([429, "ok"])
 
-    calls = _flaky_exact_match(
-        monkeypatch,
-        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")],
-    )
-
-    result = _one_attempt_batch()
+    result = _one_attempt_judge_batch()
 
     assert result.status == "processed"
-    assert len(calls) == 2
+    assert fake.requests == 2
 
 
 # @scenario "A fast provider failure gets one more try when the deadline bought only one"
-def test_a_timeout_is_never_retried_past_the_attempts_the_budget_bought(monkeypatch):
-    import litellm
+def test_a_timeout_is_never_retried_past_the_attempts_the_budget_bought(provider):
+    fake = provider(["stall", "ok"])
 
-    calls = _flaky_exact_match(
-        monkeypatch,
-        [litellm.Timeout(message="timed out", model="m", llm_provider="openai")],
-    )
-
-    result = _one_attempt_batch()
+    result = _one_attempt_judge_batch()
 
     assert result.error_type == "Timeout"
-    assert len(calls) == 1
+    assert fake.requests == 1
 
 
 # @scenario "A fast provider failure gets one more try when the deadline bought only one"
-def test_a_second_fast_failure_is_not_retried_again(monkeypatch):
-    import litellm
+def test_a_second_fast_failure_is_not_retried_again(provider):
+    fake = provider([429, 429, "ok"])
 
-    calls = _flaky_exact_match(
-        monkeypatch,
-        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")] * 2,
-    )
-
-    result = _one_attempt_batch()
+    result = _one_attempt_judge_batch()
 
     assert result.error_type == "RateLimitError"
-    assert len(calls) == 2
+    assert fake.requests == 2
 
 
 # @scenario "A fast provider failure gets one more try when the deadline bought only one"
 def test_a_slow_failure_is_not_retried_past_the_attempts_the_budget_bought(
-    monkeypatch,
+    provider, monkeypatch
 ):
-    import litellm
     from langevals_core import base_evaluator
 
     monkeypatch.setattr(base_evaluator, "FAST_FAILURE_SECONDS", -1)
-    calls = _flaky_exact_match(
-        monkeypatch,
-        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")],
-    )
+    fake = provider([429, "ok"])
 
-    result = _one_attempt_batch()
+    result = _one_attempt_judge_batch()
 
     assert result.error_type == "RateLimitError"
-    assert len(calls) == 1
+    assert fake.requests == 1
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+@pytest.mark.parametrize("status", [401, 404])
+def test_a_failed_authentication_or_missing_model_is_not_retried(provider, status):
+    fake = provider([status, "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.status == "error"
+    assert fake.requests == 1
