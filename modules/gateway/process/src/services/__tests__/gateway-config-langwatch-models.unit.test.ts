@@ -3,6 +3,8 @@
  * with the exact names the Go decoder reads (config_wire.go), and none of the project's reach.
  * Specs: specs/ai-gateway/langwatch-models-catalogue.feature, langwatch-models-api-key-door.feature
  */
+import { createHash } from "node:crypto";
+
 import type { ModelProvider, VirtualKeyWithScopes } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -86,7 +88,7 @@ function keyOf({
   };
 }
 
-async function bundleFor(key: VirtualKeyWithScopes) {
+function bareMaterialiser() {
   const projects = createApiFixture<ProjectApi>({
     listNamesByIds: async () => [],
     findTraceDestination: async () => null,
@@ -105,9 +107,14 @@ async function bundleFor(key: VirtualKeyWithScopes) {
     chRepo: null,
     budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
       .service,
-    modelProviders: createApiFixture<ModelProviderApi>({}),
+    modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
   });
+  return materialiser;
+}
+
+async function bundleFor(key: VirtualKeyWithScopes) {
+  const materialiser = bareMaterialiser();
   return JSON.parse(JSON.stringify(await materialiser.materialise(key))) as Record<string, unknown>;
 }
 
@@ -241,6 +248,24 @@ describe("the configuration of a project's managed model key", () => {
           pricing: { per_1m_characters_usd: 0.5 },
         },
       ]);
+    });
+  });
+
+  describe("when the config version of the managed model key is read", () => {
+    // supports: "The model list shows the LangWatch models a LangWatch key can call,
+    // with their prices"
+    it("folds in the served hosted models, so a changed list or price moves it", async () => {
+      const managed = keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" });
+      const served = { hosted_models: (await bundleFor(managed)).hosted_models };
+      const digest = createHash("sha256").update(JSON.stringify(served)).digest("hex").slice(0, 16);
+
+      const managedToken = await bareMaterialiser().versionToken(managed);
+      const customerToken = await bareMaterialiser().versionToken({
+        ...managed,
+        id: "vk-customer",
+      });
+
+      expect(managedToken).toBe(`${customerToken}.${digest}`);
     });
   });
 
