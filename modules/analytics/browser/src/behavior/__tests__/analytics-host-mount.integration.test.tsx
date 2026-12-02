@@ -34,7 +34,7 @@ vi.mock("../analytics-api.ts", () => ({
   },
 }));
 
-import { useAnalyticsHost, type AnalyticsHost } from "../../model/analytics-host.ts";
+import { useAnalyticsHost, type AnalyticsHostApi } from "../../model/analytics-host.ts";
 import type { AnalyticsScopeGraph } from "../../model/analytics-personal-project.ts";
 import AnalyticsHostMount from "../analytics-host-mount.tsx";
 
@@ -211,7 +211,7 @@ function RoutedHarness({ children }: { children: ReactNode }) {
 
 /** Hands out the first host it is drawn with, as a store keeps the host it started with. */
 function renderAtBoard(address: string) {
-  const seen: { first?: AnalyticsHost; navigate?: NavigateFunction } = {};
+  const seen: { first?: AnalyticsHostApi; navigate?: NavigateFunction } = {};
   function Capture() {
     const host = useAnalyticsHost();
     seen.first ??= host;
