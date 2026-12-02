@@ -10,23 +10,43 @@ import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
   type LangWatchQLResourceLimits,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import type { TenantRoute } from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  createLangWatchQLService,
+  EVERY_CATALOGUE_PERMISSION,
+} from "../../app/__tests__/analytics.fixture.ts";
 import { LWQL_PROJECT_KEYS_VIEW } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
+import { LwqlPushedKeyMapClickHouseRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
+import { RoutedLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
 import type {
   LangWatchQLExecutionResult,
   LangWatchQLExecutorRepository,
 } from "../../repositories/langwatch-ql-executor.repository.ts";
+import { MemoryLangWatchQLAccessModelAnswerRepository } from "../../repositories/memory/memory.langwatch-ql-access-model-answer.repository.ts";
+import { MemoryLwqlKeyMapConflictRepository } from "../../repositories/memory/memory.langwatch-ql-key-map-conflict.repository.ts";
+import {
+  MEMORY_SHARED_ORIGIN,
+  MemoryLangWatchQLPlacementRepository,
+} from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import { langWatchQLPassSql } from "../../rules/langwatch-ql-pass-sql.rules.ts";
 import { withTenantCapability } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
+import { privateReaderNameOf } from "../../rules/lwql-private-reader.rules.ts";
 import {
   LangWatchQLAccessModelService,
   type LangWatchQLNames,
 } from "../../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
 import { LWQL_CONNECTION_DEFAULTS } from "../../services/langwatch-ql-connection.service.ts";
+import { LangWatchQLPlacementGateService } from "../../services/langwatch-ql-placement-gate.service.ts";
+import { LangWatchQLPrivateAccessModelProbeService } from "../../services/langwatch-ql-private-access-model-probe.service.ts";
 import { LWQL_CLICKHOUSE_TEST_IMAGE } from "./lwql-clickhouse-harness.ts";
 
 const accessModel = LangWatchQLAccessModelService.create();
@@ -76,6 +96,8 @@ interface Server {
 
 interface Reader {
   readonly user: string;
+  /** The login's password; the suite's shared one where absent. */
+  readonly password?: string;
   readonly limits: LangWatchQLResourceLimits;
 }
 
@@ -113,7 +135,10 @@ async function provision({
       const own = readerNames({ database, user: reader.user });
       return [
         accessModel.settingsProfileStatement({ names: own, limits: reader.limits }),
-        accessModel.restrictedUserStatement({ names: own, password: READER_PASSWORD }),
+        accessModel.restrictedUserStatement({
+          names: own,
+          password: reader.password ?? READER_PASSWORD,
+        }),
         accessModel.grantStatement({ names: own, table: "traces" }),
         accessModel.grantStatement({ names: own, table: LWQL_PROJECT_KEYS_VIEW }),
       ];
@@ -681,6 +706,334 @@ describe.runIf(replicaUrls.length === 2)(
       const answered = await run({ executor: readers[1]!, projects: [A, D], sql: COUNTS });
 
       expect(tenantsIn(answered)).toEqual([A.id, D.id]);
+    });
+  },
+);
+
+const PUSHED_MODE: LwqlKeyMapModeResult = { kind: "mode", mode: "pushed" };
+const POSTGRES_MODE: LwqlKeyMapModeResult = { kind: "mode", mode: "postgres" };
+const COUNT_TRACES = "SELECT count() AS n FROM traces";
+
+/** The organisation's reader as production names it, on a server with its own password for it. */
+const privateReaderOn = ({
+  organizationId,
+  password,
+}: {
+  organizationId: string;
+  password: string;
+}) =>
+  ({
+    user: privateReaderNameOf({ organizationId }).username,
+    password,
+    limits: DEFAULT_LWQL_RESOURCE_LIMITS,
+  }) as const;
+
+/** The real routed executor, aimed at one server as an organisation's private route. */
+function routerTo({
+  server,
+  organizationId,
+  readerPassword,
+  mode,
+}: {
+  server: Server;
+  organizationId: string;
+  readerPassword: string;
+  mode?: () => LwqlKeyMapModeResult;
+}) {
+  const url = new URL(server.origin);
+  url.username = "route";
+  url.password = "route";
+  url.pathname = `/${server.database}`;
+  return RoutedLangWatchQLExecutorRepository.create({
+    privateReader: (input) => ({ ...privateReaderNameOf(input), password: readerPassword }),
+    connection: {
+      url: server.origin,
+      username: "langwatch_lwql",
+      password: "unused-shared-password",
+      database: server.database,
+      tenantSetting: TENANT_SETTING,
+    },
+    route: () =>
+      Promise.resolve<TenantRoute>({ kind: "private", organizationId, url: url.toString() }),
+    createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
+    ...(mode ? { keyMapModeOf: mode } : {}),
+  });
+}
+
+/** The real service behind the real gate and probe, over one private server. */
+function gatedServiceOver({
+  server,
+  organizationId,
+  readerPassword,
+  mode,
+}: {
+  server: Server;
+  organizationId: string;
+  readerPassword: string;
+  mode: () => LwqlKeyMapModeResult;
+}) {
+  const router = routerTo({ server, organizationId, readerPassword, mode });
+  const service = createLangWatchQLService({
+    executor: router,
+    database: server.database,
+    placement: LangWatchQLPlacementGateService.create({
+      placement: MemoryLangWatchQLPlacementRepository.create({ routedTenants: [A.id] }),
+      target: { configured: true, origin: MEMORY_SHARED_ORIGIN },
+      accessModel: { configured: true, probeOwner: () => Promise.resolve("sql_store") },
+      privateAccessModel: LangWatchQLPrivateAccessModelProbeService.create({
+        router,
+        keyMapModeOf: mode,
+        projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({
+          findLwqlKeysByOrganization: async () => [A],
+        }),
+      }),
+      answers: MemoryLangWatchQLAccessModelAnswerRepository.create(),
+      conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+      keyMapModeOf: mode,
+    }),
+  });
+  const countA = () =>
+    service.execute({
+      project: A,
+      protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+      sql: COUNT_TRACES,
+    });
+  return { service, router, countA };
+}
+
+describe("given a pushed organisation whose own server has no path to PostgreSQL", () => {
+  const ORG_DASH = "org-dashboards";
+  const PASSWORD = "lwql-dashboards-reader-password-0123456789";
+  let shared: Server;
+  let own: Server;
+  let router: ReturnType<typeof routerTo>;
+
+  beforeAll(async () => {
+    const [sharedEndpoint, ownEndpoint] = await startTestClickHouseEndpoints({
+      suite: "lwql-pushed-dashboards",
+      names: ["shared", "own"],
+      environment: process.env,
+      image: LWQL_CLICKHOUSE_TEST_IMAGE,
+    });
+    if (!sharedEndpoint || !ownEndpoint)
+      throw new Error("no ClickHouse endpoints were provisioned");
+    shared = serverOf(sharedEndpoint);
+    own = serverOf(ownEndpoint);
+    for (const server of [shared, own]) {
+      await provision({
+        server,
+        readers: [privateReaderOn({ organizationId: ORG_DASH, password: PASSWORD })],
+      });
+    }
+    // Different counts, so a read from the wrong server cannot pass for the right one.
+    await seedTraces({ server: shared, of: A, rows: 3 });
+    await seedTraces({ server: own, of: A, rows: 5 });
+    await seedKeyRows({ server: own, rows: [{ KeyHash: boundHash(ORG_DASH, A), TenantId: A.id }] });
+    router = routerTo({
+      server: own,
+      organizationId: ORG_DASH,
+      readerPassword: PASSWORD,
+      mode: () => PUSHED_MODE,
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await router.close();
+    await Promise.all([shared.admin.close(), own.admin.close()]);
+  });
+
+  describe("when a member opens a dashboard over traces", () => {
+    /** @scenario "A pushed organisation's dashboards answer from its own server" */
+    it("shows that organisation's rows from its own server and nothing from the shared one", async () => {
+      const service = createLangWatchQLService({ executor: router, database: shared.database });
+
+      const result = await service.execute({
+        project: A,
+        protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        sql: COUNT_TRACES,
+      });
+
+      expect(result.rows.map((row) => Number(row.n))).toEqual([5]);
+    });
+  });
+});
+
+describe("given a customer-run server holding a pushed key map, on a release that reads the mode", () => {
+  const ORG_SWITCH = "org-switched-back";
+  const PASSWORD = "lwql-switch-reader-password-0123456789ab";
+  let server: Server;
+  let current: LwqlKeyMapModeResult = PUSHED_MODE;
+  let gated: ReturnType<typeof gatedServiceOver>;
+
+  beforeAll(async () => {
+    const [endpoint] = await startTestClickHouseEndpoints({
+      suite: "lwql-pushed-switch-back",
+      names: ["own"],
+      environment: process.env,
+      image: LWQL_CLICKHOUSE_TEST_IMAGE,
+    });
+    if (!endpoint) throw new Error("no ClickHouse endpoint was provisioned");
+    server = serverOf(endpoint);
+    await provision({
+      server,
+      readers: [privateReaderOn({ organizationId: ORG_SWITCH, password: PASSWORD })],
+    });
+    await seedTraces({ server, of: A, rows: 5 });
+    await seedKeyRows({ server, rows: [{ KeyHash: boundHash(ORG_SWITCH, A), TenantId: A.id }] });
+    gated = gatedServiceOver({
+      server,
+      organizationId: ORG_SWITCH,
+      readerPassword: PASSWORD,
+      mode: () => current,
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await gated.router.close();
+    await server.admin.close();
+  });
+
+  describe("when the organisation's variable is unset and a run executes", () => {
+    /** @scenario "Switching a customer-run server back to postgres refuses rather than answering empty" */
+    it("probes afresh and refuses lwql_not_provisioned, then answers again once set back with no new push", async () => {
+      const keyRows = () =>
+        server.admin
+          .query({
+            query: `SELECT count() AS n FROM ${server.database}.${LWQL_PROJECT_KEYS_VIEW}`,
+            format: "JSONEachRow",
+          })
+          .then((result) => result.json<{ n: string }>());
+
+      expect((await gated.countA()).rows.map((row) => Number(row.n))).toEqual([5]);
+      const before = await keyRows();
+
+      current = POSTGRES_MODE;
+      const refusal = await refusalOf(gated.countA());
+
+      current = PUSHED_MODE;
+      const again = await gated.countA();
+
+      expect(refusal?.code).toBe("lwql_not_provisioned");
+      expect(again.rows.map((row) => Number(row.n))).toEqual([5]);
+      expect(await keyRows()).toEqual(before);
+    });
+  });
+});
+
+describe("given a pushed organisation whose mode is unset and whose reader password variable is removed", () => {
+  const ORG_ROLLBACK = "org-rolled-back";
+  let server: Server;
+  let gated: ReturnType<typeof gatedServiceOver>;
+
+  beforeAll(async () => {
+    const [endpoint] = await startTestClickHouseEndpoints({
+      suite: "lwql-pushed-rollback",
+      names: ["own"],
+      environment: process.env,
+      image: LWQL_CLICKHOUSE_TEST_IMAGE,
+    });
+    if (!endpoint) throw new Error("no ClickHouse endpoint was provisioned");
+    server = serverOf(endpoint);
+    // The server holds only the organisation's own password; the older release derives another.
+    await provision({
+      server,
+      readers: [
+        privateReaderOn({
+          organizationId: ORG_ROLLBACK,
+          password: "the-organisations-own-password-0123456789",
+        }),
+      ],
+    });
+    await seedTraces({ server, of: A, rows: 5 });
+    await seedKeyRows({ server, rows: [{ KeyHash: boundHash(ORG_ROLLBACK, A), TenantId: A.id }] });
+    gated = gatedServiceOver({
+      server,
+      organizationId: ORG_ROLLBACK,
+      readerPassword: "password-derived-from-the-key-pepper-0123456789",
+      mode: () => POSTGRES_MODE,
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await gated.router.close();
+    await server.admin.close();
+  });
+
+  describe("when a release that predates the mode runs a query for it", () => {
+    /** @scenario "An older release after the runbook's rollback step refuses rather than answering empty" */
+    it("cannot sign in as the reader and is refused lwql_not_provisioned", async () => {
+      const refusal = await refusalOf(gated.countA());
+
+      expect(refusal?.code).toBe("lwql_not_provisioned");
+    });
+  });
+});
+
+describe.runIf(replicaUrls.length === 2)(
+  "given a pushed server with two replicas, the route naming r1",
+  () => {
+    const ORG_REPLICAS = "org-replicated";
+    const PASSWORD = "lwql-replicas-reader-password-0123456789";
+    const database = `test_lwql_route_r1_${process.pid}`;
+    let r1: Server;
+    let router: ReturnType<typeof routerTo>;
+
+    beforeAll(async () => {
+      const root = createClient({ url: replicaUrls[0] });
+      // r2 never joins the database: nothing on it can answer, as with a stopped replica.
+      await root.command({
+        query:
+          `CREATE DATABASE IF NOT EXISTS ${database} ENGINE = Replicated(` +
+          `'/lwql-test/${database}-${Date.now()}', 's1', 'r1')`,
+      });
+      await root.close();
+      r1 = serverOf({ url: replicaUrls[0]!, database });
+      await provision({
+        server: r1,
+        readers: [privateReaderOn({ organizationId: ORG_REPLICAS, password: PASSWORD })],
+        keyMapStatement:
+          `CREATE TABLE ${database}.${LWQL_PROJECT_KEYS_VIEW} (KeyHash String, TenantId String) ` +
+          "ENGINE = ReplicatedMergeTree ORDER BY KeyHash",
+      });
+      await seedTraces({ server: r1, of: A, rows: 5 });
+      router = routerTo({
+        server: r1,
+        organizationId: ORG_REPLICAS,
+        readerPassword: PASSWORD,
+        mode: () => PUSHED_MODE,
+      });
+    }, 300_000);
+
+    afterAll(async () => {
+      await router.close();
+      await r1.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+      await r1.admin.close();
+    });
+
+    describe("when the organisation is reconciled and a run executes through the route", () => {
+      /** @scenario "A reconcile completes and runs answer with the replica the route does not name down" */
+      it("completes the reconcile on r1 and answers the run from r1", async () => {
+        const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
+          url: replicaUrls[0],
+        });
+        try {
+          await LwqlPushedKeyMapClickHouseRepository.create({ statements }).insertRows({
+            database,
+            rows: [{ KeyHash: boundHash(ORG_REPLICAS, A), TenantId: A.id }],
+          });
+        } finally {
+          await close();
+        }
+        const service = createLangWatchQLService({ executor: router, database });
+
+        const result = await service.execute({
+          project: A,
+          protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+          sql: COUNT_TRACES,
+        });
+
+        expect(result.rows.map((row) => Number(row.n))).toEqual([5]);
+      });
     });
   },
 );
