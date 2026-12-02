@@ -102,13 +102,16 @@ describe.skipIf(!connection)("the fleet scans over the organization store on Pos
   });
 
   afterAll(async () => {
-    await store?.stop();
-    await cleanupTestRows(prisma(), [
-      ["organizationUser", { organizationId: { in: matching } }],
-      ["organization", { id: { startsWith: namespace } }],
-      ["user", { id: { in: userIds } }],
-    ]);
-    await connection?.client.$disconnect();
+    try {
+      await store?.stop();
+      await cleanupTestRows(prisma(), [
+        ["organizationUser", { organizationId: { in: matching } }],
+        ["organization", { id: { startsWith: namespace } }],
+        ["user", { id: { in: userIds } }],
+      ]);
+    } finally {
+      await connection?.client.$disconnect();
+    }
   });
 
   function seatReads() {
@@ -168,8 +171,10 @@ describe.skipIf(!connection)("the fleet scans over the organization store on Pos
 
   const ours = (ids: string[]) => ids.filter((id) => id.startsWith(namespace));
 
-  it("holds ids whose database order is not JavaScript's", () => {
+  it("holds ids whose database order is not JavaScript's", (context) => {
     expect(order).toHaveLength(COUNT);
+    // Under C collation (a native `initdb --no-locale`) ASCII ids sort as JavaScript sorts them.
+    context.skip(order.join() === order.toSorted().join(), "the database uses C collation");
     expect(order).not.toEqual(order.toSorted());
     expect(matching).not.toEqual(matching.toSorted());
   });
