@@ -101,7 +101,10 @@ export const RETENTION_WEEK_DAYS = 7;
 /** One whole week: the shortest retention any paid plan may set, preset or custom. */
 export const MIN_RETENTION_DAYS = RETENTION_WEEK_DAYS;
 export const MAX_RETENTION_DAYS = 65534;
-/** The longest retention a paid cloud plan below Enterprise may set; Enterprise and self-hosted reach MAX_RETENTION_DAYS. */
+/**
+ * The longest retention a paid cloud plan below Enterprise may set; Enterprise and
+ * self-hosted reach MAX_RETENTION_DAYS.
+ */
 export const PAID_PLAN_MAX_RETENTION_DAYS = 371;
 export const INDEFINITE_RETENTION_DAYS = 0;
 export const MIGRATION_DEFAULT_RETENTION_DAYS = 308;
