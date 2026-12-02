@@ -1046,6 +1046,21 @@ Feature: Organization-wide Dashboards area
     # Evidence: the history writes and the chrome after the store
 
   @integration
+  Scenario: A Project board stored from Dashboards puts its project in view
+    Given I made a new Project board for another project from "/dashboards"
+    When the draft is stored and the address is replaced with "/dashboards/<id>"
+    Then the Dashboards chrome stays and the page is not blanked
+    And the board's project is put in view
+    # Evidence: the chrome, the page and the project remembered after the store
+
+  @integration
+  Scenario: Back from a new board's draft opens an older board in its own product
+    Given I had a board homed in another product open, then opened a new board's draft
+    When I go back to the older board
+    Then it opens in its own product, as before this change
+    # Evidence: the chrome after Back
+
+  @integration
   Scenario: The widget editor stays open when the draft is stored
     Given I made a new board from "/dashboards" and chose "I'll build it myself"
     When the draft is stored

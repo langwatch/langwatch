@@ -1325,17 +1325,24 @@ describe("the organization's Dashboards library at /dashboards", () => {
   });
 
   describe("when a draft made here is stored as a board homed elsewhere", () => {
-    /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
-    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
+    const tree = (pathname: string) => (
+      <WithStubNavigationHost
+        readings={{ ...BASE_READINGS, ...libraryReadings, pathname }}
+        actions={{ rememberScope: rememberScopeMock }}
+      >
+        <NavigationShell>
+          <div data-testid="page-body" />
+        </NavigationShell>
+      </WithStubNavigationHost>
+    );
+
+    beforeEach(() => {
       releasedTo({ org_1: true });
       resolvedBoards = { board_1: { homeProduct: "gateway", scope: "ORGANIZATION" } };
-      const tree = (pathname: string) => (
-        <WithStubNavigationHost readings={{ ...BASE_READINGS, ...libraryReadings, pathname }}>
-          <NavigationShell>
-            <div data-testid="page-body" />
-          </NavigationShell>
-        </WithStubNavigationHost>
-      );
+    });
+
+    /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
+    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
       const page = screen.getByTestId("page-body");
 
@@ -1347,6 +1354,42 @@ describe("the organization's Dashboards library at /dashboards", () => {
       );
 
       rerender(tree("/dashboards"));
+      rerender(tree("/dashboards/board_1"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "A Project board stored from Dashboards puts its project in view" */
+    it("still reads the board, so a Project board puts its own project in view", async () => {
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "gateway",
+          scope: "PROJECT",
+          project: { id: "project_2", slug: "support-bot" },
+        },
+      };
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/board_1"));
+
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
+      await waitFor(() =>
+        expect(rememberScopeMock).toHaveBeenCalledWith({
+          teamId: "team_1",
+          projectSlug: "support-bot",
+        }),
+      );
+    });
+
+    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    it("still opens a board in its own product when Back leaves the draft for it", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/board_1"));
+      rerender(tree("/dashboards/new"));
+
       rerender(tree("/dashboards/board_1"));
 
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");

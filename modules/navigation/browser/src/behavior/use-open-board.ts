@@ -3,11 +3,10 @@
  * The shell reads it for the chrome and hands it to the top bar's project pick through context.
  */
 
-import { createContext, useContext, useRef } from "react";
+import { createContext, useContext, useState } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
 import {
-  AREA_BOARD,
   isOrganizationCuratedPath,
   isOrganizationDraftPath,
   type OpenBoard,
@@ -30,7 +29,7 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
   const dashboardId = openBoardIdAt(pathname) ?? "";
   const stayingId = useStayingBoardId({ pathname, dashboardId });
   const isStaying = dashboardId !== "" && dashboardId === stayingId;
-  const asks = enabled && organizationId !== "" && dashboardId !== "" && !isStaying;
+  const asks = enabled && organizationId !== "" && dashboardId !== "";
   const resolved = navigationApi.boards.resolve.useQuery(
     { organizationId, dashboardId },
     { enabled: asks },
@@ -39,8 +38,12 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
   if (enabled && isOrganizationCuratedPath(pathname)) {
     return { openBoard: CURATED_BOARD, isLoading: false };
   }
-  if (enabled && isStaying) return { openBoard: AREA_BOARD, isLoading: false };
   if (!asks) return { openBoard: null, isLoading: false };
+  if (isStaying) {
+    // Only the chrome stays; the read still runs for the board's scope and its project.
+    const isProjectShared = resolved.data?.scope === "PROJECT";
+    return { openBoard: { homeProduct: "dashboards", isProjectShared }, isLoading: false };
+  }
   if (resolved.data) {
     const { homeProduct, scope } = resolved.data;
     return { openBoard: { homeProduct, isProjectShared: scope === "PROJECT" }, isLoading: false };
@@ -49,9 +52,9 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
 }
 
 /**
- * The id of the board the unsaved draft at `/dashboards/new` just became, until the address moves
- * on. Its page keeps drawing the Dashboards chrome with no read in flight, so the open widget
- * editor is not unmounted; the board's home product applies the next time it is opened.
+ * A board first opened straight from the draft at `/dashboards/new` (the draft stored, or a board
+ * Langy made there), until the address moves on; Back to an older board still resolves. It keeps
+ * the Dashboards chrome, so the open widget editor stays mounted; its home product applies next.
  */
 function useStayingBoardId({
   pathname,
@@ -60,15 +63,23 @@ function useStayingBoardId({
   pathname: string;
   dashboardId: string;
 }): string | null {
-  const previous = useRef(pathname);
-  const staying = useRef<string | null>(null);
-  if (previous.current !== pathname) {
-    staying.current =
-      isOrganizationDraftPath(previous.current) && dashboardId !== "" ? dashboardId : null;
-    previous.current = pathname;
-  }
-  return staying.current;
+  const [at, setAt] = useState<StayingReading>(() => ({
+    pathname,
+    staying: null,
+    opened: dashboardId === "" ? [] : [dashboardId],
+  }));
+  if (at.pathname === pathname) return at.staying;
+  const isFirstOpen = dashboardId !== "" && !at.opened.includes(dashboardId);
+  const next: StayingReading = {
+    pathname,
+    staying: isFirstOpen && isOrganizationDraftPath(at.pathname) ? dashboardId : null,
+    opened: isFirstOpen ? [...at.opened, dashboardId] : at.opened,
+  };
+  setAt(next);
+  return next.staying;
 }
+
+type StayingReading = { pathname: string; staying: string | null; opened: readonly string[] };
 
 /** The open board the shell resolved; null outside a shell or with no board open. */
 export const OpenBoardContext = createContext<OpenBoard | null>(null);

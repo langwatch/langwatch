@@ -303,7 +303,8 @@ async function storeDraft({
   );
   await refreshLists(writer);
   // Only while this draft is still on screen: a member who moved on stays where they went.
-  const route = host.route();
+  // As last written: the first edit may have just opened the widget editor, whose key comes along.
+  const route = host.addressNow();
   if (isHeld(at) && route.params.dashboardId === DRAFT_SEGMENT) {
     const path = storedBoardPath({ writer, at, dashboardId: created.id });
     // "Add a widget" made or asked the first edit and is closing; its key must not reopen it.

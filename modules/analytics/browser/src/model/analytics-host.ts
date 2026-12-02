@@ -135,6 +135,11 @@ export abstract class AnalyticsHostApi {
 
   abstract route(): AnalyticsRouteReading;
 
+  /** The address with this host's own last query write, before a render draws it. */
+  addressNow(): AnalyticsRouteReading {
+    return this.route();
+  }
+
   /** Replaces the WHOLE query, so a screen can remove a key as well as set one. */
   abstract setQuery(
     next: Readonly<Record<string, string | undefined>>,

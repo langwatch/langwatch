@@ -65,13 +65,24 @@ function HeldList() {
 }
 
 /**
- * A new host object on every address change, as the router's is: a compiled screen reads the
- * address again only for a new host. It is the same double underneath.
+ * A new host on every address change that, like the router's, reads the address it was drawn at,
+ * while `addressNow` answers its own last write. The same double underneath records it all.
  */
+function drawnAt(host: NavigatingHost): NavigatingHost {
+  const reading = host.route();
+  return new Proxy(host, {
+    get: (target, key) => {
+      if (key === "route") return () => reading;
+      if (key === "addressNow") return () => target.route();
+      return Reflect.get(target, key);
+    },
+  });
+}
+
 function Pages({ host }: { host: NavigatingHost }) {
-  const [atAddress, setAtAddress] = useState(host);
+  const [atAddress, setAtAddress] = useState(() => drawnAt(host));
   useEffect(() => {
-    host.onNavigate = () => setAtAddress(new Proxy(host, {}));
+    host.onNavigate = () => setAtAddress(drawnAt(host));
   }, [host]);
   return (
     <AnalyticsHostProvider value={atAddress}>

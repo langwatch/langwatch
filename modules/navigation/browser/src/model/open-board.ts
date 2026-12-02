@@ -49,6 +49,3 @@ export function isOrganizationCuratedPath(pathname: string): boolean {
 export function isOrganizationDraftPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, "") === `${ORGANIZATION_DASHBOARDS_PATH}/new`;
 }
-
-/** The area's own board: a draft stored from Dashboards stays drawn in Dashboards (ADR-002). */
-export const AREA_BOARD: OpenBoard = { homeProduct: "dashboards", isProjectShared: false };

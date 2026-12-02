@@ -19,6 +19,7 @@ import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { LangyAskToken, type LangyAsk } from "@langwatch/langy-client";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
+import { addressNow, type WrittenQueryCell } from "../model/analytics-address-written.ts";
 import {
   AnalyticsHostApi,
   AnalyticsHostProvider,
@@ -50,6 +51,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   private readonly langy: (() => Promise<LangyAsk>) | undefined;
   private readonly projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
   private readonly askAbout: (projectId: string) => void;
+  private readonly written: WrittenQueryCell;
 
   constructor({
     project_,
@@ -63,6 +65,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     langy,
     projectGrants,
     askAbout,
+    written,
   }: {
     project_: AnalyticsHostProject | undefined;
     organizationId_: string | undefined;
@@ -75,6 +78,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     langy: (() => Promise<LangyAsk>) | undefined;
     projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
     askAbout: (projectId: string) => void;
+    written: WrittenQueryCell;
   }) {
     super();
     this.project_ = project_;
@@ -88,6 +92,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     this.langy = langy;
     this.projectGrants = projectGrants;
     this.askAbout = askAbout;
+    this.written = written;
   }
 
   project(): AnalyticsHostProject | undefined {
@@ -133,14 +138,20 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return { params: reading.params, query: reading.query };
   }
 
+  override addressNow(): AnalyticsRouteReading {
+    return addressNow({ reading: this.route(), written: this.written.last });
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
   ): void {
+    this.written.last = { from: this.route(), query: next };
     this.routeCapability.setQuery(next, options);
   }
 
   navigate(to: string, options?: { replace?: boolean }): void {
+    this.written.last = null;
     if (options?.replace) this.navigationCapability.replace(to);
     else this.navigationCapability.navigate(to);
   }
@@ -243,6 +254,7 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
 
   // Primitive dependencies only, so the host stays the SAME object across
   // renders that carry the same reading.
+  const [written] = useState<WrittenQueryCell>(() => ({ last: null }));
   const host = useMemo(
     () =>
       new CapabilityAnalyticsHost({
@@ -267,6 +279,7 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
         langy,
         projectGrants,
         askAbout,
+        written,
       }),
     [
       scopeProjectId,
@@ -287,6 +300,7 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
       langy,
       projectGrants,
       askAbout,
+      written,
     ],
   );
   return <AnalyticsHostProvider value={host}>{children}</AnalyticsHostProvider>;
