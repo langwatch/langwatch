@@ -20,36 +20,36 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 
 ## Constants
 
-| name | value | purpose |
-|---|---|---|
-| captcha header | `x-captcha-response` | the plugin's own header name |
-| guarded path | `/sign-up/address-link` | the one entry in the plugin's `endpoints` and the synthetic request's path |
-| settings | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | both set turns the check on |
-| refusal code | `auth_sign_up_challenge_failed` (403) | missing or failed token |
-| test keys | `1x00000000000000000000AA` pass, `2x00000000000000000000AB` fail (secrets `1x0000000000000000000000000000000AA` / `2x0000000000000000000000000000000AA`) | Cloudflare public test keys for tests and proof |
+| name           | value                                                                                                                                                    | purpose                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| captcha header | `x-captcha-response`                                                                                                                                     | the plugin's own header name                                               |
+| guarded path   | `/sign-up/address-link`                                                                                                                                  | the one entry in the plugin's `endpoints` and the synthetic request's path |
+| settings       | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`                                                                                                             | both set turns the check on                                                |
+| refusal code   | `auth_sign_up_challenge_failed` (403)                                                                                                                    | missing or failed token                                                    |
+| test keys      | `1x00000000000000000000AA` pass, `2x00000000000000000000AB` fail (secrets `1x0000000000000000000000000000000AA` / `2x0000000000000000000000000000000AA`) | Cloudflare public test keys for tests and proof                            |
 
 ## Invariants
 
-| invariant | how satisfied |
-|---|---|
-| no keys, no challenge | config null; spec scenario with no keys |
-| a configured deployment refuses a missing, failed or replayed token | specs plus the always-fail key |
-| Google, SSO, invitation, CLI device and signed-in passkey add are untouched | no plugin mount; scenarios assert it |
-| the secret never reaches the browser or `process.env` in module code | secrets resolution only |
+| invariant                                                                   | how satisfied                           |
+| --------------------------------------------------------------------------- | --------------------------------------- |
+| no keys, no challenge                                                       | config null; spec scenario with no keys |
+| a configured deployment refuses a missing, failed or replayed token         | specs plus the always-fail key          |
+| Google, SSO, invitation, CLI device and signed-in passkey add are untouched | no plugin mount; scenarios assert it    |
+| the secret never reaches the browser or `process.env` in module code        | secrets resolution only                 |
 
 ## Assumptions
 
-| assumption | what breaks if false |
-|---|---|
+| assumption                                                                       | what breaks if false                                |
+| -------------------------------------------------------------------------------- | --------------------------------------------------- |
 | every new-account path first spends a proof from `requestNewAccountVerification` | a door without the check; the spec walks both doors |
-| `onRequest` keeps its signature across 1.7.x | the check fails closed in the unit test |
+| `onRequest` keeps its signature across 1.7.x                                     | the check fails closed in the unit test             |
 
 ## Gates
 
-| path | reversible? | blast radius | gate |
-|---|---|---|---|
+| path                 | reversible?         | blast radius    | gate                                                                                                |
+| -------------------- | ------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
 | the check on sign-up | yes, unset the keys | large (sign-up) | failing specs first, integration test with the always-fail key, haven proof with pass and fail keys |
-| new config keys | yes | small | documented, optional |
+| new config keys      | yes                 | small           | documented, optional                                                                                |
 
 ## Rejected alternatives
 
