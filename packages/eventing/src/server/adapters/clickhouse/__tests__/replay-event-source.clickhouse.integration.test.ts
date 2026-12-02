@@ -37,16 +37,20 @@ const aggregateIds = Array.from(
   (_, index) => `trace-${String(index).padStart(3, "0")}`,
 );
 
-/** One tenant: a lone aggregate of about 150 MB, near 2x the per-query cap, and one a tenth. */
+/** One tenant: a lone aggregate of about 150 MB, near 2x the per-query cap, a tenth and 1 MB. */
 const pagedTenantId = `${randomUUID()}-replay-paged-aggregate`;
-const LONE_AGGREGATES = { "trace-large": 1_500, "trace-small": 150 } as const;
+const LONE_AGGREGATES = { "trace-large": 1_500, "trace-small": 150, "trace-tiny": 10 } as const;
 /** Page caps scaled to the test server's memory, as AGGREGATE_PAGE is to production's. */
 const TEST_PAGE = { maxEvents: 1_000, maxPayloadBytes: 3 * 1024 * 1024 };
 
 let capped: ClickHouseQueryClient;
 let uncapped: ClickHouseQueryClient;
 
-/** The server's HTTP interface; `cap` sets `max_memory_usage` on every statement it sends. */
+/**
+ * The server's HTTP interface. With `cap`, every statement gets `max_memory_usage` and
+ * `max_threads: 1`. Threads are pinned because memory per read can grow with the
+ * server's thread count.
+ */
 function httpDriver({ url, cap }: { url: string; cap?: number }): QueryDriver {
   const endpoint = new URL(url);
   const database = endpoint.pathname.replace(/^\//, "") || "default";
@@ -59,7 +63,10 @@ function httpDriver({ url, cap }: { url: string; cap?: number }): QueryDriver {
     for (const [name, value] of Object.entries(request.settings ?? {})) {
       search.set(name, String(value));
     }
-    if (cap !== undefined) search.set("max_memory_usage", String(cap));
+    if (cap !== undefined) {
+      search.set("max_memory_usage", String(cap));
+      search.set("max_threads", "1");
+    }
     const response = await fetch(`${endpoint.origin}/?${search.toString()}`, {
       method: "POST",
       headers: { authorization },
@@ -131,6 +138,15 @@ async function bulkRead(aggregateId: keyof typeof LONE_AGGREGATES): Promise<stri
   return applied;
 }
 
+/** A lone aggregate's cutoff at its last seeded event, keyed as replay keys it. */
+function lastEventCutoff(aggregateId: keyof typeof LONE_AGGREGATES): [string, CutoffInfo] {
+  const last = LONE_AGGREGATES[aggregateId] - 1;
+  return [
+    `${pagedTenantId}:trace:${aggregateId}`,
+    { timestamp: 1_700_000_000_000 + last, eventId: `event-${last}` },
+  ];
+}
+
 /** A lone aggregate's events through its pages, in the order applied, and each page's size. */
 async function pagedRead(aggregateId: keyof typeof LONE_AGGREGATES) {
   const source = cappedSource();
@@ -142,7 +158,6 @@ async function pagedRead(aggregateId: keyof typeof LONE_AGGREGATES) {
     pages.push({ events: events.length, payloadBytes });
     return events;
   };
-  const last = LONE_AGGREGATES[aggregateId] - 1;
   const applied: string[] = [];
   await pageAggregateEvents({
     eventSource: source,
@@ -152,12 +167,7 @@ async function pagedRead(aggregateId: keyof typeof LONE_AGGREGATES) {
     tenantId: pagedTenantId,
     aggregateIds: [aggregateId],
     eventTypes: [EVENT_TYPE],
-    cutoffs: new Map([
-      [
-        `${pagedTenantId}:trace:${aggregateId}`,
-        { timestamp: 1_700_000_000_000 + last, eventId: `event-${last}` },
-      ],
-    ]),
+    cutoffs: new Map([lastEventCutoff(aggregateId)]),
     onEvent: (event) => {
       applied.push(event.id);
     },
@@ -324,7 +334,20 @@ describe("a lone aggregate's event read", () => {
   describe("given one aggregate whose payloads outgrow the server's memory for one read", () => {
     /** @scenario "A lone aggregate over the server's memory fails its bulk read and completes in pages" */
     it("fails its bulk read as one statement over the per-query memory limit", async () => {
-      const failure: unknown = await bulkRead("trace-large").catch((error: unknown) => error);
+      const whole = capped.query({
+        tenantId: pagedTenantId,
+        sql:
+          "SELECT EventId, EventPayload, AggregateId FROM event_log " +
+          "WHERE TenantId = {tenantId:String} AND EventType IN ({eventTypes:Array(String)}) " +
+          "AND AggregateId IN ({aggregateIds:Array(String)}) " +
+          "ORDER BY AggregateId, EventTimestamp ASC, EventId ASC",
+        params: {
+          tenantId: pagedTenantId,
+          eventTypes: [EVENT_TYPE],
+          aggregateIds: ["trace-large"],
+        },
+      });
+      const failure: unknown = await whole.catch((error: unknown) => error);
 
       expect(isQueryMemoryLimitExceeded(failure)).toBe(true);
     });
@@ -340,6 +363,38 @@ describe("a lone aggregate's event read", () => {
         expect(page.events).toBeLessThanOrEqual(TEST_PAGE.maxEvents);
         expect(page.payloadBytes).toBeLessThanOrEqual(TEST_PAGE.maxPayloadBytes);
       }
+    }, 120_000);
+  });
+
+  describe("given a batch where that aggregate follows one whose events were applied first", () => {
+    /** @scenario "An aggregate over the read budget alone is read in pages within it" */
+    it("reads it in pages within the budget and applies every event once, in order", async () => {
+      const source = new EventingClickHouseReplayEventSource({
+        clickhouse: capped,
+        lean: (event) => event,
+        readBudget: TEST_PAGE,
+      });
+      const batch = ["trace-tiny", "trace-large"] as const;
+      const applied: string[] = [];
+
+      await source.streamEventsForAggregates({
+        tenantId: pagedTenantId,
+        aggregateIds: [...batch],
+        eventTypes: [EVENT_TYPE],
+        cutoffs: new Map(batch.map((aggregateId) => lastEventCutoff(aggregateId))),
+        onEvent: (event: ReplayEvent) => {
+          applied.push(`${event.aggregateId}:${event.id}`);
+        },
+      });
+
+      expect(applied).toEqual(
+        batch.flatMap((aggregateId) =>
+          Array.from(
+            { length: LONE_AGGREGATES[aggregateId] },
+            (_, n) => `${aggregateId}:event-${n}`,
+          ),
+        ),
+      );
     }, 120_000);
   });
 

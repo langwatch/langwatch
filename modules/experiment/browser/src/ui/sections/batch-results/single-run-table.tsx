@@ -4,12 +4,7 @@
 
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -31,12 +26,13 @@ import {
   type BatchTargetAggregate,
   computeAllBatchAggregates,
 } from "../batch-evaluation-results.aggregates.ts";
-import type {
-  BatchComparisonColumn,
-  BatchDatasetColumn,
-  BatchEvaluationData,
-  BatchResultRow,
-  BatchTargetColumn,
+import {
+  type BatchComparisonColumn,
+  type BatchDatasetColumn,
+  type BatchEvaluationData,
+  type BatchResultRow,
+  type BatchTargetColumn,
+  rowsInRun,
 } from "../batch-evaluation-results.types.ts";
 import { BatchTargetCell } from "./batch-target-cell.tsx";
 import { BatchTargetHeader } from "./batch-target-header.tsx";
@@ -49,7 +45,12 @@ import {
   type RenderDatasetImage,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles, inferColumnType } from "./table-utils.ts";
+import {
+  calculateMinTableWidth,
+  getTableStyles,
+  inferColumnType,
+  renderColumnTemplate,
+} from "./table-utils.ts";
 
 type SingleRunTableProps = {
   /** Transformed batch evaluation data */
@@ -165,7 +166,7 @@ const rowNumberColumns = ({
         whiteSpace="nowrap"
         data-testid={repeat ? `run-row-repetition-${row.original.index}` : undefined}
       >
-        {repeat ? repetitionLabel({ index: row.original.index, repeat }) : row.index + 1}
+        {repeat ? repetitionLabel({ index: row.original.index, repeat }) : row.original.index + 1}
       </Text>
     ),
   });
@@ -190,7 +191,8 @@ const rowNumberColumns = ({
 };
 
 /**
- * Build columns for single run mode
+ * Build columns for single run mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildColumns = ({
   datasetColumns,
@@ -440,11 +442,19 @@ export function SingleRunTable({
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
 
+  // Memoised by hand: the compiler skips a component that calls `useReactTable`, and the table
+  // renders for ever when its data is a new array on every render.
+  const heldRows = useMemo(() => (data ? rowsInRun(data.rows) : []), [data]);
+
   // Create table instance
   const table = useReactTable({
-    data: data?.rows ?? [],
+    data: heldRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   // State for scroll container - using state triggers re-render when mounted
@@ -456,19 +466,23 @@ export function SingleRunTable({
   }, []);
 
   // Get row count from source data to avoid React scheduling loops
-  const rowCount = data?.rows?.length ?? 0;
-  // const rowCount = table.getRowModel().rows.length;
+  const rowCount = heldRows.length;
 
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => heldRows[position]?.index ?? position,
+    [heldRows],
+  );
 
   // Set up row virtualization with dynamic measurement
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 10,
     enabled: !!scrollContainer,
     // Enable dynamic measurement - measures actual row heights as they render
@@ -539,7 +553,7 @@ export function SingleRunTable({
                 <th key={header.id} style={{ width: `${header.getSize()}px` }}>
                   {header.isPlaceholder
                     ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
+                    : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                 </th>
               ))}
             </tr>
@@ -552,7 +566,7 @@ export function SingleRunTable({
               <tr key={row.id} data-index={row.index}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}
               </tr>
@@ -581,7 +595,7 @@ export function SingleRunTable({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>

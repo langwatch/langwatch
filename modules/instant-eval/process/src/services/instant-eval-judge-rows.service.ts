@@ -10,11 +10,16 @@ import {
   InstantEvalClassifierUnavailableError,
   InstantEvalJudgeStoppedError,
   pickInstantEvalJudgementRoutedSpend,
+  type InstantEvalJudgeCostCeiling,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
-import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
+import type {
+  InstantEvalClassifyRequest,
+  InstantEvalJudgeChannel,
+} from "../channels/instant-eval-judging.channel.ts";
 import {
   assertInstantEvalPageBudget,
   instantEvalJudgedRows,
@@ -81,7 +86,8 @@ export class InstantEvalJudgeRowsService {
 
   /**
    * One request per text, at most {@link concurrency} in flight. `tokenBudget` caps what is left
-   * after recall before anything is sent; absent, it is a page's (the judge's state per row).
+   * after recall before anything is sent; absent, it is a page's (the judge's state per row). A
+   * routed batch sends `route` and its `costCeiling` with every request.
    */
   async judgeRows({
     projectId,
@@ -90,6 +96,8 @@ export class InstantEvalJudgeRowsService {
     tokenBudget,
     signal,
     source,
+    route,
+    costCeiling,
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
@@ -98,6 +106,8 @@ export class InstantEvalJudgeRowsService {
     signal: AbortSignal | null;
     /** Who asked, which the kept rows name; absent, nothing is recalled or kept. */
     source?: EvalResultsSourceReference;
+    route?: InstantEvalJudgeRouteRequest;
+    costCeiling?: InstantEvalJudgeCostCeiling;
   }): Promise<InstantEvalRowsJudgement> {
     const { limits } = this.judge;
     const asked = instantEvalJudgementUnits({ rows, questions, limits });
@@ -123,13 +133,15 @@ export class InstantEvalJudgeRowsService {
     const cells = new Map<number, Map<string, InstantEvalVerdict | null>>();
     const answered: EvalResultsJudgedUnit[] = [];
     const lost: unknown[] = [];
+    const routing = { ...(route ? { route } : {}), ...(costCeiling ? { costCeiling } : {}) };
     const isCancelled = await inParallel({
       items: units,
       limit: this.concurrency,
       signal,
       run: async (unit) => {
         const judgement =
-          (await this.#classify({ projectId, unit, signal, usage, lost })) ?? LOST_JUDGEMENT;
+          (await this.#classify({ projectId, unit, signal, usage, lost, routing })) ??
+          LOST_JUDGEMENT;
         record({ unit, judgement, cells, usage });
         answered.push({ unit, judgement });
       },
@@ -187,6 +199,7 @@ export class InstantEvalJudgeRowsService {
     signal,
     usage,
     lost,
+    routing,
   }: {
     projectId: string;
     unit: InstantEvalJudgementUnit;
@@ -194,6 +207,7 @@ export class InstantEvalJudgeRowsService {
     usage: InstantEvalJudgeUsage;
     /** Where the reason a unit was lost is kept. */
     lost: unknown[];
+    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
   }): Promise<InstantEvalJudgement | null> {
     try {
       return await this.judge.classify(
@@ -201,6 +215,7 @@ export class InstantEvalJudgeRowsService {
           projectId,
           text: unit.text,
           questions: unit.questions.map((question) => question.question),
+          ...routing,
         },
         signal ?? undefined,
       );

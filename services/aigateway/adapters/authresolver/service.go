@@ -14,8 +14,13 @@
 // are capped at that instant and an entry past it is refused with
 // virtual_key_expired without asking the control plane. Grace covers a control
 // plane we cannot reach, and a date it already told us needs no round trip.
-// Revoked and disabled keys keep the full window on purpose, since neither is
-// knowable in advance.
+// Revoked and disabled keys keep the full window when the control plane cannot
+// be reached, since neither is knowable in advance.
+//
+// Key re-check: while an org's change feed is silent, a cached key nothing
+// confirmed within KeyRecheckAfter (60s by default) is checked once more before
+// it serves, so a disable or revoke lands within about a minute whenever the
+// control plane answers. A check that cannot reach it serves on, as above.
 //
 // Last-known fallback: a change-feed eviction keeps the evicted entry aside,
 // and a cold refetch that fails for transport reasons serves it again for at
@@ -75,6 +80,9 @@ const (
 	ChangeKindCacheRuleCreated       = "CACHE_RULE_CREATED"
 	ChangeKindCacheRuleUpdated       = "CACHE_RULE_UPDATED"
 	ChangeKindCacheRuleDeleted       = "CACHE_RULE_DELETED"
+	ChangeKindA2ATargetCreated       = "A2A_TARGET_CREATED"
+	ChangeKindA2ATargetUpdated       = "A2A_TARGET_UPDATED"
+	ChangeKindA2ATargetDeleted       = "A2A_TARGET_DELETED"
 )
 
 // CacheChange is one cache-invalidation hint surfaced by ChangePoller.
@@ -172,7 +180,11 @@ type Service struct {
 	denied          *lru.Cache[string, denial]
 	deniedKeys      *lru.Cache[[64]byte, string]
 	failClosedAfter time.Duration
-	rechecks        denialRechecks
+	// keyRecheckAfter is Options.KeyRecheckAfter, 0 when off.
+	keyRecheckAfter time.Duration
+	// keyRecheckWait is Options.KeyRecheckWait.
+	keyRecheckWait time.Duration
+	rechecks       denialRechecks
 	// denyMu orders denials against lifting them; deniedByVK lists the
 	// credentials each denied key carried, so a re-enable walks only those.
 	denyMu     sync.Mutex
@@ -610,6 +622,16 @@ type Options struct {
 	// control-plane confirmation and its org's last change-feed poll are
 	// older than this. Zero (the default) keeps serving through an outage.
 	FailClosedAfter time.Duration
+	// KeyRecheckAfter bounds how long a cached key serves on its last
+	// confirmation while its org's change feed is silent: past it the key is
+	// checked with the control plane once more, a disabled or revoked key is
+	// refused, and a check that cannot reach the control plane serves on.
+	// 0 takes DefaultKeyRecheckAfter; negative turns it off.
+	KeyRecheckAfter time.Duration
+	// KeyRecheckWait bounds how long the request that starts a key re-check
+	// waits on it; requests that join it wait no longer than that request.
+	// 0 or negative takes DefaultKeyRecheckWait.
+	KeyRecheckWait time.Duration
 	// DenialRecheckInterval is how often a denied key may be re-checked
 	// against the control plane in the background. Default 30s.
 	DenialRecheckInterval time.Duration
@@ -638,6 +660,16 @@ func New(opts Options) (*Service, error) {
 	}
 	if opts.ConfigTTL < 0 {
 		opts.ConfigTTL = 0 // disabled
+	}
+
+	switch {
+	case opts.KeyRecheckAfter == 0:
+		opts.KeyRecheckAfter = DefaultKeyRecheckAfter
+	case opts.KeyRecheckAfter < 0:
+		opts.KeyRecheckAfter = 0 // off
+	}
+	if opts.KeyRecheckWait <= 0 {
+		opts.KeyRecheckWait = DefaultKeyRecheckWait
 	}
 
 	if opts.DenialRecheckInterval <= 0 {
@@ -688,6 +720,8 @@ func New(opts Options) (*Service, error) {
 		denied:            denied,
 		deniedKeys:        deniedKeys,
 		failClosedAfter:   opts.FailClosedAfter,
+		keyRecheckAfter:   opts.KeyRecheckAfter,
+		keyRecheckWait:    opts.KeyRecheckWait,
 		rechecks:          denialRechecks{interval: opts.DenialRecheckInterval, state: recheckStates},
 		invalidations:     invalidations,
 		lastKnown:         lastKnown,
@@ -716,6 +750,7 @@ func New(opts Options) (*Service, error) {
 // and bumps soft expiry. On auth-class failure evicts and rejects.
 func (s *Service) Resolve(ctx context.Context, key domain.PresentedKey) (*domain.Bundle, error) {
 	h := hashKey(key)
+	readAt := s.fetchGeneration() // before the answer is read, so a refusal after it is seen
 	answer, err := s.resolveUngated(ctx, key, h)
 	if err != nil {
 		if classifyRefreshError(err) == classTransportFailure {
@@ -726,13 +761,24 @@ func (s *Service) Resolve(ctx context.Context, key domain.PresentedKey) (*domain
 		return nil, err
 	}
 	bundle, err := s.admit(ctx, h, answer)
-	if errors.Is(err, domain.ErrAuthUpstream) {
+	rechecked := errors.Is(err, errKeyRecheckDue)
+	if rechecked {
+		// Admit again after the wait: a denial or expiry may have landed in it.
+		if answer, err = s.recheckKey(ctx, presentedKey{key: key, h: h, readAt: readAt}, answer); err == nil {
+			if bundle, err = s.admit(ctx, h, answer); errors.Is(err, errKeyRecheckDue) {
+				err = nil // the re-check had its say
+			}
+		}
+	}
+	if errors.Is(err, domain.ErrAuthUpstream) && !rechecked { // a spent wait is not restarted
 		if call := s.joinReconfirm(key, h); call != nil {
 			select {
 			case <-call.done:
 				if call.err == nil {
 					answer = call.answer
-					bundle, err = s.admit(ctx, h, answer)
+					if bundle, err = s.admit(ctx, h, answer); errors.Is(err, errKeyRecheckDue) {
+						err = nil // the answer is the re-check
+					}
 				} else if classifyRefreshError(call.err) != classTransportFailure {
 					return nil, call.err
 				}
@@ -805,7 +851,8 @@ func (s *Service) resolveCached(ctx context.Context, lk lookup, e *entry) (serve
 		} else if e.configStale(s.configTTL) && e.tryBeginConfigRefresh() {
 			go s.refreshConfigBackground(lk.hash, e) //nolint:gosec // G118: intentional fire-and-forget refresh detached from request
 		}
-		return served{bundle: e.bundle, authStart: e.authStart()}, nil
+		_, soft, hard := e.snapshot()
+		return served{bundle: e.bundle, authStart: e.authStart(), until: later(soft, hard)}, nil
 
 	case entryStale:
 		// Soft-expired but within hard grace. A foreground refresh is
@@ -1043,7 +1090,7 @@ func (s *Service) serveLastKnown(h [64]byte, in lastKnownServe) *served {
 			zap.Bool("cached", false),
 			zap.Error(cause),
 		)
-		return &served{bundle: bundle, authStart: authStart, stale: staleServeLastKnown}
+		return &served{bundle: bundle, authStart: authStart, stale: staleServeLastKnown, until: hard}
 	}
 	s.lastKnown.Remove(h)
 	s.logger.Warn("auth_cache_serve_last_known",
@@ -1052,7 +1099,7 @@ func (s *Service) serveLastKnown(h [64]byte, in lastKnownServe) *served {
 		zap.Time("serve_until", hard),
 		zap.Error(cause),
 	)
-	return &served{bundle: bundle, authStart: authStart, stale: staleServeLastKnown}
+	return &served{bundle: bundle, authStart: authStart, stale: staleServeLastKnown, until: hard}
 }
 
 // refreshOrServeStale tries to resolve fresh against the control plane.
@@ -1164,7 +1211,7 @@ func (s *Service) serveStaleAfterFailure(ctx context.Context, f staleFailure) (s
 		zap.Duration("hard_grace_remaining", time.Until(hardExpiresAt)),
 		zap.String("refresh_error_class", classLabel),
 	)
-	return served{bundle: staleBundle, authStart: f.authStart, stale: staleServeWhileError}, nil
+	return served{bundle: staleBundle, authStart: f.authStart, stale: staleServeWhileError, until: hardExpiresAt}, nil
 }
 
 // populateConfig eagerly fetches the bundle's config and merges it into the
@@ -1467,6 +1514,13 @@ func (s *Service) applyFeedChange(organizationID string, ch CacheChange, pending
 		s.evictWhere(func(b *domain.Bundle) bool {
 			return b.OrganizationID == organizationID
 		}, evictScope{reason: evictReason(ch.Kind), target: organizationID, keepLastKnown: keepLastKnown, guard: []string{orgScope(organizationID)}})
+	case ChangeKindA2ATargetCreated, ChangeKindA2ATargetUpdated, ChangeKindA2ATargetDeleted:
+		// A2A targets ride every bundle of the organization (org-wide and
+		// project ones alike). The block switch must reach callers now, so a
+		// failed refetch never falls back to the bundle that still allowed it.
+		s.evictWhere(func(b *domain.Bundle) bool {
+			return b.OrganizationID == organizationID
+		}, evictScope{reason: evictReason(ch.Kind), target: organizationID, keepLastKnown: false, guard: []string{orgScope(organizationID)}})
 	case ChangeKindVirtualKeyCreated:
 		// Nothing to evict: a key nobody has resolved yet is in no cache, on
 		// this node or any other. Named rather than left to the default so a

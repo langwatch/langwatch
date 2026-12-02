@@ -81,6 +81,8 @@ export class EvaluationJudgingService {
     droppedCategories: string[];
     /** The decision model this judge picked; the resolver weighs it, the guards are unchanged. */
     decisionModel?: string | undefined;
+    /** The judge picked LangWatch Evals (preview), so the router flag decides if it is routed. */
+    isRoutable?: boolean | undefined;
     /** Only a queued monitor command carries one; it becomes the retry key (decision 9). */
     idempotencyKey?: string | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
@@ -107,6 +109,7 @@ export class EvaluationJudgingService {
     guardrailDirection,
     signal,
     decisionModel,
+    isRoutable = false,
     monitor,
     trace,
   }: {
@@ -117,6 +120,7 @@ export class EvaluationJudgingService {
     guardrailDirection?: GuardrailCheckDirection | undefined;
     signal?: AbortSignal | undefined;
     decisionModel?: string | undefined;
+    isRoutable?: boolean | undefined;
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
   }): Promise<SingleEvaluationResult> {
@@ -163,8 +167,10 @@ export class EvaluationJudgingService {
     if (recall.kind === "recalled") {
       return instantEvalRecalledResultOf({ judge, verdict: recall.verdict });
     }
-    // An own decision model is never routed, so the flag is read on LangWatch's model only.
+    // Only LangWatch Evals (preview) is routed: never LangWatch Instant (preview), never an own
+    // decision model.
     const isRouted =
+      isRoutable &&
       resolved.kind === "langwatch" &&
       (await this.deps.judgeRouting.isRouted({
         projectId,

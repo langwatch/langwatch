@@ -181,6 +181,8 @@ export type EnrichedAuditLog = {
   channel: AuditChannel | null;
   /** The API key the call presented: a service key acting alone, or a person's own key. */
   apiKeyId: string | null;
+  /** Set on staff access rows (ADR-202); the approving operator is `actorUser`. */
+  staffAccess: AuditStaffAccess | null;
 };
 
 /** The door an audit row came through. */
@@ -195,6 +197,29 @@ export interface AuditImpersonationMetadataSchema extends Named<
 export const auditImpersonationMetadataSchema: AuditImpersonationMetadataSchema =
   auditImpersonationMetadataSchemaDefinition;
 
+/** An operator a staff access row names; older rows carry only the id. */
+const auditStaffPersonSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().nullish(),
+  email: z.string().nullish(),
+});
+
+/**
+ * What a staff access row (ADR-202) carries: the principal that acted, the approval reason, the
+ * operator who approved it and, on a revoke, the operator who ended it.
+ */
+const auditStaffAccessMetadataSchemaDefinition = z.object({
+  principal: z.string().min(1),
+  reason: z.string().nullable().catch(null),
+  approvedBy: auditStaffPersonSchema.nullish().catch(null),
+  revokedBy: auditStaffPersonSchema.nullish().catch(null),
+});
+export interface AuditStaffAccessMetadataSchema extends Named<
+  typeof auditStaffAccessMetadataSchemaDefinition
+> {}
+export const auditStaffAccessMetadataSchema: AuditStaffAccessMetadataSchema =
+  auditStaffAccessMetadataSchemaDefinition;
+export type AuditStaffAccess = z.infer<typeof auditStaffAccessMetadataSchema>;
 /** A producer that knows its target's name records it as `metadata.targetName`. */
 const auditTargetNameMetadataSchemaDefinition = z.object({ targetName: z.string().min(1) });
 export interface AuditTargetNameMetadataSchema extends Named<
@@ -276,12 +301,24 @@ export type DocsPlaygroundPolicy = z.infer<typeof docsPlaygroundPolicySchema>;
 /** `open` admits anybody who reaches the installation; `invite_only` admits invited addresses. */
 export type SignUpMode = "open" | "invite_only";
 
+/** `SIGN_UP_DISPOSABLE_EMAILS`: whether a new address on a disposable email domain is refused. */
+export const signUpDisposableEmailsSchema = z.enum(["refuse", "allow"]);
+export type SignUpDisposableEmails = z.infer<typeof signUpDisposableEmailsSchema>;
+
+/** Why the sign-up policy refused an address; `disposable_email` has its own handled error. */
+export const signUpRefusalReasonSchema = z.enum([
+  "invite_only",
+  "domain_not_allowed",
+  "disposable_email",
+]);
+export type SignUpRefusalReason = z.infer<typeof signUpRefusalReasonSchema>;
+
 export type SignUpVerdict =
   | {
       allowed: true;
       via: "open" | "instance_admin" | "invitation" | "first_account";
     }
-  | { allowed: false; reason: "invite_only" | "domain_not_allowed" };
+  | { allowed: false; reason: SignUpRefusalReason };
 
 export type OrganizationCreationVerdict =
   | { allowed: true; via: "open" | "instance_admin" | "first_organization" }

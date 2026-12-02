@@ -61,9 +61,9 @@ describe("evalResultsWeekOf", () => {
 });
 
 describe("evalResultsInsertBatches", () => {
-  describe("given results on traces from more than one hundred different weeks", () => {
-    /** @scenario "One insert spans at most one hundred trace weeks" */
-    it("splits them into inserts of at most one hundred weeks each, keeping every row", () => {
+  describe("given results on traces from more than ninety different weeks", () => {
+    /** @scenario "One insert spans at most ninety trace weeks" */
+    it("splits them into inserts of at most ninety weeks each, keeping every row", () => {
       const weeks = EVAL_RESULTS_MAX_WEEKS_PER_INSERT + 5;
       const records = Array.from({ length: weeks }, (_, index) =>
         record({ TraceId: `trace-${index}`, OccurredAt: SUNDAY - index * WEEK_MS }),

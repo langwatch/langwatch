@@ -10,7 +10,7 @@ function buildRouting() {
 }
 
 describe("EvaluationJudgeRoutingService", () => {
-  /** @scenario "An LLM judge on LangWatch Evals Preview is routed when the flag is on" */
+  /** @scenario "An LLM judge on LangWatch Evals (preview) is routed when the flag is on" */
   it("reads the router flag for the project within its organization", async () => {
     const { routing, isEnabled } = buildRouting();
 

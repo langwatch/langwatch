@@ -4,7 +4,12 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  EvaluationResultError,
+  EvaluationResultSkipped,
+  Money,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import {
   INSTANT_EVAL_SKIP_REASONS,
   type InstantEvalJudgeRefusalCode,
@@ -51,8 +56,9 @@ export function instantEvalJudgeResult({
   priceUsd: number;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
+  if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
   const { routing } = judgement;
-  if (!routing || result.status !== "processed") return result;
+  if (!routing) return result;
   return { ...result, details: `${result.details ?? ""}. ${routedLine(routing)}` };
 }
 
@@ -72,6 +78,25 @@ export function instantEvalRecalledResultOf({
     judge,
     judgement: { verdicts: [recalled], inputTokens: 0, isTextTruncated: false },
   });
+}
+
+/**
+ * Legs paid before a stop are billed (ADR-190 decision 3), so a skip or an error carries that
+ * price; the cost readers take it from any status (`billedCostOf`).
+ */
+function billedSkipOf({
+  result,
+  priceUsd,
+}: {
+  result: EvaluationResultSkipped | EvaluationResultError;
+  priceUsd: number;
+}): SingleEvaluationResult {
+  if (priceUsd <= 0) return result;
+  const billed: (EvaluationResultSkipped | EvaluationResultError) & { cost: Money } = {
+    ...result,
+    cost: { currency: "USD", amount: priceUsd },
+  };
+  return billed;
 }
 
 /**

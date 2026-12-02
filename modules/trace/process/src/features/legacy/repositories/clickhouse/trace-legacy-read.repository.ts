@@ -30,12 +30,14 @@ import type {
   AggregationFiltersInput,
   GetAllTracesForProjectInput,
   GetAllTracesForProjectOptions,
+  SpanAnalyticsFloor,
   TraceDateField,
   TraceSummaryListOptions,
   TraceSummaryListQuery,
   TraceSummaryPage,
+  ThreadTraceIds,
 } from "@langwatch/trace-contract";
-import { isStorageAnchoredVersion } from "@langwatch/trace-contract";
+import { isStorageAnchoredVersion, latestTraceVersionOnly } from "@langwatch/trace-contract";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";
 
@@ -71,6 +73,7 @@ import {
 
 const attributeMapSchema = z.record(z.string(), z.unknown());
 const traceIdRowsSchema = z.array(z.looseObject({ TraceId: chString }));
+const threadTraceIdRowsSchema = z.array(z.looseObject({ ThreadId: chString, TraceId: chString }));
 const totalRowsSchema = z.array(z.looseObject({ total: chString }));
 const topicCountRowsSchema = z.array(
   z.looseObject({ TopicId: chString.nullable(), SubTopicId: chString.nullable(), count: chString }),
@@ -694,7 +697,8 @@ function buildLatestVersionOnly(scrollStart: number | undefined): string {
     scrollStart !== undefined
       ? " AND UpdatedAt <= fromUnixTimestamp64Milli({scrollStart:UInt64})"
       : "";
-  return ` AND (ts.TenantId, ts.TraceId, ts.UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM trace_summaries WHERE TenantId = {tenantId:String} AND UpdatedAt >= fromUnixTimestamp64Milli({startDate:UInt64})${scrollSnapshotBound} GROUP BY TenantId, TraceId)`;
+  const where = `TenantId = {tenantId:String} AND UpdatedAt >= fromUnixTimestamp64Milli({startDate:UInt64})${scrollSnapshotBound}`;
+  return ` AND ${latestTraceVersionOnly({ where, alias: "ts" })}`;
 }
 
 /** Stored-span rows as the joined read selects them. */
@@ -837,11 +841,12 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   private translateFilters(
     filters: Record<string, unknown>,
     window: { startDate: number; endDate: number },
+    spanAnalyticsFloor: SpanAnalyticsFloor | null,
   ): { conditions: string[]; params: Record<string, unknown>; hasUnsupportedFilters: boolean } {
     if (Object.keys(filters).length === 0) {
       return { conditions: [], params: {}, hasUnsupportedFilters: false };
     }
-    return translateLegacyFilters({ filters, window });
+    return translateLegacyFilters({ filters, window, spanAnalyticsFloor });
   }
 
   private async resolveClient(projectId: string): Promise<TraceClickHouseClient> {
@@ -1155,6 +1160,55 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   }
 
   /**
+   * A trace belongs to the thread its latest summary version among those naming
+   * one of the threads carries; OccurredAt is immutable, so ordering is stable.
+   * @param maxTraces traces the read may return across every thread asked for.
+   */
+  async findTraceIdsByThreadIds({
+    authorization,
+    projectId,
+    threadIds,
+    maxTraces,
+  }: {
+    authorization: Authorization;
+    projectId: string;
+    threadIds: string[];
+    maxTraces?: number | undefined;
+  }): Promise<ThreadTraceIds[]> {
+    return this.tracer.withActiveSpan(
+      "TraceLegacyReadClickHouseRepository.findTraceIdsByThreadIds",
+      { attributes: { "tenant.id": projectId, "thread.count": threadIds.length } },
+      async () => {
+        if (threadIds.length === 0) return [];
+        const reader = this.reader({ authorization, projectId });
+        const result = await reader.query({
+          query: `
+            SELECT
+              argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
+              TraceId,
+              min(OccurredAt) AS FirstOccurredAt
+            FROM trace_summaries
+            WHERE ${tenantScope("OccurredAt")}
+              AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
+            GROUP BY TraceId
+            ORDER BY FirstOccurredAt ASC, TraceId ASC
+            LIMIT {maxTraces:UInt32}
+          `,
+          query_params: { threadIds, maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT },
+          format: "JSONEachRow",
+        });
+        const byThread = new Map<string, string[]>();
+        for (const row of threadTraceIdRowsSchema.parse(await result.json())) {
+          const traceIds = byThread.get(row.ThreadId);
+          if (traceIds) traceIds.push(row.TraceId);
+          else byThread.set(row.ThreadId, [row.TraceId]);
+        }
+        return [...byThread].map(([threadId, traceIds]) => ({ threadId, traceIds }));
+      },
+    );
+  }
+
+  /**
    * @param maxTraces traces the read may return across every thread asked
    *   for; a ceiling below what they hold drops the rest without a word.
    */
@@ -1449,12 +1503,14 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     options,
     retentionDays,
     ownRead,
+    spanAnalyticsFloor = null,
   }: {
     input: GetAllTracesForProjectInput;
     protections: Protections;
     options: GetAllTracesForProjectOptions;
     retentionDays: RetentionDaysProvider | undefined;
     ownRead: Authorization;
+    spanAnalyticsFloor?: SpanAnalyticsFloor | null;
   }): Promise<TraceLegacyPage> {
     return this.tracer.withActiveSpan(
       "TraceLegacyReadClickHouseRepository.getAllTracesForProject",
@@ -1494,10 +1550,11 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             conditions: legacyFilterConditions,
             params: legacyFilterParams,
             hasUnsupportedFilters,
-          } = this.translateFilters(input.filters ?? {}, {
-            startDate: input.startDate,
-            endDate: input.endDate,
-          });
+          } = this.translateFilters(
+            input.filters ?? {},
+            { startDate: input.startDate, endDate: input.endDate },
+            spanAnalyticsFloor,
+          );
 
           if (hasUnsupportedFilters) {
             throw new Error("Filters contain unsupported fields for ClickHouse");

@@ -307,10 +307,10 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
   # ============================================================================
 
   @unit
-  Scenario: One insert spans at most one hundred trace weeks
-    Given results on traces from more than one hundred different weeks
+  Scenario: One insert spans at most ninety trace weeks
+    Given results on traces from more than ninety different weeks
     When they are written
-    Then they are split into inserts of at most one hundred weeks each
+    Then they are split into inserts of at most ninety weeks each
 
   @integration
   Scenario: Kept results are recalled from ClickHouse by their key

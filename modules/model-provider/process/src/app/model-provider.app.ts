@@ -45,6 +45,7 @@ import {
   type ModelDefaultScope,
   type ModelDefaultSnapshot,
   type ModelProvider,
+  type ModelProviderSave,
   type ModelProviderAlternateResolution,
   type ModelProviderCodexGatewayRefresh,
   type ModelProviderCodexGatewayRefreshInput,
@@ -113,6 +114,7 @@ import {
   HttpModelProviderModelListService,
   type ModelProviderModelList,
 } from "../features/served-models/services/http-model-provider-model-list.service.ts";
+import { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import { ModelProviderServedModelsService } from "../features/served-models/services/model-provider-served-models.service.ts";
 import type { ModelProviderRepositories } from "../repositories/model-provider.repositories.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
@@ -208,6 +210,8 @@ type ModelProviderBuildConfig = Readonly<{
   egress: Readonly<{ blockLocal: boolean; allowedHosts: string[]; verifyTls: boolean }>;
   /** Where a resolved model is executed, fully formed: nlpgo's `/go/proxy/v1`. */
   executionProxyBaseUrl: string;
+  /** Sent as X-LangWatch-NLP-Secret, which nlpgo requires on every `/go/*` route. */
+  nlpInternalSecret: string | undefined;
   /** The install-wide value a provider row falls back to for each field it left empty. */
   environment: Readonly<Record<string, string | undefined>>;
   /** Per provider, the API root the credential probe uses in place of the vendor's own. */
@@ -317,6 +321,7 @@ export class ModelProviderModule implements ModelProviderApi {
         verifyTls: true,
       },
       executionProxyBaseUrl,
+      nlpInternalSecret,
       environment,
       probeBaseUrls: config.probeBaseUrls,
       codexOAuthIssuer: config.codexOAuthIssuer,
@@ -372,6 +377,7 @@ export class ModelProviderModule implements ModelProviderApi {
       translation: VercelAiModelTranslationService.create({
         projects: dependencies.projects,
         executionProxyBaseUrl: config.executionProxyBaseUrl,
+        nlpInternalSecret: config.nlpInternalSecret,
       }),
       connectionPing: channels.connectionPing,
       codexGatewayPing: channels.codexGatewayPing,
@@ -486,8 +492,20 @@ export class ModelProviderModule implements ModelProviderApi {
       ids: infrastructure.ids,
       codexTokenRefresher: infrastructure.codexTokenRefresher,
       connectionRateLimiter: infrastructure.connectionRateLimiter,
+      modelImport: infrastructure.modelList
+        ? ModelProviderModelImportService.create({
+            modelList: infrastructure.modelList,
+            connectionRateLimiter: infrastructure.connectionRateLimiter,
+          })
+        : undefined,
       isOwnDecisionModelAllowed: ({ organizationId }) =>
         dependencies.featureFlags.isEnabled("release_instant_evals_own_decision_model", {
+          kind: "organization",
+          organizationId,
+        }),
+      // Off by default on a self-hosted install; a run there is refused whatever the flag says.
+      isJudgePreviewAllowed: ({ organizationId }) =>
+        dependencies.featureFlags.isEnabled("release_langwatch_judge_preview", {
           kind: "organization",
           organizationId,
         }),
@@ -637,7 +655,10 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   /** Stores or replaces a provider row, attributed to the caller. */
-  async upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProvider> {
+  async upsert(
+    input: ModelProviderWriteRequest,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsert({ ...input, actorId: by.id });
     this.#refreshServedModels(saved);
     return saved;
@@ -662,7 +683,7 @@ export class ModelProviderModule implements ModelProviderApi {
    * the key was already held to `project:update` on its one project. The provider
    * string names that project's own row, as main's did.
    */
-  async upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProvider> {
+  async upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsertByProviderKey(input);
     this.#refreshServedModels(saved);
     return saved;
@@ -823,6 +844,14 @@ export class ModelProviderModule implements ModelProviderApi {
 
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
     return this.#modelProviders.getCustomKeys(input);
+  }
+
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
+    return this.#modelProviders.getGatewayCustomKeys(input);
+  }
+
+  getGatewayKeysEpoch(input: { organizationId: string }): string {
+    return this.#modelProviders.getGatewayKeysEpoch(input);
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {

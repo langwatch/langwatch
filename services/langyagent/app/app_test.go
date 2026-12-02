@@ -32,14 +32,14 @@ type fakePool struct {
 
 func (f *fakePool) HasLiveWorker(string, domain.CredentialSignature) bool { return f.liveWorker }
 
-func (f *fakePool) Acquire(_ context.Context, _ string, _ domain.Credentials) (Worker, error) {
+func (f *fakePool) Acquire(_ context.Context, _, _ string, _ domain.Credentials) (Worker, error) {
 	if f.acquireErr != nil {
 		return nil, f.acquireErr
 	}
 	return f.worker, nil
 }
 func (f *fakePool) AcquireWarm(ctx context.Context, id string, creds domain.Credentials) (Worker, error) {
-	return f.Acquire(ctx, id, creds)
+	return f.Acquire(ctx, id, "", creds)
 }
 func (f *fakePool) Status() (int, int)            { return 0, 0 }
 func (f *fakePool) KillSessionVanished(id string) { f.killed = append(f.killed, id) }
@@ -105,7 +105,7 @@ func (w *fakeWorker) SetTurnTraceContext(sc trace.SpanContext) {
 	w.turnTraceContexts = append(w.turnTraceContexts, sc)
 }
 func (w *fakeWorker) LastLLMError() (herr.E, bool) { return w.llmErr, w.llmErrOK }
-func (w *fakeWorker) PostMessage(_ context.Context, _, prompt, historySeed, resumeToken string) error {
+func (w *fakeWorker) PostMessage(_ context.Context, _, prompt, historySeed, resumeToken string, _ []domain.TurnImage) error {
 	w.posted++
 	w.gotPrompt = prompt
 	w.gotHistorySeed = historySeed

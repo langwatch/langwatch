@@ -74,6 +74,9 @@ export type InstantEvalResultSource = (typeof INSTANT_EVAL_RESULT_SOURCES)[numbe
  */
 export const EVAL_RESULTS_MONITOR_TIMEOUT_MS = 300;
 
+/** The flag that sends a project's judged queries through the judge router (ADR-190 d13). */
+export const INSTANT_EVALS_SEARCH_ROUTER_FLAG = "release_instant_evals_search_router";
+
 /** Whether a judgement was made, declined, or attempted and lost. */
 export const INSTANT_EVAL_JUDGMENT_STATUSES = ["judged", "skipped", "failed"] as const;
 

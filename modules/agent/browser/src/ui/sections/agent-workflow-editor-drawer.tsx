@@ -8,6 +8,7 @@ import {
   useWorkflowAgentEditor,
   type WorkflowAgentEditorOptions,
 } from "../../behavior/use-workflow-agent-editor.ts";
+import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 
 /** What agent's workflow editor hands the caller's mapping section. */
 export type AgentWorkflowMappingProps = {
@@ -31,6 +32,7 @@ export function AgentWorkflowEditorDrawer(props: AgentWorkflowEditorDrawerProps)
   const [attempted, setAttempted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const mappingRef = useRef<HTMLDivElement>(null);
+  const runParametersRef = useRef<HTMLDivElement>(null);
   const nameMissing = form.name.trim().length === 0;
   const mappingMissing = !isScenarioMappingValid({ mappings: form.mappings });
   const unavailableReason = workflowUnavailableReason(props);
@@ -45,6 +47,10 @@ export function AgentWorkflowEditorDrawer(props: AgentWorkflowEditorDrawerProps)
     }
     if (mappingMissing) {
       mappingRef.current?.focus();
+      return;
+    }
+    if (form.runParameterErrors) {
+      runParametersRef.current?.focus();
       return;
     }
     form.save();
@@ -121,6 +127,13 @@ export function AgentWorkflowEditorDrawer(props: AgentWorkflowEditorDrawerProps)
               Map the scenario input or messages to one of this workflow&apos;s entry inputs.
             </Text>
           )}
+        </Box>
+        <Box ref={runParametersRef} tabIndex={-1} outline="none">
+          <RunParametersEditor
+            rows={form.runParameters}
+            onChange={form.changeRunParameters}
+            errors={attempted ? form.runParameterErrors : void 0}
+          />
         </Box>
       </VStack>
     </Drawer>
