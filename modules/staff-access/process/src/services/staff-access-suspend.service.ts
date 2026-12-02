@@ -158,6 +158,7 @@ export class StaffAccessSuspendService {
     });
     const fields = approvalFieldsOf({ row, spendApproved: row.spendApproved, subjectBases });
     if (
+      subjectBases.length !== row.subjectUserIds.length ||
       approvalChallengeOf(fields) !== row.signedHash ||
       subjectBases.some(({ liftUnfinished }) => liftUnfinished)
     ) {

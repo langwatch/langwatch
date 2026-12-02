@@ -110,7 +110,6 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
-/** The suspension preview the world answers for one person: refused, or previewed with an email. */
 /** The suspension module as the agent route sees it, over the world's suspension state. */
 function accountSuspensionPeer(state: {
   suspendRefused: boolean;
@@ -155,6 +154,7 @@ function accountSuspensionPeer(state: {
   });
 }
 
+/** The suspension preview the world answers for one person: refused, or previewed with an email. */
 function previewOf({
   userId,
   state,

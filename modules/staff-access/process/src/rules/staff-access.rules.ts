@@ -4,6 +4,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
+import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
@@ -95,7 +96,7 @@ export function organizationNameMatches({
 }
 
 /** A person's suspension as the suspension module reads it; opaque here, compared whole. */
-export type SubjectBasis = Readonly<{ userId: string; basis: string; liftUnfinished: boolean }>;
+export type SubjectBasis = AccountSuspensionBasis;
 
 /** Exactly what the approval page shows and the operator chose, signed by the passkey. */
 export type StaffAccessApprovalFields = Readonly<{
