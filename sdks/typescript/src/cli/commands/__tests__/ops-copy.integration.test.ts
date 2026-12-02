@@ -383,7 +383,7 @@ describe("langwatch ops copy", () => {
     ["target_approval_ended", "Stopped early (target_approval_ended): the target approval ended."],
     [
       "access_unavailable",
-      "Stopped early (access_unavailable): ops agent access was switched off.",
+      "Stopped early (access_unavailable): ops agent access is unavailable (switched off, cloud ops off, or the switch could not be read).",
     ],
     [
       "operator_lost",

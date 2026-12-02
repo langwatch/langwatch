@@ -310,7 +310,8 @@ const printReport = (report: CopyReport): void => {
 const STOP_REASON_WORDS: Readonly<Record<string, string>> = {
   source_approval_ended: "the source approval ended",
   target_approval_ended: "the target approval ended",
-  access_unavailable: "ops agent access was switched off",
+  access_unavailable:
+    "ops agent access is unavailable (switched off, cloud ops off, or the switch could not be read)",
   operator_lost: "the approving operator no longer holds the platform-operator grant",
   liveness_unreadable: "it could not check that it was still allowed to go on",
 };
