@@ -1,0 +1,94 @@
+import {
+  AGENT_SANDBOX_API_KEY_NAME,
+  LANGY_SESSION_API_KEY_NAME,
+  WORKFLOW_RUN_API_KEY_NAME,
+} from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import { z } from "zod";
+
+import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
+import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
+
+/** The system keys the hourly sweep retires, which once left their grants behind. */
+const SWEPT_KEY_NAMES: readonly string[] = [
+  LANGY_SESSION_API_KEY_NAME,
+  AGENT_SANDBOX_API_KEY_NAME,
+  WORKFLOW_RUN_API_KEY_NAME,
+];
+
+const DEFAULT_PAGE_SIZE = 500;
+
+/** How far the release has walked: the last key id read, keys read, keys found holding grants. */
+export const revokedKeyGrantSweepReportSchema = z.object({
+  afterId: z.string().nullable(),
+  scanned: z.number().int().nonnegative(),
+  holdingGrants: z.number().int().nonnegative(),
+});
+export type RevokedKeyGrantSweepReport = z.infer<typeof revokedKeyGrantSweepReportSchema>;
+
+type Grants = Pick<
+  AuthzApi,
+  "listApiKeyBindings" | "listScopeBindings" | "revokeBindingsWhere" | "deleteRole"
+>;
+
+/**
+ * Releases the grants and custom roles still held by revoked system keys, through the same
+ * release a revoke runs. Pages by key id, so a run that stops resumes after its last page.
+ */
+export class RevokedSystemKeyGrantSweepService {
+  static create(options: {
+    repository: ApiKeyRepository;
+    grants: Grants;
+    pageSize?: number;
+  }): RevokedSystemKeyGrantSweepService {
+    return new RevokedSystemKeyGrantSweepService({
+      repository: options.repository,
+      released: ApiKeyGrantReleaseService.create({ grants: options.grants }),
+      pageSize: options.pageSize ?? DEFAULT_PAGE_SIZE,
+    });
+  }
+
+  private readonly repository: ApiKeyRepository;
+  private readonly released: ApiKeyGrantReleaseService;
+  private readonly pageSize: number;
+
+  private constructor(parts: {
+    repository: ApiKeyRepository;
+    released: ApiKeyGrantReleaseService;
+    pageSize: number;
+  }) {
+    this.repository = parts.repository;
+    this.released = parts.released;
+    this.pageSize = parts.pageSize;
+  }
+
+  /** Walks every page after `from`; a dry run releases and saves nothing, only counts. */
+  async releaseLeftGrants(input: {
+    from: RevokedKeyGrantSweepReport | null;
+    dryRun: boolean;
+    signal: AbortSignal;
+    onPage: (report: RevokedKeyGrantSweepReport) => Promise<void>;
+  }): Promise<RevokedKeyGrantSweepReport> {
+    let report = input.from ?? { afterId: null, scanned: 0, holdingGrants: 0 };
+    while (!input.signal.aborted) {
+      const page = await this.repository.findRevokedSystemKeysAfter({
+        names: SWEPT_KEY_NAMES,
+        afterId: report.afterId,
+        limit: this.pageSize,
+      });
+      if (page.length === 0) break;
+      const { holdingGrants } = await this.released.releaseRevoked({
+        keys: page,
+        dryRun: input.dryRun,
+      });
+      report = {
+        afterId: page[page.length - 1]!.id,
+        scanned: report.scanned + page.length,
+        holdingGrants: report.holdingGrants + holdingGrants,
+      };
+      if (!input.dryRun) await input.onPage(report);
+      if (page.length < this.pageSize) break;
+    }
+    return report;
+  }
+}

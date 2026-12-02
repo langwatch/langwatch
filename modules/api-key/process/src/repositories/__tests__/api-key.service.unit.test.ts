@@ -131,6 +131,11 @@ class MemoryApiKeys extends ApiKeyRepository {
       matched.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId })),
     );
   }
+  findRevokedSystemKeysAfter(): Promise<
+    { id: string; organizationId: string; lookupId: string }[]
+  > {
+    return Promise.resolve([]);
+  }
   findByLookupId({ lookupId }: { lookupId: string }): Promise<ApiKeyRow | null> {
     return Promise.resolve(this.rows.find((row) => row.lookupId === lookupId) ?? null);
   }

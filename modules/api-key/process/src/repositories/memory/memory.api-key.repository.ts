@@ -1,6 +1,7 @@
 import {
   ApiKeyAlreadyRevokedError,
   CLI_LOGIN_KEY_NAME_PREFIX,
+  HIDDEN_SYSTEM_KEY_NAMES,
   isSystemApiKey,
   type ApiKeyRevocationCause,
 } from "@langwatch/api-key-contract";
@@ -289,6 +290,26 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
 
     return elapsed.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
+  }
+
+  async findRevokedSystemKeysAfter(input: {
+    names: readonly string[];
+    afterId: string | null;
+    limit: number;
+  }): Promise<SuspensionRevokedKey[]> {
+    const afterId = input.afterId;
+    return this.#database
+      .keys()
+      .filter(
+        (key) =>
+          input.names.includes(key.name) &&
+          key.revokedAt !== null &&
+          (key.isSystemManaged === true || HIDDEN_SYSTEM_KEY_NAMES.includes(key.name)) &&
+          (afterId === null || key.id > afterId),
+      )
+      .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
+      .slice(0, input.limit)
+      .map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async findLiveChildren(input: {

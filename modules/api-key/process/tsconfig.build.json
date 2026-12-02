@@ -24,6 +24,9 @@
   ],
   "references": [
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {

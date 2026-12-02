@@ -412,13 +412,7 @@ export class ApiKeyLifecycleService {
     for (const key of revoked) {
       await this.answers.forget({ lookupId: key.lookupId, revoked: true });
     }
-    for (const key of await this.bindings.attach(revoked)) {
-      try {
-        await this.released.release({ key, callerUserId: null });
-      } catch (err) {
-        logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
-      }
-    }
+    await this.released.releaseRevoked({ keys: revoked });
   }
 
   /** Retires the live keys minted under one key and answers how many it retired. */

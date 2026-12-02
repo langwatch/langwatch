@@ -21,3 +21,13 @@ Feature: Revoking a key the platform minted for itself releases its grants
     Then the elapsed key is revoked, its cached answer is forgotten and its grants and custom role are released
     And the live key keeps its grants
     And a second sweep releases nothing more
+
+  @unit
+  Scenario: A background step releases the grants revoked system keys still hold
+    Given revoked Langy session, agent sandbox and workflow run keys that still hold grants
+    And a live Langy session key and revoked customer keys that hold grants
+    When the release step runs after the deploy
+    Then the revoked system keys' grants and custom roles are released through the revoke path
+    And the live key and the customer keys keep theirs
+    And the step saves its place after each page, resumes from it, and a second run releases nothing
+    And a dry run releases nothing and saves no checkpoint

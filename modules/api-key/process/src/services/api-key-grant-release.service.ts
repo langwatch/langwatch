@@ -1,15 +1,64 @@
 /** What a revoked key leaves behind in authz: its grants, then the custom roles only it held. */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { createLogger } from "@langwatch/observability";
 
-import type { StoredApiKey } from "../repositories/api-key.repository.ts";
+import type { ApiKeyRow, StoredApiKey } from "../repositories/api-key.repository.ts";
+import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 
-type Grants = Pick<AuthzApi, "revokeBindingsWhere" | "deleteRole">;
+const logger = createLogger("langwatch:api-key:grant-release");
+
+type Grants = Pick<
+  AuthzApi,
+  "revokeBindingsWhere" | "deleteRole" | "listApiKeyBindings" | "listScopeBindings"
+>;
 
 export class ApiKeyGrantReleaseService {
-  private constructor(private readonly grants: Grants) {}
+  private readonly bindings: ApiKeyGrantsService;
+
+  private constructor(private readonly grants: Grants) {
+    this.bindings = ApiKeyGrantsService.create({ authz: grants });
+  }
 
   static create({ grants }: { grants: Grants }): ApiKeyGrantReleaseService {
     return new ApiKeyGrantReleaseService(grants);
+  }
+
+  /**
+   * Releases the grants of keys already revoked, one organization's read at a time. A failed read
+   * or release is logged per key and the rest go on: the keys are refused either way. Answers how
+   * many held grants; a dry run only counts them.
+   */
+  async releaseRevoked({
+    keys,
+    dryRun = false,
+  }: {
+    keys: readonly Pick<ApiKeyRow, "id" | "organizationId">[];
+    dryRun?: boolean;
+  }): Promise<{ holdingGrants: number }> {
+    let holdingGrants = 0;
+    for (const organizationId of new Set(keys.map((key) => key.organizationId))) {
+      const group = keys.filter((key) => key.organizationId === organizationId);
+      let attached: Pick<StoredApiKey, "id" | "organizationId" | "grants">[];
+      try {
+        attached = await this.bindings.attach(group);
+      } catch (err) {
+        for (const key of group) {
+          logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be read");
+        }
+        continue;
+      }
+      const holding = attached.filter((key) => key.grants.length > 0);
+      holdingGrants += holding.length;
+      if (dryRun) continue;
+      for (const key of holding) {
+        try {
+          await this.release({ key, callerUserId: null });
+        } catch (err) {
+          logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
+        }
+      }
+    }
+    return { holdingGrants };
   }
 
   async release({

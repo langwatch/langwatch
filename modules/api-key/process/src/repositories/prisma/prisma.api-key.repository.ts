@@ -287,6 +287,27 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       RETURNING "id", "organizationId", "lookupId"
     `;
   }
+  /** A name a customer key may also carry counts only with the system mark, as in the sweep. */
+  findRevokedSystemKeysAfter(input: {
+    names: readonly string[];
+    afterId: string | null;
+    limit: number;
+  }): Promise<SuspensionRevokedKey[]> {
+    return this.database.$queryRaw<SuspensionRevokedKey[]>`
+      ${skipTenantCheck({
+        // Fleet-wide page of revoked system keys, read by a background migration step.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id", "organizationId", "lookupId"
+        FROM "ApiKey"
+       WHERE "name" = ANY(${[...input.names]}::text[])
+         AND "revokedAt" IS NOT NULL
+         AND ("isSystemManaged" = true OR "name" = ANY(${[...HIDDEN_SYSTEM_KEY_NAMES]}::text[]))
+         AND (${input.afterId}::text IS NULL OR "id" > ${input.afterId})
+       ORDER BY "id"
+       LIMIT ${input.limit}
+    `;
+  }
   findLiveChildren(input: {
     parentApiKeyId: string;
     organizationId: string;

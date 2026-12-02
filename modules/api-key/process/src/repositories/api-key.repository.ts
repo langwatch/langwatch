@@ -145,6 +145,15 @@ export abstract class ApiKeyRepository {
    */
   abstract revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]>;
   /**
+   * One page of revoked keys the system minted under the names given, in id order after `afterId`.
+   * Cross-tenant, like {@link revokeExpiredByName}: only a background migration step reads it.
+   */
+  abstract findRevokedSystemKeysAfter(input: {
+    names: readonly string[];
+    afterId: string | null;
+    limit: number;
+  }): Promise<SuspensionRevokedKey[]>;
+  /**
    * The live keys minted under one key, inside its organization. Bounded
    * by `organizationId` so the cascade goes through the ordinary tenancy
    * guard rather than a cross-tenant hatch.
