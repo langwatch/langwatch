@@ -242,16 +242,15 @@ export class StaffAccessCopyService {
     source: Side;
     target: Side;
   }): Promise<string | null> {
-    const at = this.deps.now();
-    for (const [side, reason] of [
-      [source, "source_approval_ended"],
-      [target, "target_approval_ended"],
-    ] as const) {
-      const [row] = await this.deps.requests.findById({ id: side.row.id });
-      if (!row || !isLive({ row, at })) return reason;
-    }
-    if (!(await this.deps.availability.isOpen())) return "access_unavailable";
+    const [sourceRow] = await this.deps.requests.findById({ id: source.row.id });
+    const [targetRow] = await this.deps.requests.findById({ id: target.row.id });
+    const open = await this.deps.availability.isOpen();
     const operators = await this.deps.ops.listPlatformOperators();
+    // Taken after every read, so an approval that lapsed during them counts as lapsed.
+    const at = this.deps.now();
+    if (!sourceRow || !isLive({ row: sourceRow, at })) return "source_approval_ended";
+    if (!targetRow || !isLive({ row: targetRow, at })) return "target_approval_ended";
+    if (!open) return "access_unavailable";
     const approver = source.row.ownerUserId;
     if (!operators.some((operator) => operator.userId === approver)) return "operator_lost";
     return null;
