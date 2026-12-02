@@ -71,6 +71,8 @@ exclude-newer-package = { lxml = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 override-dependencies = [
+  # Security floor: fastapi 0.157.0 fixes GHSA-f56c-v883-vx8r.
+  "fastapi>=0.157.0",
   # The langchain family is on the 1.x line, where the advisories affecting it
   # are fixed. Each floor is the highest first-patched version across the
   # advisories for that package.
