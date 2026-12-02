@@ -22,3 +22,16 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
     Given a run scheduled before the range starts
     When evaluation counts usage by evaluator type over the range
     Then the run is not counted
+
+  @integration
+  Scenario: One evaluator type is counted per project
+    Given runs of one evaluator type in two projects within the range, one of them as a guardrail
+    When evaluation counts that type's runs per project over the range
+    Then each project carries its runs, errors, guardrail runs, last run time and the evaluator ids behind them
+    And no error message
+
+  @integration
+  Scenario: Runs of other evaluator types are not counted per project
+    Given a project that ran only another evaluator type within the range
+    When evaluation counts one evaluator type's runs per project
+    Then the project is not answered

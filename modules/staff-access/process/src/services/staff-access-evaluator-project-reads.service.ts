@@ -1,0 +1,218 @@
+/**
+ * evaluators.projects_by_type (ADR-202): one page of the projects that ran an evaluator type,
+ * each beside its organization, monitors, plan, traces and members, read through their owners.
+ * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
+ */
+import type { AuthApi } from "@langwatch/auth-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { EvaluationApi, EvaluatorProjectUsage } from "@langwatch/evaluation-contract";
+import { pMapLimited } from "@langwatch/eventing";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import type {
+  StaffAccessFunctionInput,
+  StaffAccessFunctionOutput,
+} from "@langwatch/staff-access-contract";
+import type { Instant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
+
+import {
+  isoOfMs,
+  pageInputOf,
+  pageOf,
+  PROJECT_READS_IN_FLIGHT,
+  rangeOf,
+} from "../rules/staff-access-function.rules.ts";
+import {
+  evaluatorKindsOf,
+  type MonitorKindFacts,
+} from "../rules/staff-access-platform-function.rules.ts";
+
+type EvaluatorProjectReadsDeps = Readonly<{
+  projects: Pick<ProjectApi, "listNamesByIds">;
+  organizations: Pick<OrganizationApi, "findForOperators" | "getAllMembers">;
+  monitors: Pick<MonitorApi, "list">;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  auth: Pick<AuthApi, "findSessionUsersSince">;
+  traces: Pick<TraceApi, "countIngestionByProject">;
+  evaluations: Pick<EvaluationApi, "countEvaluatorRunsByProject">;
+}>;
+
+/** One organization's facts beside a project that ran an evaluator type. */
+type OrganizationFacts = Readonly<{
+  slug: string;
+  plan: string;
+  paid: boolean;
+  members: number;
+  membersActive: number;
+}>;
+
+type TypeMonitor = MonitorKindFacts & Readonly<{ enabled: boolean }>;
+
+/** Who runs one evaluator type, each project through the module that owns its facts (§3). */
+export class StaffAccessEvaluatorProjectReadsService {
+  private constructor(private readonly deps: EvaluatorProjectReadsDeps) {}
+
+  static create(deps: EvaluatorProjectReadsDeps): StaffAccessEvaluatorProjectReadsService {
+    return new StaffAccessEvaluatorProjectReadsService(deps);
+  }
+
+  /** One page of the projects that ran the type; only the page's projects are read further. */
+  async projectsByType({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"evaluators.projects_by_type">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"evaluators.projects_by_type">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const window = {
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    };
+    const usage = await this.deps.evaluations.countEvaluatorRunsByProject({
+      evaluatorType: input.evaluatorType,
+      ...window,
+    });
+    const page = pageOf({
+      rows: usage,
+      keyOf: (row) => row.projectId,
+      name: "evaluators.projects_by_type",
+      ...pageInputOf(input),
+    });
+    if (page.items.length === 0) return { ...page, items: [] };
+    const projectIds = page.items.map((row) => row.projectId);
+    const [identities, traces] = await Promise.all([
+      this.deps.projects.listNamesByIds({ projectIds }),
+      this.deps.traces.countIngestionByProject({ projectIds, ...window }),
+    ]);
+    const projects = new Map(identities.map((project) => [project.id, project]));
+    const [organizations, monitors] = await Promise.all([
+      this.organizationFactsOf({
+        organizationIds: [...new Set(identities.map((project) => project.organizationId))],
+        since: window.since,
+      }),
+      this.typeMonitorsOf({ projectIds: [...projects.keys()], evaluatorType: input.evaluatorType }),
+    ]);
+    const tracesByProject = new Map(traces.map((count) => [count.projectId, count]));
+    const items = page.items.map((row) =>
+      projectRowOf({
+        row,
+        project: projects.get(row.projectId),
+        organizations,
+        monitors: monitors.get(row.projectId) ?? [],
+        traces: tracesByProject.get(row.projectId),
+      }),
+    );
+    return { ...page, items };
+  }
+
+  /** Each organization's slug, plan, members and members with a session since `since`. */
+  private async organizationFactsOf({
+    organizationIds,
+    since,
+  }: {
+    organizationIds: string[];
+    since: number;
+  }): Promise<Map<string, OrganizationFacts>> {
+    const facts = new Map<string, OrganizationFacts>();
+    if (organizationIds.length === 0) return facts;
+    const summaries = await this.deps.organizations.findForOperators({ organizationIds });
+    await pMapLimited({
+      items: [...summaries],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async ({ id: organizationId, slug }) => {
+        const [plan, members] = await Promise.all([
+          this.deps.entitlements.getActivePlan({ organizationId }),
+          this.deps.organizations.getAllMembers({ organizationId }),
+        ]);
+        const userIds = members.map((member) => member.id);
+        const active =
+          userIds.length === 0
+            ? []
+            : await this.deps.auth.findSessionUsersSince({ userIds, since });
+        facts.set(organizationId, {
+          slug,
+          plan: plan.type,
+          paid: !plan.free,
+          members: userIds.length,
+          membersActive: active.length,
+        });
+      },
+    });
+    return facts;
+  }
+
+  /** Each project's monitors of the evaluator type, a few projects at a time. */
+  private async typeMonitorsOf({
+    projectIds,
+    evaluatorType,
+  }: {
+    projectIds: string[];
+    evaluatorType: string;
+  }): Promise<Map<string, TypeMonitor[]>> {
+    const byProject = new Map<string, TypeMonitor[]>();
+    await pMapLimited({
+      items: projectIds,
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async (projectId) => {
+        const monitors = await this.deps.monitors.list({ projectId });
+        byProject.set(
+          projectId,
+          monitors
+            .filter((monitor) => monitor.checkType === evaluatorType)
+            .map((monitor) => ({
+              id: monitor.id,
+              experimentId: monitor.experimentId ?? null,
+              executionMode: monitor.executionMode,
+              enabled: monitor.enabled,
+            })),
+        );
+      },
+    });
+    return byProject;
+  }
+}
+
+/** One project's row: its run counts beside what its owners say about it, null where gone. */
+function projectRowOf({
+  row,
+  project,
+  organizations,
+  monitors,
+  traces,
+}: {
+  row: EvaluatorProjectUsage;
+  project: { organizationId: string; slug: string } | undefined;
+  organizations: ReadonlyMap<string, OrganizationFacts>;
+  monitors: readonly TypeMonitor[];
+  traces: { traces: number; lastTraceAt: number | null } | undefined;
+}): StaffAccessFunctionOutput<"evaluators.projects_by_type">["items"][number] {
+  const organization = project ? organizations.get(project.organizationId) : undefined;
+  return {
+    organizationId: project?.organizationId ?? null,
+    organizationSlug: organization?.slug ?? null,
+    projectId: row.projectId,
+    projectSlug: project?.slug ?? null,
+    kinds: evaluatorKindsOf({ evaluators: row.evaluators, monitors }),
+    monitors: monitors.length,
+    enabledMonitors: monitors.filter((monitor) => monitor.enabled).length,
+    runs: row.runs,
+    errors: row.errors,
+    lastRunAt: isoOfMs(row.lastRunAt),
+    plan: organization?.plan ?? null,
+    paid: organization?.paid ?? null,
+    traces: traces?.traces ?? 0,
+    lastTraceAt:
+      traces?.lastTraceAt === null || traces?.lastTraceAt === undefined
+        ? null
+        : isoOfMs(traces.lastTraceAt),
+    members: organization?.members ?? null,
+    membersActiveInRange: organization?.membersActive ?? null,
+  };
+}

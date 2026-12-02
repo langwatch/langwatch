@@ -3230,4 +3230,11 @@ export interface LwqlPrismaRows {
     readonly liftReason: "String?";
     readonly liftAttemptId: "String?";
   };
+  readonly PiiRedactionDailyOutcome: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly updatedAt: "DateTime";
+  };
 }

@@ -65,6 +65,26 @@ export type EvaluatorTypeUsageRowQuery = {
   limit: number;
 };
 
+/** One project's runs of one evaluator type, at their latest revision. */
+export type EvaluatorProjectUsageRow = {
+  tenantId: string;
+  runs: number;
+  errors: number;
+  guardrailRuns: number;
+  lastRunAt: number;
+  /** Each evaluator behind the runs, once as a guardrail and once not where it ran both ways. */
+  evaluators: { evaluatorId: string; guardrail: boolean }[];
+};
+
+export type EvaluatorProjectUsageRowQuery = {
+  evaluatorType: string;
+  since: number;
+  until: number;
+  limit: number;
+  /** The most evaluators a row names. */
+  evaluatorsPerRow: number;
+};
+
 /** Private ClickHouse read model for monitor performance. */
 export abstract class MonitorPerformanceRepository {
   abstract findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]>;
@@ -75,4 +95,8 @@ export abstract class MonitorPerformanceRepository {
   abstract findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]>;
   /** Every tenant's runs scheduled in `[since, until)` at their latest revision, per type. */
   abstract findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]>;
+  /** Every tenant's runs of one type scheduled in `[since, until)`, per tenant, busiest first. */
+  abstract findTypeProjectRows(
+    input: EvaluatorProjectUsageRowQuery,
+  ): Promise<EvaluatorProjectUsageRow[]>;
 }

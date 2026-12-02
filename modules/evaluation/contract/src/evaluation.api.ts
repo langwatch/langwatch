@@ -32,6 +32,8 @@ import type {
 import type {
   EvaluatorOutcomeCount,
   EvaluatorOutcomeCountQuery,
+  EvaluatorProjectUsage,
+  EvaluatorProjectUsageQuery,
   EvaluatorTypeUsage,
   EvaluatorTypeUsageQuery,
 } from "./evaluation.ops.ts";
@@ -90,6 +92,8 @@ export interface EvaluationApi {
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
+  /** Every tenant's runs of one evaluator type in `[since, until)` per project, busiest first. */
+  countEvaluatorRunsByProject(input: EvaluatorProjectUsageQuery): Promise<EvaluatorProjectUsage[]>;
 
   // The public evaluation doors: the evaluate paths reach the same capability
   // every other caller does.

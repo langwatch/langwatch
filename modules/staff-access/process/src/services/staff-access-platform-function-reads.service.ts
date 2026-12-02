@@ -1,10 +1,18 @@
 import { createHash } from "node:crypto";
 
+import type { AuthApi } from "@langwatch/auth-contract";
+import {
+  type DataPrivacyApi,
+  PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+} from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retention-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { LangyApi } from "@langwatch/langy-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
@@ -23,6 +31,7 @@ import {
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
 import {
+  foldFallbacks,
   imageTagOf,
   countsByPlainWord,
   plainWordOf,
@@ -31,6 +40,7 @@ import {
   utcMonthsUntil,
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -38,10 +48,15 @@ type PlatformReadsDeps = Readonly<{
     "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
+  organizations: Pick<OrganizationApi, "findForOperators" | "getAllMembers">;
+  monitors: Pick<MonitorApi, "list">;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
   traces: Pick<TraceApi, "countIngestionByProject">;
-  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType">;
+  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
+  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -54,17 +69,25 @@ const RETENTION_MONTHS = 12;
 export class StaffAccessPlatformFunctionReadsService {
   readonly reads: StaffAccessFunctionRuns<keyof typeof STAFF_ACCESS_PLATFORM_FUNCTIONS>;
 
-  private constructor(private readonly deps: PlatformReadsDeps) {
+  private constructor(
+    private readonly deps: PlatformReadsDeps,
+    private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
+  ) {
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
+      "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
     };
   }
 
   static create(deps: PlatformReadsDeps): StaffAccessPlatformFunctionReadsService {
-    return new StaffAccessPlatformFunctionReadsService(deps);
+    return new StaffAccessPlatformFunctionReadsService(
+      deps,
+      StaffAccessEvaluatorProjectReadsService.create(deps),
+    );
   }
 
   private async releasesState({
@@ -282,6 +305,42 @@ export class StaffAccessPlatformFunctionReadsService {
       ...pageInputOf(input),
     });
     return { ...page, items: page.items.map((entry) => entry.row) };
+  }
+
+  /** Tallied outcomes over the range as fallbacks per day, reason and organization. */
+  private async piiFallbacks({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"pii.redaction_fallbacks">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"pii.redaction_fallbacks">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const tallies = await this.deps.dataPrivacy.countPiiRedactionOutcomes({
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    });
+    const fold = foldFallbacks({ tallies, answered: PII_REDACTION_MODEL_ANSWERED_OUTCOMES });
+    return {
+      fallbacks: fold.fallbacks,
+      modelBatches: fold.modelBatches,
+      organizationsAffected: fold.organizationsAffected,
+      days: pageOf({
+        rows: fold.days.map((row) => ({ ...row, day: isoOfMs(row.day) })),
+        keyOf: (row) => row.day,
+        name: "pii.redaction_fallbacks.days",
+      }),
+      organizations: pageOf({
+        rows: fold.organizations,
+        keyOf: (row) => row.organizationId,
+        name: "pii.redaction_fallbacks.organizations",
+        ...pageInputOf(input),
+      }),
+    };
   }
 }
 

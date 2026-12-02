@@ -1,6 +1,14 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 /** @see modules/staff-access/specs/staff-access-functions-platform.feature */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { EvaluationApi, EvaluatorTypeUsage } from "@langwatch/evaluation-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type {
+  EvaluationApi,
+  EvaluatorProjectUsage,
+  EvaluatorTypeUsage,
+} from "@langwatch/evaluation-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -31,7 +39,15 @@ function readsOver({
     projects: createApiFixture({}),
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
-    evaluations: evaluations ?? platformPeers.evaluatorUsage(state),
+    evaluations: {
+      ...(evaluations ?? platformPeers.evaluatorUsage(state)),
+      ...platformPeers.typeRuns(state),
+    },
+    organizations: createApiFixture({}),
+    monitors: createApiFixture({}),
+    entitlements: createApiFixture({}),
+    auth: createApiFixture({}),
+    dataPrivacy: createApiFixture({}),
   }).reads;
 }
 
@@ -48,7 +64,7 @@ function retentionStore({ count }: { count: number }) {
   const reads = StaffAccessPlatformFunctionReadsService.create({
     ops: createApiFixture({}),
     langy: createApiFixture({}),
-    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization">>({
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>({
       listIdsByOrganization: async () => projectIds.toReversed(),
     }),
     dataRetention: createApiFixture<
@@ -75,6 +91,11 @@ function retentionStore({ count }: { count: number }) {
       },
     }),
     evaluations: createApiFixture({}),
+    organizations: createApiFixture({}),
+    monitors: createApiFixture({}),
+    entitlements: createApiFixture({}),
+    auth: createApiFixture({}),
+    dataPrivacy: createApiFixture({}),
   }).reads;
   return {
     reads,
@@ -82,6 +103,93 @@ function retentionStore({ count }: { count: number }) {
     counted,
     inFlight: { settings: settings.counter, rewrites: rewrites.counter },
   };
+}
+
+/** 3 projects in 2 organizations that ran one type, recording what each read named. */
+function typeStore() {
+  const owners: Record<string, string> = {
+    project_a1: "org_a",
+    project_a2: "org_a",
+    project_b1: "org_b",
+  };
+  const run = (projectId: string, runs: number): EvaluatorProjectUsage => ({
+    projectId,
+    runs,
+    errors: 0,
+    guardrailRuns: 0,
+    lastRunAt: Date.parse("2026-11-01T00:00:00Z"),
+    evaluators: [{ evaluatorId: `monitor_${projectId}`, guardrail: false }],
+  });
+  const read = { projects: [] as string[], organizations: [] as string[] };
+  const reads = StaffAccessPlatformFunctionReadsService.create({
+    ops: createApiFixture({}),
+    langy: createApiFixture({}),
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>({
+      listNamesByIds: async ({ projectIds }) => {
+        read.projects.push(...projectIds.map((id) => `names:${id}`));
+        return projectIds.map((id) => ({
+          id,
+          name: id,
+          slug: id,
+          teamId: "team",
+          organizationId: owners[id] ?? "org_gone",
+          isPersonal: false,
+          ownerUserId: null,
+          kind: "application",
+        }));
+      },
+    }),
+    dataRetention: createApiFixture({}),
+    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
+      countIngestionByProject: async ({ projectIds }) => {
+        read.projects.push(...projectIds.map((id) => `traces:${id}`));
+        return [];
+      },
+    }),
+    evaluations: createApiFixture<
+      Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">
+    >({
+      countEvaluatorRunsByProject: async () => [
+        run("project_a1", 30),
+        run("project_a2", 20),
+        run("project_b1", 10),
+      ],
+    }),
+    organizations: createApiFixture<Pick<OrganizationApi, "findForOperators" | "getAllMembers">>({
+      findForOperators: async ({ organizationIds }) => {
+        read.organizations.push(...organizationIds.map((id) => `summary:${id}`));
+        return organizationIds.map((id) => ({
+          id,
+          name: id,
+          slug: id,
+          createdAt: AT,
+          memberCount: 1,
+          administratorEmails: [],
+        }));
+      },
+      getAllMembers: async ({ organizationId }) => {
+        read.organizations.push(`members:${organizationId}`);
+        return [{ id: `user_${organizationId}` }] as never;
+      },
+    }),
+    monitors: createApiFixture<Pick<MonitorApi, "list">>({
+      list: async ({ projectId }) => {
+        read.projects.push(`monitors:${projectId}`);
+        return [];
+      },
+    }),
+    entitlements: createApiFixture<Pick<EntitlementApi, "getActivePlan">>({
+      getActivePlan: async ({ organizationId }) => {
+        read.organizations.push(`plan:${organizationId}`);
+        return { type: "FREE", free: true } as never;
+      },
+    }),
+    auth: createApiFixture<Pick<AuthApi, "findSessionUsersSince">>({
+      findSessionUsersSince: async ({ userIds }) => [...userIds],
+    }),
+    dataPrivacy: createApiFixture({}),
+  }).reads;
+  return { reads, read };
 }
 
 function usage(evaluatorType: string): EvaluatorTypeUsage {
@@ -216,6 +324,56 @@ describe("the platform ops function reads", () => {
       expect(store.inFlight.settings.most).toBeGreaterThan(1);
       expect(store.inFlight.settings.most).toBeLessThanOrEqual(8);
       expect(store.inFlight.rewrites.most).toBeLessThanOrEqual(8);
+    });
+  });
+
+  describe("when 3 projects in 2 organizations ran the evaluator type", () => {
+    /** @scenario "evaluators.projects_by_type reads only the projects of the page it answers" */
+    it("reads monitors, plan, traces and members for the page's one project and its organization", async () => {
+      const store = typeStore();
+      const call = (input: { limit: number; cursor?: string }) =>
+        store.reads["evaluators.projects_by_type"]({
+          input: {
+            evaluatorType: "presidio/pii_detection",
+            since: "2026-10-30T10:00:00Z",
+            ...input,
+          },
+          organizationId: "",
+          at: AT,
+        });
+
+      const first = await call({ limit: 1 });
+
+      expect(first).toMatchObject({ total: 3, truncated: true });
+      expect(first.items.map((row) => row.projectId)).toEqual(["project_a1"]);
+      expect(store.read.projects.toSorted()).toEqual([
+        "monitors:project_a1",
+        "names:project_a1",
+        "traces:project_a1",
+      ]);
+      expect(store.read.organizations.toSorted()).toEqual([
+        "members:org_a",
+        "plan:org_a",
+        "summary:org_a",
+      ]);
+
+      const second = await call({ limit: 1, cursor: first.nextCursor ?? "" });
+      store.read.projects.length = 0;
+      store.read.organizations.length = 0;
+      const third = await call({ limit: 1, cursor: second.nextCursor ?? "" });
+
+      expect(third).toMatchObject({ total: 3, truncated: false });
+      expect(third.items.map((row) => row.projectId)).toEqual(["project_b1"]);
+      expect(store.read.projects.toSorted()).toEqual([
+        "monitors:project_b1",
+        "names:project_b1",
+        "traces:project_b1",
+      ]);
+      expect(store.read.organizations.toSorted()).toEqual([
+        "members:org_b",
+        "plan:org_b",
+        "summary:org_b",
+      ]);
     });
   });
 });

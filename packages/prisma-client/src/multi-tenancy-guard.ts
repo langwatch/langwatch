@@ -840,6 +840,27 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
       return null;
     },
   },
+  // data-privacy's daily PII redaction model outcomes (no projectId column): bounded by the
+  // organization; the platform-wide staff read uses the raw-SQL tenancy opt-out.
+  PiiRedactionDailyOutcome: {
+    validateWhere: (where) => {
+      const reason = "requires an organizationId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(
+        where,
+        (c) => typeof c.organizationId === "string" || hasInList(c.organizationId),
+      );
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      for (const d of createRecords(data)) {
+        if (typeof d?.organizationId !== "string") {
+          return "create requires an organizationId in the data payload";
+        }
+      }
+      return null;
+    },
+  },
   // One table, two channels, two tenancy anchors: a platform row belongs to an
   // organization and an endpoint, an automations row to a project and a
   // trigger. A query is scoped if it names either pair's anchor; a create must

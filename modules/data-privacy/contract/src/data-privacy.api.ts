@@ -3,6 +3,10 @@ import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
+} from "./data-privacy.strict-redaction-outcomes.ts";
+import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
@@ -124,6 +128,8 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,

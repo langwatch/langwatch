@@ -84,6 +84,71 @@ function run({
 }
 
 describe.each(backends)("given the $name monitor performance repository", ({ given }) => {
+  describe("when one evaluator type is counted per project (findTypeProjectRows)", () => {
+    it("counts each project's runs, errors, guardrail runs, last run and evaluator ids", async () => {
+      const guardrail = run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS });
+      const repository = await given([
+        run({ tenantId: FIRST, status: "error", scheduledAt: SINCE + 2 * HOUR_MS, error: "x" }),
+        { ...guardrail, data: { ...guardrail.data, isGuardrail: true, evaluatorId: "guardrail" } },
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE - HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + 3 * HOUR_MS }),
+        run({
+          tenantId: SECOND,
+          status: "processed",
+          scheduledAt: SINCE + 4 * HOUR_MS,
+          evaluatorType: "langevals/other",
+        }),
+      ]);
+
+      const rows = await repository.findTypeProjectRows({
+        evaluatorType: TYPE,
+        since: SINCE,
+        until: UNTIL,
+        limit: 10,
+        evaluatorsPerRow: 20,
+      });
+
+      expect(rows).toEqual([
+        {
+          tenantId: FIRST,
+          runs: 2,
+          errors: 1,
+          guardrailRuns: 1,
+          lastRunAt: SINCE + 2 * HOUR_MS,
+          evaluators: [
+            { evaluatorId: "guardrail", guardrail: true },
+            { evaluatorId: `${FIRST}-monitor`, guardrail: false },
+          ],
+        },
+        {
+          tenantId: SECOND,
+          runs: 1,
+          errors: 0,
+          guardrailRuns: 0,
+          lastRunAt: SINCE + 3 * HOUR_MS,
+          evaluators: [{ evaluatorId: `${SECOND}-monitor`, guardrail: false }],
+        },
+      ]);
+    });
+
+    it("stops at the limit, busiest project first", async () => {
+      const repository = await given([
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + 2 * HOUR_MS }),
+      ]);
+
+      const rows = await repository.findTypeProjectRows({
+        evaluatorType: TYPE,
+        since: SINCE,
+        until: UNTIL,
+        limit: 1,
+        evaluatorsPerRow: 20,
+      });
+
+      expect(rows.map((row) => row.tenantId)).toEqual([SECOND]);
+    });
+  });
   describe("when evaluator usage is counted per type (findTypeUsageRows)", () => {
     it("counts each type's projects, runs, errors by code and skipped runs", async () => {
       const repository = await given([

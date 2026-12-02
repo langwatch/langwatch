@@ -12,6 +12,7 @@ import {
   type PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
@@ -131,6 +132,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
+    /** How Strict batches routed to the PII redaction model ended, per day and organization. */
+    dataPrivacy: DataPrivacyApi,
     /** Subscription facts, subscription counts and the Stripe price catalogue; Cloud only. */
     billing: BillingApi,
     /** Langy turn outcomes and one conversation's turn facts, without text. */
@@ -267,9 +270,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
           ops: dependencies.ops,
           langy: dependencies.langy,
           projects: dependencies.projects,
+          organizations: dependencies.organizations,
+          monitors: dependencies.monitors,
+          entitlements: dependencies.entitlements,
+          auth: dependencies.auth,
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          dataPrivacy: dependencies.dataPrivacy,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
         experiments: StaffAccessExperimentFunctionReadsService.create({
