@@ -54,7 +54,11 @@ export class RetentionLengthAbovePlanMaximumError extends HandledError {
     super(
       "data_retention_length_above_plan_maximum",
       `Retention can be at most ${maximumDays} days on this plan.`,
-      { httpStatus: 403, meta: { maximumDays } },
+      {
+        httpStatus: 403,
+        meta: { maximumDays },
+        ...remediation("data_retention_length_above_plan_maximum"),
+      },
     );
     this.name = "RetentionLengthAbovePlanMaximumError";
   }

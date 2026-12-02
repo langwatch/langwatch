@@ -4664,8 +4664,8 @@ const presentations = {
     // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
     title: "That retention length is too long for this plan",
     describe: (error) => {
-      const maximum = str(error, "maximumDays", "");
-      return maximum
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
         ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
         : "Pick a shorter retention length, or contact us about Enterprise.";
     },
