@@ -6,10 +6,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { MemoryStaffAccessInfraChannel } from "../../channels/memory/memory.staff-access-infra.channel.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
+import { StaffAccessInfraFunctionReadsService } from "../staff-access-infra-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
@@ -90,6 +92,9 @@ function evaluatorErrorsOver({ count }: { count: number }) {
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    infra: StaffAccessInfraFunctionReadsService.create({
+      infra: MemoryStaffAccessInfraChannel.create(),
     }),
   });
   return { reads, monitorReadsFor, counter };

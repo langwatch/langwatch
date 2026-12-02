@@ -15698,6 +15698,9 @@ importers:
 
   modules/staff-access/process:
     dependencies:
+      '@aws-sdk/client-lambda':
+        specifier: 'catalog:'
+        version: 3.1121.0
       '@langwatch/account-suspension-contract':
         specifier: workspace:*
         version: link:../../account-suspension/contract

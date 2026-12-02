@@ -210,3 +210,22 @@ page paid the walk again.
 Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
 of every match would need a query each owning module answers over every organization, which
 neither has.
+
+## Amendment 2026-12-02 (infra): infra.deployments reads the cluster
+
+**Status:** Accepted
+
+`infra.deployments` answers what each Deployment, StatefulSet and Lambda function of a LangWatch
+Cloud deployment runs, so the Deploys app can show what is live without cluster credentials.
+
+- The api reads the Kubernetes API with its own service account. Its Role may only get and list
+  deployments, statefulsets, replicasets and pods in the namespaces `LANGWATCH_OPS_INFRA_NAMESPACES`
+  names. It is never granted secrets or configmaps.
+- The rollback image is the previous ReplicaSet's, by `deployment.kubernetes.io/revision`. Helm
+  release history is never read: Helm keeps each release, values included, in a Secret.
+- The response is folded from the image, replica, revision, label and annotation fields only; a
+  container's environment, arguments and command are dropped when the answer is parsed.
+- Lambda functions are an allowlist of ARNs (`LANGWATCH_OPS_INFRA_LAMBDA_ARNS`), read with
+  `lambda:GetFunction` on the api's own role, never discovered.
+- Without namespaces, a cluster host or a mounted token, or without ARNs, each half answers
+  `not_configured`: a self-hosted install has neither.

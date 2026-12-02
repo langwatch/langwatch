@@ -54,6 +54,7 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import { MemoryStaffAccessInfraChannel } from "../../../channels/memory/memory.staff-access-infra.channel.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -414,11 +415,19 @@ export function staffAccessWorld({
     requestWebPushDelivery: pushRecorder(state),
   });
 
+  const infra = MemoryStaffAccessInfraChannel.create();
   const app = StaffAccessModule.create({
     repositories,
+    channels: { infra },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: {
+      publicBaseUrl,
+      opsInfraNamespaces: undefined,
+      opsInfraLambdaArns: undefined,
+      kubernetesServiceHost: undefined,
+      kubernetesServicePort: undefined,
+    },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -589,7 +598,18 @@ export function staffAccessWorld({
     state.at = state.at.add({ minutes });
   }
 
-  return { app, state, repositories, copy, operator, enrol, approve, advance, requesterSession };
+  return {
+    app,
+    state,
+    repositories,
+    infra,
+    copy,
+    operator,
+    enrol,
+    approve,
+    advance,
+    requesterSession,
+  };
 }
 
 /** A valid request body for the scopes given. */

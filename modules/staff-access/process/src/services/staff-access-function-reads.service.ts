@@ -30,6 +30,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
+import type { StaffAccessInfraFunctionReadsService } from "./staff-access-infra-function-reads.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
@@ -53,6 +54,7 @@ type ReadsDeps = Readonly<{
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
+  infra: Pick<StaffAccessInfraFunctionReadsService, "reads">;
 }>;
 
 type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
@@ -82,6 +84,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.platform.reads,
       ...deps.billing.reads,
       ...deps.experiments.reads,
+      ...deps.infra.reads,
     };
   }
 
