@@ -6,6 +6,8 @@ import {
 } from "@langwatch/analytics-contract";
 import { nowInstant } from "@langwatch/time";
 
+import { LWQL_KEY_MAP_INCOMPLETE } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+
 /** Anything thrown, as an `Error`, so a thrown string never reaches a log as `undefined`. */
 export function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -104,6 +106,17 @@ const INVALID_QUERY_ERRORS: readonly ServerError[] = [
 ];
 
 /** A bound value that does not parse as its placeholder's declared type: the caller's input. */
+/** What `throwIf` raises; only the key-map check calls it, as the validator refuses a caller's. */
+const FUNCTION_THROW_IF_VALUE_IS_NON_ZERO: ServerError = {
+  code: "395",
+  name: "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO",
+};
+
+/** The check's message where ClickHouse puts a `throwIf` message: first, never in echoed text. */
+const KEY_MAP_INCOMPLETE_MESSAGE = new RegExp(
+  `^(?:Code:\\s*395\\.\\s*(?:DB::)?Exception:\\s*)?${LWQL_KEY_MAP_INCOMPLETE}\\b`,
+);
+
 const BAD_QUERY_PARAMETER: ServerError = { code: "457", name: "BAD_QUERY_PARAMETER" };
 
 const UNKNOWN_TABLE: ServerError = { code: "60", name: "UNKNOWN_TABLE" };
@@ -262,6 +275,19 @@ export function extractBadQueryParameter(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
   const candidate = PARAMETER_PATTERN.exec(error.message)?.[1];
   return candidate !== undefined && IDENTIFIER_SHAPE.test(candidate) ? candidate : undefined;
+}
+
+/**
+ * True when a pushed server's key-map check refused the run (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO,
+ * 395, carrying `lwql_key_map_incomplete`). Not mapped in {@link translateClickHouseQueryError}:
+ * only the LangWatchQL executor sends the check.
+ */
+export function isClickHouseKeyMapIncompleteError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    raisedServerError({ error, variants: [FUNCTION_THROW_IF_VALUE_IS_NON_ZERO] }) &&
+    KEY_MAP_INCOMPLETE_MESSAGE.test(error.message)
+  );
 }
 
 /**

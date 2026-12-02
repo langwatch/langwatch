@@ -24,11 +24,13 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
-import type {
-  LangWatchQLExecutorRepository,
-  LangWatchQLResultLimits,
-  LangWatchQLRoute,
-  LangWatchQLRouter,
+import {
+  type LangWatchQLCapabilityDomain,
+  type LangWatchQLExecutorRepository,
+  type LangWatchQLResultLimits,
+  type LangWatchQLRoute,
+  type LangWatchQLRouter,
+  PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import {
   assertNoUnsupportedTableModifiers,
@@ -297,17 +299,22 @@ export class LangWatchQLService {
    * run resolves no route and builds no routed executor. With no executor there is no route: the
    * run is judged on the shared database, then refused by `requireExecutor`: policy refusal first.
    */
-  private async admittedRoute({
-    tenantIds,
-  }: {
-    readonly tenantIds: readonly string[];
-  }): Promise<{ readonly executor?: LangWatchQLExecutorRepository; readonly database: string }> {
+  private async admittedRoute({ tenantIds }: { readonly tenantIds: readonly string[] }): Promise<{
+    readonly executor?: LangWatchQLExecutorRepository;
+    readonly database: string;
+    readonly capabilityDomain: LangWatchQLCapabilityDomain;
+  }> {
     const { executor } = this.deps;
-    if (!executor) return { database: this.deps.database };
+    if (!executor)
+      return { database: this.deps.database, capabilityDomain: PLAIN_CAPABILITY_DOMAIN };
 
     await this.deps.placement.admit({ projectIds: tenantIds });
     const route: LangWatchQLRoute = await executor.resolveRoute({ tenantIds });
-    return { executor: route.executor, database: route.database ?? this.deps.database };
+    return {
+      executor: route.executor,
+      database: route.database ?? this.deps.database,
+      capabilityDomain: route.capabilityDomain ?? PLAIN_CAPABILITY_DOMAIN,
+    };
   }
 
   /**
@@ -347,7 +354,11 @@ export class LangWatchQLService {
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     const wrapper = langWatchQLPassSchema.parse(pass);
-    const { executor: routed, database } = await this.admittedRoute({ tenantIds: [project.id] });
+    const {
+      executor: routed,
+      database,
+      capabilityDomain,
+    } = await this.admittedRoute({ tenantIds: [project.id] });
     const validation = this.validate({
       projectId: project.id,
       database,
@@ -376,7 +387,10 @@ export class LangWatchQLService {
       database,
       views: this.views,
       bound: validation.boundParameters,
-      tenantCapability: lwqlCapability.tenantCapability({ secret: project.lwqlKey }),
+      tenantCapability: lwqlCapability.tenantCapabilitySet({
+        secrets: [project.lwqlKey],
+        domain: capabilityDomain,
+      }),
       projectIds: [project.id],
     });
   }
@@ -403,7 +417,11 @@ export class LangWatchQLService {
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
     const boundSources = resolveRunSources(sources);
-    const { executor: routed, database } = await this.admittedRoute({ tenantIds: projectIds });
+    const {
+      executor: routed,
+      database,
+      capabilityDomain,
+    } = await this.admittedRoute({ tenantIds: projectIds });
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",
       database,
@@ -430,6 +448,7 @@ export class LangWatchQLService {
 
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),
+      domain: capabilityDomain,
     });
     // Only a statement that follows the window reads within it; one with its own range, such
     // as month to date, would lose Langy traces older than the window from the origin lookup.

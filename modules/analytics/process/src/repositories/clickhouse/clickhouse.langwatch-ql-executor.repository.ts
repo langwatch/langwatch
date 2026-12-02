@@ -37,6 +37,7 @@ import {
   isClickHouseAuthenticationError,
   isClickHouseBadQueryParameterError,
   isClickHouseInvalidQueryError,
+  isClickHouseKeyMapIncompleteError,
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
   isClickHouseResultTooLargeError,
@@ -106,6 +107,12 @@ function namesMissingTwin({ error, sql }: { error: unknown; sql: string }): bool
   return isTwin && sql.includes(`${twin}(`);
 }
 
+/** Message A of plan §2.5: no URL, user, password or hash (api.feature's private refusals). */
+const KEY_MAP_INCOMPLETE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover " +
+  "every project in the query, or holds a row that conflicts with it. If this persists, contact " +
+  "LangWatch support.";
+
 /** What a failed governed run is reported as. */
 function refusalFor({
   error,
@@ -118,6 +125,14 @@ function refusalFor({
   sql: string;
   target: LangWatchQLTarget;
 }): unknown {
+  // First: a pushed server's key map not covering the run is never answered, empty or otherwise.
+  if (isClickHouseKeyMapIncompleteError(error)) {
+    return new LangWatchQLUnavailableError({
+      message: KEY_MAP_INCOMPLETE,
+      reasons: [toError(error)],
+    });
+  }
+
   if (target === "private" && isPrivateTargetNotSetUp(error)) {
     return new LangWatchQLUnavailableError({
       message: "LangWatchQL is not set up on this organization's ClickHouse yet.",
@@ -222,23 +237,34 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     parameters,
     tenantCapability,
     projectIds,
+    keyMapGuard,
   }: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
-    const statement = withTenantCapability({
+    const { sql: statement, parameters: checkParameters } = withTenantCapability({
       sql,
       setting: this.connection.tenantSetting,
       capability: tenantCapability,
       projectIds,
+      ...(keyMapGuard
+        ? {
+            keyMapGuard: {
+              database: this.connection.database,
+              projectIds: keyMapGuard.projectIds,
+            },
+          }
+        : {}),
     });
+    // The check's own values win over a caller's of the same name.
+    const bound = parameters || keyMapGuard ? { ...parameters, ...checkParameters } : undefined;
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
       const resultSet = await this.client.query({
-        // The statement the service handed down and the capability's clause; the driver adds only
-        // the `FORMAT` it reads the response in.
+        // The statement the service handed down, the capability's clause and any key-map check;
+        // the driver adds only the `FORMAT` it reads the response in.
         query: statement,
         format: "JSON",
-        query_params: parameters
-          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters }) }
+        query_params: bound
+          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
           : undefined,
       });
       const response = await resultSet.json<Record<string, unknown>>();

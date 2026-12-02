@@ -5,6 +5,7 @@
  * @see specs/lwql/app-functions.feature
  * @see specs/analytics/dashboard-widget-resilience.feature
  * @see specs/lwql/api.feature
+ * @see specs/lwql/isolation.feature
  */
 import { inspect } from "node:util";
 
@@ -591,6 +592,122 @@ describe("given 26.8's refusal whose scope text echoes the appended SETTINGS cla
 
       expect(thrown).not.toBeNull();
       expect(inspect(thrown, { depth: 8 })).not.toContain(TENANT_A_CAPABILITY);
+    });
+  });
+});
+
+/** Message A of the key-map check's refusal, as specs/lwql/isolation.feature fixes it. */
+const KEY_MAP_INCOMPLETE_MESSAGE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover " +
+  "every project in the query, or holds a row that conflicts with it. If this persists, contact " +
+  "LangWatch support.";
+
+/** As the driver parses ClickHouse's 395: the `throwIf` message first, then what was executing. */
+const throwIfRaised = (message: string) =>
+  Object.assign(new Error(message), { code: "395", type: "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" });
+
+describe("given a run on a pushed placement", () => {
+  describe("when the executor sends it with the key-map guard", () => {
+    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    it("cross-joins the check over its own database's key map and binds its two parameters", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({
+        sql: "SELECT TraceId FROM traces WHERE TraceId = {trace:String}",
+        parameters: { trace: "t-1", lwql_guard_count: 99 },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+        keyMapGuard: { projectIds: PROJECT_IDS },
+      });
+
+      const [request] = queryMock.mock.calls[0] as [
+        { query: string; query_params?: Record<string, unknown> },
+      ];
+      expect(request.query).toMatch(/^SELECT q\.\* FROM \(\n/);
+      expect(request.query).toContain("CROSS JOIN (");
+      expect(request.query).toContain("FROM analytics.lwql_project_keys");
+      expect(request.query.match(/\bSETTINGS\b/g)).toHaveLength(1);
+      // The check's own count wins over a caller's value of the same name.
+      expect(request.query_params).toEqual({
+        trace: "t-1",
+        lwql_guard_projects: PROJECT_IDS,
+        lwql_guard_count: 1,
+      });
+    });
+  });
+
+  describe("when the run carries no key-map guard", () => {
+    /** @scenario "Shared and postgres-mode runs are unchanged" */
+    it("sends the statement unwrapped and binds no parameter of the check", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({
+        sql: "SELECT 1",
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      const [request] = queryMock.mock.calls[0] as [
+        { query: string; query_params?: Record<string, unknown> },
+      ];
+      expect(request.query).not.toContain("CROSS JOIN");
+      expect(request.query_params).toBeUndefined();
+    });
+  });
+
+  describe("when the server's key-map check refuses the run", () => {
+    it("refuses with lwql_unavailable and message A, never an unknown error", async () => {
+      queryMock.mockRejectedValueOnce(
+        throwIfRaised(
+          "lwql_key_map_incomplete: while executing 'FUNCTION throwIf(notEquals(_subquery_3, 2) " +
+            ":: 4, 'lwql_key_map_incomplete' :: 5) -> throwIf(...) UInt8 : 6'. ",
+        ),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: { code?: string; httpStatus?: number; message?: string }) => error,
+        );
+
+      expect(thrown).toMatchObject({
+        code: "lwql_unavailable",
+        httpStatus: 503,
+        message: KEY_MAP_INCOMPLETE_MESSAGE,
+      });
+    });
+
+    it("maps the raw HTTP text form of the same refusal too", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when a 395 names the check only in the text it echoes", () => {
+    it("is not taken for the key-map check", async () => {
+      queryMock.mockRejectedValueOnce(
+        throwIfRaised(
+          "Value passed to 'throwIf' function is non-zero: while executing " +
+            "'FUNCTION throwIf(1, 'lwql_key_map_incomplete')'. ",
+        ),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).not.toBe("lwql_unavailable");
     });
   });
 });
