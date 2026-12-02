@@ -123,6 +123,7 @@ export class VirtualKeyService {
         transactions: input.transactions,
         repository: input.repository,
         changeEvents: input.changeEvents,
+        auditLog: input.auditLog,
         crypto: input.crypto,
       }),
     });

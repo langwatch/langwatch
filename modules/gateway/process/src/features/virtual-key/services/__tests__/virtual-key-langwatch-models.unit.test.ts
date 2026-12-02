@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import type { AppendGatewayAuditInput } from "../../../../repositories/gateway-audit.repository.ts";
 import { MemoryGatewayRepositories } from "../../../../repositories/memory/memory.gateway.repositories.ts";
 import { VirtualKeyCryptoService } from "../virtual-key-crypto.service.ts";
 import { VirtualKeyLangwatchModelsService } from "../virtual-key-langwatch-models.service.ts";
@@ -14,10 +15,12 @@ const MANAGED = { id: "lwm_project_1", organizationId: "org_1", projectId: "proj
 function harness() {
   const repositories = MemoryGatewayRepositories.create();
   const crypto = VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" });
+  const audited: AppendGatewayAuditInput[] = [];
   const managedKeys = VirtualKeyLangwatchModelsService.create({
     transactions: repositories.transactions,
     repository: repositories.virtualKeys,
     changeEvents: repositories.changeEvents,
+    auditLog: { append: async (entry) => void audited.push(entry) },
     crypto,
   });
   const seed = (purpose: "USER" | "LANGWATCH_MODELS", organizationId: string) =>
@@ -36,7 +39,7 @@ function harness() {
     (await repositories.changeEvents.since(MANAGED.organizationId, 0n)).events.map(
       (event) => event.kind,
     );
-  return { managedKeys, seed, repositories, changeKinds };
+  return { managedKeys, seed, repositories, changeKinds, audited };
 }
 
 describe("VirtualKeyLangwatchModelsService.ensure", () => {
@@ -78,6 +81,56 @@ describe("VirtualKeyLangwatchModelsService.ensure", () => {
       expect(healed.revision).toBeGreaterThan(before.revision);
       expect(await revoked.changeKinds()).toContain("VK_ENABLED");
       expect(enabled).toMatchObject({ status: "ACTIVE", disabledAt: null, disabledReason: null });
+    });
+  });
+
+  describe("when a revoked managed model key heals", () => {
+    // supports: "A revoked managed model key heals while the LangWatch key is valid"
+    it("records who healed it, the system, with the key before and after", async () => {
+      const { managedKeys, seed, repositories, audited } = harness();
+      await seed("LANGWATCH_MODELS", MANAGED.organizationId);
+      await repositories.virtualKeys.revoke({
+        id: MANAGED.id,
+        organizationId: MANAGED.organizationId,
+        revokedById: "user_operator",
+      });
+
+      await managedKeys.ensure(MANAGED);
+
+      expect(audited).toEqual([
+        expect.objectContaining({
+          organizationId: MANAGED.organizationId,
+          actorUserId: "system:read-through-mint",
+          action: "gateway.virtual_key.enabled",
+          targetKind: "virtual_key",
+          targetId: MANAGED.id,
+          before: expect.objectContaining({ status: "REVOKED" }),
+          after: expect.objectContaining({ status: "ACTIVE" }),
+        }),
+      ]);
+    });
+  });
+
+  describe("when a customer's revoked key is asked to reactivate as a managed one", () => {
+    // supports: "A revoked managed model key heals while the LangWatch key is valid"
+    it("refuses, and the customer's key stays revoked", async () => {
+      const { seed, repositories } = harness();
+      await seed("USER", MANAGED.organizationId);
+      await repositories.virtualKeys.revoke({
+        id: MANAGED.id,
+        organizationId: MANAGED.organizationId,
+        revokedById: "user_operator",
+      });
+
+      await expect(
+        repositories.virtualKeys.reactivateManaged({
+          id: MANAGED.id,
+          organizationId: MANAGED.organizationId,
+        }),
+      ).rejects.toThrow(MANAGED.id);
+      expect(await repositories.virtualKeys.findByIdGlobal(MANAGED.id)).toMatchObject({
+        status: "REVOKED",
+      });
     });
   });
 

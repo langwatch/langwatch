@@ -37,16 +37,6 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     And nothing is charged
 
   @unit
-  Scenario: Repeating a PII redact call with the same idempotency key charges once
-    When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
-    Then exactly one priced fact is recorded
-
-  @unit
-  Scenario: Repeating a PII detect call with the same idempotency key charges once
-    When the client POSTs the same /v1/pii/detect call twice with the same Idempotency-Key
-    Then exactly one priced fact is recorded
-
-  @unit
   Scenario: A malformed PII body is refused and not charged
     When the client POSTs /v1/pii/redact with no text
     Then the response is 400
@@ -58,3 +48,9 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     When the client POSTs /v1/pii/redact
     Then the call is refused with code "hosted_service_unavailable"
     And nothing is charged
+
+  @unit
+  Scenario: Every PII call runs and is charged once, whatever its Idempotency-Key
+    When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
+    Then the model answers both calls
+    And two priced facts are recorded

@@ -41,8 +41,6 @@ type HostedServiceRequest struct {
 	VirtualKeyID   string
 	OrganizationID string
 	ProjectID      string
-	// IdempotencyKey is the caller's Idempotency-Key header, "" when absent.
-	IdempotencyKey string
 	// Body is the caller's JSON, passed through unread.
 	Body []byte
 }

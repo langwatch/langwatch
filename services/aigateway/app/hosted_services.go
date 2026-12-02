@@ -27,8 +27,6 @@ func WithHostedServices(h HostedServices) Option {
 type HostedCall struct {
 	Operation domain.HostedServiceOperation
 	Body      []byte
-	// IdempotencyKey is the caller's Idempotency-Key header, "" when absent.
-	IdempotencyKey string
 }
 
 // CallHostedService serves one hosted-service call for an authenticated caller.
@@ -59,7 +57,6 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		VirtualKeyID:   bundle.VirtualKeyID,
 		OrganizationID: bundle.OrganizationID,
 		ProjectID:      bundle.ProjectID,
-		IdempotencyKey: call.IdempotencyKey,
 		Body:           call.Body,
 	})
 }

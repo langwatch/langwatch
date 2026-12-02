@@ -188,7 +188,7 @@ export abstract class GatewayVirtualKeyRepository {
     input: SetGatewayVirtualKeyDisabledInput,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
-  /** A derived managed key made ACTIVE again: revocation, disablement cleared; revision bumped. */
+  /** A LANGWATCH_MODELS key made ACTIVE again, revocation and disablement cleared; no other. */
   abstract reactivateManaged(
     input: { id: string; organizationId: string },
     transaction?: GatewayPersistenceTransaction,

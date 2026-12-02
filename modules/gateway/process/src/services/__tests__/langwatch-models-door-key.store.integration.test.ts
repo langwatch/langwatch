@@ -11,6 +11,7 @@ import { createTraceDestinationProjects } from "../../__tests__/support/trace-de
 import { PostgresVirtualKeyAdapter } from "../../__tests__/testing.ts";
 import { createGatewayTestPrismaConnection } from "../../app/__tests__/gateway-prisma.fixture.ts";
 import type { VirtualKeyService } from "../../features/virtual-key/services/virtual-key.service.ts";
+import { PrismaGatewayVirtualKeyRepository } from "../../repositories/prisma/prisma.virtual-key.repository.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const connection = databaseUrl ? createGatewayTestPrismaConnection(databaseUrl) : null;
@@ -113,6 +114,36 @@ describe.skipIf(!databaseUrl)("the managed model key store (real PG)", () => {
       const stored = await prisma.virtualKey.findUnique({ where: { id: input.id } });
       expect(stored).toMatchObject({ status: "ACTIVE", revokedAt: null, revokedById: null });
       expect(stored?.revision).toBeGreaterThan(revoked.revision);
+    });
+  });
+
+  describe("when a customer's revoked key is asked to reactivate as a managed one", () => {
+    // supports: "A revoked managed model key heals while the LangWatch key is valid"
+    it("matches no row, and the customer's key stays revoked", async () => {
+      const id = `vk-customer-${suffix}`;
+      await prisma.virtualKey.create({
+        data: {
+          id,
+          organizationId: ORG_ID,
+          name: "Customer key",
+          hashedSecret: `hashed-${suffix}`,
+          displayPrefix: "lw_vk_",
+          config: {},
+          createdById: "user_1",
+          status: "REVOKED",
+          revokedAt: new Date(),
+          purpose: "USER",
+        },
+      });
+
+      await expect(
+        PrismaGatewayVirtualKeyRepository.create(prisma).reactivateManaged({
+          id,
+          organizationId: ORG_ID,
+        }),
+      ).rejects.toThrow("No record was found for an update");
+      const stored = await prisma.virtualKey.findUnique({ where: { id } });
+      expect(stored).toMatchObject({ status: "REVOKED", purpose: "USER" });
     });
   });
 });

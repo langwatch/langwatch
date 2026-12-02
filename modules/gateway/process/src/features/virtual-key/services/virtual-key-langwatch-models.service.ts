@@ -10,10 +10,12 @@ import {
   type VirtualKeyWithScopes,
 } from "@langwatch/gateway-contract";
 
+import type { GatewayAuditRepository } from "../../../repositories/gateway-audit.repository.ts";
 import type { GatewayChangeEventsRepository } from "../../../repositories/gateway-change-event.repository.ts";
 import type { GatewayTransactionRepository } from "../../../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
+import { VirtualKeyValidationService } from "./virtual-key-validation.service.ts";
 
 type ManagedKeyInput = { id: string; organizationId: string; projectId: string };
 
@@ -29,6 +31,7 @@ type VirtualKeyLangwatchModelsCollaborators = Readonly<{
   transactions: GatewayTransactionRepository;
   repository: GatewayVirtualKeyRepository;
   changeEvents: GatewayChangeEventsRepository;
+  auditLog: GatewayAuditRepository;
   crypto: GatewayVirtualKeyCrypto;
 }>;
 
@@ -83,13 +86,27 @@ export class VirtualKeyLangwatchModelsService {
     }
   }
 
+  /** A heal is the system's change, audited as an enable under the read-through actor. */
   private async healed(key: VirtualKeyWithScopes): Promise<VirtualKeyWithScopes> {
     if (key.status === "ACTIVE") return key;
-    const { transactions, repository, changeEvents } = this.collaborators;
+    const { transactions, repository, changeEvents, auditLog } = this.collaborators;
     const { id, organizationId } = key;
     return transactions.run(async (tx) => {
       const vk = await repository.reactivateManaged({ id, organizationId }, tx);
       await changeEvents.append({ organizationId, kind: "VK_ENABLED", virtualKeyId: id }, tx);
+      await auditLog.append(
+        {
+          organizationId,
+          projectId: null,
+          actorUserId: SYSTEM_ACTORS.readThroughMint,
+          action: "gateway.virtual_key.enabled",
+          targetKind: "virtual_key",
+          targetId: id,
+          before: VirtualKeyValidationService.serialiseForAudit(key),
+          after: VirtualKeyValidationService.serialiseForAudit(vk),
+        },
+        tx,
+      );
       return vk;
     });
   }

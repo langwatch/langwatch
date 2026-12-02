@@ -5,7 +5,8 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   And so each call is charged as an Instant Evals judgement is today
 
   # The call goes to the metered judge (InstantEvalJudgeApi.judge), never classify.
-  # x-langwatch-route is set by the door from the model: "decision" for Instant,
+  # Idempotency-Key is not honoured yet: replays need a stored answer (follow-up), so
+  # every call runs and is charged once. x-langwatch-route is set by the door from the model: "decision" for Instant,
   # the judge router's route for Evals. New gateway error code: operation_unsupported.
   # Instant answers on the classifier; Evals goes through the judge router.
 
@@ -50,11 +51,6 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And nothing is charged
 
   @unit
-  Scenario: Repeating a System One call with the same idempotency key charges once
-    When the client POSTs the same System One call twice with the same Idempotency-Key
-    Then exactly one priced fact is recorded
-
-  @unit
   Scenario: A malformed System One body is refused and not charged
     When the client POSTs /v1/systemone with no questions
     Then the response is 400
@@ -72,12 +68,13 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Then the call is refused with code "model_not_allowed"
 
   @unit
-  Scenario: Reusing an idempotency key for a different System One call charges that call too
-    When the client POSTs two different System One calls with the same Idempotency-Key
-    Then two priced facts are recorded
-
-  @unit
   Scenario: A System One call on Evals is capped at 20 questions
     When the client POSTs /v1/systemone with model "langwatch/evals-preview" and 21 questions
     Then the response is 400
     And nothing is charged
+
+  @unit
+  Scenario: Every System One call runs and is charged once, whatever its Idempotency-Key
+    When the client POSTs the same System One call twice with the same Idempotency-Key
+    Then the model answers both calls
+    And two priced facts are recorded

@@ -2,8 +2,6 @@
  * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
  * One on the metered judge, PII on data-privacy. Spec: specs/ai-gateway/systemone-endpoint.feature.
  */
-import { createHash } from "node:crypto";
-
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type {
@@ -49,7 +47,6 @@ const envelopeSchema = z.object({
   virtual_key_id: z.string().min(1),
   organization_id: z.string().min(1),
   project_id: z.string().min(1),
-  idempotency_key: z.string().min(1).optional(),
   payload: z.unknown(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
@@ -109,23 +106,18 @@ function readJson(raw: string): unknown {
 }
 
 /**
- * The judge's or PII model's request key: the caller's idempotency key namespaced by operation and
- * project, so no two tenants share a charge, and bound to the validated body, so a reused key on
- * another call is charged again. A call without one is its own charge.
+ * The judge's or PII model's request key: fresh for every call and namespaced by operation and
+ * project, so every call runs and is charged once. Idempotency-Key is not honoured until replays
+ * have a stored answer (follow-up); see specs/ai-gateway/systemone-endpoint.feature.
  */
 function getRequestKey({
   operation,
   envelope,
-  body,
 }: {
   operation: LangwatchModelsOperation;
   envelope: Envelope;
-  body: unknown;
 }): string {
-  const scope = `langwatch-models:${operation}:${envelope.project_id}`;
-  if (!envelope.idempotency_key) return `${scope}:${generate("gateway").toString()}`;
-  const bodyHash = createHash("sha256").update(JSON.stringify(body)).digest("base64url");
-  return `${scope}:${envelope.idempotency_key}:${bodyHash}`;
+  return `langwatch-models:${operation}:${envelope.project_id}:${generate("gateway").toString()}`;
 }
 
 function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
@@ -222,7 +214,7 @@ export class LangwatchModelsDoorService {
       projectId: envelope.project_id,
       text,
       questions: questions.map(judgeQuestionOf),
-      requestKey: getRequestKey({ operation: "systemone", envelope, body: parsed.data }),
+      requestKey: getRequestKey({ operation: "systemone", envelope }),
       ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
     });
     if (answered.outcome === "refused") {
@@ -259,7 +251,7 @@ export class LangwatchModelsDoorService {
     const input: PiiCallInput = {
       organizationId: envelope.organization_id,
       projectId: envelope.project_id,
-      requestKey: getRequestKey({ operation, envelope, body: parsed.data }),
+      requestKey: getRequestKey({ operation, envelope }),
       text: parsed.data.text,
       ...(parsed.data.entities ? { entities: parsed.data.entities } : {}),
     };

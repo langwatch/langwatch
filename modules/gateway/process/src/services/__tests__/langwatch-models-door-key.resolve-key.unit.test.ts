@@ -295,6 +295,7 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
         transactions: repositories.transactions,
         repository: repositories.virtualKeys,
         changeEvents: repositories.changeEvents,
+        auditLog: repositories.audit,
         crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
       });
       const managed = { id: MANAGED_ID, organizationId: "org-1", projectId: "project-1" };

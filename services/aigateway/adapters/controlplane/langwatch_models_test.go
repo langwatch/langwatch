@@ -34,9 +34,9 @@ func TestResolveKey_PermissionDenied_IsPassedThrough(t *testing.T) {
 }
 
 // Supporting: a LangWatch models operation rides the signed channel to the
-// models door, a sibling of the connect door, with the idempotency key beside
-// the caller identity and outside the caller's payload.
-func TestCallHostedService_ModelsOperation_PostsToTheModelsDoorWithTheIdempotencyKey(t *testing.T) {
+// models door, a sibling of the connect door, with the caller's payload as it
+// came.
+func TestCallHostedService_ModelsOperation_PostsToTheModelsDoor(t *testing.T) {
 	var path string
 	var envelope map[string]json.RawMessage
 	cp, signed := hostedClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -51,14 +51,13 @@ func TestCallHostedService_ModelsOperation_PostsToTheModelsDoorWithTheIdempotenc
 		VirtualKeyID:   "vk_managed",
 		OrganizationID: "org_acme",
 		ProjectID:      "proj_a",
-		IdempotencyKey: "idem-42",
 		Body:           []byte(`{"model":"langwatch/instant-preview"}`),
 	})
 
 	require.NoError(t, err)
 	assert.True(t, *signed)
 	assert.Equal(t, "/api/internal/gateway/models/systemone", path)
-	assert.JSONEq(t, `"idem-42"`, string(envelope["idempotency_key"]))
+	assert.NotContains(t, envelope, "idempotency_key")
 	assert.JSONEq(t, `{"model":"langwatch/instant-preview"}`, string(envelope["payload"]))
 }
 

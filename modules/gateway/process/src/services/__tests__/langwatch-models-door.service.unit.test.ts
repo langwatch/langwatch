@@ -272,49 +272,24 @@ describe("the LangWatch models door", () => {
   });
 
   describe("when the same System One call arrives twice with one idempotency key", () => {
-    /** @scenario "Repeating a System One call with the same idempotency key charges once" */
-    it("asks the judge with one request key both times, so one priced fact is recorded", async () => {
+    /** @scenario "Every System One call runs and is charged once, whatever its Idempotency-Key" */
+    it("asks the judge both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { judge, call } = doorOver();
       const raw = envelope({
         idempotencyKey: "idem-1",
         payload: systemOne("langwatch/instant-preview"),
       });
 
-      const payload = systemOne("langwatch/instant-preview");
+      const first = await call("systemone", raw);
+      const second = await call("systemone", raw);
 
-      await call("systemone", raw);
-      await call("systemone", raw);
-      await call("systemone", envelope({ idempotencyKey: "idem-2", payload }));
-      await call("systemone", envelope({ payload }));
-      await call("systemone", envelope({ payload }));
-
-      const [repeated, again, otherKey, keyless, keylessAgain] = judge.judge.mock.calls.map(
-        ([sent]) => sent.requestKey,
-      );
-      expect(repeated).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
-      expect(again).toBe(repeated);
-      expect(otherKey).toMatch(/^langwatch-models:systemone:project-1:idem-2:/);
-      expect(keyless).toMatch(/^langwatch-models:systemone:project-1:/);
-      expect(keylessAgain).toMatch(/^langwatch-models:systemone:project-1:/);
-      expect(new Set([repeated, otherKey, keyless, keylessAgain]).size).toBe(4);
-    });
-  });
-
-  describe("when two different System One calls reuse one idempotency key", () => {
-    /** @scenario "Reusing an idempotency key for a different System One call charges that call too" */
-    it("asks the judge with a different request key for each, so two priced facts are recorded", async () => {
-      const { judge, call } = doorOver();
-      const polite = systemOne("langwatch/instant-preview");
-      const rude = { ...polite, text: "Stop wasting my time." };
-
-      await call("systemone", envelope({ idempotencyKey: "idem-1", payload: polite }));
-      await call("systemone", envelope({ idempotencyKey: "idem-1", payload: rude }));
-
-      const [first, second] = judge.judge.mock.calls.map(([sent]) => sent.requestKey);
-      expect(second).not.toBe(first);
+      const [firstKey, secondKey] = judge.judge.mock.calls.map(([sent]) => sent.requestKey);
+      expect([first?.status, second?.status]).toEqual([200, 200]);
+      expect(judge.judge).toHaveBeenCalledTimes(2);
+      expect(secondKey).not.toBe(firstKey);
       expect(judge.facts).toHaveLength(2);
-      expect(first).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
-      expect(second).toMatch(/^langwatch-models:systemone:project-1:idem-1:/);
+      expect(firstKey).toMatch(/^langwatch-models:systemone:project-1:/);
+      expect(firstKey).not.toContain("idem-1");
     });
   });
 
@@ -398,41 +373,27 @@ describe("the LangWatch models door", () => {
   });
 
   describe("when the same PII redact call arrives twice with one idempotency key", () => {
-    /** @scenario "Repeating a PII redact call with the same idempotency key charges once" */
-    it("redacts with one request key both times, so one priced fact is recorded", async () => {
+    /** @scenario "Every PII call runs and is charged once, whatever its Idempotency-Key" */
+    it("redacts both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
         idempotencyKey: "idem-redact",
         payload: { text: "Mail jane@example.com" },
       });
 
-      await call("pii-redact", raw);
-      await call("pii-redact", raw);
-      await call(
-        "pii-redact",
-        envelope({
-          projectId: "project-2",
-          organizationId: "org-2",
-          idempotencyKey: "idem-redact",
-          payload: { text: "Mail jane@example.com" },
-        }),
-      );
-      await call(
-        "pii-redact",
-        envelope({ idempotencyKey: "idem-redact-2", payload: { text: "Mail jane@example.com" } }),
-      );
+      const first = await call("pii-redact", raw);
+      const second = await call("pii-redact", raw);
 
-      const keys = pii.redactPii.mock.calls.map(([sent]) => sent.requestKey);
-      expect(keys).toHaveLength(4);
-      expect(keys[0]).toBeDefined();
-      expect(keys[1]).toBe(keys[0]);
-      expect(keys[2]).not.toBe(keys[0]);
-      expect(keys[3]).not.toBe(keys[0]);
+      const [firstKey, secondKey] = pii.redactPii.mock.calls.map(([sent]) => sent.requestKey);
+      expect([first?.status, second?.status]).toEqual([200, 200]);
+      expect(pii.redactPii).toHaveBeenCalledTimes(2);
+      expect(secondKey).not.toBe(firstKey);
       expect(pii.facts).toEqual([
         expect.objectContaining({ projectId: "project-1", organizationId: "org-1" }),
-        expect.objectContaining({ projectId: "project-2", organizationId: "org-2" }),
         expect.objectContaining({ projectId: "project-1", organizationId: "org-1" }),
       ]);
+      expect(firstKey).toMatch(/^langwatch-models:pii-redact:project-1:/);
+      expect(firstKey).not.toContain("idem-redact");
     });
   });
 
@@ -451,8 +412,8 @@ describe("the LangWatch models door", () => {
   });
 
   describe("when the same PII detect call arrives twice with one idempotency key", () => {
-    /** @scenario "Repeating a PII detect call with the same idempotency key charges once" */
-    it("detects with one request key both times, so one priced fact is recorded", async () => {
+    // supports: "Every PII call runs and is charged once, whatever its Idempotency-Key"
+    it("detects both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
         idempotencyKey: "idem-detect",
@@ -461,30 +422,12 @@ describe("the LangWatch models door", () => {
 
       await call("pii-detect", raw);
       await call("pii-detect", raw);
-      await call(
-        "pii-detect",
-        envelope({
-          projectId: "project-2",
-          organizationId: "org-2",
-          idempotencyKey: "idem-detect",
-          payload: { text: "Call Jane on +31 6 1234 5678" },
-        }),
-      );
-      await call(
-        "pii-detect",
-        envelope({
-          idempotencyKey: "idem-detect-2",
-          payload: { text: "Call Jane on +31 6 1234 5678" },
-        }),
-      );
 
-      const keys = pii.detectPii.mock.calls.map(([sent]) => sent.requestKey);
-      expect(keys).toHaveLength(4);
-      expect(keys[0]).toBeDefined();
-      expect(keys[1]).toBe(keys[0]);
-      expect(keys[2]).not.toBe(keys[0]);
-      expect(keys[3]).not.toBe(keys[0]);
-      expect(pii.facts).toHaveLength(3);
+      const [firstKey, secondKey] = pii.detectPii.mock.calls.map(([sent]) => sent.requestKey);
+      expect(pii.detectPii).toHaveBeenCalledTimes(2);
+      expect(secondKey).not.toBe(firstKey);
+      expect(pii.facts).toHaveLength(2);
+      expect(firstKey).toMatch(/^langwatch-models:pii-detect:project-1:/);
     });
   });
 

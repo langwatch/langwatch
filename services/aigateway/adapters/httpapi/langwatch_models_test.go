@@ -312,20 +312,6 @@ func TestSystemOne_VirtualKey_IsRefusedAsModelNotAllowed(t *testing.T) {
 	assert.Empty(t, hosted.calls)
 }
 
-// supports: "Repeating a System One call with the same idempotency key charges once"
-func TestSystemOne_CarriesTheIdempotencyKeyToTheHostedCall(t *testing.T) {
-	hosted := ok200()
-	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
-
-	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody, "Idempotency-Key", "idem-42")
-
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Len(t, hosted.calls, 1)
-	assert.Equal(t, domain.HostedModelsSystemOne, hosted.calls[0].Operation)
-	assert.Equal(t, "idem-42", hosted.calls[0].IdempotencyKey)
-	assert.JSONEq(t, systemOneBody, string(hosted.calls[0].Body))
-}
-
 // hostedRouteCall posts one LangWatch models route with a LangWatch key and
 // returns what the hosted lane was asked.
 func hostedRouteCall(t *testing.T, path, body string) []domain.HostedServiceRequest {

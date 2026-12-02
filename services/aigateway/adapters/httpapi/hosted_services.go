@@ -92,8 +92,7 @@ func relayedErrorCode(answer domain.HostedServiceResponse) string {
 //	POST /v1/pii/redact
 //
 // The hosted lane again: the door on the control plane judges, redacts and
-// charges, so the gateway writes no dispatch spend row. The Idempotency-Key
-// travels with the call so a retried request is charged once.
+// charges, so the gateway writes no dispatch spend row.
 func hostedModelsHandler(deps RouterDeps, op domain.HostedServiceOperation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bundle, ok := requireBundle(w, r, deps.Logger)
@@ -104,11 +103,7 @@ func hostedModelsHandler(deps RouterDeps, op domain.HostedServiceOperation) http
 		if !ok {
 			return
 		}
-		answer, err := deps.App.CallHostedService(r.Context(), bundle, app.HostedCall{
-			Operation:      op,
-			Body:           body,
-			IdempotencyKey: r.Header.Get("Idempotency-Key"),
-		})
+		answer, err := deps.App.CallHostedService(r.Context(), bundle, app.HostedCall{Operation: op, Body: body})
 		if err != nil {
 			writeError(deps.Logger, w, r.Context(), err)
 			return

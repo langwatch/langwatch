@@ -503,7 +503,7 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     const client = this.client(tx);
     return toVirtualKeyRecordOf(
       client.virtualKey.update({
-        where: { id, organizationId },
+        where: { id, organizationId, purpose: "LANGWATCH_MODELS" },
         data: {
           status: "ACTIVE",
           revokedAt: null,

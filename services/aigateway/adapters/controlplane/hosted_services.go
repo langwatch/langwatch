@@ -30,7 +30,6 @@ type hostedServiceEnvelope struct {
 	VirtualKeyID   string          `json:"virtual_key_id"`
 	OrganizationID string          `json:"organization_id"`
 	ProjectID      string          `json:"project_id"`
-	IdempotencyKey string          `json:"idempotency_key,omitempty"`
 	Payload        json.RawMessage `json:"payload"`
 }
 
@@ -57,7 +56,6 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		VirtualKeyID:   call.VirtualKeyID,
 		OrganizationID: call.OrganizationID,
 		ProjectID:      call.ProjectID,
-		IdempotencyKey: call.IdempotencyKey,
 		Payload:        payload,
 	})
 	if err != nil {
