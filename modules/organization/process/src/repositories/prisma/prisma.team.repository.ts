@@ -101,8 +101,18 @@ export class PrismaTeamRepository extends TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage> {
-    const where = { organizationId: input.organizationId, archivedAt: null };
+    const where: Prisma.TeamWhereInput = {
+      organizationId: input.organizationId,
+      archivedAt: null,
+      ...(input.personalTeamsOf
+        ? personalTeamFilter({
+            visibleToUserId: input.personalTeamsOf.userId ?? void 0,
+            shouldSkipPersonal: input.personalTeamsOf.userId === null,
+          })
+        : {}),
+    };
     const [data, total] = await Promise.all([
       this.database.team.findMany({
         where,

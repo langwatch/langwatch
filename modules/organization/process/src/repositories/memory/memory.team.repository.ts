@@ -71,10 +71,12 @@ export class MemoryTeamRepository extends TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage> {
-    const all = this.activeTeamsOf(input.organizationId).toSorted(
-      (a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds,
-    );
+    const owner = input.personalTeamsOf;
+    const all = this.activeTeamsOf(input.organizationId)
+      .filter((team) => !owner || !team.isPersonal || team.ownerUserId === owner.userId)
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds);
     const start = (input.page - 1) * input.limit;
     return {
       data: all.slice(start, start + input.limit).map(toOrganizationTeam),

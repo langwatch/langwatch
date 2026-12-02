@@ -37,3 +37,10 @@ Feature: Personal workspaces stay personal in the organization's settings
     When the team list is shown to an administrator
     Then one line says how many personal workspaces there are and that each person manages their own
     And no line is shown when there are none
+
+  @unit
+  Scenario: The management API's team list keeps other members' personal workspaces out
+    Given an organization with a shared team and personal workspaces for two members
+    When one member's personal key lists the organization's teams
+    Then the shared team and that member's own workspace are listed
+    And a service key, which belongs to no member, lists only the shared team

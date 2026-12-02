@@ -21,6 +21,7 @@ export abstract class TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage>;
   /**
    * The organization's live teams. `visibleToUserId` keeps only that person's own personal team;

@@ -107,3 +107,42 @@ describe("personal workspaces in the organization's settings", () => {
     });
   });
 });
+
+describe("personal workspaces on the management API's team list", () => {
+  describe("given a shared team and personal workspaces for two members", () => {
+    /** @scenario The management API's team list keeps other members' personal workspaces out */
+    it("lists a member's own workspace and never another member's", async () => {
+      const { teams } = await organizationWith({
+        sharedTeams: ["support"],
+        personalOwners: ["ana", "ben"],
+      });
+
+      const page = await teams.listPage({
+        organizationId,
+        page: 1,
+        limit: 10,
+        personalTeamsOf: { userId: "ana" },
+      });
+
+      expect(page.data.map((team) => team.id).toSorted()).toEqual(["personal_ana", "team_support"]);
+      expect(page.pagination.total).toBe(2);
+    });
+
+    /** @scenario The management API's team list keeps other members' personal workspaces out */
+    it("lists only the shared team for a service key", async () => {
+      const { teams } = await organizationWith({
+        sharedTeams: ["support"],
+        personalOwners: ["ana", "ben"],
+      });
+
+      const page = await teams.listPage({
+        organizationId,
+        page: 1,
+        limit: 10,
+        personalTeamsOf: { userId: null },
+      });
+
+      expect(page.data.map((team) => team.id)).toEqual(["team_support"]);
+    });
+  });
+});

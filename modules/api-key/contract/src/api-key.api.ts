@@ -24,6 +24,7 @@ import type {
   RevokeLegacyProjectKeysInput,
   SuspensionKeysRevoked,
 } from "./api-key.suspension.ts";
+import type { RevokeSystemManagedKeyInput } from "./api-key.system-managed.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -174,6 +175,11 @@ export interface ApiKeyApi {
   mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
   /** Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys. */
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+  /**
+   * Revokes a key the platform minted for itself (a Langy session key) and releases its grants.
+   * Answers false for a key already revoked, unknown or not system-managed.
+   */
+  revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
   /**
    * Suspension (ADR-209): revokes the person's live keys in every organization and every live
    * key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
