@@ -37,6 +37,8 @@ export type CodeEvaluatorExecutionInput = {
   parentTrace?: { traceId: string; parentSpanId: string };
   /** The member the run acts as, when one started it; absent, the run key has no owner. */
   principal?: { userId: string } | undefined;
+  /** The caller stopped waiting, as a guardrail does at its deadline: no run starts after it. */
+  signal?: AbortSignal | undefined;
 };
 
 /** The fixed result fields a stored code evaluator may return. */

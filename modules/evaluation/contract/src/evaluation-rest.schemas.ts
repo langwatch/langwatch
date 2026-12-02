@@ -66,6 +66,10 @@ export type GuardrailCheckInput = Readonly<{
   evaluatorType: string;
   settings: Record<string, unknown>;
   data: Readonly<{ input: string; output: string }>;
+  /** The monitor's mappings; a code or workflow evaluator reads its variables through them. */
+  mappings?: unknown;
+  /** The saved workflow a `workflow` evaluator runs; other check types name their own. */
+  workflowId?: string | null | undefined;
   direction: GuardrailCheckDirection;
   /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
   evaluatorVersion?: number | null;

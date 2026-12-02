@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
  * `LANGWATCH_TEST_DATABASE_URL`.
  * @see specs/monitor-service.feature
  */
+import { evaluatorSchema } from "@langwatch/evaluator-contract";
 import { MonitorNotFoundError } from "@langwatch/monitor-contract";
 import {
   PrismaConfigService,
@@ -30,6 +31,7 @@ type Backend = Readonly<{
   projectId: () => string;
   otherProjectId: () => string;
   evaluatorId: () => string;
+  workflowEvaluator: () => Readonly<{ id: string; workflowId: string }>;
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
@@ -154,17 +156,64 @@ function contractCases(backend: Backend): void {
       ).resolves.toEqual([]);
     });
 
-    it("lists only the enabled guardrails whose evaluator was named", async () => {
+    /** @scenario "the gateway hands the monitor's mappings to the guardrail check" */
+    it("lists only the enabled guardrails whose evaluator was named, with their mappings", async () => {
       const evaluatorId = backend.evaluatorId();
-      const guardrail = await backend
-        .repository()
-        .create(creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      const mappings = {
+        mapping: { question: { source: "input" as const } },
+        expansions: [],
+      };
+      const guardrail = await backend.repository().create({
+        ...creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }),
+        mappings,
+      });
 
       const found = await backend
         .repository()
         .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
 
       expect(found.map((row) => row.id)).toEqual([guardrail.id]);
+      expect(found[0]?.mappings).toEqual(mappings);
+    });
+
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("reads a workflow evaluator's saved workflow, and none for any other evaluator", async () => {
+      const workflow = backend.workflowEvaluator();
+      const builtIn = await backend
+        .repository()
+        .create(creation({ name: "Built-in", executionMode: "AS_GUARDRAIL" }));
+      const saved = await backend
+        .repository()
+        .create(
+          creation({ name: "Workflow", executionMode: "AS_GUARDRAIL", evaluatorId: workflow.id }),
+        );
+
+      const found = await backend.repository().findEnabledGuardrails({
+        projectId: backend.projectId(),
+        evaluatorIds: [backend.evaluatorId(), workflow.id],
+      });
+
+      expect(Object.fromEntries(found.map((row) => [row.id, row.workflowId]))).toEqual({
+        [builtIn.id]: null,
+        [saved.id]: workflow.workflowId,
+      });
+    });
+
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("reads the new evaluator's saved workflow once the guardrail is moved to it", async () => {
+      const workflow = backend.workflowEvaluator();
+      const input = creation({ name: "Moved", executionMode: "AS_GUARDRAIL" });
+      await backend.repository().create(input);
+
+      await backend.repository().update({ ...input, evaluatorId: workflow.id });
+
+      const found = await backend.repository().findEnabledGuardrails({
+        projectId: backend.projectId(),
+        evaluatorIds: [workflow.id],
+      });
+      expect(found.map((row) => [row.id, row.workflowId])).toEqual([
+        [input.id, workflow.workflowId],
+      ]);
     });
 
     it("asks nothing when the caller named no evaluator", async () => {
@@ -308,10 +357,27 @@ function contractCases(backend: Backend): void {
 }
 
 describe("given the memory monitor repository", () => {
-  let repository = MemoryMonitorRepository.create();
+  const workflowEvaluator = { id: "evaluator_memory_workflow", workflowId: "workflow_memory" };
+  const evaluatorRow = (row: { id: string; type: string; workflowId: string | null }) =>
+    evaluatorSchema.parse({
+      ...row,
+      projectId: "project_memory_a",
+      name: row.id,
+      slug: row.id,
+      config: {},
+      copiedFromEvaluatorId: null,
+      archivedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  const evaluators = [
+    evaluatorRow({ id: "evaluator_memory", type: "evaluator", workflowId: null }),
+    evaluatorRow({ ...workflowEvaluator, type: "workflow" }),
+  ];
+  let repository = MemoryMonitorRepository.create({ evaluators });
 
   beforeEach(() => {
-    repository = MemoryMonitorRepository.create();
+    repository = MemoryMonitorRepository.create({ evaluators });
   });
 
   contractCases({
@@ -319,6 +385,40 @@ describe("given the memory monitor repository", () => {
     projectId: () => "project_memory_a",
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
+    workflowEvaluator: () => workflowEvaluator,
+  });
+
+  describe("when a seeded guardrail is saved again on the same evaluator", () => {
+    /** @scenario "saving a guardrail again on the same evaluator keeps its saved workflow" */
+    it("keeps the workflow its seeded evaluator holds", async () => {
+      const saved = {
+        id: "monitor_seeded",
+        projectId: "project_memory_a",
+        name: "Seeded",
+        checkType: "workflow",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: workflowEvaluator.id,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: "seeded",
+      };
+      const monitor = await MemoryMonitorRepository.create({ evaluators }).create(saved);
+      const seeded = MemoryMonitorRepository.create({
+        seed: [{ ...monitor, evaluator: evaluators[1] ?? null }],
+      });
+
+      await seeded.update({ ...saved, name: "Seeded again" });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: [workflowEvaluator.id],
+      });
+      expect(found.map((row) => row.workflowId)).toEqual([workflowEvaluator.workflowId]);
+    });
   });
 });
 
@@ -347,6 +447,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   let projectId = "";
   let otherProjectId = "";
   let evaluatorId = "";
+  let workflowEvaluator = { id: "", workflowId: "" };
 
   const clean = () =>
     cleanupTestRows(database(), [
@@ -380,6 +481,21 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       select: { id: true },
     });
     evaluatorId = evaluator.id;
+    const workflow = await database().workflow.create({
+      data: { projectId, name: namespace, icon: "", description: "" },
+      select: { id: true },
+    });
+    const workflowRow = await database().evaluator.create({
+      data: {
+        projectId,
+        name: `${namespace}-workflow`,
+        type: "workflow",
+        config: {},
+        workflowId: workflow.id,
+      },
+      select: { id: true },
+    });
+    workflowEvaluator = { id: workflowRow.id, workflowId: workflow.id };
   });
 
   beforeEach(clean);
@@ -387,7 +503,8 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   afterAll(async () => {
     await clean();
     await cleanupTestRows(database(), [
-      ["evaluator", { id: evaluatorId }],
+      ["evaluator", { id: { in: [evaluatorId, workflowEvaluator.id] } }],
+      ["workflow", { id: workflowEvaluator.workflowId }],
       ["project", { id: { in: [projectId, otherProjectId] } }],
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
@@ -399,6 +516,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
     projectId: () => projectId,
     otherProjectId: () => otherProjectId,
     evaluatorId: () => evaluatorId,
+    workflowEvaluator: () => workflowEvaluator,
   });
 });
 import { createLogger } from "@langwatch/observability";

@@ -64,6 +64,7 @@ export class EvaluatorCodeService {
 
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
+      input.signal?.throwIfAborted();
       const evaluator = await this.atVersion(input);
       if (evaluator.type !== "code") {
         throw new EvaluatorNotFoundError(input.evaluatorId);
@@ -101,6 +102,7 @@ export class EvaluatorCodeService {
         projectId: input.projectId,
         principal: input.principal,
       });
+      input.signal?.throwIfAborted();
       const answer = await this.options.codeExecution.execute({
         projectId: input.projectId,
         event: enriched,
