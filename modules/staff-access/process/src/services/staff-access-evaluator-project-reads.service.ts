@@ -79,12 +79,14 @@ export class StaffAccessEvaluatorProjectReadsService {
       evaluatorType: input.evaluatorType,
       ...window,
     });
-    const page = pageOf({
-      rows: usage,
+    // Past evaluation's cap the count and the last page are incomplete, so the answer says so.
+    const paged = pageOf({
+      rows: usage.projects,
       keyOf: (row) => row.projectId,
       name: "evaluators.projects_by_type",
       ...pageInputOf(input),
     });
+    const page = { ...paged, truncated: paged.truncated || usage.truncated };
     if (page.items.length === 0) return { ...page, items: [] };
     const projectIds = page.items.map((row) => row.projectId);
     const [identities, traces] = await Promise.all([

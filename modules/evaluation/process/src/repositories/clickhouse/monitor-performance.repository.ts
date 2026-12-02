@@ -417,7 +417,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     const client = await this.options.resolveClient("");
     const result = await client.query({
       ...(organizationId === undefined ? {} : { organizationId }),
-      // Every tenant's runs of one evaluator type at their latest revision, per tenant.
+      // Every tenant's runs whose latest revision is of the evaluator type, per tenant.
       query: `
   SELECT
     TenantId,
@@ -437,12 +437,19 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       SELECT
         TenantId,
         EvaluationId,
-        argMax(tuple(Status, IsGuardrail, EvaluatorId, ScheduledAt), UpdatedAt) AS Latest
+        argMax(tuple(Status, IsGuardrail, EvaluatorId, ScheduledAt, EvaluatorType), UpdatedAt) AS Latest
       FROM evaluation_runs
       WHERE ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
-        AND EvaluatorType = {evaluatorType:String}
+        AND (TenantId, EvaluationId) IN (
+          SELECT TenantId, EvaluationId
+          FROM evaluation_runs
+          WHERE ScheduledAt >= {since:DateTime64(3)}
+            AND ScheduledAt < {until:DateTime64(3)}
+            AND EvaluatorType = {evaluatorType:String}
+        )
       GROUP BY TenantId, EvaluationId
+      HAVING tupleElement(Latest, 5) = {evaluatorType:String}
     )
   )
   GROUP BY TenantId

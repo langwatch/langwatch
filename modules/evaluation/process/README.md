@@ -132,10 +132,10 @@ countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorType
 
 #### `countEvaluatorRunsByProject`
 
-Every tenant's runs of one evaluator type in `[since, until)` per project, busiest first.
+Every tenant's runs of one evaluator type in `[since, until)` per project, busiest first, up to a cap; `truncated` when more projects ran it.
 
 ```typescript
-countEvaluatorRunsByProject(input: EvaluatorProjectUsageQuery): Promise<EvaluatorProjectUsage[]>;
+countEvaluatorRunsByProject(input: EvaluatorProjectUsageQuery): Promise<EvaluatorProjectUsageList>;
 ```
 
 #### `runEvaluator`

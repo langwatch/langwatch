@@ -21,10 +21,14 @@ const ACME = "organization-acme";
 class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
   readonly writes: PiiRedactionOutcomeTally[][] = [];
   failNext = 0;
+  /** When set, each write waits for its own release before it lands. */
+  held: (() => void)[] | undefined;
   private readonly rows = MemoryPiiRedactionOutcomeRepository.create();
 
   async addTallies(tallies: readonly PiiRedactionOutcomeTally[]): Promise<void> {
     this.writes.push([...tallies]);
+    const held = this.held;
+    if (held) await new Promise<void>((release) => held.push(release));
     if (this.failNext > 0) {
       this.failNext -= 1;
       throw new Error("database unavailable");
@@ -109,6 +113,31 @@ describe("given the PII redaction outcome tally", () => {
       await tally.flush();
 
       expect(repository.writes).toEqual([]);
+    });
+  });
+
+  describe("when a read waits on one write and a newer flush starts another", () => {
+    /** @scenario "A read of the outcomes waits for every write in flight" */
+    it("reads only after the newer write lands, with the counts of both", async () => {
+      const { repository, tally, metrics } = setup();
+      repository.held = [];
+      metrics.modelFellBack("busy", { organizationId: ACME });
+      const first = tally.flush();
+      metrics.modelFellBack("busy", { organizationId: ACME });
+      const newer = tally.flush();
+      let read: PiiRedactionOutcomeTally[] | undefined;
+      const reading = tally.findOutcomes({ since: DAY, until: DAY + 1 }).then((rows) => {
+        read = rows;
+      });
+
+      repository.held.shift()?.();
+      await first;
+      await new Promise((settle) => setTimeout(settle, 0));
+      expect(read).toBeUndefined();
+      repository.held.shift()?.();
+      await Promise.all([newer, reading]);
+
+      expect(read).toEqual([{ day: DAY, organizationId: ACME, outcome: "busy", batches: 2 }]);
     });
   });
 });

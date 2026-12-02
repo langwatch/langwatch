@@ -26,6 +26,8 @@ const suffix = generate("test").toString();
 const firstProjectId = `test-project-usage-${suffix}`;
 const secondProjectId = `test-project-usage-second-${suffix}`;
 const otherTypeProjectId = `test-project-usage-other-${suffix}`;
+const revisedProjectId = `test-project-usage-revised-${suffix}`;
+const seededProjects = [firstProjectId, secondProjectId, otherTypeProjectId, revisedProjectId];
 /** Types no other suite writes, so the platform-wide answer is read for this suite's rows. */
 const evaluatorType = `test/project-usage-${suffix}`;
 const otherType = `test/project-usage-other-${suffix}`;
@@ -64,12 +66,14 @@ type SeededRun = {
   type?: string;
   isGuardrail?: boolean;
   error?: string;
+  evaluationId?: string;
+  updatedAt?: number;
 };
 
 const runRow = (run: SeededRun) => ({
   ProjectionId: `projection-${generate("test").toString()}`,
   TenantId: run.tenantId,
-  EvaluationId: `eval-${generate("test").toString()}`,
+  EvaluationId: run.evaluationId ?? `eval-${generate("test").toString()}`,
   Version: "1",
   EvaluatorId: run.evaluatorId,
   EvaluatorType: run.type ?? evaluatorType,
@@ -82,15 +86,15 @@ const runRow = (run: SeededRun) => ({
   Label: null,
   Error: run.error ?? null,
   ScheduledAt: new Date(run.scheduledAt),
-  UpdatedAt: new Date(run.scheduledAt),
+  UpdatedAt: new Date(run.updatedAt ?? run.scheduledAt),
   CompletedAt: new Date(run.scheduledAt),
   LastProcessedEventId: `event-${generate("test").toString()}`,
 });
 
 async function suiteProjects(type: string) {
   const usage = await service.countEvaluatorRunsByProject({ evaluatorType: type, since, until });
-  const seeded = new Set([firstProjectId, secondProjectId, otherTypeProjectId]);
-  return usage.filter((row) => seeded.has(row.projectId));
+  const seeded = new Set(seededProjects);
+  return usage.projects.filter((row) => seeded.has(row.projectId));
 }
 
 describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
@@ -136,6 +140,22 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
         status: "processed",
         scheduledAt: since + HOUR_MS,
       },
+      {
+        tenantId: revisedProjectId,
+        evaluationId: `eval-revised-${suffix}`,
+        evaluatorId: "monitor-e",
+        status: "processed",
+        scheduledAt: since + HOUR_MS,
+      },
+      {
+        tenantId: revisedProjectId,
+        evaluationId: `eval-revised-${suffix}`,
+        evaluatorId: "monitor-e",
+        type: otherType,
+        status: "processed",
+        scheduledAt: since + HOUR_MS,
+        updatedAt: since + 2 * HOUR_MS,
+      },
     ];
     await clickHouse.insert({
       table: "evaluation_runs",
@@ -152,7 +172,7 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
   }, 180_000);
 
   afterAll(async () => {
-    for (const tenantId of [firstProjectId, secondProjectId, otherTypeProjectId]) {
+    for (const tenantId of seededProjects) {
       await deleteSeededTenantRows({ client: clickHouse, tenantId });
     }
   });
@@ -191,5 +211,16 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
     const projects = await suiteProjects(evaluatorType);
 
     expect(projects.map((row) => row.projectId)).not.toContain(otherTypeProjectId);
+  });
+
+  /** @scenario "A run counts per project under the type of its latest revision" */
+  it("counts a run whose later revision changed its type under the new type only", async () => {
+    const [counted, revisedAway] = await Promise.all([
+      suiteProjects(otherType),
+      suiteProjects(evaluatorType),
+    ]);
+
+    expect(counted.find((row) => row.projectId === revisedProjectId)).toMatchObject({ runs: 1 });
+    expect(revisedAway.map((row) => row.projectId)).not.toContain(revisedProjectId);
   });
 });

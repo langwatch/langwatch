@@ -25,6 +25,12 @@ Feature: PII redaction model outcomes are tallied per day and organization
     And no redaction failed because of the tally
 
   @unit
+  Scenario: A read of the outcomes waits for every write in flight
+    Given one write of ACME's tally is in flight and a newer flush starts another
+    When data-privacy reads the outcomes
+    Then it reads only after the newer write lands, with the counts of both
+
+  @unit
   Scenario: A fallback with no organization is counted only in the metrics
     Given a batch falls back before its organization is known
     When the tally flushes

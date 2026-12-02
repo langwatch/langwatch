@@ -106,7 +106,7 @@ function retentionStore({ count }: { count: number }) {
 }
 
 /** 3 projects in 2 organizations that ran one type, recording what each read named. */
-function typeStore() {
+function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: boolean } = {}) {
   const owners: Record<string, string> = {
     project_a1: "org_a",
     project_a2: "org_a",
@@ -149,11 +149,10 @@ function typeStore() {
     evaluations: createApiFixture<
       Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">
     >({
-      countEvaluatorRunsByProject: async () => [
-        run("project_a1", 30),
-        run("project_a2", 20),
-        run("project_b1", 10),
-      ],
+      countEvaluatorRunsByProject: async () => ({
+        projects: [run("project_a1", 30), run("project_a2", 20), run("project_b1", 10)],
+        truncated: evaluationTruncated,
+      }),
     }),
     organizations: createApiFixture<Pick<OrganizationApi, "findForOperators" | "getAllMembers">>({
       findForOperators: async ({ organizationIds }) => {
@@ -374,6 +373,21 @@ describe("the platform ops function reads", () => {
         "plan:org_b",
         "summary:org_b",
       ]);
+    });
+  });
+
+  describe("when evaluation answered only the busiest projects that ran the type", () => {
+    /** @scenario "evaluators.projects_by_type says when evaluation answered only the busiest projects" */
+    it("marks even the last page truncated", async () => {
+      const store = typeStore({ evaluationTruncated: true });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page).toMatchObject({ total: 3, truncated: true, nextCursor: null });
     });
   });
 });

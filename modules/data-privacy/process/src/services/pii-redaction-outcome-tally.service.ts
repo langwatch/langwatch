@@ -68,13 +68,15 @@ export class PiiRedactionOutcomeTallyService {
 
   /** Adds every pending sum in one write. Never throws: a failed write keeps its sums. */
   async flush(): Promise<void> {
-    if (this.#flushing) await this.#flushing;
+    // Another flush may start while this one waits, so wait until none is in flight.
+    while (this.#flushing) await this.#flushing;
     if (this.#pending.size === 0) return;
     const taken = this.#pending;
     this.#pending = new Map();
-    this.#flushing = this.#repository.addTallies([...taken.values()]).then(
-      () => undefined,
+    const write: Promise<void> = this.#repository.addTallies([...taken.values()]).then(
+      () => this.#settled(write),
       (error: unknown) => {
+        this.#settled(write);
         for (const [key, tally] of taken) {
           const batches = (this.#pending.get(key)?.batches ?? 0) + tally.batches;
           this.#pending.set(key, { ...tally, batches });
@@ -85,8 +87,12 @@ export class PiiRedactionOutcomeTallyService {
         );
       },
     );
-    await this.#flushing;
-    this.#flushing = undefined;
+    this.#flushing = write;
+    await write;
+  }
+
+  #settled(write: Promise<void>): void {
+    if (this.#flushing === write) this.#flushing = undefined;
   }
 
   /** The tallied rows of the UTC days the range touches, this process's pending sums first. */

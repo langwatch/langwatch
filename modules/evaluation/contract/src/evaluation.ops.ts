@@ -111,3 +111,15 @@ export interface EvaluatorProjectUsageSchema extends Named<
 export const evaluatorProjectUsageSchema: EvaluatorProjectUsageSchema =
   evaluatorProjectUsageSchemaDefinition;
 export type EvaluatorProjectUsage = z.infer<typeof evaluatorProjectUsageSchema>;
+
+/** The projects that ran one evaluator type; `truncated` when more ran than the cap answers. */
+const evaluatorProjectUsageListSchemaDefinition = z.object({
+  projects: z.array(evaluatorProjectUsageSchemaDefinition),
+  truncated: z.boolean(),
+});
+export interface EvaluatorProjectUsageListSchema extends Named<
+  typeof evaluatorProjectUsageListSchemaDefinition
+> {}
+export const evaluatorProjectUsageListSchema: EvaluatorProjectUsageListSchema =
+  evaluatorProjectUsageListSchemaDefinition;
+export type EvaluatorProjectUsageList = z.infer<typeof evaluatorProjectUsageListSchema>;

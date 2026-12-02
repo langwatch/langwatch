@@ -293,7 +293,7 @@ export const platformPeers = {
   typeRuns: (state: PlatformPeerState): Pick<EvaluationApi, "countEvaluatorRunsByProject"> => ({
     countEvaluatorRunsByProject: async (input) => {
       state.typeRunAsks.push(input);
-      return state.typeRuns[input.evaluatorType] ?? [];
+      return { projects: state.typeRuns[input.evaluatorType] ?? [], truncated: false };
     },
   }),
   projectNames: (state: PlatformPeerState): Pick<ProjectApi, "listNamesByIds"> => ({

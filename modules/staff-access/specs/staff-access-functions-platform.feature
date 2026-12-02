@@ -147,6 +147,12 @@ Feature: Platform ops functions
     Then each call reads monitors, plan, traces and members for its one project and its organization only
     And it still counts all 3 projects in total
 
+  @unit
+  Scenario: evaluators.projects_by_type says when evaluation answered only the busiest projects
+    Given more projects ran the evaluator type than evaluation answers in one read
+    When the agent reads the last page of "evaluators.projects_by_type"
+    Then the page is marked truncated, so the answer never reads as every project
+
   @integration
   Scenario: evaluators.projects_by_type refuses an evaluator type that is not a plain path
     Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
