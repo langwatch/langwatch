@@ -474,6 +474,19 @@ def test_an_answer_whose_changes_are_not_a_list_is_old_style_state():
     assert without_envelope(result) == {"state": returned}
 
 
+# @scenario "A hook answer whose state is not an object is old-style state"
+def test_an_answer_whose_state_is_not_a_mapping_is_old_style_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"state": "pending"}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": {"state": "pending"}}
+
+
 # @scenario "A change that is not a string fails the hook and keeps its state"
 def test_a_change_that_is_not_a_string_fails_with_the_state_kept():
     agent = shop_assistant()

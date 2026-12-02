@@ -1286,6 +1286,21 @@ describe("the agent client, given a fake platform", () => {
       ).toEqual({ state: returned });
     });
 
+    /** @scenario "A hook answer whose state is not an object is old-style state" */
+    it("sends an answer whose state is not an object whole as the state", async () => {
+      const { connection } = await connectShop((agent) => {
+        agent.scenario.setup(async () => ({ state: "pending" }));
+      });
+
+      expect(
+        await answerTo(connection, {
+          kind: "setup",
+          params: {},
+          run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        }),
+      ).toEqual({ state: { state: "pending" } });
+    });
+
     /** @scenario "A change that is not a string fails the hook and keeps its state" */
     it("sends an error naming the item, with the state beside it", async () => {
       const { connection } = await connectShop((agent) => {

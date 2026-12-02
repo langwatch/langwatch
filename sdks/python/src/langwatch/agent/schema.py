@@ -172,14 +172,15 @@ def split_hook_answer(value: Any) -> tuple[Any, list[Any] | None]:
     """A hook's answer as its state and its changes (ADR-210).
 
     The new shape is a mapping with at least one key, every key `changes` or
-    `state`, and `changes` absent, None or a list. Anything else is old-style
-    state, the whole answer.
+    `state`, `changes` absent, None or a list, and `state` absent, None or a
+    mapping. Anything else is old-style state, the whole answer.
     """
     if (
         isinstance(value, Mapping)
         and len(value) > 0
         and set(value.keys()) <= {"changes", "state"}
         and (value.get("changes") is None or isinstance(value["changes"], list))
+        and (value.get("state") is None or isinstance(value["state"], Mapping))
     ):
         changes = value.get("changes")
         return value.get("state"), None if changes is None else list(changes)

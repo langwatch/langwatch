@@ -770,6 +770,15 @@ describe("ScenarioConnectorService reporting what changed", () => {
 
       expect(recorded.teardown).toMatchObject({ status: "ok", returned: { deleted: 1 } });
     });
+
+    /** @scenario "A connector teardown whose state is not an object shows the whole answer" */
+    it("records the whole answer when its state is not an object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { state: "pending" } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({ status: "ok", returned: { state: "pending" } });
+    });
   });
 
   describe("when a block written before changes returns a changes field of its own", () => {

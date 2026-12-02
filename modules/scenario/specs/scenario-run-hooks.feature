@@ -411,6 +411,12 @@ Feature: Scenario run hooks: setup and teardown
       Then the returned object is {"deleted": 1}
 
     @unit
+    Scenario: A connector teardown whose state is not an object shows the whole answer
+      Given a connector whose teardown block returns {"state": "pending"}
+      When the run's teardown is recorded
+      Then the returned object is {"state": "pending"}
+
+    @unit
     Scenario: A connector block's changes field that is not a list of strings is not read
       Given a connector block written before changes, whose `changes` field is not a list of strings
       When its teardown or call block answers

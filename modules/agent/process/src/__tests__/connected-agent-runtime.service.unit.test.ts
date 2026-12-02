@@ -389,14 +389,14 @@ describe("ConnectedAgentDispatchService", () => {
       expect(JSON.parse(JSON.stringify(error.meta)).state).toEqual({ accountId: "acct_42" });
     });
 
-    /** @scenario "A failed hook's state never reaches a log" */
+    /** @scenario "A failed setup's state never reaches the relay's logs" */
     it("logs the failed setup with no state", async () => {
       const error = await failWithState("setup");
 
       expect(JSON.stringify(NODE_LOG_SERIALIZERS.error(error))).not.toContain("acct_42");
     });
 
-    /** @scenario "A failed hook's state never reaches a log" */
+    /** @scenario "A failed setup's state never reaches the relay's logs" */
     it("hands on no state for a failed teardown", async () => {
       const error = await failWithState("teardown");
 

@@ -36,19 +36,20 @@ const isPlainObject = (value: unknown): value is ScenarioState =>
 
 /**
  * A hook's answer split into its state and its changes (ADR-210). The new shape is an object with
- * at least one key, every key `changes` or `state`, and `changes` absent, null or a list. Anything
- * else is old-style state, the whole answer.
+ * at least one key, every key `changes` or `state`, `changes` absent, null or a list, and `state`
+ * absent, null or an object. Anything else is old-style state, the whole answer.
  */
 export function splitHookAnswer(value: unknown): { state?: unknown; changes?: unknown[] } {
   if (!isPlainObject(value)) return { state: value };
   const keys = Object.keys(value);
-  const { changes } = value;
+  const { changes, state } = value;
   const isNewShape =
     keys.length > 0 &&
     keys.every((key) => key === "changes" || key === "state") &&
-    (changes === undefined || changes === null || Array.isArray(changes));
+    (changes === undefined || changes === null || Array.isArray(changes)) &&
+    (state === undefined || state === null || isPlainObject(state));
   if (!isNewShape) return { state: value };
-  return { state: value.state, ...(Array.isArray(changes) ? { changes } : {}) };
+  return { state, ...(Array.isArray(changes) ? { changes } : {}) };
 }
 
 /**

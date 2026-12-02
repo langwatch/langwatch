@@ -133,6 +133,12 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     Then the result frame carries that whole dictionary as state and no changes
 
   @unit
+  Scenario: A hook answer whose state is not an object is old-style state
+    Given a setup function that returns {"state": "pending"}
+    When the SDK answers the setup call
+    Then the result frame carries that whole dictionary as state and no changes
+
+  @unit
   Scenario: A change that is not a string fails the hook and keeps its state
     Given a setup function that returns {"changes": ["Created account acct_42", 42], "state": {"accountId": "acct_42"}}
     When the SDK answers the setup call
@@ -140,7 +146,7 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     And the relay fails the call with that state, so the run hands it to teardown
 
   @unit
-  Scenario: A failed hook's state never reaches a log
+  Scenario: A failed setup's state never reaches the relay's logs
     Given an instance that fails a hook call with a state beside the error
     When the relay fails the call and the error is logged
     Then the logged error carries no state
