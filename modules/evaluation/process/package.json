@@ -72,6 +72,9 @@
     "@langwatch/evaluator-process": "workspace:*",
     "@langwatch/monitor-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/sdk-trace-base": "catalog:",
+    "@opentelemetry/sdk-trace-node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
