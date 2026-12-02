@@ -84,6 +84,7 @@ class GetApiV1QueryReferenceResponse200LwqlSchemaAppFunctionsItemGatesItemType1(
     OPSCOPYCREATE = "opsCopy:create"
     OPSMANAGE = "ops:manage"
     OPSREADVIEW = "opsRead:view"
+    OPSSUSPENDCREATE = "opsSuspend:create"
     OPSVIEW = "ops:view"
     ORGANIZATIONDELETE = "organization:delete"
     ORGANIZATIONMANAGE = "organization:manage"

@@ -41,6 +41,8 @@ const DEFAULT_SET_ID = "default";
 export const TABLE_NAME = "simulation_runs" as const;
 
 export const RUN_ID_CAP = 10000;
+/** Project ids per run-count statement: one set parameter, far under the statement size cap. */
+const RUN_COUNTS_PROJECT_CHUNK = 1_000;
 
 /**
  * The id-index markers of the set and batch reads; a caller's own date filter stays beside
@@ -1519,54 +1521,59 @@ export class SimulationClickHouseRepository extends SimulationRepository {
   }
 
   /**
-   * One read for the whole organization, routed by its first project like countOrganizationRuns,
-   * latest version per run, one row per project with runs in the window.
+   * One set read per chunk of one organization's projects, one chunk after another, each routed
+   * by its first project; latest version per run, one row per project with runs in the window.
    */
   async findRunCountsByProject({
     projectIds,
     since,
     until,
   }: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
-    const tenantIds = [...new Set(projectIds)];
-    const [routingTenant] = tenantIds;
-    if (routingTenant === undefined) return [];
-    const placeholders = tenantIds.map((_, i) => `{tenant${i}:String}`).join(", ");
+    const asked = [...new Set(projectIds)];
     const windowOf = (alias: string) =>
       `${alias}StartedAt >= fromUnixTimestamp64Milli(toInt64({since:String}))
          AND ${alias}StartedAt < fromUnixTimestamp64Milli(toInt64({until:String}))`;
-    const client = await this.getClient(routingTenant);
-    const result = await client.query({
-      query: `SELECT t.TenantId AS ProjectId,
-              toString(count()) AS Runs,
-              toString(uniqExact(if(t.ScenarioSetId = '', {defaultSetId:String}, t.ScenarioSetId))) AS Suites,
-              toString(countIf(t.Status IN ('FAILED', 'ERROR'))) AS Failed
-       FROM ${TABLE_NAME} AS t
-       WHERE t.TenantId IN (${placeholders})
-         AND ${windowOf("t.")}
-         AND t.ArchivedAt IS NULL
-         AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
-           SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
-           FROM ${TABLE_NAME}
-           WHERE TenantId IN (${placeholders})
-             AND ${windowOf("")}
-           GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
-         )
-       GROUP BY t.TenantId`,
-      query_params: {
-        ...Object.fromEntries(tenantIds.map((id, i) => [`tenant${i}`, id])),
-        since: String(since),
-        until: String(until),
-        defaultSetId: DEFAULT_SET_ID,
-      },
-      format: "JSONEachRow",
-      tenantIds,
-    });
-    const rows = await result.json<{
-      ProjectId: string;
-      Runs: string;
-      Suites: string;
-      Failed: string;
-    }>();
+    const rows: { ProjectId: string; Runs: string; Suites: string; Failed: string }[] = [];
+    for (let start = 0; start < asked.length; start += RUN_COUNTS_PROJECT_CHUNK) {
+      const tenantIds = asked.slice(start, start + RUN_COUNTS_PROJECT_CHUNK);
+      const [routingTenant] = tenantIds;
+      if (routingTenant === undefined) break;
+      const client = await this.getClient(routingTenant);
+      const result = await client.query({
+        query: `SELECT t.TenantId AS ProjectId,
+                toString(count()) AS Runs,
+                toString(uniqExact(if(t.ScenarioSetId = '', {defaultSetId:String}, t.ScenarioSetId))) AS Suites,
+                toString(countIf(t.Status IN ('FAILED', 'ERROR'))) AS Failed
+         FROM ${TABLE_NAME} AS t
+         WHERE t.TenantId IN ({tenantIds:Array(String)})
+           AND ${windowOf("t.")}
+           AND t.ArchivedAt IS NULL
+           AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
+             SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
+             FROM ${TABLE_NAME}
+             WHERE TenantId IN ({tenantIds:Array(String)})
+               AND ${windowOf("")}
+             GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
+           )
+         GROUP BY t.TenantId`,
+        query_params: {
+          tenantIds,
+          since: String(since),
+          until: String(until),
+          defaultSetId: DEFAULT_SET_ID,
+        },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      rows.push(
+        ...(await result.json<{
+          ProjectId: string;
+          Runs: string;
+          Suites: string;
+          Failed: string;
+        }>()),
+      );
+    }
     return rows
       .map((row) => ({
         projectId: row.ProjectId,

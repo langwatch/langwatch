@@ -223,9 +223,10 @@ describe("given an address a public email provider issued", () => {
 describe("given organizations that are not open to the domain", () => {
   describe("when each is looked up", () => {
     /** @scenario An organization whose identity provider already admits people is not offered */
-    it("does not offer an organization whose connection already admits the domain", () => {
+    it("names an organization whose connection already admits the domain, never as an ask", () => {
       expect(lookup([{ ...acme, connectionAdmitsDomain: true }])).toEqual({
-        outcome: "none",
+        outcome: "sso",
+        organization: { organizationId: "org_acme", name: "Acme" },
       });
     });
 
@@ -240,7 +241,6 @@ describe("given organizations that are not open to the domain", () => {
     it("answers every closed door identically", () => {
       const closed = [
         lookup([{ ...acme, domainJoin: "off" }]),
-        lookup([{ ...acme, connectionAdmitsDomain: true }]),
         lookup([{ ...acme, verifiedMembersOnDomain: 0 }]),
         lookup([], { email: "sam@gmail.com" }),
         lookup([]),
@@ -249,6 +249,63 @@ describe("given organizations that are not open to the domain", () => {
       for (const decision of closed) {
         expect(decision).toEqual(closed[0]);
       }
+    });
+  });
+});
+
+describe("given a domain whose identity provider one organization owns", () => {
+  const owner: JoinCandidateOrganization = {
+    ...acme,
+    connectionAdmitsDomain: true,
+    verifiedMembersOnDomain: 0,
+  };
+  const stray = (organizationId: string, name: string): JoinCandidateOrganization => ({
+    ...acme,
+    organizationId,
+    name,
+    memberCount: 1,
+    verifiedMembersOnDomain: 1,
+  });
+
+  describe("when colleagues also made workspaces of their own on the domain", () => {
+    /** @scenario A domain an identity provider owns names that organization and offers no other */
+    it("names the owner without a count and offers neither workspace", () => {
+      const decision = lookup([stray("org_labs", "Acme Labs"), owner, stray("org_two", "Acme")]);
+
+      expect(decision).toEqual({
+        outcome: "sso",
+        organization: { organizationId: "org_acme", name: "Acme" },
+      });
+    });
+
+    /** @scenario A domain an identity provider owns names that organization and offers no other */
+    it("does not walk anybody into a workspace with an automatic door", () => {
+      const automatic: JoinCandidateOrganization = {
+        ...stray("org_labs", "Acme Labs"),
+        domainJoin: "auto",
+        autoJoinDomains: ["acme.com"],
+        domainProved: true,
+      };
+
+      expect(lookup([automatic, owner]).outcome).toBe("sso");
+    });
+  });
+
+  describe("when two organizations' identity providers claim the domain", () => {
+    /** @scenario A domain two identity providers claim names neither */
+    it("names neither and offers nothing", () => {
+      const other = { ...owner, organizationId: "org_other", name: "Other" };
+
+      expect(lookup([owner, other, stray("org_labs", "Acme Labs")])).toEqual({ outcome: "none" });
+    });
+  });
+
+  describe("when the owner turned joining off", () => {
+    /** @scenario An identity-provider organization that turned joining off is not named */
+    it("names nothing and still offers no workspace", () => {
+      expect(lookup([{ ...owner, domainJoin: "off" }, stray("org_labs", "Acme Labs")])).toEqual({
+        outcome: "none",
+      });
     });
   });
 });

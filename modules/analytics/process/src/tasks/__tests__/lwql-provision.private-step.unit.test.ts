@@ -6,15 +6,22 @@
  */
 import type * as ClickHouseMigrations from "@langwatch/clickhouse-migrations";
 import type * as Observability from "@langwatch/observability";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LWQL_PROJECT_KEYS_VIEW } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
-import { LangWatchQLSelfProvisioningService } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import {
+  LangWatchQLSelfProvisioningService,
+  LwqlPrivateCollectionAbsentError,
+} from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LwqlProvisioningDatabase } from "../../repositories/langwatch-ql-postgres.repository.ts";
+import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
+import { LwqlPrivateReplicasUnreachableError } from "../lwql-private-targets.task.ts";
 import {
   convergeLwqlAccessModel,
   convergeLwqlPrivateClickHouse,
+  convergeLwqlPrivateRepository,
   type LwqlConvergencePlan,
   LwqlProvisionTask,
 } from "../lwql-provision.task.ts";
@@ -181,17 +188,17 @@ describe("given a private server's ClickHouse converge", () => {
   /** @scenario "A private ClickHouse is provisioned after the shared one, and PostgreSQL runs once" */
   it("runs no PostgreSQL statement, so PostgreSQL is converged once per run, not per server", async () => {
     const { ran, database } = recordingDatabase();
-    const repository = {
+    const repository = createApiFixture<LangWatchQLProvisioningRepository>({
       readCollectionState: async () => ({ available: ["lwql_postgres"], bound: {} }),
       inventoryConfigStore: async () => [],
       queryRows: async () => [],
       runStatements: async () => ({ skipped: [] }),
       close: async () => undefined,
-    };
+    });
 
     await convergeLwqlPrivateClickHouse({
       database,
-      plan: { ...planFor(), openRepository: () => repository as never },
+      plan: { ...planFor(), openRepository: () => repository },
     });
 
     expect(ran).toEqual([]);
@@ -218,6 +225,143 @@ describe("given a route variable that cannot be read", () => {
       ),
     ).toBe(true);
     expect(JSON.stringify(logCalls)).not.toContain("secret@x");
+  });
+});
+
+type Probe = LangWatchQLProvisioningRepository["probePostgresCollection"];
+
+/** A private server that hides its collection list; any other method or SQL throws by name. */
+function hiddenListServer({
+  probe,
+  hostCount = "1",
+  clusterName = "replicas_main",
+  replicaCount = "0",
+}: {
+  probe: Probe;
+  hostCount?: string;
+  clusterName?: string;
+  replicaCount?: string;
+}) {
+  const runStatementsCalls: unknown[] = [];
+  const repository = createApiFixture<LangWatchQLProvisioningRepository>(
+    {
+      runStatements: async (input) => {
+        runStatementsCalls.push(input);
+        return { skipped: [] };
+      },
+      readCollectionState: async () => ({ available: [], bound: {} }),
+      probePostgresCollection: probe,
+      inventoryConfigStore: async () => [],
+      queryRows: async (sql) => {
+        if (sql.includes("system.clusters")) {
+          return [{ cluster_name: clusterName, host_count: hostCount }];
+        }
+        if (sql.includes("system.replicas")) return [{ max_total_replicas: replicaCount }];
+        if (sql.includes("system.users")) return [];
+        if (sql.includes("system.databases")) return [{ engine: "Replicated" }];
+        throw new Error(`HiddenListRepository.queryRows is not configured for: ${sql}`);
+      },
+      close: async () => undefined,
+    },
+    "HiddenListRepository",
+  );
+  return { repository, runStatementsCalls };
+}
+
+describe("given a private server that hides its named-collection list", () => {
+  /** @scenario "A private ClickHouse that hides its named-collection list is proven by a read through the collection" */
+  it("runs the private converge when the list is empty but the collection answers a read", async () => {
+    const probe = vi.fn<Probe>(async () => undefined);
+    const { repository, runStatementsCalls } = hiddenListServer({ probe });
+
+    await expect(
+      convergeLwqlPrivateRepository({ repository, plan: planFor() }),
+    ).resolves.toBeUndefined();
+
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: "lwql_postgres", schema: "lwql_scoped" }),
+    );
+    expect(runStatementsCalls).toHaveLength(1);
+  });
+
+  /** @scenario "A failed read through the collection stops setup with the absent-collection error" */
+  it("stops with the absent-collection error and runs nothing when the read fails", async () => {
+    const readError = new Error("Unknown named collection lwql_postgres");
+    const { repository, runStatementsCalls } = hiddenListServer({
+      probe: async () => {
+        throw readError;
+      },
+    });
+
+    const outcome = convergeLwqlPrivateRepository({ repository, plan: planFor() });
+
+    await expect(outcome).rejects.toBeInstanceOf(LwqlPrivateCollectionAbsentError);
+    await expect(outcome).rejects.toHaveProperty("cause", readError);
+    expect(runStatementsCalls).toHaveLength(0);
+  });
+
+  /** @scenario "The read goes through every replica of the widest cluster, under its discovered name" */
+  it("reads through every replica when the cluster has more than one host", async () => {
+    const probe = vi.fn<Probe>(async () => undefined);
+    const plan = planFor();
+
+    await convergeLwqlPrivateRepository({
+      repository: hiddenListServer({
+        probe,
+        hostCount: "2",
+        clusterName: "replicas_main",
+      }).repository,
+      plan,
+    });
+
+    expect(plan.names.database).not.toBe("replicas_main");
+    expect(probe).toHaveBeenCalledWith(expect.objectContaining({ cluster: "replicas_main" }));
+  });
+
+  /** @scenario "A single-host private ClickHouse is read on that host" */
+  it("reads on the one host when the cluster has a single host", async () => {
+    const probe = vi.fn<Probe>(async () => undefined);
+
+    await convergeLwqlPrivateRepository({
+      repository: hiddenListServer({ probe, hostCount: "1" }).repository,
+      plan: planFor(),
+    });
+
+    expect(probe).toHaveBeenCalledWith(expect.objectContaining({ cluster: undefined }));
+  });
+
+  /** @scenario "A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read" */
+  it("refuses before any read when system.replicas reports more hosts than any cluster holds", async () => {
+    const probe = vi.fn<Probe>(async () => undefined);
+    const { repository, runStatementsCalls } = hiddenListServer({
+      probe,
+      hostCount: "1",
+      replicaCount: "2",
+    });
+
+    const outcome = convergeLwqlPrivateRepository({ repository, plan: planFor() });
+
+    await expect(outcome).rejects.toBeInstanceOf(LwqlPrivateReplicasUnreachableError);
+    await expect(outcome).rejects.toMatchObject({ replicaCount: 2, reached: 1 });
+    expect(probe).not.toHaveBeenCalled();
+    expect(runStatementsCalls).toHaveLength(0);
+  });
+
+  /** @scenario "A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read" */
+  it("refuses before any read when the widest cluster holds fewer hosts than system.replicas reports", async () => {
+    const probe = vi.fn<Probe>(async () => undefined);
+    const { repository, runStatementsCalls } = hiddenListServer({
+      probe,
+      hostCount: "2",
+      replicaCount: "3",
+    });
+
+    const outcome = convergeLwqlPrivateRepository({ repository, plan: planFor() });
+
+    await expect(outcome).rejects.toBeInstanceOf(LwqlPrivateReplicasUnreachableError);
+    await expect(outcome).rejects.toMatchObject({ replicaCount: 3, reached: 2 });
+    expect(probe).not.toHaveBeenCalled();
+    expect(runStatementsCalls).toHaveLength(0);
   });
 });
 

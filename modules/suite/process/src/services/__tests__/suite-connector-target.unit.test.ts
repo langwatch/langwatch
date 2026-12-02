@@ -60,6 +60,9 @@ describe("given a run plan target of type connector", () => {
       archived: [],
       missing: [],
       connectedAgents: [],
+      targetDeclarations: new Map([
+        ["agent-connector", { targetDefinitions: [], targetLabel: "Shop connector" }],
+      ]),
     });
   });
 });

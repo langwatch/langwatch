@@ -29,6 +29,9 @@ type Step struct {
 	With map[string]any    `yaml:"with"`
 	Env  map[string]string `yaml:"env"`
 
+	// WorkingDirectory is the step's working-directory, empty when unset.
+	WorkingDirectory string `yaml:"working-directory"`
+
 	// ContinueOnError is a bool or an expression string; a guard that needs a
 	// step to fail the job treats anything but a literal false as set.
 	ContinueOnError any `yaml:"continue-on-error"`

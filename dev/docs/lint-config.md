@@ -34,7 +34,8 @@ per rule).
   the files outside every project; `pnpm lint:changed` lints what changed with its
   dependents, and `pnpm lint:types` is the type-aware pass CI gates on
   (ARCHITECTURE.md §17; the commands are `dev/docs/TOOLING.md`'s). A file a cross-file
-  rule reads from outside its project belongs in `lintGlobals`.
+  rule reads from outside its project belongs in `lintGlobals`; module manifests and the
+  OpenAPI document are hashed there in part (ADR-150, amendment 2026-12-01).
   `pnpm lint:architecture` is the enforcer alone; CI runs the policies already at
   zero by id. Every oxlint rule is in the fast layer: `comment-block-size`, once 46% of
   plugin time, costs about 3% of user CPU since its 2026-09-30 rewrite.

@@ -19,8 +19,11 @@ import {
 import type { InstantEvalClickHouseResolver } from "./clickhouse.instant-eval-session.store.ts";
 
 const usageRowsSchema = z.array(z.object({ Total: z.string(), FirstMs: z.string() }));
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
 const dailyRowsSchema = z.array(
   z.object({
+    TenantId: z.string(),
     DayMs: z.string(),
     Status: z.string(),
     ErrorCode: z.string(),
@@ -196,7 +199,10 @@ export class ClickHouseInstantEvalRunRepository implements InstantEvalRunReposit
     };
   }
 
-  /** Per project, FINAL for each run's latest counters; folded per day, failures by code. */
+  /**
+   * One organisation's projects, one tenant-set statement per chunk of them, one chunk after
+   * another; FINAL for each run's latest counters, folded per project and day, failures by code.
+   */
   async findDailyRunCounts({
     projectIds,
     since,
@@ -206,34 +212,42 @@ export class ClickHouseInstantEvalRunRepository implements InstantEvalRunReposit
     since: number;
     until: number;
   }): Promise<InstantEvalDailyRunCount[]> {
-    const perProject = await Promise.all(
-      [...new Set(projectIds)].map(async (tenantId) => {
-        const client = await this.resolveClient(tenantId);
-        const result = await client.query({
-          query: `
-            SELECT toString(toUnixTimestamp(toStartOfDay(CreatedAt, 'UTC')) * 1000) AS DayMs,
-                   Status,
-                   ifNull(Error, '') AS ErrorCode,
-                   toString(count()) AS Runs,
-                   toString(sum(Progress)) AS Judged,
-                   toString(max(ifNull(Total, 0))) AS Largest,
-                   toString(sum(PriceUsd)) AS PriceUsd,
-                   toString(toUnixTimestamp64Milli(max(CreatedAt))) AS LastMs
-            FROM ${INSTANT_EVAL_RUNS_TABLE} FINAL
-            WHERE TenantId = {tenantId:String}
-              AND CreatedAt >= fromUnixTimestamp64Milli({since:Int64})
-              AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
-            GROUP BY DayMs, Status, ErrorCode`,
-          query_params: { tenantId, since, until },
-          format: "JSONEachRow",
-        });
-        return foldDailyRows({
-          projectId: tenantId,
-          rows: dailyRowsSchema.parse(await result.json()),
-        });
-      }),
-    );
-    return perProject.flat();
+    const unique = [...new Set(projectIds)];
+    const counts: InstantEvalDailyRunCount[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const client = await this.resolveClient(tenantIds[0]!);
+      const result = await client.query({
+        query: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(CreatedAt, 'UTC')) * 1000) AS DayMs,
+                 Status,
+                 ifNull(Error, '') AS ErrorCode,
+                 toString(count()) AS Runs,
+                 toString(sum(Progress)) AS Judged,
+                 toString(max(ifNull(Total, 0))) AS Largest,
+                 toString(sum(PriceUsd)) AS PriceUsd,
+                 toString(toUnixTimestamp64Milli(max(CreatedAt))) AS LastMs
+          FROM ${INSTANT_EVAL_RUNS_TABLE} FINAL
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND CreatedAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
+          GROUP BY TenantId, DayMs, Status, ErrorCode`,
+        query_params: { tenantIds, since, until },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      const byProject = new Map<string, DailyRow[]>();
+      for (const row of dailyRowsSchema.parse(await result.json())) {
+        const rows = byProject.get(row.TenantId) ?? [];
+        rows.push(row);
+        byProject.set(row.TenantId, rows);
+      }
+      for (const [projectId, rows] of byProject) {
+        counts.push(...foldDailyRows({ projectId, rows }));
+      }
+    }
+    return counts;
   }
 
   async write(row: InstantEvalRunRow): Promise<void> {

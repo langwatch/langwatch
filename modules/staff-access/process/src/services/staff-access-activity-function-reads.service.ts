@@ -26,6 +26,7 @@ import {
 } from "../rules/staff-access-activity-function.rules.ts";
 import {
   pageOf,
+  scanPageOf,
   rangeOf,
   isoOfMs,
   pageInputOf,
@@ -33,7 +34,7 @@ import {
 } from "../rules/staff-access-function.rules.ts";
 
 type ActivityReadsDeps = Readonly<{
-  organizations: Pick<OrganizationApi, "listProvisioningSummaries" | "getAllMembers">;
+  organizations: Pick<OrganizationApi, "listAllIds" | "getAllMembers">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   codingAgents: Pick<CodingAgentApi, "findDailySessionCounts">;
   gateway: Pick<GatewayApi, "findDailyKeySpend">;
@@ -52,9 +53,6 @@ type Call<N extends Name> = {
   at: Instant;
 };
 type Window = { since: number; until: number };
-
-/** Organizations read at once by `scenarios.runs_by_org`, so a platform read stays gentle. */
-const ORGANIZATIONS_IN_FLIGHT = 8;
 
 /** The activity ops functions' reads, each through the owning module's `*Api` (§3). */
 export class StaffAccessActivityFunctionReadsService {
@@ -241,25 +239,15 @@ export class StaffAccessActivityFunctionReadsService {
     };
   }
 
-  private async scenarioRunsByOrganization({
+  /** One page of organizations' scenario runs in the window (ADR-202, amendment 2026-12-02). */
+  private scenarioRunsByOrganization({
     input,
     at,
   }: Call<"scenarios.runs_by_org">): Promise<StaffAccessFunctionOutput<"scenarios.runs_by_org">> {
     const window = windowOf({ input, at });
-    const organizations = await this.deps.organizations.listProvisioningSummaries();
-    const rows: StaffAccessFunctionOutput<"scenarios.runs_by_org">["items"] = [];
-    for (let index = 0; index < organizations.length; index += ORGANIZATIONS_IN_FLIGHT) {
-      const batch = organizations.slice(index, index + ORGANIZATIONS_IN_FLIGHT);
-      const counted = await Promise.all(
-        batch.map((organization) =>
-          this.organizationRuns({ organizationId: organization.id, window }),
-        ),
-      );
-      rows.push(...counted.flat());
-    }
-    return pageOf({
-      rows,
-      keyOf: (row) => row.organizationId,
+    return scanPageOf({
+      listIds: (page) => this.deps.organizations.listAllIds(page),
+      check: (organizationId) => this.organizationRuns({ organizationId, window }),
       name: "scenarios.runs_by_org",
       ...pageInputOf(input),
     });
@@ -272,23 +260,21 @@ export class StaffAccessActivityFunctionReadsService {
   }: {
     organizationId: string;
     window: Window;
-  }): Promise<StaffAccessFunctionOutput<"scenarios.runs_by_org">["items"]> {
+  }): Promise<StaffAccessFunctionOutput<"scenarios.runs_by_org">["items"][number] | null> {
     const projectIds = await this.projectIdsOf({ organizationId });
-    if (projectIds.length === 0) return [];
+    if (projectIds.length === 0) return null;
     const counts = await this.deps.scenarios.findRunCountsByProject({ projectIds, ...window });
     const runs = counts.reduce((sum, count) => sum + count.runs, 0);
-    if (runs === 0) return [];
+    if (runs === 0) return null;
     const { plan } = await this.deps.entitlements.getUsageLimits({ organizationId });
-    return [
-      {
-        organizationId,
-        plan,
-        projects: counts.filter((count) => count.runs > 0).length,
-        suites: counts.reduce((sum, count) => sum + count.suites, 0),
-        runs,
-        failedRuns: counts.reduce((sum, count) => sum + count.failedRuns, 0),
-      },
-    ];
+    return {
+      organizationId,
+      plan,
+      projects: counts.filter((count) => count.runs > 0).length,
+      suites: counts.reduce((sum, count) => sum + count.suites, 0),
+      runs,
+      failedRuns: counts.reduce((sum, count) => sum + count.failedRuns, 0),
+    };
   }
 
   private projectIdsOf({ organizationId }: { organizationId: string }): Promise<string[]> {

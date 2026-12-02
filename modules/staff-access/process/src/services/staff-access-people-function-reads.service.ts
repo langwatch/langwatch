@@ -9,6 +9,7 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import {
   pageOf,
+  scanPageOf,
   isoOfMs,
   pageInputOf,
   type StaffAccessFunctionRuns,
@@ -43,8 +44,6 @@ const INVITE_STATES: readonly InviteState[] = [
 ];
 /** Members read per page from organization, and profiles asked per call from user. */
 const MEMBER_BATCH = 500;
-/** Organizations counted at once by the seat scan, so it never floods the database. */
-const SEAT_SCAN_CONCURRENCY = 8;
 
 /** The people ops functions' reads, each through the owning module's `*Api` (§3). */
 export class StaffAccessPeopleFunctionReadsService {
@@ -188,25 +187,17 @@ export class StaffAccessPeopleFunctionReadsService {
   }
 
   /**
-   * Counts every organization's seats and resolves the plan of each that holds any, a few at a
-   * time. An uncapped plan reports `Number.MAX_SAFE_INTEGER`, read here as no cap.
+   * Counts the seats of one page of organizations and resolves the plan of each that holds any.
+   * An uncapped plan reports `Number.MAX_SAFE_INTEGER`, read here as no cap.
    */
-  private async seatOverage({
+  private seatOverage({
     input,
   }: {
     input: StaffAccessFunctionInput<"orgs.seat_overage">;
   }): Promise<StaffAccessFunctionOutput<"orgs.seat_overage">> {
-    const { ids } = await this.deps.organizations.listAllIds();
-    const rows = (
-      await mapInBatches({
-        items: ids,
-        size: SEAT_SCAN_CONCURRENCY,
-        map: (organizationId) => this.overageOf({ organizationId }),
-      })
-    ).flatMap((row) => (row === null ? [] : [row]));
-    return pageOf({
-      rows,
-      keyOf: (row) => row.organizationId,
+    return scanPageOf({
+      listIds: (page) => this.deps.organizations.listAllIds(page),
+      check: (organizationId) => this.overageOf({ organizationId }),
       name: "orgs.seat_overage",
       ...pageInputOf(input),
     });
@@ -253,20 +244,4 @@ function codeOf<Code extends string>({
 }): Code | "other" {
   const lowered = value.toLowerCase();
   return known.find((code) => code === lowered) ?? "other";
-}
-
-async function mapInBatches<Item, Result>({
-  items,
-  size,
-  map,
-}: {
-  items: readonly Item[];
-  size: number;
-  map: (item: Item) => Promise<Result>;
-}): Promise<Result[]> {
-  const results: Result[] = [];
-  for (let at = 0; at < items.length; at += size) {
-    results.push(...(await Promise.all(items.slice(at, at + size).map(map))));
-  }
-  return results;
 }

@@ -4,6 +4,7 @@ import { Temporal, toDate } from "@langwatch/time";
 
 import { evaluatorErrorCodeSql } from "../../rules/evaluator-error-code.rules.ts";
 import {
+  EvaluatorOutcomeReadOverLimitError,
   MonitorPerformanceRepository,
   type EvaluatorOutcomeRow,
   type EvaluatorOutcomeRowQuery,
@@ -102,6 +103,7 @@ const outcomeErrorCode = evaluatorErrorCodeSql({ column: "Error" });
 /** Each run at its latest revision; the error text becomes its code inside ClickHouse. */
 const OUTCOME_QUERY = `
   SELECT
+    TenantId,
     EvaluatorId,
     any(EvaluatorType) AS EvaluatorType,
     ErrorCode,
@@ -111,6 +113,7 @@ const OUTCOME_QUERY = `
     maxIf(toUnixTimestamp64Milli(SettledAt), Status = 'error') AS LastErrorAt
   FROM (
     SELECT
+      TenantId,
       tupleElement(Latest, 1) AS EvaluatorId,
       tupleElement(Latest, 2) AS EvaluatorType,
       tupleElement(Latest, 3) AS Status,
@@ -118,6 +121,7 @@ const OUTCOME_QUERY = `
       tupleElement(Latest, 5) AS SettledAt
     FROM (
       SELECT
+        TenantId,
         EvaluationId,
         argMax(
           tuple(
@@ -130,16 +134,31 @@ const OUTCOME_QUERY = `
           UpdatedAt
         ) AS Latest
       FROM evaluation_runs
-      WHERE TenantId = {tenantId:String}
+      WHERE TenantId IN ({tenantIds:Array(String)})
         AND ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
       GROUP BY TenantId, EvaluationId
     )
   )
-  GROUP BY EvaluatorId, ErrorCode
-  ORDER BY EvaluatorId, ErrorCode
-  LIMIT {limit:UInt32}
+  GROUP BY TenantId, EvaluatorId, ErrorCode
+  ORDER BY TenantId, EvaluatorId, ErrorCode
+  LIMIT {limit:UInt32} BY TenantId
 `;
+
+/** A statement stopped at its time (159, 160 when estimated) or memory (241) limit. */
+const OVER_LIMIT_CODES = new Set(["159", "160", "241"]);
+const OVER_LIMIT_TYPES = /TIMEOUT_EXCEEDED|TOO_SLOW|MEMORY_LIMIT_EXCEEDED/;
+
+function isOverLimit(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = "code" in error ? String(error.code) : "";
+  const type = "type" in error ? String(error.type) : "";
+  return (
+    OVER_LIMIT_CODES.has(code) ||
+    OVER_LIMIT_TYPES.test(type) ||
+    OVER_LIMIT_TYPES.test(error.message)
+  );
+}
 
 type ClickHouseTypeUsageRow = {
   EvaluatorType: string;
@@ -151,6 +170,7 @@ type ClickHouseTypeUsageRow = {
 };
 
 type ClickHouseOutcomeRow = {
+  TenantId: string;
   EvaluatorId: string;
   EvaluatorType: string;
   ErrorCode: string;
@@ -247,28 +267,44 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     }
   }
 
+  /** One statement over the set, a declared tenant set as `findProjectsHoldingTrace` reads one. */
   async findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]> {
-    if (input.until <= input.since) return [];
-    EventUtils.validateTenantId(
-      { tenantId: input.tenantId },
-      "ClickHouseMonitorPerformanceRepository.findOutcomeRows",
-    );
-    const client = await this.options.resolveClient(input.tenantId);
-    const result = await client.query({
-      query: OUTCOME_QUERY,
-      query_params: {
-        ...outcomeErrorCode.params,
-        tenantId: input.tenantId,
-        since: clickHouseMomentOf(input.since),
-        until: clickHouseMomentOf(input.until),
-        limit: input.limit,
-      },
-      format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
-    });
-    return (await result.json<ClickHouseOutcomeRow>()).map((row): EvaluatorOutcomeRow => {
+    const tenantIds = [...new Set(input.tenantIds)];
+    const [firstTenantId] = tenantIds;
+    if (firstTenantId === undefined || input.until <= input.since) return [];
+    for (const tenantId of tenantIds) {
+      EventUtils.validateTenantId(
+        { tenantId },
+        "ClickHouseMonitorPerformanceRepository.findOutcomeRows",
+      );
+    }
+    const client = await this.options.resolveClient(firstTenantId);
+    let rows: ClickHouseOutcomeRow[];
+    try {
+      const result = await client.query({
+        query: OUTCOME_QUERY,
+        query_params: {
+          ...outcomeErrorCode.params,
+          tenantIds,
+          since: clickHouseMomentOf(input.since),
+          until: clickHouseMomentOf(input.until),
+          limit: input.limitPerTenant,
+        },
+        format: "JSONEachRow",
+        clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+        tenantIds,
+        // A set that times out is read again in halves, so retrying it whole only waits longer.
+        ...(tenantIds.length > 1 ? { retryOnTimeout: false as const } : {}),
+      });
+      rows = await result.json<ClickHouseOutcomeRow>();
+    } catch (error) {
+      if (tenantIds.length < 2 || !isOverLimit(error)) throw error;
+      throw new EvaluatorOutcomeReadOverLimitError({ tenantCount: tenantIds.length, cause: error });
+    }
+    return rows.map((row): EvaluatorOutcomeRow => {
       const lastErrorAt = Number(row.LastErrorAt);
       return {
+        tenantId: row.TenantId,
         evaluatorId: row.EvaluatorId,
         evaluatorType: row.EvaluatorType,
         errorCode: row.ErrorCode,

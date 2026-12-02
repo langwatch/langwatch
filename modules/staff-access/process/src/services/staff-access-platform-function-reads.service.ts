@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retention-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -15,6 +16,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   pageOf,
+  PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
   pageInputOf,
@@ -182,7 +184,13 @@ export class StaffAccessPlatformFunctionReadsService {
     organizationId: string;
     at: Instant;
   }): Promise<StaffAccessFunctionOutput<"org.retention">> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const page = pageOf({
+      rows: await this.deps.projects.listIdsByOrganization({ organizationId }),
+      keyOf: (projectId) => projectId,
+      name: "org.retention",
+      ...pageInputOf(input),
+    });
+    const projectIds = page.items;
     const months = utcMonthsUntil({ at, count: RETENTION_MONTHS });
     const monthly = await Promise.all(
       months.map(async (month) => ({
@@ -194,36 +202,50 @@ export class StaffAccessPlatformFunctionReadsService {
         }),
       })),
     );
-    const rows = await Promise.all(
-      projectIds.map(async (projectId) => {
+    const facts = await this.retentionFactsOf({ projectIds });
+    const items = projectIds.flatMap((projectId) => {
+      const fact = facts.get(projectId);
+      if (fact === undefined) return [];
+      const tracesByMonth = Object.fromEntries(
+        monthly.map(({ key, counts }) => [
+          key,
+          counts.find((count) => count.projectId === projectId)?.traces ?? 0,
+        ]),
+      );
+      const oldest = Object.entries(tracesByMonth).find(([, traces]) => traces > 0);
+      return [
+        {
+          projectId,
+          tracesRetentionDays: fact.resolved.traces,
+          scenariosRetentionDays: fact.resolved.scenarios,
+          experimentsRetentionDays: fact.resolved.experiments,
+          tracesByMonth,
+          oldestMonthWithTraces: oldest ? oldest[0] : null,
+          pendingRetentionRewrites: fact.pendingRewrites,
+        },
+      ];
+    });
+    return { ...page, items };
+  }
+
+  /** Each project's retention days and unfinished rewrites, a few projects at a time. */
+  private async retentionFactsOf({ projectIds }: { projectIds: readonly string[] }) {
+    const facts = new Map<string, { resolved: ResolvedRetention; pendingRewrites: number }>();
+    await pMapLimited({
+      items: [...projectIds],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async (projectId) => {
         const [resolved, rewrites] = await Promise.all([
           this.deps.dataRetention.getResolvedForProject({ projectId }),
           this.deps.dataRetention.getRetroactiveMutationProgress({ projectId }),
         ]);
-        const tracesByMonth = Object.fromEntries(
-          monthly.map(({ key, counts }) => [
-            key,
-            counts.find((count) => count.projectId === projectId)?.traces ?? 0,
-          ]),
-        );
-        const oldest = Object.entries(tracesByMonth).find(([, traces]) => traces > 0);
-        return {
-          projectId,
-          tracesRetentionDays: resolved.traces,
-          scenariosRetentionDays: resolved.scenarios,
-          experimentsRetentionDays: resolved.experiments,
-          tracesByMonth,
-          oldestMonthWithTraces: oldest ? oldest[0] : null,
-          pendingRetentionRewrites: rewrites.filter((rewrite) => !rewrite.isDone).length,
-        };
-      }),
-    );
-    return pageOf({
-      rows,
-      keyOf: (row) => row.projectId,
-      name: "org.retention",
-      ...pageInputOf(input),
+        facts.set(projectId, {
+          resolved,
+          pendingRewrites: rewrites.filter((rewrite) => !rewrite.isDone).length,
+        });
+      },
     });
+    return facts;
   }
 
   private async evaluatorUsage({

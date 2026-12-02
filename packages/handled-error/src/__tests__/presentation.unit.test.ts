@@ -649,6 +649,36 @@ describe("explainHandledError", () => {
       );
     });
 
+    it("says a model the provider retired was retired, not that the key lacks it", () => {
+      const { title, description } = explainHandledError(
+        shape({
+          code: "llm_upstream_error",
+          reasons: [
+            reason("provider_error"),
+            reason("upstream_not_found"),
+            reason("llm_provider_model_retired"),
+          ],
+        }),
+      );
+
+      expect(title).toBe("The model provider retired this model");
+      expect(description).toBe(
+        "The model provider has retired this model and no longer serves it. Pick another model.",
+      );
+    });
+
+    it("gives a refused key one diagnosis, title and body alike, whatever else the chain holds", () => {
+      const { title, description } = explainHandledError(
+        shape({
+          code: "llm_upstream_error",
+          reasons: [reason("upstream_unauthorized"), reason("llm_provider_model_retired")],
+        }),
+      );
+
+      expect(title).toBe("This provider rejected the API key");
+      expect(description).toMatch(/^The model provider refused this key/);
+    });
+
     /** @scenario "A provider rate limit gets its own remediation copy" */
     it("explains an upstream_rate_limited reason as a wait-and-retry", () => {
       const { description } = explainHandledError(
@@ -1255,6 +1285,27 @@ describe("model_provider_invalid", () => {
     const { title } = explainHandledError(shape({ code: "model_provider_invalid" }));
 
     expect(title).toBe("That provider can't be saved");
+  });
+});
+
+describe("model_provider_credentials_required", () => {
+  /** @scenario "A save refused for a missing key asks for it in the form" */
+  it("asks a key-based provider for its API key", () => {
+    const { description } = explainHandledError(
+      shape({ code: "model_provider_credentials_required", meta: { provider: "openai" } }),
+    );
+
+    expect(description).toContain("Add the API key");
+  });
+
+  /** @scenario "A save refused for a missing key asks for it in the form" */
+  it("asks Codex to sign in, since it takes no key", () => {
+    const { description } = explainHandledError(
+      shape({ code: "model_provider_credentials_required", meta: { provider: "openai_codex" } }),
+    );
+
+    expect(description).toContain("Sign in");
+    expect(description).not.toContain("API key");
   });
 });
 

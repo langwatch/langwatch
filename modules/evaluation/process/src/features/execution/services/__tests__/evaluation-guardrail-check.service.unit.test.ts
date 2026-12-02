@@ -4,8 +4,10 @@
  */
 import type { EvaluationCostRecord, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { instantEvalJudgeResult } from "../../../../rules/instant-eval-judge-result.rules.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
 
 const failing: SingleEvaluationResult = {
@@ -92,6 +94,30 @@ describe("EvaluationGuardrailCheckService", () => {
           referenceId: "mon-pii",
           amount: 0.01,
           extraInfo: { guardrail_id: "gr-pii", decision: "block" },
+        }),
+      );
+    });
+  });
+
+  describe("when the judge errors after a paid call", () => {
+    /** @scenario "A judge call billed before it skipped keeps that price as the evaluation's cost" */
+    it("still records the billed price against the monitor", async () => {
+      const billedError = instantEvalJudgeResult({
+        judge: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "is it polite?" } },
+        judgement: instantEvalSkipped("classifier_failed"),
+        priceUsd: 0.0257725,
+      });
+      const { service, recordCost } = serviceRunning(async () => billedError);
+
+      await service.check(checkInput);
+
+      await vi.waitFor(() => expect(recordCost).toHaveBeenCalledTimes(1));
+      expect(recordCost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          referenceId: "mon-pii",
+          amount: 0.0257725,
+          currency: "USD",
+          extraInfo: { guardrail_id: "gr-pii", decision: "error" },
         }),
       );
     });

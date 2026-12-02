@@ -32,6 +32,7 @@ import {
   Sparkles,
   Stethoscope,
   UserCog,
+  UserX,
   UserRound,
   Workflow,
   Vault,
@@ -467,6 +468,7 @@ export function instanceGroup(): SettingsMenuGroup {
     items: [
       { label: "Operators", href: "/ops/operators", icon: UserStar },
       { label: "Users", href: "/ops/users", icon: UserCog },
+      { label: "Suspensions", href: "/ops/suspensions", icon: UserX },
       { label: "Organizations", href: "/ops/organizations", icon: Building2 },
       { label: "Projects", href: "/ops/projects", icon: FolderOpen },
       { label: "Single sign-on", href: "/ops/sso-connections", icon: ShieldUser },

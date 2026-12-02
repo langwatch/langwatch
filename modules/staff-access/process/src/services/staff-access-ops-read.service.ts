@@ -3,6 +3,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type {
@@ -23,6 +24,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { StaffAccessEventRepository } from "../repositories/staff-access.repository.ts";
 import { DAY_MS, pageOf } from "../rules/staff-access-function.rules.ts";
 import { isoText, STAFF_ACCESS_USAGE_CLASSIFICATION } from "../rules/staff-access.rules.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
 type OpsReadDeps = Readonly<{
   events: StaffAccessEventRepository;
@@ -37,6 +39,7 @@ type OpsReadDeps = Readonly<{
   traces: Pick<TraceApi, "countUsage">;
   apiKeys: Pick<ApiKeyApi, "findKeyFactsForOrganization">;
   auth: Pick<AuthApi, "countUsageForMembers">;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -236,7 +239,9 @@ export class StaffAccessOpsReadService {
       await finish(200, null);
       return answer;
     } catch (error) {
-      await finish(500, null);
+      const handled = HandledError.isHandled(error) ? error : null;
+      await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }

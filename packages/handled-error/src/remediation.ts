@@ -1002,6 +1002,15 @@ const registry = {
     docsPath: "/self-hosting/configuration/environment-variables",
   },
 
+  model_provider_credentials_required: {
+    tips: [
+      "Send the provider's credential in customKeys with the save, for example OPENAI_API_KEY for openai",
+      "A provider whose endpoint needs no key can be saved with its base URL instead, for example OPENAI_BASE_URL",
+      "Saving the provider with enabled false stores it without credentials; switch it on once they are added",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_provider_unavailable: {
     tips: [
       "meta.reason is not_configured when the project has no row for the provider, disabled when the row is switched off",
@@ -1503,6 +1512,42 @@ const registry = {
   },
   request_not_approved: {
     tips: ["Wait for an operator to approve it, or request again"],
+  },
+  account_not_suspended: {
+    tips: ["Check the account in Ops: suspensions"],
+  },
+  account_suspension_decision_changed: {
+    tips: [
+      "Reload Ops: suspensions, check the account and sign again",
+      "An agent asks again with a new request for its operator to approve",
+    ],
+  },
+  account_suspension_decision_expired: {
+    tips: ["Start the suspension again and sign with your passkey"],
+  },
+  account_suspension_lift_unfinished: {
+    tips: ["Lift the account again on Ops: suspensions, then suspend it"],
+  },
+  account_suspension_operator_refused: {
+    tips: ["Remove the operator grant on Ops: operators first"],
+  },
+  account_suspension_self_refused: {
+    tips: ["Ask another platform operator"],
+  },
+  account_suspension_user_not_found: {
+    tips: ["Copy the user id from Ops: users"],
+  },
+  staff_suspend_subject_mismatch: {
+    tips: ["Request a new approval naming this account"],
+  },
+  staff_suspend_subject_without_email: {
+    tips: ["Suspend this account from Ops: suspensions, where no email is asked for"],
+  },
+  user_suspended: {
+    tips: ["Lift the suspension on Ops: suspensions"],
+  },
+  account_email_mismatch: {
+    tips: ["Type every email shown on the approval page, one per line"],
   },
 } as const satisfies Record<string, RemediationEntry>;
 

@@ -146,6 +146,9 @@ const GLOBAL_MODELS = [
   // The organization copy ledger: one row spans a source and a target organization, written and
   // read only by the staff-access copy, never by a customer surface.
   "StaffAccessCopyLedger",
+  // An account suspension (ADR-209): keyed by userId alone and platform-wide, like
+  // AuthzUserStanding; one person's suspension spans every organization they belong to.
+  "AccountSuspension",
 ] as const;
 
 /**

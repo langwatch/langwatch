@@ -9,6 +9,7 @@ import type {
   ShareProjectScope,
   ShareResourceInput,
   SharedPayloadCacheInput,
+  SharePictureAddressesInput,
   ShareWithProject,
   TracePinInput,
 } from "./share.ts";
@@ -31,6 +32,8 @@ export interface ShareApi {
   unpinTrace(input: TracePinInput): Promise<void>;
   findTracePin(input: TracePinInput): Promise<PinnedTrace | null>;
   listTracePins(input: ShareProjectScope): Promise<PinnedTrace[]>;
+  /** Where share serves each outside picture while the link is live; nothing once it is not. */
+  getPictureAddresses(input: SharePictureAddressesInput): Promise<Record<string, string>>;
   findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown>;
   cachePayload(input: SharedPayloadCacheInput & { payload: unknown }): Promise<void>;
 }

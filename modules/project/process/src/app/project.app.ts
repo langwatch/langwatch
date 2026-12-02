@@ -15,6 +15,9 @@ import type { FeatureSetup } from "@langwatch/process";
 import {
   ProjectApi,
   type ProjectApi as ProjectApiContract,
+  revokeLegacyApiKeysForSuspensionInputSchema,
+  type LegacyApiKeysRetired,
+  type RevokeLegacyApiKeysForSuspensionInput,
   type ActiveProjectsByScopes,
   type ActiveProjectsByScopesInput,
   type InternalProject,
@@ -667,6 +670,14 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null> {
     return this.#projectService.findIdByLegacyApiKey(input);
+  }
+
+  revokeLegacyApiKeysForSuspension(
+    input: RevokeLegacyApiKeysForSuspensionInput,
+  ): Promise<LegacyApiKeysRetired> {
+    return this.#operations.revokeLegacyApiKeysForSuspension(
+      revokeLegacyApiKeysForSuspensionInputSchema.parse(input),
+    );
   }
 
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void> {

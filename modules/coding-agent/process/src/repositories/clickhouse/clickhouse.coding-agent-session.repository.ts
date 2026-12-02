@@ -42,6 +42,8 @@ import {
 const TABLE_NAME = "coding_agent_sessions" as const;
 const SESSION_ID_KEY = ["SessionId"] as const;
 const SESSION_ID_INDEX = idIndexName({ source: TABLE_NAME, key: SESSION_ID_KEY });
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
 
 /** A time predicate spliced into a statement, with the parameters it names. */
 type TimeBound = { sql: string; params: Record<string, number> };
@@ -1281,8 +1283,9 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
   }
 
   /**
-   * Per project, each session at its latest version, then dated by that version's `StartedAt`:
-   * a refold counts once, even one that moved `StartedAt` across midnight or out of the window.
+   * Each session at its latest version, dated by that version's `StartedAt`: a refold counts once,
+   * even one that moved `StartedAt` across midnight or out of the window. One organization's
+   * projects, one tenant-set read (and its bound) per chunk of them, one chunk after another.
    */
   async findDailySessionCounts({
     projectIds,
@@ -1293,52 +1296,54 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     since: number;
     until: number;
   }): Promise<CodingAgentDailySessionCount[]> {
-    const perProject = await Promise.all(
-      [...new Set(projectIds)].map(async (tenantId) => {
-        const dedup = await this.spanBound({
-          read: "daily_count",
-          tenants: { tenantId },
-          overlapping: { fromMs: since, toMs: until },
-          whenNotReady: "unbounded",
-        });
-        if (dedup === null) return [];
-        const rows = dailyRowsSchema.parse(
-          (
-            await this.clickhouse.query<unknown>({
-              tenantId,
-              table: TABLE_NAME,
-              kind: "read",
-              sql: `
-                SELECT toString(toUnixTimestamp(toStartOfDay(StartedAt, 'UTC')) * 1000) AS DayMs,
-                       Agent,
-                       toString(uniqExact(SessionId)) AS Sessions,
-                       toString(uniqExactIf(UserId, UserId != '')) AS Users
-                FROM ${TABLE_NAME}
-                WHERE TenantId = {tenantId:String}
-                  AND StartedAt >= fromUnixTimestamp64Milli({since:Int64})
-                  AND StartedAt < fromUnixTimestamp64Milli({until:Int64})
-                  AND (TenantId, SessionId, UpdatedAt) IN (
-                    SELECT TenantId, SessionId, max(UpdatedAt)
-                    FROM ${TABLE_NAME}
-                    WHERE TenantId = {tenantId:String}
-                      ${dedup.sql}
-                    GROUP BY TenantId, SessionId
-                  )
-                GROUP BY DayMs, Agent`,
-              params: { tenantId, since, until, ...dedup.params },
-            })
-          ).rows,
-        );
-        return rows.map((row) => ({
-          projectId: tenantId,
+    const unique = [...new Set(projectIds)];
+    const counts: CodingAgentDailySessionCount[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const tenantId = routingTenantOf(tenantIds);
+      const dedup = await this.spanBound({
+        read: "daily_count",
+        tenants: { tenantId, tenantIds },
+        overlapping: { fromMs: since, toMs: until },
+        whenNotReady: "unbounded",
+      });
+      if (dedup === null) continue;
+      const { rows } = await this.clickhouse.query<unknown>({
+        tenantId,
+        tenantIds,
+        table: TABLE_NAME,
+        kind: "read",
+        sql: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(StartedAt, 'UTC')) * 1000) AS DayMs,
+                 Agent,
+                 toString(uniqExact(SessionId)) AS Sessions,
+                 toString(uniqExactIf(UserId, UserId != '')) AS Users
+          FROM ${TABLE_NAME}
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND StartedAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND StartedAt < fromUnixTimestamp64Milli({until:Int64})
+            AND (TenantId, SessionId, UpdatedAt) IN (
+              SELECT TenantId, SessionId, max(UpdatedAt)
+              FROM ${TABLE_NAME}
+              WHERE TenantId IN ({tenantIds:Array(String)})
+                ${dedup.sql}
+              GROUP BY TenantId, SessionId
+            )
+          GROUP BY TenantId, DayMs, Agent`,
+        params: { tenantIds, since, until, ...dedup.params },
+      });
+      for (const row of dailyRowsSchema.parse(rows)) {
+        counts.push({
+          projectId: row.TenantId,
           day: Number(row.DayMs),
           agent: row.Agent,
           sessions: Number.parseInt(row.Sessions, 10),
           users: Number.parseInt(row.Users, 10),
-        }));
-      }),
-    );
-    return perProject.flat();
+        });
+      }
+    }
+    return counts;
   }
 }
 
@@ -1355,7 +1360,13 @@ const usageRowsSchema = z.array(
   z.object({ Total: z.string(), FirstMs: z.string(), LastMs: z.string() }),
 );
 const dailyRowsSchema = z.array(
-  z.object({ DayMs: z.string(), Agent: z.string(), Sessions: z.string(), Users: z.string() }),
+  z.object({
+    TenantId: z.string(),
+    DayMs: z.string(),
+    Agent: z.string(),
+    Sessions: z.string(),
+    Users: z.string(),
+  }),
 );
 
 const asNumberArray = (value: unknown): number[] =>

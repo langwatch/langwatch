@@ -55,7 +55,13 @@ We will give an operator's coding agent access only through the public REST API 
   and is refused with `staff_content_not_approved` unless the session has `org:content`.
 - Every refusal of a staff key with a known session writes a trail row with its status and error
   code: the gate's own refusals, and those before it (door permission, scope, plan, second
-  factor), which the runtime reports through `gate.refused`.
+  factor), which the runtime reports through `gate.refused`. An ops token's refusals are
+  trailed too: one runtime reporter wraps the door and tells the `staff_access` door's `refused`,
+  which writes one row for the session its token matched, with the answer sent, unless the
+  service that refused it already finished its own row. A token that matches no row writes none.
+  Trade-off: a refusal's row is written once, not retried or queued. The call is already refused,
+  so a failed write is logged at error level and the refusal stands; retrying would only hold a
+  refusal open while the trail store is down. An admitted call still fails closed without its row.
 - LangWatchQL `eval()` functions are off for a staff key whose session has no spend approval.
   Public health probes treat a staff key as no key.
 - An approval is claimed as `approving`, written to the customer's audit log, and only then
@@ -156,8 +162,11 @@ an agent that asked twice left two cards with no way to close one.
 - The `ops:read` usage answer names API keys by id and kind, never by their names.
 - **Asks.** A request waits 2 hours for a decision. Its requester can withdraw it while it is
   undecided. The owner is emailed when a request arrives, through the same notice path as the
-  other staff access emails. `langwatch ops access request` answers at once with the request id;
-  `--wait` polls, and `langwatch ops access redeem <id>` resumes later.
+  other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
+  the agent's name and nothing about the customer, gone when the request lapses. The push names no
+  project, so its outbox row is the framework's own and never a customer's. The
+  `langwatch ops access request` command answers at once with the request id; `--wait` polls, and
+  `langwatch ops access redeem <id>` resumes later.
 
 ### Consequences
 
@@ -178,3 +187,26 @@ A route that can point a delivery at a URL the caller names declares `.sendsToUr
 the gate refuses a staff key whose request matches with `staff_webhook_not_allowed`, trailed like
 every refusal: trigger create and update to a webhook are refused, email and Slack stay allowed. A
 `.withConfirmation({ when })` route is refused only when its `when` holds for the request.
+
+## Amendment 2026-12-02: fleet scans read a bounded page
+
+**Status:** Accepted
+
+`orgs.seat_overage` and `scenarios.runs_by_org` checked every organization on every call, then
+cut the page: one call at 30,000 organizations held the request for three minutes, and every next
+page paid the walk again.
+
+- A fleet scan checks one page of 500 organization ids after its cursor, in the store's order of
+  ids, and answers the matches among them. A page can be short or empty. `truncated` means the
+  scan has not finished; `nextCursor` names the last organization counted, so a match later in
+  the same batch of eight is read on the next call.
+- On these functions `total` counts the page, not the install: an install-wide count is the walk
+  this removes.
+- A scan's cursor is tagged as one, so a cursor handed out before this change is refused with
+  `staff_function_bad_cursor` and the agent starts again, instead of resuming in another order.
+- An organization created during a walk can sort before the cursor and be missed: a walk is a
+  view of the organizations that existed when it began.
+
+Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
+of every match would need a query each owning module answers over every organization, which
+neither has.

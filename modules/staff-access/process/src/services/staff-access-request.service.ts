@@ -1,3 +1,4 @@
+import type { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessIpMismatchError } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
@@ -7,7 +8,7 @@ import type {
   PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
-import { namesOrganization } from "@langwatch/authz-contract";
+import { namesOrganization, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   OrganizationApi,
@@ -15,6 +16,8 @@ import type {
 } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  accountEmailsMatch,
+  StaffAccessAccountEmailMismatchError,
   StaffAccessAlreadyRedeemedError,
   StaffAccessInvalidCodeVerifierError,
   StaffAccessNotFoundError,
@@ -22,6 +25,7 @@ import {
   StaffAccessNotConfiguredError,
   StaffAccessRateLimitedError,
   StaffAccessRequestNotPendingError,
+  staffAccessApprovalPath,
   StaffCopySameOrganizationError,
   type StaffAccessApprovalView,
   type StaffAccessRedeemed,
@@ -56,8 +60,10 @@ import {
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
 import { StaffAccessRedemptionService } from "./staff-access-redemption.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
+import { StaffAccessSubjectService } from "./staff-access-subject.service.ts";
 
 type RequestDeps = Readonly<{
   requests: StaffAccessRequestRepository;
@@ -68,7 +74,9 @@ type RequestDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record">;
   users: Pick<UserApi, "findById">;
+  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension" | "findSuspensionBases">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   sessions: StaffAccessSessionService;
   /** Null when the deployment has none: requests are then refused, since no link can be built. */
   publicBaseUrl: string | null;
@@ -80,6 +88,7 @@ type Choice = Readonly<{
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
+  typedAccountEmail?: string;
 }>;
 
 /**
@@ -90,10 +99,12 @@ type Choice = Readonly<{
 export class StaffAccessRequestService {
   private readonly credentials: StaffAccessRedemptionService;
   private readonly approvals: StaffAccessApprovalAuditService;
+  private readonly subjects: StaffAccessSubjectService;
 
   private constructor(private readonly deps: RequestDeps) {
     this.credentials = StaffAccessRedemptionService.create(deps);
     this.approvals = StaffAccessApprovalAuditService.create(deps);
+    this.subjects = StaffAccessSubjectService.create(deps);
   }
 
   static create(deps: RequestDeps): StaffAccessRequestService {
@@ -139,6 +150,10 @@ export class StaffAccessRequestService {
     if (counterpart && counterpart.id === organization?.id) {
       throw new StaffCopySameOrganizationError();
     }
+    const subjects = await this.subjects.emailsOf({
+      ownerUserId,
+      userIds: body.subjectUserIds ?? [],
+    });
     const row = pendingRequestRow({
       id: generate("staffrequest").toString(),
       requesterId,
@@ -151,8 +166,8 @@ export class StaffAccessRequestService {
       at,
     });
     await this.deps.requests.create(row);
-    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}/ops/agents/approve/${row.id}`;
-    await this.deps.notices.tellOwner({
+    const approvalUrl = `${publicBaseUrl.replace(/\/+$/, "")}${staffAccessApprovalPath({ requestId: row.id })}`;
+    const emailed = this.deps.notices.tellOwner({
       ownerUserId,
       subject: "Your agent is waiting for your approval",
       lines: [
@@ -160,12 +175,17 @@ export class StaffAccessRequestService {
         { label: "Organization", value: organization?.name ?? "None (ops read only)" },
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
+        ...(subjects.length > 0
+          ? [{ label: "Accounts to suspend", value: subjects.join(", ") }]
+          : []),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },
       ],
       idempotencyKey: `staff-access-requested:${row.id}`,
     });
+    const recorded = this.deps.facts.changed({ row, change: "requested" });
+    await Promise.all([emailed, recorded, this.deps.notices.pushToOwner({ row })]);
     return { requestId: row.id, approvalUrl, expiresAt: isoText(row.expiresAt) };
   }
 
@@ -186,6 +206,7 @@ export class StaffAccessRequestService {
     if (!(await this.deps.requests.withdraw({ id: row.id, requesterId, at }))) {
       await this.throwUndecidable({ id: row.id });
     }
+    await this.deps.facts.changed({ row, change: "withdrawn" });
     return { withdrawn: true };
   }
 
@@ -268,6 +289,7 @@ export class StaffAccessRequestService {
       throw new StaffAccessAuditUnavailableError();
     }
 
+    await this.deps.facts.changed({ row, change: "approved" });
     await this.deps.notices.tellOtherOperators({
       actingUserId: userId,
       subject: "An operator approved staff access",
@@ -300,6 +322,7 @@ export class StaffAccessRequestService {
     if (!(await this.deps.requests.deny({ id: row.id, at: this.deps.now() }))) {
       await this.throwUndecidable({ id: row.id });
     }
+    await this.deps.facts.changed({ row, change: "denied" });
     return this.approvalViewOf(await this.rowOf({ id: row.id }));
   }
 
@@ -347,6 +370,7 @@ export class StaffAccessRequestService {
       await this.deps.sessions.endSession({ row, byUserId: null, cause: "mint_failed" });
       throw error;
     }
+    await this.deps.facts.changed({ row, change: "redeemed" });
     await this.deps.notices.tellOtherOperators({
       actingUserId: row.ownerUserId,
       subject: "An agent started a staff access session",
@@ -383,7 +407,19 @@ export class StaffAccessRequestService {
     ) {
       throw new StaffAccessOrganizationNameMismatchError();
     }
-    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved }));
+    if (scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)) {
+      const subjects = await Promise.all(
+        row.subjectUserIds.map((id) => this.deps.users.findById({ id })),
+      );
+      const actual = subjects.map((subject) => subject?.email ?? null);
+      if (!accountEmailsMatch({ typed: choice.typedAccountEmail, actual })) {
+        throw new StaffAccessAccountEmailMismatchError();
+      }
+    }
+    const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
+      userIds: row.subjectUserIds,
+    });
+    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved, subjectBases }));
     return { row, challenge, spendApproved };
   }
 
@@ -435,8 +471,12 @@ export class StaffAccessRequestService {
     return row;
   }
 
+  /** Only ever answered to the request's owner. */
   private async approvalViewOf(row: StaffAccessRequestRow): Promise<StaffAccessApprovalView> {
-    const [view] = await this.deps.sessions.viewsOf({ rows: [row] });
+    const [view] = await this.deps.sessions.viewsOf({
+      rows: [row],
+      viewerUserId: row.ownerUserId,
+    });
     const scopes = row.scopes as StaffAccessScope[];
     return {
       ...(view as StaffAccessSessionView),
@@ -446,6 +486,14 @@ export class StaffAccessRequestService {
       },
       spendOffered: scopes.includes("org:support"),
       copyGrant: row.copyGrant,
+      typedAccountEmailRequired: scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE),
+      suspendPreviews:
+        row.subjectUserIds.length > 0
+          ? await this.subjects.getPreviews({
+              ownerUserId: row.ownerUserId,
+              userIds: row.subjectUserIds,
+            })
+          : null,
     };
   }
 }

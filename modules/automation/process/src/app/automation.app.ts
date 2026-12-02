@@ -20,6 +20,8 @@ import {
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
+  type AutomationApiDeactivateProjectTriggersInput,
+  automationApiDeactivateProjectTriggersInputSchema,
   type AutomationApiUpdateTriggerFiltersInput,
   type AutomationApiUpsertInput,
   type AutomationApiFireHistoryInput,
@@ -137,6 +139,7 @@ import type {
   AutomationClock,
 } from "../repositories/automation.repositories.ts";
 import { MemoryAutomationEmailCapRepository } from "../repositories/memory/memory.automation-email-cap.repository.ts";
+import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import { automationPlatformUrl } from "../rules/automation-platform-url.rules.ts";
 import { AutomationAuditSinkService } from "../services/automation-audit-sink.service.ts";
 import { AutomationAuthoringService } from "../services/automation-authoring.service.ts";
@@ -476,6 +479,7 @@ export class AutomationModule implements AutomationApi {
         infrastructure,
         automation,
       );
+      automation.#triggerSentRetention = setup.repositories.triggerSentRetention;
       automation.#tenantRetention = {
         resolve: (tenantId) =>
           setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
@@ -840,6 +844,7 @@ export class AutomationModule implements AutomationApi {
   #settlement: AutomationSettlement | undefined;
   #reportDispatcher: ReportDispatcher | undefined;
   #tenantRetention: RetentionPolicyResolver | undefined;
+  #triggerSentRetention: TriggerSentRetentionRepository | undefined;
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
 
   private constructor(collaborators: AutomationAppCollaborators) {
@@ -864,6 +869,11 @@ export class AutomationModule implements AutomationApi {
     if (!this.#settlement || !this.#reportDispatcher) {
       throw new Error("Automation was asked for its pipeline, but no settlement was composed");
     }
+    if (!this.#triggerSentRetention) {
+      throw new Error(
+        "Automation was asked for its pipeline, but no triggerSentRetention repository was composed",
+      );
+    }
     this.#reportInstances = processStore;
     // A built pipeline means an outbox: audit writes ride it from here on (Alex, Q72).
     this.#audit = OutboxAutomationAuditSink.create(processStore);
@@ -871,6 +881,7 @@ export class AutomationModule implements AutomationApi {
       ...this.#settlement,
       auditLog: this.#auditLog,
       retention: processStore,
+      triggerSentRetention: this.#triggerSentRetention,
       reports: this.#reportDispatcher,
       reportRuns: this.#reportSchedules,
       peerReactions: this.#evaluations,
@@ -1084,6 +1095,13 @@ export class AutomationModule implements AutomationApi {
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
     return this.#authoring.setActive(input);
+  }
+  deactivateProjectTriggers(
+    input: AutomationApiDeactivateProjectTriggersInput,
+  ): Promise<{ deactivated: number }> {
+    return this.#authoring.deactivateProjects(
+      automationApiDeactivateProjectTriggersInputSchema.parse(input),
+    );
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */
