@@ -365,11 +365,13 @@ function scenarios(backend: Backend): void {
       });
 
       /** Runs a copy that `change` interrupts after the evaluator is made; nothing else changes. */
-      async function copyInterrupted({ change }: { change: (w: StaffAccessWorld) => void }) {
+      async function copyInterrupted({ change }: { change: (w: StaffAccessWorld) => unknown }) {
         const w = world();
         const seeded = seedAcme(w);
         const { source, target } = await pairedApprovals(w);
-        w.copy.hooks.beforeEvaluatorCreate = async () => change(w);
+        w.copy.hooks.beforeEvaluatorCreate = async () => {
+          await change(w);
+        };
 
         const report = await w.app.copyOrganization({
           session: target.session,
@@ -430,8 +432,8 @@ function scenarios(backend: Backend): void {
       it("stops at the next item when an approval lapses while the other checks are read", async () => {
         const { report } = await copyInterrupted({
           change: (w) => {
-            w.state.onOperatorsRead = () => {
-              w.state.onOperatorsRead = null;
+            w.state.operatorReads.onRead = () => {
+              w.state.operatorReads.onRead = null;
               w.advance({ minutes: 61 });
             };
           },
@@ -450,8 +452,8 @@ function scenarios(backend: Backend): void {
       /** @scenario "An operator who loses the platform-operator grant stops their running copy" */
       it("stops at the next item once the approving operator loses the grant", async () => {
         const { report, stopped, madeInGlobex } = await copyInterrupted({
-          change: (w) => {
-            w.state.operators = w.state.operators.filter((userId) => userId !== OLIVIA);
+          change: async (w) => {
+            await w.revokeOperator(OLIVIA);
           },
         });
 
@@ -474,7 +476,7 @@ function scenarios(backend: Backend): void {
       it("stops and says so when the operator grants cannot be read", async () => {
         const { report, stopped, madeInGlobex } = await copyInterrupted({
           change: (w) => {
-            w.state.operatorsUnreadable = true;
+            w.state.operatorReads.unreadable = true;
           },
         });
 
@@ -991,7 +993,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         const seeded = seedAcme(w);
         const { source, target } = await pairedApprovals(w);
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(
           codeOf(

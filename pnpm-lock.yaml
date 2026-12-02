@@ -16000,6 +16000,9 @@ importers:
       '@langwatch/account-suspension-process':
         specifier: workspace:*
         version: link:../../account-suspension/process
+      '@langwatch/authz-process':
+        specifier: workspace:*
+        version: link:../../authz/process
       '@langwatch/automation-contract':
         specifier: workspace:*
         version: link:../../automation/contract
