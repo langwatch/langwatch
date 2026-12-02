@@ -135,6 +135,19 @@ To inspect the data a run made, open the run in **Simulations** and choose **Rer
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.
 - Not yet available: teardown for a run you cancel during its turns.
 
+## When your agent acts as a real user
+
+Some agents act on behalf of a person, so the API key they use has to belong to a user. LangWatch's own assistant, Langy, is one: it refuses a key that no user owns, because it decides access per person.
+
+Making a new user on every run is slow and hard to undo, because a new account needs a confirmed email address or a single sign-on connection. Instead:
+
+- **Keep one test user, in its own test organization.** Create it once, by hand, and give it access to the agent under test.
+- **Give that user a personal API key, and keep it with your other secrets.** Your agent and your hooks read the key from there. It never goes in the state.
+- **In setup, use that key to create what the run needs inside the test organization**, such as a project and its traces. Name everything with the run id.
+- **In teardown, archive what setup made.** If setup made an extra key for the run, revoke it.
+
+The test user stays, and each run's data goes away. Keeping the user in its own organization keeps test projects out of your real ones.
+
 ## Best practices
 
 **Create test data in setup and remove it in teardown.** Data made anywhere else, such as inside a turn, is not in the state, so teardown cannot know about it.
