@@ -33066,7 +33066,8 @@
       "values": [
         "USER",
         "LANGY",
-        "CONNECT"
+        "CONNECT",
+        "LANGWATCH_MODELS"
       ]
     },
     {
