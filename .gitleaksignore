@@ -104,3 +104,8 @@ f483fe302e7c3dfb100e1d6fa9c99b6d9a049c20:specs/server/feature-configuration.feat
 # tree is clean and only this pull request's history still carries the literal.
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:20
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:21
+
+# The LangWatch models key-door test named its sequential-hex HMAC fixture `JWT_TEST_SECRET`, which the
+# generic rule reads as a credential. It never was one; the tree now names it `HMAC_FIXTURE`, so
+# only this pull request's history still carries the old name.
+1ccd33281419140587977ed86e4e79d5064b1324:modules/gateway/process/src/services/__tests__/langwatch-models-door-key.resolve-key.unit.test.ts:generic-api-key:26

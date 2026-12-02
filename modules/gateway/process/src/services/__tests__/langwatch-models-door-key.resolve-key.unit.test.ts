@@ -25,8 +25,8 @@ const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
 const RELEASE_FLAG = "release_langwatch_models_api";
 const MANAGED_ID = "lwm_project-1";
 const TOKEN = "sk-lw-0123456789abcdefghijklmnopqrstuvwxyzABCDEF";
-/** Sequential-hex HMAC fixture, not a credential. */
-const JWT_TEST_SECRET = "0123456789abcdef0123456789abcdef";
+/** Sequential hex, not a credential. */
+const HMAC_FIXTURE = "0123456789abcdef".repeat(2);
 const PROJECT = {
   id: "project-1",
   name: "Project one",
@@ -128,7 +128,7 @@ function harness({
   const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(
     async (flagKey) => flagOn && String(flagKey) === RELEASE_FLAG,
   );
-  const jwt = GatewayJwtService.create({ secret: JWT_TEST_SECRET });
+  const jwt = GatewayJwtService.create({ secret: HMAC_FIXTURE });
   const signJwt = vi.fn<GatewayInternalProtocol["signJwt"]>((input) => jwt.sign(input));
   const langwatchModels = LangwatchModelsKeyService.create({
     apiKeys: createApiFixture<ApiKeyApi>({
