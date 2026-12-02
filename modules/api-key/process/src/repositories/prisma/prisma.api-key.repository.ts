@@ -278,6 +278,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       })}
       UPDATE "ApiKey"
          SET "revokedAt" = ${now},
+             "revocationCause" = 'expired',
              "updatedAt" = now()
        WHERE "name" = ${input.name}
          AND "revokedAt" IS NULL
@@ -287,12 +288,18 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       RETURNING "id", "organizationId", "lookupId"
     `;
   }
-  /** A name a customer key may also carry counts only with the system mark, as in the sweep. */
+  /**
+   * A name a customer key may also carry counts only with the system mark, as in the sweep. A key
+   * `activate` could still accept (no cause, written inside the window) is left out unless expired.
+   */
   findRevokedSystemKeysAfter(input: {
     names: readonly string[];
     afterId: string | null;
     limit: number;
+    now: Instant;
   }): Promise<SuspensionRevokedKey[]> {
+    const windowSeconds = API_KEY_PENDING_WINDOW_MS / 1000;
+    const now = toDate(input.now);
     return this.database.$queryRaw<SuspensionRevokedKey[]>`
       ${skipTenantCheck({
         // Fleet-wide page of revoked system keys, read by a background migration step.
@@ -304,6 +311,9 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
          AND "revokedAt" IS NOT NULL
          AND ("isSystemManaged" = true OR "name" = ANY(${[...HIDDEN_SYSTEM_KEY_NAMES]}::text[]))
          AND (${input.afterId}::text IS NULL OR "id" > ${input.afterId})
+         AND NOT ("revocationCause" IS NULL
+                  AND "revokedAt" > ${now}::timestamptz - make_interval(secs => ${windowSeconds}::float8)
+                  AND ("expiresAt" IS NULL OR "expiresAt" > ${now}))
        ORDER BY "id"
        LIMIT ${input.limit}
     `;

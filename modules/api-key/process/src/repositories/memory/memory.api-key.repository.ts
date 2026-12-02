@@ -287,7 +287,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
     return elapsed.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
@@ -296,8 +298,15 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     names: readonly string[];
     afterId: string | null;
     limit: number;
+    now: Instant;
   }): Promise<SuspensionRevokedKey[]> {
     const afterId = input.afterId;
+    const now = toDate(input.now).getTime();
+    const stillPending = (key: ApiKeyRow) =>
+      key.revocationCause === null &&
+      key.revokedAt !== null &&
+      key.revokedAt.getTime() > now - API_KEY_PENDING_WINDOW_MS &&
+      (key.expiresAt === null || key.expiresAt.getTime() > now);
     return this.#database
       .keys()
       .filter(
@@ -305,7 +314,8 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           input.names.includes(key.name) &&
           key.revokedAt !== null &&
           (key.isSystemManaged === true || HIDDEN_SYSTEM_KEY_NAMES.includes(key.name)) &&
-          (afterId === null || key.id > afterId),
+          (afterId === null || key.id > afterId) &&
+          !stillPending(key),
       )
       .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
       .slice(0, input.limit)

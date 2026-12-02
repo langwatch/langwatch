@@ -4,6 +4,7 @@ import {
   WORKFLOW_RUN_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
@@ -62,7 +63,10 @@ export class RevokedSystemKeyGrantSweepService {
     this.pageSize = parts.pageSize;
   }
 
-  /** Walks every page after `from`; a dry run releases and saves nothing, only counts. */
+  /**
+   * Walks every page after `from`; a dry run releases and saves nothing, only counts. A page with a
+   * key whose grants could not be released throws before its checkpoint, so a retry repeats it.
+   */
   async releaseLeftGrants(input: {
     from: RevokedKeyGrantSweepReport | null;
     dryRun: boolean;
@@ -75,12 +79,18 @@ export class RevokedSystemKeyGrantSweepService {
         names: SWEPT_KEY_NAMES,
         afterId: report.afterId,
         limit: this.pageSize,
+        now: nowInstant(),
       });
       if (page.length === 0) break;
-      const { holdingGrants } = await this.released.releaseRevoked({
+      const { holdingGrants, failedKeyIds } = await this.released.releaseRevoked({
         keys: page,
         dryRun: input.dryRun,
       });
+      if (failedKeyIds.length > 0) {
+        throw new Error(
+          `${failedKeyIds.length} revoked keys' grants could not be released; the page is retried`,
+        );
+      }
       report = {
         afterId: page[page.length - 1]!.id,
         scanned: report.scanned + page.length,

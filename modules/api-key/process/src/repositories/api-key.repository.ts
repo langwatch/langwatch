@@ -139,19 +139,21 @@ export abstract class ApiKeyRepository {
     userId: string;
   }): Promise<ApiKeyRow[]>;
   /**
-   * Revokes every unrevoked key of one reserved name past expiry and answers the keys it revoked.
-   * Cross-tenant by design (a fleet-wide sweep, not a request); the name is
-   * a parameter because choosing which reserved name to sweep is policy.
+   * Revokes every unrevoked key of one reserved name past expiry, cause `expired`, and answers the
+   * keys it revoked. Cross-tenant by design (a fleet-wide sweep, not a request); which reserved
+   * name to sweep is policy, so the name is a parameter.
    */
   abstract revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]>;
   /**
-   * One page of revoked keys the system minted under the names given, in id order after `afterId`.
-   * Cross-tenant, like {@link revokeExpiredByName}: only a background migration step reads it.
+   * One page of revoked keys the system minted under the names given, in id order after `afterId`,
+   * leaving out a key still waiting for its activation at `now`. Cross-tenant, like
+   * {@link revokeExpiredByName}: only a background migration step reads it.
    */
   abstract findRevokedSystemKeysAfter(input: {
     names: readonly string[];
     afterId: string | null;
     limit: number;
+    now: Instant;
   }): Promise<SuspensionRevokedKey[]>;
   /**
    * The live keys minted under one key, inside its organization. Bounded

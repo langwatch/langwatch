@@ -32,7 +32,13 @@ describe.skipIf(!DB_URL)("sweeping system keys on Postgres", () => {
 
   const key = async (
     label: string,
-    data: { name: string; isSystemManaged: boolean; expiresAt: Date | null },
+    data: {
+      name: string;
+      isSystemManaged: boolean;
+      expiresAt: Date | null;
+      revokedAt?: Date;
+      revocationCause?: string;
+    },
   ) => {
     const row = await prisma.apiKey.create({
       data: {
@@ -85,10 +91,34 @@ describe.skipIf(!DB_URL)("sweeping system keys on Postgres", () => {
     const mine = revoked.filter((row) => row.organizationId === organizationId);
     expect(mine.map((row) => row.id)).toEqual([ids.elapsedLangy]);
     expect(mine[0]?.lookupId).toMatch(/^lookup-/);
+    const row = await prisma.apiKey.findUniqueOrThrow({ where: { id: ids.elapsedLangy! } });
+    expect(row.revocationCause).toBe("expired");
   });
 
   /** @scenario A background step releases the grants revoked system keys still hold */
-  it("pages revoked system keys by id and leaves live and customer keys out", async () => {
+  it("pages revoked system keys by id and leaves live, pending and customer keys out", async () => {
+    const now = new Date(nowEpochMs());
+    const future = new Date(nowEpochMs() + 60 * 60_000);
+    await key("revokedLangy", {
+      name: LANGY_SESSION_API_KEY_NAME,
+      isSystemManaged: true,
+      expiresAt: future,
+      revokedAt: now,
+      revocationCause: "user",
+    });
+    await key("pendingLangy", {
+      name: LANGY_SESSION_API_KEY_NAME,
+      isSystemManaged: true,
+      expiresAt: future,
+      revokedAt: now,
+    });
+    await key("revokedCustomerRunNamed", {
+      name: WORKFLOW_RUN_API_KEY_NAME,
+      isSystemManaged: false,
+      expiresAt: null,
+      revokedAt: now,
+      revocationCause: "user",
+    });
     const seen: string[] = [];
     let afterId: string | null = null;
     for (;;) {
@@ -96,6 +126,7 @@ describe.skipIf(!DB_URL)("sweeping system keys on Postgres", () => {
         names: [LANGY_SESSION_API_KEY_NAME, WORKFLOW_RUN_API_KEY_NAME],
         afterId,
         limit: 200,
+        now: nowInstant(),
       });
       seen.push(
         ...page.filter((row) => row.organizationId === organizationId).map((row) => row.id),
@@ -104,6 +135,9 @@ describe.skipIf(!DB_URL)("sweeping system keys on Postgres", () => {
       afterId = page[page.length - 1]!.id;
     }
 
-    expect(seen).toEqual([ids.elapsedLangy]);
+    expect(seen).toContain(ids.revokedLangy);
+    for (const left of [ids.pendingLangy, ids.liveLangy, ids.revokedCustomerRunNamed]) {
+      expect(seen).not.toContain(left);
+    }
   });
 });

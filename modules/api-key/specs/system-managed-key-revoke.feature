@@ -28,6 +28,7 @@ Feature: Revoking a key the platform minted for itself releases its grants
     And a live Langy session key and revoked customer keys that hold grants
     When the release step runs after the deploy
     Then the revoked system keys' grants and custom roles are released through the revoke path
-    And the live key and the customer keys keep theirs
+    And the live key, a key still waiting for its activation and the customer keys keep theirs
+    And a page with a key whose grants could not be released fails before its checkpoint, so a retry repeats it
     And the step saves its place after each page, resumes from it, and a second run releases nothing
     And a dry run releases nothing and saves no checkpoint

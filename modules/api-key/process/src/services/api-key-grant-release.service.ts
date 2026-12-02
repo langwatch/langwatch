@@ -26,7 +26,7 @@ export class ApiKeyGrantReleaseService {
   /**
    * Releases the grants of keys already revoked, one organization's read at a time. A failed read
    * or release is logged per key and the rest go on: the keys are refused either way. Answers how
-   * many held grants; a dry run only counts them.
+   * many held grants and which keys failed; a dry run only counts them.
    */
   async releaseRevoked({
     keys,
@@ -34,8 +34,9 @@ export class ApiKeyGrantReleaseService {
   }: {
     keys: readonly Pick<ApiKeyRow, "id" | "organizationId">[];
     dryRun?: boolean;
-  }): Promise<{ holdingGrants: number }> {
+  }): Promise<{ holdingGrants: number; failedKeyIds: string[] }> {
     let holdingGrants = 0;
+    const failedKeyIds: string[] = [];
     for (const organizationId of new Set(keys.map((key) => key.organizationId))) {
       const group = keys.filter((key) => key.organizationId === organizationId);
       let attached: Pick<StoredApiKey, "id" | "organizationId" | "grants">[];
@@ -44,6 +45,7 @@ export class ApiKeyGrantReleaseService {
       } catch (err) {
         for (const key of group) {
           logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be read");
+          failedKeyIds.push(key.id);
         }
         continue;
       }
@@ -55,10 +57,11 @@ export class ApiKeyGrantReleaseService {
           await this.release({ key, callerUserId: null });
         } catch (err) {
           logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
+          failedKeyIds.push(key.id);
         }
       }
     }
-    return { holdingGrants };
+    return { holdingGrants, failedKeyIds };
   }
 
   async release({

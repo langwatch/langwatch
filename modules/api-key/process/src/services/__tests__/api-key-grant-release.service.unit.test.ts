@@ -52,7 +52,7 @@ describe("ApiKeyGrantReleaseService.releaseRevoked", () => {
         ],
       });
 
-      expect(answer).toEqual({ holdingGrants: 1 });
+      expect(answer).toEqual({ holdingGrants: 1, failedKeyIds: ["key_broken"] });
       expect(released).toEqual(["key_acme"]);
     });
   });

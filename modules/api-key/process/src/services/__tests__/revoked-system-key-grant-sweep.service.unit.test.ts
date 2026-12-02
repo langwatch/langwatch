@@ -44,9 +44,11 @@ async function harness() {
   const repository = MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() });
   const held = new Map<string, AuthzAccessBinding[]>();
   const rolesDeleted: string[] = [];
+  const failing = new Set<string>();
   const grants = createApiFixture<AuthzApi>({
     listApiKeyBindings: async ({ apiKeyIds }) => apiKeyIds.flatMap((id) => held.get(id) ?? []),
     revokeBindingsWhere: async ({ where }) => {
+      if (failing.has(where.apiKeyId ?? "")) throw new Error("authz unavailable");
       const count = held.get(where.apiKeyId ?? "")?.length ?? 0;
       held.delete(where.apiKeyId ?? "");
       return count;
@@ -58,7 +60,11 @@ async function harness() {
   });
   const key = async (
     name: string,
-    { revoked, systemManaged = true }: { revoked: boolean; systemManaged?: boolean },
+    {
+      revoked,
+      systemManaged = true,
+      pending = false,
+    }: { revoked: boolean; systemManaged?: boolean; pending?: boolean },
   ) => {
     const row = await repository.create({
       name,
@@ -73,7 +79,7 @@ async function harness() {
       ingestSourceType: null,
       ingestionTemplateId: null,
       isSystemManaged: systemManaged,
-      startsDisabled: false,
+      startsDisabled: pending,
       grants: [],
     });
     held.set(row.id, [binding(row.id)]);
@@ -88,6 +94,7 @@ async function harness() {
     liveLangy: await key(LANGY_SESSION_API_KEY_NAME, { revoked: false }),
     customerRunNamed: await key(WORKFLOW_RUN_API_KEY_NAME, { revoked: true, systemManaged: false }),
     customer: await key("my production key", { revoked: true, systemManaged: false }),
+    pendingLangy: await key(LANGY_SESSION_API_KEY_NAME, { revoked: false, pending: true }),
   };
   const saved: RevokedKeyGrantSweepReport[] = [];
   const sweep = (options: { pageSize?: number } = {}) =>
@@ -107,7 +114,7 @@ async function harness() {
       signal: new AbortController().signal,
       onPage: async (report) => void saved.push(report),
     });
-  return { keys, held, rolesDeleted, saved, run };
+  return { keys, held, rolesDeleted, saved, failing, run };
 }
 
 describe("RevokedSystemKeyGrantSweepService.releaseLeftGrants", () => {
@@ -122,7 +129,12 @@ describe("RevokedSystemKeyGrantSweepService.releaseLeftGrants", () => {
       for (const released of [keys.langy, keys.sandbox, keys.workflowRun]) {
         expect(held.has(released.id)).toBe(false);
       }
-      for (const kept of [keys.liveLangy, keys.customerRunNamed, keys.customer]) {
+      for (const kept of [
+        keys.liveLangy,
+        keys.customerRunNamed,
+        keys.customer,
+        keys.pendingLangy,
+      ]) {
         expect(held.has(kept.id)).toBe(true);
       }
       expect(rolesDeleted).toHaveLength(3);
@@ -146,7 +158,7 @@ describe("RevokedSystemKeyGrantSweepService.releaseLeftGrants", () => {
       const report = await run({ dryRun: true });
 
       expect(report).toMatchObject({ scanned: 3, holdingGrants: 3 });
-      expect(held.size).toBe(6);
+      expect(held.size).toBe(7);
       expect(saved).toEqual([]);
     });
 
@@ -162,7 +174,23 @@ describe("RevokedSystemKeyGrantSweepService.releaseLeftGrants", () => {
       const resumed = await run({ from: firstPage!, pageSize: 2 });
 
       expect(resumed).toMatchObject({ afterId: saved[1]!.afterId, scanned: 3, holdingGrants: 2 });
-      expect(held.size).toBe(3);
+      expect(held.size).toBe(4);
+    });
+
+    /** @scenario A background step releases the grants revoked system keys still hold */
+    it("throws before saving a page whose release failed, so a retry repeats that page", async () => {
+      const { keys, held, saved, failing, run } = await harness();
+      failing.add(keys.sandbox.id);
+
+      await expect(run()).rejects.toThrow(/could not be released/);
+
+      expect(saved).toEqual([]);
+      expect(held.has(keys.langy.id)).toBe(false);
+      expect(held.has(keys.sandbox.id)).toBe(true);
+
+      failing.clear();
+      await expect(run()).resolves.toMatchObject({ scanned: 3, holdingGrants: 1 });
+      expect(held.has(keys.sandbox.id)).toBe(false);
     });
   });
 });
