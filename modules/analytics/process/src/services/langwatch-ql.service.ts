@@ -33,7 +33,7 @@ import {
   type LangWatchQLRouter,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
-import { postgresResidentDatasetIn } from "../rules/langwatch-ql-dataset-residency.rules.ts";
+import { detectPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
@@ -268,12 +268,12 @@ export class LangWatchQLService {
     capabilityDomain: LangWatchQLCapabilityDomain;
   }): void {
     if (capabilityDomain.kind !== "organisation") return;
-    const dataset = postgresResidentDatasetIn({
+    const dataset = detectPostgresResidentDataset({
       tables: validation.tables,
       views: this.views,
       database,
     });
-    if (dataset === null) return;
+    if (dataset === undefined) return;
     logger.info({ dataset }, "LangWatchQL refused: dataset not on this organisation's server");
     throw new LangWatchQLDatasetNotOnServerError({ dataset });
   }

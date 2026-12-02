@@ -6,8 +6,8 @@
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
 
-/** The first of the qualified `tables` that a PostgreSQL-resident view backs, or null. */
-export function postgresResidentDatasetIn({
+/** The first of the qualified `tables` a PostgreSQL-resident view backs; undefined when none. */
+export function detectPostgresResidentDataset({
   tables,
   views,
   database,
@@ -15,7 +15,7 @@ export function postgresResidentDatasetIn({
   tables: readonly string[];
   views: readonly LangWatchQLViewDefinition[];
   database: string;
-}): string | null {
+}): string | undefined {
   const resident = new Map(
     views
       .filter((view) => view.postgres !== undefined)
@@ -25,5 +25,5 @@ export function postgresResidentDatasetIn({
       ]),
   );
   const named = tables.find((table) => resident.has(table));
-  return named === undefined ? null : (resident.get(named) ?? named);
+  return named === undefined ? undefined : (resident.get(named) ?? named);
 }
