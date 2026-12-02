@@ -111,6 +111,50 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
 /** The suspension preview the world answers for one person: refused, or previewed with an email. */
+/** The suspension module as the agent route sees it, over the world's suspension state. */
+function accountSuspensionPeer(state: {
+  suspendRefused: boolean;
+  withoutEmail: ReadonlySet<string>;
+  previewRefusals: ReadonlyMap<string, string>;
+  suspensionBases: ReadonlyMap<string, { basis: string; liftUnfinished: boolean }>;
+  signedBases: (readonly { userId: string; basis: string }[] | undefined)[];
+  refusedAsOperators: ReadonlySet<string>;
+  suspensions: { userId: string; reason: string; actor: AccountSuspensionActor }[];
+}): AccountSuspensionApi {
+  return createApiFixture<AccountSuspensionApi>({
+    previewSuspension: async ({ userIds }) => ({
+      accounts: userIds.map((userId) => previewOf({ userId, state })),
+    }),
+    findSuspensionBases: async ({ userIds }) =>
+      userIds.map((userId) => ({
+        userId,
+        ...(state.suspensionBases.get(userId) ?? { basis: "none", liftUnfinished: false }),
+      })),
+    suspend: async ({ userIds, reason, actor, signedBases }) => {
+      if (state.suspendRefused) throw new Error("account suspension store unavailable");
+      state.signedBases.push(signedBases);
+      return {
+        outcomes: userIds.map((userId) => {
+          if (state.refusedAsOperators.has(userId)) {
+            return {
+              userId,
+              outcome: "refused" as const,
+              code: "account_suspension_operator_refused",
+              message: "A platform operator cannot be suspended.",
+            };
+          }
+          state.suspensions.push({ userId, reason, actor });
+          return {
+            userId,
+            outcome: "suspended" as const,
+            result: suspensionResultOf({ userId, reason, actor }),
+          };
+        }),
+      };
+    },
+  });
+}
+
 function previewOf({
   userId,
   state,
@@ -176,6 +220,10 @@ export function staffAccessWorld({
     experiments: experimentPeerState(),
     /** Every suspension the agent route ran, as the suspension module was asked. */
     suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
+    /** Each person's suspension basis as the suspension module reads it now; absent is none. */
+    suspensionBases: new Map<string, { basis: string; liftUnfinished: boolean }>(),
+    /** The signed bases each suspension run was handed. */
+    signedBases: [] as (readonly { userId: string; basis: string }[] | undefined)[],
     /** People a suspension refuses as platform operators. */
     refusedAsOperators: new Set<string>(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
@@ -515,32 +563,7 @@ export function staffAccessWorld({
       }),
       prompts: copy.prompts,
       datasets: copy.datasets,
-      accountSuspensions: createApiFixture<AccountSuspensionApi>({
-        previewSuspension: async ({ userIds }) => ({
-          accounts: userIds.map((userId) => previewOf({ userId, state })),
-        }),
-        suspend: async ({ userIds, reason, actor }) => {
-          if (state.suspendRefused) throw new Error("account suspension store unavailable");
-          return {
-            outcomes: userIds.map((userId) => {
-              if (state.refusedAsOperators.has(userId)) {
-                return {
-                  userId,
-                  outcome: "refused" as const,
-                  code: "account_suspension_operator_refused",
-                  message: "A platform operator cannot be suspended.",
-                };
-              }
-              state.suspensions.push({ userId, reason, actor });
-              return {
-                userId,
-                outcome: "suspended" as const,
-                result: suspensionResultOf({ userId, reason, actor }),
-              };
-            }),
-          };
-        },
-      }),
+      accountSuspensions: accountSuspensionPeer(state),
     },
     now: () => state.at,
   });

@@ -94,6 +94,41 @@ describe("AccountSuspensionDecisionService", () => {
     expect(world.users.get(SAM)).toMatchObject({ held: false, deactivatedAt: null });
   });
 
+  /** @scenario "An agent approval reads each person's suspension as a passkey signs it" */
+  it("reads none, open, a lift under way, then lifted", async () => {
+    const world = samsWorld();
+    const decisions = decisionsOf(world);
+    const basisOfSam = async () => (await decisions.findSuspensionBases({ userIds: [SAM] }))[0];
+
+    expect(await basisOfSam()).toEqual({ userId: SAM, basis: "none", liftUnfinished: false });
+    await world.service().suspend({
+      userIds: [SAM],
+      reason: "abuse report",
+      actor: { kind: "operator", operatorUserId: OLIVIA },
+    });
+    const [open] = await world.repository.findNewest({ userId: SAM });
+    const id = open?.id ?? "";
+    expect(await basisOfSam()).toEqual({ userId: SAM, basis: `${id}:open`, liftUnfinished: false });
+    await world.repository.claimLift({
+      id,
+      liftedByUserId: OLIVIA,
+      liftReason: "appeal",
+      at: world.now(),
+      attemptId: "lift_1",
+    });
+    expect(await basisOfSam()).toEqual({
+      userId: SAM,
+      basis: `${id}:lifted`,
+      liftUnfinished: true,
+    });
+    await world.repository.finishLift({ id, attemptId: "lift_1" });
+    expect(await basisOfSam()).toEqual({
+      userId: SAM,
+      basis: `${id}:lifted`,
+      liftUnfinished: false,
+    });
+  });
+
   /** @scenario "The Ops passkey signature applies once" */
   it("runs a signed suspension once; the same signature after a lift is refused", async () => {
     const world = samsWorld();

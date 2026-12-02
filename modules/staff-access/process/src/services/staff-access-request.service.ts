@@ -74,7 +74,7 @@ type RequestDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record">;
   users: Pick<UserApi, "findById">;
-  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
+  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension" | "findSuspensionBases">;
   notices: StaffAccessNoticeService;
   facts: Pick<StaffAccessRequestFactsService, "changed">;
   sessions: StaffAccessSessionService;
@@ -416,7 +416,11 @@ export class StaffAccessRequestService {
         throw new StaffAccessAccountEmailMismatchError();
       }
     }
-    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved }));
+    const subjectBases =
+      row.subjectUserIds.length === 0
+        ? []
+        : await this.deps.accountSuspensions.findSuspensionBases({ userIds: row.subjectUserIds });
+    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved, subjectBases }));
     return { row, challenge, spendApproved };
   }
 

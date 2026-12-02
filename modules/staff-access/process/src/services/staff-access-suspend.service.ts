@@ -3,9 +3,10 @@
  * trail row first, then the session ends, then the batch runs through its owner's API.
  * Spec: modules/staff-access/specs/staff-access-suspend.feature
  */
-import type {
-  AccountSuspensionApi,
-  AccountSuspensionBatchResult,
+import {
+  AccountSuspensionDecisionChangedError,
+  type AccountSuspensionApi,
+  type AccountSuspensionBatchResult,
 } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessRevokedError } from "@langwatch/api";
 import { STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
@@ -23,7 +24,9 @@ import type { Instant } from "@langwatch/time";
 import type {
   StaffAccessEventRepository,
   StaffAccessRequestRepository,
+  StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { approvalChallengeOf, approvalFieldsOf } from "../rules/staff-access.rules.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
@@ -38,7 +41,7 @@ type SuspendDeps = Readonly<{
   events: Pick<StaffAccessEventRepository, "create" | "finish">;
   requesters: Pick<StaffAccessRequesterService, "findByIds">;
   sessions: Pick<StaffAccessSessionService, "endSession">;
-  accountSuspensions: Pick<AccountSuspensionApi, "suspend">;
+  accountSuspensions: Pick<AccountSuspensionApi, "suspend" | "findSuspensionBases">;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
@@ -117,9 +120,11 @@ export class StaffAccessSuspendService {
       ) {
         throw new StaffAccessRevokedError();
       }
+      const signedBases = await this.signedBasesOf({ row });
       const result = await this.deps.accountSuspensions.suspend({
         userIds: row.subjectUserIds,
         reason: row.reason,
+        signedBases,
         actor: {
           kind: "agent",
           operatorUserId: row.ownerUserId,
@@ -136,6 +141,25 @@ export class StaffAccessSuspendService {
       this.deps.refusals.markWritten(error);
       throw error;
     }
+  }
+
+  /**
+   * Each person's basis now, which must be the one the passkey signed (ADR-209, decision 12).
+   * @throws {AccountSuspensionDecisionChangedError} when anyone's suspension changed since
+   */
+  private async signedBasesOf({
+    row,
+  }: {
+    row: StaffAccessRequestRow;
+  }): Promise<{ userId: string; basis: string }[]> {
+    const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
+      userIds: row.subjectUserIds,
+    });
+    const fields = approvalFieldsOf({ row, spendApproved: row.spendApproved, subjectBases });
+    if (approvalChallengeOf(fields) !== row.signedHash) {
+      throw new AccountSuspensionDecisionChangedError();
+    }
+    return subjectBases.map(({ userId, basis }) => ({ userId, basis }));
   }
 }
 

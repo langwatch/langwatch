@@ -116,8 +116,11 @@
     The Ops challenge hashes the sorted list, each person's newest suspension id and its status,
     the reason, the operator and the moment, so a signature over a re-run cannot open a new
     suspension after a lift. An `account:suspend` request names `subjectUserIds`; the approval hash
-    covers the sorted list; the approver types every account's email (any order, one per line);
-    the route refuses any body but exactly the signed list, ends the session, then runs the batch.
+    covers the sorted list and each person's basis, with whether a lift of it is still under way
+    (amended 2026-12-02); the approver types every account's email (any order, one per line);
+    the route refuses any body but exactly the signed list, ends the session, re-reads the bases
+    and refuses the whole run with `account_suspension_decision_changed` unless they are the
+    signed ones, then runs the batch over them as `signedBases`.
     Each person gets their own row and their own outcome; a refusal (operator, self, unknown) is
     reported by user id and does not stop the others.
 13. **A part-way failure is retried, then alerted.** A scheduled process manager on the worker
@@ -269,3 +272,13 @@
 | Re-enabling at the seat limit throws                  | Yes    | Decision 7: reported per membership                       |
 | An agent approval is rubber-stamped                   | Yes    | Decision 6: preview on the page, email typed              |
 | Store a runner's prior reserved concurrency           | No     | Runners carry none today; resume clears the reserve       |
+
+## Amendment 2026-12-02: an agent approval signs each person's suspension
+
+An agent approval signed while a person's suspension was open still ran after an operator lifted
+it, and opened a new suspension. The approval hash now covers each person's basis and whether a
+lift is under way (`AccountSuspensionApi.findSuspensionBases`), and the run checks them against
+the stored signed hash, as the Ops decision checks its signature. Trade-offs: one changed person
+refuses the whole run, as one changed basis fails an Ops signature; an approval signed before this
+change no longer matches and is refused, so its agent asks again; no column stores the bases, the
+signed hash pins them.

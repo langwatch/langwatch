@@ -2,6 +2,7 @@ import { moduleApi } from "@langwatch/module";
 
 import type {
   AccountSuspensionActor,
+  AccountSuspensionBasis,
   AccountSuspensionBatchResult,
   AccountSuspensionCeremony,
   AccountSuspensionDecided,
@@ -33,6 +34,13 @@ export interface AccountSuspensionApi {
     /** What a passkey signed for each person; a run whose basis changed is refused. */
     signedBases?: readonly { userId: string; basis: string }[];
   }): Promise<AccountSuspensionBatchResult>;
+  /**
+   * Each person's basis now, in the order named: what an agent approval signs, and checks again
+   * before it runs, so a suspension that changed since is never acted on (ADR-209, decision 12).
+   */
+  findSuspensionBases(input: {
+    userIds: readonly string[];
+  }): Promise<readonly AccountSuspensionBasis[]>;
   /**
    * Gives back sign-in and the runners; keys, sessions, CLI logins and triggers stay off. With
    * `suspensionId`, lifts only that suspension: the one the operator signed.

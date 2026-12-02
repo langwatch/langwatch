@@ -2,6 +2,7 @@ import {
   AccountSuspensionApi,
   type AccountSuspensionActor,
   type AccountSuspensionApi as AccountSuspensionApiContract,
+  type AccountSuspensionBasis,
   type AccountSuspensionBatchResult,
   type AccountSuspensionCaller,
   type AccountSuspensionCeremony,
@@ -95,6 +96,12 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
     signedBases?: readonly { userId: string; basis: string }[];
   }): Promise<AccountSuspensionBatchResult> {
     return this.#operation.suspend(input);
+  }
+
+  findSuspensionBases(input: {
+    userIds: readonly string[];
+  }): Promise<readonly AccountSuspensionBasis[]> {
+    return this.#decisions.findSuspensionBases(input);
   }
 
   /** The worker's sweep: reruns part-way suspensions, then fails and alerts (ADR-209). */
