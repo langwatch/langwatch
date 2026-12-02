@@ -29,12 +29,8 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import {
-  bindListParameters,
-  mistypedListParameters,
-} from "../rules/langwatch-ql-reserved-lists.rules.ts";
-import {
-  bindTimeZone,
-  mistypedTimeZoneParameter,
+  bindSurfaceParameters,
+  mistypedSurfaceParameters,
 } from "../rules/langwatch-ql-surface-binding.rules.ts";
 import type { LangWatchQLParameter } from "../rules/langwatch-ql-validation-shape.rules.ts";
 
@@ -283,14 +279,12 @@ export class LangWatchQLTimeWindowService {
       ...reserved
         .filter((parameter) => !isLangWatchQLDateTimeParameterType(parameter.type))
         .map((parameter) => parameter.name),
-      ...mistypedListParameters(declared),
-      ...mistypedTimeZoneParameter(declared),
+      ...mistypedSurfaceParameters(declared),
     ].toSorted();
     if (mistyped.length > 0) {
       throw new LangWatchQLReservedParameterTypeError(mistyped);
     }
-    const { followsSources, bound: listsBound } = bindListParameters({ declared, lists });
-    const surfaceBound = { ...listsBound, ...bindTimeZone({ declared, timeZone }) };
+    const surface = bindSurfaceParameters({ declared, lists, timeZone });
 
     const supplied = Object.keys(parameters ?? {})
       .filter(isLangWatchQLSurfaceParameter)
@@ -309,11 +303,11 @@ export class LangWatchQLTimeWindowService {
 
     const followsTimeWindow = reserved.length > 0;
     if (!timeWindow) {
-      const unwindowed = findInjected({ parameters, injected: surfaceBound });
+      const unwindowed = findInjected({ parameters, injected: surface.bound });
       return {
         ...(unwindowed ? { parameters: unwindowed } : {}),
         followsTimeWindow,
-        followsSources,
+        followsSources: surface.followsSources,
         awaitingTimeWindow: [
           ...reserved.map((parameter) => parameter.name),
           ...awaitingGranularity,
@@ -327,12 +321,12 @@ export class LangWatchQLTimeWindowService {
         valueFor(parameter.name as LangWatchQLTimeWindowParameter, timeWindow),
       ]),
     );
-    const merged = findInjected({ parameters, injected: { ...injected, ...surfaceBound } });
+    const merged = findInjected({ parameters, injected: { ...injected, ...surface.bound } });
 
     return {
       ...(merged ? { parameters: merged } : {}),
       followsTimeWindow,
-      followsSources,
+      followsSources: surface.followsSources,
       awaitingTimeWindow: [...awaitingGranularity].toSorted(),
     };
   }
