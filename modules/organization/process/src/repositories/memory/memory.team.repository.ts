@@ -85,14 +85,24 @@ export class MemoryTeamRepository extends TeamRepository {
   async findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]> {
     return this.activeTeamsOf(input.organizationId)
+      .filter((team) => !input.shouldSkipPersonal || !team.isPersonal)
       .filter(
         (team) =>
           !input.visibleToUserId || !team.isPersonal || team.ownerUserId === input.visibleToUserId,
       )
       .toSorted((a, b) => a.name.localeCompare(b.name))
       .map(toOrganizationTeam);
+  }
+
+  async countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }> {
+    const teams = this.activeTeamsOf(input.organizationId);
+    const personal = teams.filter((team) => team.isPersonal).length;
+    return { shared: teams.length - personal, personal };
   }
 
   async create(input: {

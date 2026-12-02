@@ -8,6 +8,8 @@ export const optionItemRecipe = defineRecipe({
     width: "full",
     minHeight: "8",
     height: "auto",
+    // A long list is a scrolling flex column: a shrinking row would let a wrapped label overlap the next.
+    flexShrink: 0,
     paddingX: "2",
     paddingY: "1",
     marginX: "0",

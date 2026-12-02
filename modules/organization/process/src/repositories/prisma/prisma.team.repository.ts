@@ -122,20 +122,37 @@ export class PrismaTeamRepository extends TeamRepository {
   findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]> {
     return this.database.team.findMany({
       where: {
         organizationId: input.organizationId,
         archivedAt: null,
-        ...(input.visibleToUserId
-          ? {
-              OR: [{ isPersonal: false }, { isPersonal: true, ownerUserId: input.visibleToUserId }],
-            }
-          : {}),
+        ...(input.shouldSkipPersonal
+          ? { isPersonal: false }
+          : input.visibleToUserId
+            ? {
+                OR: [
+                  { isPersonal: false },
+                  { isPersonal: true, ownerUserId: input.visibleToUserId },
+                ],
+              }
+            : {}),
       },
       select: teamSelect,
       orderBy: [{ name: "asc" }, { id: "asc" }],
     });
+  }
+
+  async countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }> {
+    const where = { organizationId: input.organizationId, archivedAt: null };
+    const [shared, personal] = await Promise.all([
+      this.database.team.count({ where: { ...where, isPersonal: false } }),
+      this.database.team.count({ where: { ...where, isPersonal: true } }),
+    ]);
+    return { shared, personal };
   }
 
   async create(input: {

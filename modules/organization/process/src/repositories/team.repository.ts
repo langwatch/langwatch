@@ -22,10 +22,19 @@ export abstract class TeamRepository {
     page: number;
     limit: number;
   }): Promise<OrganizationTeamPage>;
+  /**
+   * The organization's live teams. `visibleToUserId` keeps only that person's own personal team;
+   * `shouldSkipPersonal` drops every personal team, for the screens an administrator manages.
+   */
   abstract findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]>;
+  /** How many live teams the organization has, shared teams apart from personal workspaces. */
+  abstract countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }>;
   abstract create(input: {
     teamId: string;
     name: string;

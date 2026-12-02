@@ -370,6 +370,13 @@ export class OrganizationService {
     return this.teamService.listTeams(input);
   }
 
+  countTeams(input: Readonly<{ organizationId: string }>): Promise<{
+    shared: number;
+    personal: number;
+  }> {
+    return this.teamService.countTeams(input);
+  }
+
   async createTeam(input: CreateOrganizationTeamInput): Promise<OrganizationTeam> {
     return this.teamService.createTeam(input);
   }
