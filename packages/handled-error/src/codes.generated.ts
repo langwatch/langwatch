@@ -399,6 +399,13 @@ export const goErrorCodes = {
    */
   not_found: { service: "nlpgo", httpStatus: 404 },
   /**
+   * ErrOperationUnsupported — means the named model is not answered on this
+   * route.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  operation_unsupported: { service: "aigateway", httpStatus: 400 },
+  /**
    * CodePayloadTooLarge
    *
    * Also declared by aigateway (ErrPayloadTooLarge).
@@ -407,6 +414,12 @@ export const goErrorCodes = {
    * @source services/aigateway/domain/errors.go
    */
   payload_too_large: { service: "rpc", httpStatus: 413 },
+  /**
+   * ErrPermissionDenied — means the key lacks the permission the call needs.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  permission_denied: { service: "aigateway", httpStatus: 403 },
   /**
    * ErrPolicyViolation
    *
