@@ -24,7 +24,6 @@ import type {
   RevokeLegacyProjectKeysInput,
   SuspensionKeysRevoked,
 } from "./api-key.suspension.ts";
-import type { RevokeSystemManagedKeyInput } from "./api-key.system-managed.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -134,6 +133,17 @@ export type CliSessionKeyRevocation = Readonly<{
   loginKeyRevoked: boolean;
   ingestKeysRevoked: number;
 }>;
+
+/** `ApiKeyApi.revokeSystemManagedKey`: a platform-minted key, named with its organization. */
+const revokeSystemManagedKeyInputSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1), organizationId: z.string().min(1) })
+  .strict();
+export interface RevokeSystemManagedKeyInputSchema extends Named<
+  typeof revokeSystemManagedKeyInputSchemaDefinition
+> {}
+export const revokeSystemManagedKeyInputSchema: RevokeSystemManagedKeyInputSchema =
+  revokeSystemManagedKeyInputSchemaDefinition;
+export type RevokeSystemManagedKeyInput = z.infer<typeof revokeSystemManagedKeyInputSchema>;
 
 export interface ApiKeyApi {
   create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
