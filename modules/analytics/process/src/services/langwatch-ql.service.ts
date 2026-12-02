@@ -33,17 +33,16 @@ import {
   type LangWatchQLRouter,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
-import { qualifyTableName } from "../rules/langwatch-ql-policy.rules.ts";
+import { postgresResidentDatasetIn } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
-import { runNotes } from "../rules/langwatch-ql-run-notes.rules.ts";
-import { buildRunParams, resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
+import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
+import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
 import {
-  langWatchQLExecutionParameters,
   langWatchQLMissingParameters,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
@@ -269,50 +268,14 @@ export class LangWatchQLService {
     capabilityDomain: LangWatchQLCapabilityDomain;
   }): void {
     if (capabilityDomain.kind !== "organisation") return;
-    const resident = new Map(
-      this.views
-        .filter((view) => view.postgres !== undefined)
-        .map((view) => [qualifyTableName({ table: view.name, defaultDatabase: database }), view]),
-    );
-    const named = validation.tables.find((table) => resident.has(table));
-    if (named === undefined) return;
-    const dataset = resident.get(named)?.name ?? named;
+    const dataset = postgresResidentDatasetIn({
+      tables: validation.tables,
+      views: this.views,
+      database,
+    });
+    if (dataset === null) return;
     logger.info({ dataset }, "LangWatchQL refused: dataset not on this organisation's server");
     throw new LangWatchQLDatasetNotOnServerError({ dataset });
-  }
-
-  /** The result with what the run was bound to, and the notes on what limited or ignored it. */
-  private withRunNotes({
-    result,
-    validation,
-    granularity,
-    followedWindow,
-    memberWindows,
-    sources,
-  }: {
-    result: LangWatchQLQueryResult;
-    validation: ValidatedLangWatchQL;
-    granularity: Parameters<typeof langWatchQLExecutionParameters>[0]["granularity"];
-    followedWindow: LangWatchQLTimeWindow | undefined;
-    memberWindows: Parameters<typeof runNotes>[0]["memberWindows"];
-    sources: Parameters<typeof runNotes>[0]["sources"];
-  }): LangWatchQLQueryResult {
-    return {
-      ...result,
-      params: buildRunParams({
-        bound: langWatchQLExecutionParameters({ validation, granularity }),
-        followedWindow,
-      }),
-      diagnostics: [
-        ...result.diagnostics,
-        ...runNotes({
-          memberWindows,
-          sources,
-          followsSources: validation.followsSources,
-          granularity,
-        }),
-      ],
-    };
   }
 
   /**
@@ -514,7 +477,7 @@ export class LangWatchQLService {
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
     });
 
-    const limited = this.withRunNotes({
+    const limited = withRunNotes({
       result,
       validation,
       granularity,

@@ -490,15 +490,10 @@ export class ProjectService {
     return this.repository.rotateLegacyApiKey(input);
   }
 
-  async findPersonalWorkspaceOwner(input: {
+  findPersonalWorkspaceOwner(input: {
     organizationId: string;
     scopeId: string;
   }): Promise<{ ownerUserId: string | null } | null> {
-    const [team] = await this.organizations.findPersonalTeamOwners({
-      organizationId: input.organizationId,
-      teamIds: [input.scopeId],
-    });
-    if (team) return { ownerUserId: team.ownerUserId };
-    return this.repository.findPersonalProjectOwner(input);
+    return this.internal.findPersonalWorkspaceOwner(input);
   }
 }

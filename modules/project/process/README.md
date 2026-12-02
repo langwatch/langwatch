@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ProjectApi`)
 
-Peers call these through the token, declared at `../contract/src/project.api.ts:98`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/project.api.ts:105`; nothing else in this package is public.
 
 #### `listPaths`
 
@@ -362,6 +362,14 @@ Every project with its LangWatchQL key, paged like `listAllIds`, for the key-map
 
 ```typescript
 listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+```
+
+#### `findLwqlKeysByOrganization`
+
+An organisation's live (unarchived) projects with their LangWatchQL key, governance project included, ordered by id and read by keyset (`afterId`), never by offset. A short page is the last.
+
+```typescript
+findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
 ```
 
 #### `findAggregate`
