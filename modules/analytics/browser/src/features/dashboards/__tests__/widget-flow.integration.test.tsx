@@ -6,10 +6,10 @@
  * @see modules/dashboard/specs/dashboards-widget-flow.feature
  */
 
+import { useInPlaceDrawerOpen } from "@langwatch/browser-host/drawer";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
-import { LANGY_DOCK_WIDTH_PX } from "@langwatch/langy-contract";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -339,9 +339,24 @@ describe("the widget editor", () => {
     });
   });
 
-  describe("given Langy is docked beside the board", () => {
-    /** @scenario "Widget editor: the editor and Langy sit side by side" */
-    it("opens the editor from the left and stops it short of Langy's dock", async () => {
+  describe("given Langy is available beside the board", () => {
+    /** @scenario "Widget editor: Langy pops up beside the editor as beside trace details" */
+    it("counts the editor as an open drawer for Langy while it shows, and not after", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      openBoard({ server: inMemoryServer() });
+      const drawerOpen = renderHook(() => useInPlaceDrawerOpen());
+      expect(drawerOpen.result.current).toBe(false);
+
+      await chooseFromMenu("Edit code");
+      await editor();
+      expect(drawerOpen.result.current).toBe(true);
+
+      await user.click(screen.getByTestId("analytics-widget-cancel"));
+      await waitFor(() => expect(drawerOpen.result.current).toBe(false));
+    });
+
+    /** @scenario "Widget editor: Langy pops up beside the editor as beside trace details" */
+    it("opens the editor from the right, as the trace drawer does", async () => {
       openBoard({ server: inMemoryServer() });
 
       await chooseFromMenu("Edit code");
@@ -351,22 +366,7 @@ describe("the widget editor", () => {
         .find((dialog) => within(dialog).queryByRole("tab", { name: "API / MCP" }))!;
 
       const positioner = found(drawer.closest(".chakra-drawer__positioner"));
-      expect(cssRulesOf(positioner)).toContain("justify-content:flex-start");
-      // jsdom skips media queries, so read the wide-screen width rule as written.
-      expect(cssRulesOf(drawer)).toContain(`calc(100vw - 1rem - ${LANGY_DOCK_WIDTH_PX + 24}px)`);
-    });
-
-    /** @scenario "Widget editor: the editor and Langy sit side by side" */
-    it("keeps the full drawer width when there is no Langy to sit beside", async () => {
-      openBoard({ server: inMemoryServer(), permissions: MEMBER });
-
-      await chooseFromMenu("Edit code");
-      await editor();
-      const drawer = screen
-        .getAllByRole("dialog")
-        .find((dialog) => within(dialog).queryByRole("tab", { name: "API / MCP" }))!;
-
-      expect(cssRulesOf(drawer)).toContain("calc(100vw - 1rem - 0px)");
+      expect(cssRulesOf(positioner)).not.toContain("justify-content:flex-start");
     });
   });
 

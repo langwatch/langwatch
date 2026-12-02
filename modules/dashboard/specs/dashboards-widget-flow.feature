@@ -38,12 +38,17 @@ Feature: Dashboards widget flow: the editor with Langy, the widget menu and Undo
     And it asks Langy to ask the member what they want to see, then propose and save on their word
 
   @integration
-  Scenario: Widget editor: the editor and Langy sit side by side
-    Given Langy is available and docked on the right
+  Scenario: Widget editor: Langy pops up beside the editor as beside trace details
+    Given Langy is available
     When the editor opens on a widget
-    Then the editor opens from the left and stops short of Langy's panel
-    And Langy never covers the editor, and the editor never covers Langy
-    # Owner list, 2026-10-08. The dock's width comes from the Langy contract (LANGY_DOCK_WIDTH_PX)
+    Then the editor opens from the right, as the trace details drawer does
+    And a docked Langy pops up as the editor's floating companion, glued beside it,
+      and the dock gives its room back to the board
+    And a floating Langy hops to the left out of the editor's way
+    And closing the editor returns a docked Langy to its dock
+    # Changed (2026-12-02), product owner: the editor opened from the left and stopped short of
+    # Langy's dock; it now counts as an open drawer, as trace details does
+    # (specs/langy/langy-panel-layout.feature)
 
   @unit @integration
   Scenario: Widget editor: Langy's suggestions fit the widget's shape
