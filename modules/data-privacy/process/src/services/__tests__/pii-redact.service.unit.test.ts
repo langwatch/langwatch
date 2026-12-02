@@ -8,85 +8,58 @@ import {
   PiiRedactionPaidPlanRequiredError,
   piiRedactInputSchema,
 } from "@langwatch/data-privacy-contract";
+import { PII_REDACTION_NANO_USD_PER_CHARACTER } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
-import { PiiRedactService } from "../pii-redact.service.ts";
-import type { RedactApiRouting } from "../pii-redaction-model-routing.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { redactWorld, type RedactWorldOptions } from "./pii-redact-world.fixture.ts";
 import { modelAnswerTo } from "./pii-redact.fixture.ts";
 
-type Routing = RedactApiRouting;
-
-type Recorded = { texts: readonly string[]; priced: boolean; recordKey?: string | undefined };
-
+/**
+ * The service with the module's own routing and spend; only the model and the outside APIs are
+ * doubled. `fail` makes every model call time out.
+ */
 function setup({
-  routing = { kind: "model", organizationId: "org-1", priced: true },
   fail = false,
-  routingFails = false,
   answer,
-}: {
-  routing?: Routing;
+  ...options
+}: Omit<RedactWorldOptions, "answer"> & {
   fail?: boolean;
-  routingFails?: boolean;
   /** The model's answer in place of the fixture's. */
   answer?: (input: PiiDetectionRequest) => ReturnType<typeof modelAnswerTo>;
 } = {}) {
-  const batches: PiiDetectionRequest[] = [];
-  const recorded: Recorded[] = [];
   const calls = { inFlight: 0, most: 0 };
-  const model = PresidioRedactionService.create({
-    presidio: {
-      detect: async (input) => {
-        batches.push(input);
-        calls.inFlight++;
-        calls.most = Math.max(calls.most, calls.inFlight);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        calls.inFlight--;
-        if (fail) {
-          const error = new Error("aborted");
-          error.name = "AbortError";
-          throw error;
-        }
-        return answer ? answer(input) : modelAnswerTo(input);
-      },
+  const world = redactWorld({
+    ...options,
+    answer: async (input) => {
+      calls.inFlight++;
+      calls.most = Math.max(calls.most, calls.inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      calls.inFlight--;
+      if (fail) {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        throw error;
+      }
+      return answer ? answer(input) : modelAnswerTo(input);
     },
-    metrics: { analysisCalled: () => {}, analysisObserved: () => {}, analysisFinished: () => {} },
-    timeoutMs: 1_000,
-    method: "pii_redaction_model",
-  });
-  const service = PiiRedactService.create({
-    model,
-    routing: {
-      redactApiRoutingOf: async () => {
-        if (routingFails) throw new Error("database down");
-        return routing;
-      },
-    },
-    spend: {
-      record: async (call) => {
-        recorded.push({ texts: call.texts, priced: call.priced, recordKey: call.recordKey });
-      },
-    },
-    log: { info: () => {}, warn: () => {} },
   });
   const redact = (body: unknown) =>
-    service.redact({ ...piiRedactInputSchema.parse(body), projectId: "project-1" });
-  return { redact, batches, recorded, calls };
+    world.service.redact({ ...piiRedactInputSchema.parse(body), projectId: world.projectId });
+  return { redact, batches: world.batches, recorded: world.facts, calls };
 }
 
 describe("piiRedactInputSchema", () => {
   /** @scenario "A placeholder number past 9 digits is refused" */
   it("refuses a placeholder number past 9 digits, which would not stay an exact integer", () => {
     expect(
-      piiRedactInputSchema.safeParse({
+      piiRedactInputSchema.validate({
         texts: ["a"],
         mapping: { "[NAME_9007199254740992]": "Alice" },
-      }).success,
+      }),
     ).toBe(false);
     expect(
-      piiRedactInputSchema.safeParse({ texts: ["a"], mapping: { "[NAME_999999999]": "Alice" } })
-        .success,
+      piiRedactInputSchema.validate({ texts: ["a"], mapping: { "[NAME_999999999]": "Alice" } }),
     ).toBe(true);
   });
 });
@@ -194,7 +167,7 @@ describe("PiiRedactService", () => {
         result.entities.map(({ index, path, placeholder }) => [index, path, placeholder]),
       ).toEqual([
         [0, "content", "[NAME_1]"],
-        [1, "tool_calls.0.function.arguments", "[EMAIL_1]"],
+        [1, "tool_calls.0.function.arguments.to", "[EMAIL_1]"],
         [2, "content", "[NAME_1]"],
       ]);
       expect(result.texts).toBeUndefined();
@@ -205,10 +178,9 @@ describe("PiiRedactService", () => {
     /** @scenario "Sending both texts and messages is refused" */
     it("refuses texts and messages together as invalid input", () => {
       expect(
-        piiRedactInputSchema.safeParse({ texts: ["a"], messages: [{ role: "user", content: "b" }] })
-          .success,
+        piiRedactInputSchema.validate({ texts: ["a"], messages: [{ role: "user", content: "b" }] }),
       ).toBe(false);
-      expect(piiRedactInputSchema.safeParse({}).success).toBe(false);
+      expect(piiRedactInputSchema.validate({})).toBe(false);
     });
 
     /** @scenario "A request over 100,000 characters is refused before anything is sent" */
@@ -240,10 +212,14 @@ describe("PiiRedactService", () => {
 
   describe("given where the project's batches go", () => {
     /** @scenario "A project without the model is refused, never sent to Presidio" */
-    it.each(["not_enabled", "not_accepted", "not_licensed"] as const)(
-      "refuses routing %s with that reason, calling and billing nothing",
-      async (reason) => {
-        const { redact, batches, recorded } = setup({ routing: { kind: reason } });
+    it.each([
+      [{ flag: false }, "not_enabled"],
+      [{ accepted: false }, "not_accepted"],
+      [{ selfHosted: true, enterprise: false }, "not_licensed"],
+    ] as const)(
+      "refuses %o with reason %s, calling and billing nothing",
+      async (options, reason) => {
+        const { redact, batches, recorded } = setup(options);
 
         const failure = await redact({ texts: ["Alice"] }).catch((error: unknown) => error);
 
@@ -255,17 +231,15 @@ describe("PiiRedactService", () => {
 
     /** @scenario "An organization on the Free plan is asked to upgrade" */
     it("refuses an organization without a paid plan with an upgrade error", async () => {
-      const { redact, batches, recorded } = setup({ routing: { kind: "not_subscribed" } });
+      const { redact, batches, recorded } = setup({ freePlan: true });
 
-      await expect(redact({ texts: ["Alice"] })).rejects.toThrow(
-        PiiRedactionPaidPlanRequiredError,
-      );
+      await expect(redact({ texts: ["Alice"] })).rejects.toThrow(PiiRedactionPaidPlanRequiredError);
       expect([batches.length, recorded.length]).toEqual([0, 0]);
     });
 
     /** @scenario "A routing that cannot be read is a retryable error, never Presidio" */
     it("fails as unavailable when the routing cannot be read, calling nothing", async () => {
-      const { redact, batches, recorded } = setup({ routingFails: true });
+      const { redact, batches, recorded } = setup({ outsideFails: true });
 
       await expect(redact({ texts: ["Alice"] })).rejects.toThrow(PiiRedactionModelUnavailableError);
       expect([batches.length, recorded.length]).toEqual([0, 0]);
@@ -278,21 +252,25 @@ describe("PiiRedactService", () => {
       await redact({ texts: ["Alice", "", "Bob"] });
       await redact({ texts: ["Alice", "", "Bob"] });
 
-      expect(recorded.map(({ texts, priced }) => ({ texts, priced }))).toEqual([
-        { texts: ["Alice", "Bob"], priced: true },
-        { texts: ["Alice", "Bob"], priced: true },
+      expect(
+        recorded.map(({ characters, texts, priceNanoUsd }) => ({
+          characters,
+          texts,
+          priceNanoUsd,
+        })),
+      ).toEqual([
+        { characters: 8, texts: 2, priceNanoUsd: 8 * PII_REDACTION_NANO_USD_PER_CHARACTER },
+        { characters: 8, texts: 2, priceNanoUsd: 8 * PII_REDACTION_NANO_USD_PER_CHARACTER },
       ]);
-      expect(recorded[0]?.recordKey).not.toBe(recorded[1]?.recordKey);
+      expect(recorded[0]?.requestId).not.toBe(recorded[1]?.requestId);
     });
 
     it("records a self-hosted licensed call unpriced", async () => {
-      const { redact, recorded } = setup({
-        routing: { kind: "model", organizationId: "org-1", priced: false },
-      });
+      const { redact, recorded } = setup({ selfHosted: true });
 
       await redact({ texts: ["Alice"] });
 
-      expect(recorded.map(({ priced }) => priced)).toEqual([false]);
+      expect(recorded.map(({ priceNanoUsd }) => priceNanoUsd)).toEqual([0]);
     });
 
     /** @scenario "An answer that does not read the whole text is refused, never passed through" */

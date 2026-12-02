@@ -3,7 +3,12 @@
  * so the same value gets the same placeholder across every text of a request and across requests
  * that pass the mapping back. Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
-import { PII_PLACEHOLDER_PATTERN, type PiiRedactMapping } from "@langwatch/data-privacy-contract";
+import {
+  PII_PLACEHOLDER_MAX_NUMBER,
+  PII_PLACEHOLDER_PATTERN,
+  type PiiRedactMapping,
+  PiiRedactRequestTooLargeError,
+} from "@langwatch/data-privacy-contract";
 
 import { mergeOverlapping } from "./pii-analysis.rules.ts";
 import type { PlacedFinding } from "./pii-finding-placement.rules.ts";
@@ -21,7 +26,7 @@ const PLACEHOLDER_TYPES: Readonly<Record<string, string>> = {
   IP_ADDRESS: "IP",
 };
 
-/** The placeholder type of a model entity: renamed, or upper-cased with only letters, digits and _. */
+/** A model entity's placeholder type: renamed, or upper-cased to letters, digits and _. */
 export function placeholderTypeOf(entity: string): string {
   const upper = entity.toUpperCase();
   const renamed = PLACEHOLDER_TYPES[upper];
@@ -40,45 +45,50 @@ export type NumberedEntity = Readonly<{
 }>;
 
 /** Which number each value of each type holds, and the next free number per type. */
-class PlaceholderRegistry {
-  readonly #numbers = new Map<string, Map<string, number>>();
-  readonly #highest = new Map<string, number>();
-  readonly mapping: Record<string, string> = {};
-
-  constructor(prior: PiiRedactMapping | undefined) {
-    for (const [placeholder, value] of Object.entries(prior ?? {})) {
-      const match = PII_PLACEHOLDER_PATTERN.exec(placeholder);
-      if (!match?.[1] || !match[2]) continue;
-      const type = match[1];
-      const number = Number(match[2]);
-      this.mapping[placeholder] = value;
-      this.#highest.set(type, Math.max(this.#highest.get(type) ?? 0, number));
-      const values = this.#valuesOf(type);
-      const known = values.get(value);
-      if (known === void 0 || number < known) values.set(value, number);
-    }
-  }
-
-  placeholderOf({ type, value }: { type: string; value: string }): string {
-    const values = this.#valuesOf(type);
-    const known = values.get(value);
-    if (known !== void 0) return `[${type}_${known}]`;
-    const number = (this.#highest.get(type) ?? 0) + 1;
-    this.#highest.set(type, number);
-    values.set(value, number);
-    const placeholder = `[${type}_${number}]`;
-    this.mapping[placeholder] = value;
-    return placeholder;
-  }
-
-  #valuesOf(type: string): Map<string, number> {
-    let values = this.#numbers.get(type);
+function placeholderRegistry(prior: PiiRedactMapping | undefined) {
+  const numbers = new Map<string, Map<string, number>>();
+  const highest = new Map<string, number>();
+  const mapping: Record<string, string> = {};
+  const valuesOf = (type: string): Map<string, number> => {
+    let values = numbers.get(type);
     if (!values) {
       values = new Map();
-      this.#numbers.set(type, values);
+      numbers.set(type, values);
     }
     return values;
+  };
+
+  for (const [placeholder, value] of Object.entries(prior ?? {})) {
+    const match = PII_PLACEHOLDER_PATTERN.exec(placeholder);
+    if (!match?.[1] || !match[2]) continue;
+    const type = match[1];
+    const number = Number(match[2]);
+    mapping[placeholder] = value;
+    highest.set(type, Math.max(highest.get(type) ?? 0, number));
+    const values = valuesOf(type);
+    const known = values.get(value);
+    if (known === void 0 || number < known) values.set(value, number);
   }
+
+  const placeholderOf = ({ type, value }: { type: string; value: string }): string => {
+    const values = valuesOf(type);
+    const known = values.get(value);
+    if (known !== void 0) return `[${type}_${known}]`;
+    const number = (highest.get(type) ?? 0) + 1;
+    if (number > PII_PLACEHOLDER_MAX_NUMBER) {
+      throw new PiiRedactRequestTooLargeError({
+        kind: "placeholders",
+        limit: PII_PLACEHOLDER_MAX_NUMBER,
+      });
+    }
+    highest.set(type, number);
+    values.set(value, number);
+    const placeholder = `[${type}_${number}]`;
+    mapping[placeholder] = value;
+    return placeholder;
+  };
+
+  return { mapping, placeholderOf };
 }
 
 /** The span without the whitespace at either end, or null when nothing else is in it. */
@@ -104,7 +114,7 @@ export function numberPlaceholders({
   findings: readonly (readonly PlacedFinding[])[];
   mapping?: PiiRedactMapping | undefined;
 }): { texts: string[]; mapping: Record<string, string>; entities: NumberedEntity[] } {
-  const registry = new PlaceholderRegistry(mapping);
+  const registry = placeholderRegistry(mapping);
   const entities: NumberedEntity[] = [];
   const redacted = texts.map((text, index) => {
     const merged = mergeOverlapping(

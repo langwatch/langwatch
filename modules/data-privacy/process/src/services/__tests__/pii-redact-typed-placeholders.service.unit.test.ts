@@ -2,25 +2,12 @@ import { PII_MAPPING_ID_PATTERN, piiRedactInputSchema } from "@langwatch/data-pr
 import { describe, expect, it } from "vitest";
 
 import { restorePlaceholders } from "../../rules/pii-typed-placeholder.rules.ts";
-import { PiiRedactService } from "../pii-redact.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
-import { modelAnswerTo } from "./pii-redact.fixture.ts";
+import { redactWorld } from "./pii-redact-world.fixture.ts";
 
 function setup() {
-  const model = PresidioRedactionService.create({
-    presidio: { detect: async (input) => modelAnswerTo(input) },
-    metrics: { analysisCalled: () => {}, analysisObserved: () => {}, analysisFinished: () => {} },
-    timeoutMs: 1_000,
-    method: "pii_redaction_model",
-  });
-  const service = PiiRedactService.create({
-    model,
-    routing: { redactApiRoutingOf: async () => ({ kind: "model", organizationId: "org-1", priced: true }) },
-    spend: { record: async () => {} },
-    log: { info: () => {}, warn: () => {} },
-  });
+  const world = redactWorld();
   return (body: unknown) =>
-    service.redact({ ...piiRedactInputSchema.parse(body), projectId: "project-1" });
+    world.service.redact({ ...piiRedactInputSchema.parse(body), projectId: world.projectId });
 }
 
 describe("PiiRedactService with typed placeholders", () => {
@@ -120,7 +107,9 @@ describe("PiiRedactService with typed placeholders", () => {
     });
 
     it("refuses a mapping id that is not one the API issues", () => {
-      expect(() => piiRedactInputSchema.parse({ texts: ["a"], mappingId: "anything" })).toThrow();
+      expect(() => piiRedactInputSchema.parse({ texts: ["a"], mappingId: "anything" })).toThrow(
+        /mappingId/,
+      );
     });
   });
 });

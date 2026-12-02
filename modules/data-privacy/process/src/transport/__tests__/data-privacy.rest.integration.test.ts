@@ -1,6 +1,7 @@
 /**
- * `POST /api/v1/pii/redact` mounted on the real REST host, with the real redact service over a
- * stand-in for the model's route: the body it takes, the answer it writes and its error shapes.
+ * `POST /api/v1/pii/redact` mounted on the real REST host, with the real redact, routing and spend
+ * services over a stand-in for the model's route and the outside APIs: the body it takes, the
+ * answer it writes and its error shapes.
  * @see modules/data-privacy/specs/pii-redact-api.feature
  * @vitest-environment node
  */
@@ -11,38 +12,25 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { modelAnswerTo } from "../../services/__tests__/pii-redact.fixture.ts";
-import { PiiRedactService } from "../../services/pii-redact.service.ts";
-import { PresidioRedactionService } from "../../services/presidio-redaction.service.ts";
+import {
+  redactWorld,
+  type RedactWorldOptions,
+} from "../../services/__tests__/pii-redact-world.fixture.ts";
 import { dataPrivacyRest } from "../data-privacy.rest.ts";
 
 const API_KEY = { type: "api_key" as const, id: "key-of-project-1" };
 
-function host({
-  refusal,
-}: { refusal?: "not_enabled" | "not_accepted" | "not_licensed" | "not_subscribed" } = {}) {
-  const billed: number[] = [];
-  const model = PresidioRedactionService.create({
-    presidio: { detect: async (input) => modelAnswerTo(input) },
-    metrics: { analysisCalled: () => {}, analysisObserved: () => {}, analysisFinished: () => {} },
-    timeoutMs: 1_000,
-    method: "pii_redaction_model",
-  });
-  const service = PiiRedactService.create({
-    model,
-    routing: {
-      redactApiRoutingOf: async () =>
-        refusal
-          ? { kind: refusal }
-          : { kind: "model" as const, organizationId: "organization-1", priced: true },
-    },
-    spend: { record: async (call) => void billed.push(call.texts.length) },
-    log: { info: () => {}, warn: () => {} },
-  });
+function host(options: RedactWorldOptions = {}) {
+  const world = redactWorld(options);
+  const service = world.service;
+  const billed = world.facts;
   const app = createApiFixture<DataPrivacyApi>({
     redactPii: (input) => service.redact(input),
   });
-  const admit = () => ({ actor: API_KEY, scope: { tier: "project" as const, id: "project-1" } });
+  const admit = () => ({
+    actor: API_KEY,
+    scope: { tier: "project" as const, id: world.projectId },
+  });
   const door: RestIdentity = { authenticate: admit, identify: admit };
   const rest = RestHost.create({
     identities: {
@@ -89,7 +77,7 @@ describe("POST /api/v1/pii/redact", () => {
           { placeholder: "[EMAIL_1]", type: "EMAIL", index: 1, start: 5, end: 18 },
         ],
       });
-      expect(billed).toEqual([2]);
+      expect(billed.map(({ texts }) => texts)).toEqual([2]);
     });
 
     it("refuses a body with both texts and messages as invalid input, 422", async () => {
@@ -113,7 +101,7 @@ describe("POST /api/v1/pii/redact", () => {
   describe("given the model is not routed for the organization", () => {
     /** @scenario "A project without the model is refused, never sent to Presidio" */
     it("answers 403 pii_redaction_model_not_available with its reason", async () => {
-      const { post, billed } = host({ refusal: "not_enabled" });
+      const { post, billed } = host({ flag: false });
 
       const { status, json } = await post({ texts: ["Alice"] });
 
@@ -127,7 +115,7 @@ describe("POST /api/v1/pii/redact", () => {
   describe("given the organization is on the Free plan", () => {
     /** @scenario "An organization on the Free plan is asked to upgrade" */
     it("answers 402 pii_redaction_paid_plan_required", async () => {
-      const { post, billed } = host({ refusal: "not_subscribed" });
+      const { post, billed } = host({ freePlan: true });
 
       const { status, json } = await post({ texts: ["Alice"] });
 

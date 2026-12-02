@@ -27,8 +27,56 @@ describe("slotsOfMessages", () => {
     expect(slotsOfMessages(MESSAGES)).toEqual([
       { index: 0, path: "content", text: "Be brief" },
       { index: 1, path: "content.0.text", text: "I am Alice" },
-      { index: 2, path: "tool_calls.0.function.arguments", text: '{"n":"Alice"}' },
+      { index: 2, path: "tool_calls.0.function.arguments.n", text: "Alice" },
       { index: 3, path: "content", text: "found Alice" },
+    ]);
+  });
+});
+
+describe("tool call arguments", () => {
+  /** @scenario "JSON tool arguments are redacted value by value" */
+  it("reads each string value of JSON arguments, nested ones included, with its key path", () => {
+    const message = {
+      role: "assistant",
+      tool_calls: [
+        {
+          id: "call_1",
+          function: { name: "book", arguments: '{ "who": ["Alice \\"Al\\" Smith"], "seats": 2 }' },
+        },
+      ],
+    };
+
+    expect(slotsOfMessages([message])).toEqual([
+      { index: 0, path: "tool_calls.0.function.arguments.who.0", text: 'Alice "Al" Smith' },
+    ]);
+    const [rebuilt] = messagesWithRedacted({ messages: [message], redacted: ["[NAME_1]"] });
+    expect(rebuilt?.tool_calls).toEqual([
+      {
+        id: "call_1",
+        function: { name: "book", arguments: '{"who":["[NAME_1]"],"seats":2}' },
+      },
+    ]);
+  });
+
+  it("keeps arguments that changed nothing exactly as sent", () => {
+    const message = {
+      role: "assistant",
+      tool_calls: [{ id: "c", function: { name: "f", arguments: '{ "x": "hi" }' } }],
+    };
+
+    const [rebuilt] = messagesWithRedacted({ messages: [message], redacted: ["hi"] });
+
+    expect(rebuilt?.tool_calls).toEqual(message.tool_calls);
+  });
+
+  it("reads arguments that are not a JSON object or array as one string", () => {
+    const message = {
+      role: "assistant",
+      tool_calls: [{ id: "c", function: { name: "f", arguments: "call Alice" } }],
+    };
+
+    expect(slotsOfMessages([message])).toEqual([
+      { index: 0, path: "tool_calls.0.function.arguments", text: "call Alice" },
     ]);
   });
 });
@@ -36,7 +84,7 @@ describe("slotsOfMessages", () => {
 describe("messagesWithRedacted", () => {
   /** @scenario "Chat messages keep their shape and only their strings change" */
   it("puts the redacted strings back and passes every other field through", () => {
-    const redacted = ["Be brief", "I am [NAME_1]", '{"n":"[NAME_1]"}', "found [NAME_1]"];
+    const redacted = ["Be brief", "I am [NAME_1]", "[NAME_1]", "found [NAME_1]"];
 
     const result = messagesWithRedacted({ messages: MESSAGES, redacted });
 
@@ -94,7 +142,9 @@ describe("piecesOf", () => {
   });
 
   it("skips empty and whitespace-only strings", () => {
-    expect(piecesOf({ texts: ["", "   ", "Bob"] })).toEqual([{ slot: 2, offset: 0, text: "Bob" }]);
+    expect(piecesOf({ texts: ["", "   ", "\u001c\u0085", "Bob"] })).toEqual([
+      { slot: 3, offset: 0, text: "Bob" },
+    ]);
   });
 
   /** @scenario "A long text is cut at the safest boundary near the limit" */

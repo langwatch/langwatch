@@ -134,10 +134,12 @@ export class PiiRedactionModelUnavailableError extends HandledError {
 export class PiiRedactRequestTooLargeError extends HandledError {
   declare readonly code: "pii_redaction_request_too_large";
 
-  constructor({ kind, limit }: { kind: "characters" | "items"; limit: number }) {
+  constructor({ kind, limit }: { kind: "characters" | "items" | "placeholders"; limit: number }) {
     super(
       "pii_redaction_request_too_large",
-      `One redact request takes at most ${limit} ${kind}. Split it into smaller requests.`,
+      kind === "placeholders"
+        ? `A placeholder type has no number left past ${limit}. Start a new mapping.`
+        : `One redact request takes at most ${limit} ${kind}. Split it into smaller requests.`,
       { httpStatus: 400, fault: "customer", meta: { kind, limit } },
     );
     this.name = "PiiRedactRequestTooLargeError";
@@ -158,7 +160,7 @@ export class PiiRedactInvalidTextError extends HandledError {
   }
 }
 
-/** A Cloud organization on the Free plan: the redact API is for paid plans only, with no free list. */
+/** A Cloud organization on the Free plan: the redact API needs a paid plan, with no free list. */
 export class PiiRedactionPaidPlanRequiredError extends HandledError {
   declare readonly code: "pii_redaction_paid_plan_required";
 

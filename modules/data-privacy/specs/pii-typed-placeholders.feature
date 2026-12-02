@@ -1,8 +1,8 @@
-Feature: Placeholders a person types never restore to someone else's personal data
+Feature: Placeholders a person types exactly never restore to someone else's personal data
 
   As a developer who redacts chat messages before an LLM call and restores the tool calls after
   I want text that only looks like a placeholder to stay literal text
-  So that a person who types "[ADDRESS_1]" cannot make my tool call carry another person's address
+  So that a person who types exactly "[ADDRESS_1]" cannot make my tool call carry another person's address
 
   POST /api/v1/pii/redact answers placeholders such as [NAME_1] and a mapping from each one to its
   value. The restore helpers in the SDKs swap every placeholder of the mapping back. Text in the

@@ -188,6 +188,6 @@ args = session.restore({"phone": "[PHONE_1]"})  # works on dicts, lists and JSON
 
 Each conversation gets its own `mapping_id`. A session refuses an answer issued for another `mapping_id` with `PiiMappingMismatchError`, and `session.restore(text, mapping_id=...)` refuses text redacted under another one.
 
-Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, never to someone else's address.
+Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, not to someone else's address. Only exact placeholders are escaped, so check what a tool call does before you run it.
 
 For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.

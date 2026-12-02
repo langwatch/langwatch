@@ -1,11 +1,8 @@
 /**
- * The public redact API (`POST /api/v1/pii/redact`): strings through the PII redaction model,
- * numbered placeholders back, billed as trace redaction is (ADR-201). It never answers from
- * Presidio or DLP, and it stores nothing: no text, finding or mapping outlives the request.
+ * `POST /api/v1/pii/redact`: strings through the PII redaction model, numbered placeholders back,
+ * billed as trace redaction is (ADR-201). Never Presidio or DLP, and nothing is stored.
  * Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
-import { randomUUID } from "node:crypto";
-
 import {
   PII_REDACT_MAX_CHARACTERS,
   PII_REDACT_MAX_ITEMS,
@@ -19,6 +16,7 @@ import {
   PiiRedactionModelUnavailableError,
   PiiRedactionPaidPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
+import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
 import { placeFindings, type PlacedFinding } from "../rules/pii-finding-placement.rules.ts";
@@ -110,7 +108,7 @@ export class PiiRedactService {
         projectId: input.projectId,
         texts: pieces.map((piece) => piece.text),
         // Every request is its own call: two equal requests are two charges.
-        recordKey: `pii-redact-api:${randomUUID()}`,
+        recordKey: `pii-redact-api:${generate("piiredact").toString()}`,
         callDurationsMs,
         priced: routing.priced,
       });

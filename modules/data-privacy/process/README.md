@@ -166,7 +166,7 @@ Permission `traces:create`. Declared at `src/transport/data-privacy.rest.ts:23`.
 Answers at `/api/v1/pii/redact`.
 
 ```typescript
-// Body: piiRedactInputSchema, ../contract/src/data-privacy.pii-redact.ts:44
+// Body: piiRedactInputSchema, ../contract/src/data-privacy.pii-redact.ts:71
 interface Body {
   texts?: string[];
   messages?: {
@@ -179,7 +179,7 @@ interface Body {
   mapping?: Record<string, string>;
   mappingId?: string;
 }
-type Response = z.infer<typeof piiRedactOutputSchema>; // ../contract/src/data-privacy.pii-redact.ts:71
+type Response = z.infer<typeof piiRedactOutputSchema>; // ../contract/src/data-privacy.pii-redact.ts:102
 ```
 
 ## tRPC transport

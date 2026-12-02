@@ -1,16 +1,25 @@
 /**
- * How the redact API sends its strings to the model: each cut into pieces of at most one batch
- * (8,000 characters, the cap LangWatch puts on one model call so it answers inside its timeout), at the safest boundary near the limit, and the
- * pieces packed into batches the model answers in one call. The caller places each piece's findings
- * back at the piece's offset, so numbering runs over whole strings.
+ * Strings cut at the safest boundary into pieces of at most 8,000 characters (LangWatch's cap per
+ * model call) and packed into batches; findings go back at each piece's offset.
  * Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 
+import { isPythonSpace } from "./python-whitespace.rules.ts";
+
+/**
+ * Whether the model would read nothing in `text`: it strips Python whitespace, which counts
+ * characters JavaScript's `trim` keeps (U+001C to U+001F, U+0085), and answers such text skipped.
+ */
+function isPythonBlank(text: string): boolean {
+  for (const char of text) if (!isPythonSpace(char)) return false;
+  return true;
+}
+
 /** A piece of one string: which string, where the piece starts in it, and its text. */
 export type PiiRedactPiece = Readonly<{ slot: number; offset: number; text: string }>;
 
-/** Within this many characters of the limit a cut looks back for a boundary, so a value stays whole. */
+/** How far back from the limit a cut looks for a boundary, so a value stays whole. */
 const CUT_LOOKBACK = 1_000;
 
 /**
@@ -28,7 +37,8 @@ function cutAt(text: string, limit: number): number {
   const floor = Math.max(1, limit - CUT_LOOKBACK);
   for (const boundary of BOUNDARIES) {
     for (let at = limit; at >= floor; at--) {
-      if (boundary.test(text.slice(Math.max(0, at - 3), at))) return at;
+      const tail = text.slice(Math.max(0, at - 3), at);
+      if (boundary.test(tail)) return at;
     }
   }
   const code = text.charCodeAt(limit - 1);
@@ -49,7 +59,7 @@ export function piecesOf({
       const rest = text.slice(offset);
       const length = rest.length <= limit ? rest.length : cutAt(rest, limit);
       const piece = rest.slice(0, length);
-      if (piece.trim().length > 0) pieces.push({ slot, offset, text: piece });
+      if (!isPythonBlank(piece)) pieces.push({ slot, offset, text: piece });
       offset += length;
     }
   });

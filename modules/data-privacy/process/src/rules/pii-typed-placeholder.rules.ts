@@ -1,7 +1,7 @@
 /**
- * Text a person typed that already looks like a placeholder (`[NAME_1]`) is escaped to
- * `[NAME_1_LITERAL]`, so a restore can never swap it for a real value from the mapping.
- * Restoring takes one `_LITERAL` off again. Spec: modules/data-privacy/specs/pii-typed-placeholders.feature
+ * Typed text that looks like a placeholder (`[NAME_1]`) becomes `[NAME_1_LITERAL]`, so a restore
+ * never swaps it for a mapped value; restoring takes one `_LITERAL` off again.
+ * Spec: modules/data-privacy/specs/pii-typed-placeholders.feature
  */
 import { randomBytes } from "node:crypto";
 

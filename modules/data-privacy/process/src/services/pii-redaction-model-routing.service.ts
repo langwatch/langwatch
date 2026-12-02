@@ -67,7 +67,7 @@ export class PiiRedactionModelRoutingService {
   readonly #free: ProjectLookupCacheService<boolean>;
   /** Whether each organization accepted the model's price, keyed by organization id; Cloud only. */
   readonly #acceptances: ProjectLookupCacheService<boolean>;
-  /** Whether each organization is on a paid plan, keyed by organization id; Cloud redact API only. */
+  /** Whether each organization is on a paid plan, keyed by organization id; redact API only. */
   readonly #paid: ProjectLookupCacheService<boolean>;
   private readonly deps: RoutingDependencies;
 
@@ -143,10 +143,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Where a call of the public redact API goes. Unlike trace redaction it never falls back: each
-   * refusal is named, and a failed read throws for the caller to answer as unavailable. On Cloud
-   * it needs a paid plan and an admin's acceptance, and every call is priced: the free list does
-   * not reach this API. Spec: modules/data-privacy/specs/pii-redact-api.feature
+   * Where a redact API call goes, with no fallback: a failed read throws. On Cloud it needs a paid
+   * plan and an accepted price, and every call is priced (no free list).
+   * Spec: modules/data-privacy/specs/pii-redact-api.feature
    */
   async redactApiRoutingOf({ projectId }: { projectId: string }): Promise<RedactApiRouting> {
     if (!(await this.deps.model.isConfigured())) return { kind: "not_enabled" };
@@ -160,9 +159,7 @@ export class PiiRedactionModelRoutingService {
 
     if (this.deps.selfHosted) {
       const { licensed } = await this.#licenceOf({ organizationId });
-      return licensed
-        ? { kind: "model", organizationId, priced: false }
-        : { kind: "not_licensed" };
+      return licensed ? { kind: "model", organizationId, priced: false } : { kind: "not_licensed" };
     }
 
     const paid = await this.#paid.get(organizationId, async () => {
@@ -173,9 +170,7 @@ export class PiiRedactionModelRoutingService {
     const accepted = await this.#acceptances.get(organizationId, () =>
       this.deps.organizations.isPiiRedactionModelAccepted({ organizationId }),
     );
-    return accepted
-      ? { kind: "model", organizationId, priced: true }
-      : { kind: "not_accepted" };
+    return accepted ? { kind: "model", organizationId, priced: true } : { kind: "not_accepted" };
   }
 
   /** Whether the organization holds an Enterprise licence, and whether this read asked for it. */

@@ -1,10 +1,7 @@
 /**
- * The model's findings placed on the text as it was sent. The model answers the Presidio route,
- * whose offsets count code points of the content it analysed: the text Python-stripped, and when
- * that content is JSON, its `\n`, `\t` and `\r` escapes unfolded into one character each (saas
- * `apps/pii-redaction-model`, `presidioContentOf`). Both readings are tried, and one is kept only
- * when it rebuilds the model's own masked text exactly, so a finding is never placed by a guess.
- * Spec: modules/data-privacy/specs/pii-redact-api.feature
+ * Model findings placed on the sent text. Offsets count code points of the Python-stripped text,
+ * with JSON `\n`, `\t`, `\r` escapes unfolded (saas `presidioContentOf`); a reading is kept only
+ * when it rebuilds the model's masked text. Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
 import {
   mergeOverlapping,

@@ -1,3 +1,4 @@
+import { PiiRedactRequestTooLargeError } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
 import { modelFindingsOf } from "../../services/__tests__/pii-redact.fixture.ts";
@@ -93,6 +94,21 @@ describe("numberPlaceholders", () => {
 
     expect(result.texts).toEqual(["Ring [ADDRESS_1] now"]);
     expect(result.mapping).toEqual({ "[ADDRESS_1]": "Alice Street" });
+  });
+});
+
+describe("numberPlaceholders past the last number", () => {
+  /** @scenario "A placeholder number past 9 digits is refused" */
+  it("refuses a new value when its type has used the last number", () => {
+    const text = "Bob";
+
+    expect(() =>
+      numberPlaceholders({
+        texts: [text],
+        findings: [[at(text, "Bob")]],
+        mapping: { "[NAME_999999999]": "Alice" },
+      }),
+    ).toThrow(PiiRedactRequestTooLargeError);
   });
 });
 

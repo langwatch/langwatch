@@ -59631,7 +59631,7 @@ args = session.restore({"phone": "[PHONE_1]"})  # works on dicts, lists and JSON
 
 Each conversation gets its own `mapping_id`. A session refuses an answer issued for another `mapping_id` with `PiiMappingMismatchError`, and `session.restore(text, mapping_id=...)` refuses text redacted under another one.
 
-Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, never to someone else's address.
+Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, not to someone else's address. Only exact placeholders are escaped, so check what a tool call does before you run it.
 
 For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
 
@@ -61543,7 +61543,9 @@ A placeholder can arrive split across stream chunks, such as `[NA` and `ME_1]`. 
 
 - One call takes up to 1,000 texts and 100,000 characters. The SDK splits larger input into several calls and only sends a text it has not redacted before in the session.
 - `403 pii_redaction_model_not_available`: the PII redaction model is not on for the organization (`not_enabled`), an organization admin has not accepted its price yet (`not_accepted`, **Settings > Data Privacy**, pick **Strict**), or a self-hosted deployment has no Enterprise license (`not_licensed`).
-- `503 pii_redaction_model_unavailable`: the model timed out or was throttled. Safe to retry.
+- `402 pii_redaction_paid_plan_required`: the organization is on the Free plan. Upgrade under **Settings > Subscription**.
+- `502 pii_redaction_unplaceable_answer`: the model's answer could not be placed on a text. Not billed, and the same text fails again, so do not retry it.
+- `503 pii_redaction_model_unavailable`: the model could not be reached, timed out or was throttled. Safe to retry.
 
 Redaction calls are billed at the same rate as Strict trace redaction. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
 
@@ -67052,7 +67054,7 @@ session.restore({ phone: "[PHONE_1]" }); // works on objects, arrays and JSON st
 
 Each conversation gets its own `mappingId`. A session refuses an answer issued for another `mappingId` with `PiiMappingMismatchError`, and `session.restore(text, { mappingId })` refuses text redacted under another one.
 
-Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, never to someone else's address.
+Text a person types that already looks like a placeholder, such as `[ADDRESS_1]`, reaches the model as `[ADDRESS_1_LITERAL]` and is restored to the typed text, not to someone else's address. Only exact placeholders are escaped, so check what a tool call does before you run it.
 
 For your own streaming loop, `session.streamRestorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
 
@@ -70679,7 +70681,7 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
 
 ## Redact chat messages
 
-Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the `arguments` string of each tool call. Roles, tool call ids, function names and every other field come back as you sent them.
+Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the arguments of each tool call. JSON arguments are redacted value by value, so each mapping value is plain text, and a changed call comes back as compact JSON. Roles, tool call ids, function names and every other field come back as you sent them.
 
 ```bash
 curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
@@ -70715,7 +70717,7 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
   "entities": [
     { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "path": "content", "start": 17, "end": 22 },
     { "placeholder": "[PHONE_1]", "type": "PHONE", "index": 0, "path": "content", "start": 35, "end": 50 },
-    { "placeholder": "[NAME_1]", "type": "NAME", "index": 1, "path": "tool_calls.0.function.arguments", "start": 9, "end": 14 },
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 1, "path": "tool_calls.0.function.arguments.name", "start": 0, "end": 5 },
     { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 2, "path": "content", "start": 10, "end": 24 }
   ]
 }
@@ -70802,7 +70804,7 @@ One request takes up to 1,000 texts or messages and up to 100,000 characters to 
 | `texts` or `messages` | The redacted input, in the same order and shape. |
 | `mapping` | Every placeholder and its value, the ones you sent included. |
 | `mappingId` | The conversation's mapping id: the one you sent, or a new random one. |
-| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments`. |
+| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments.to` for the `to` value of JSON arguments; the offsets of a JSON value count in the parsed value. |
 
 Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, and national id types such as `US_SSN` or `UK_NHS`.
 

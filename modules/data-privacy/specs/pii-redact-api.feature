@@ -111,6 +111,14 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
       Then the request is refused as invalid, so every number stays an exact integer
 
     @unit
+    Scenario: JSON tool arguments are redacted value by value
+      Given a tool call whose arguments are a JSON object holding a name with quotes in it
+      When the message is redacted
+      Then each string value of the arguments is redacted on its own, with a path to its key
+      And the mapping holds the name as plain text, so it restores after the caller parses the arguments
+      And arguments that changed nothing come back exactly as sent
+
+    @unit
     Scenario: Sending both texts and messages is refused
       When a request carries texts and messages
       Then it is refused as invalid input

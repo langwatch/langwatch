@@ -106,9 +106,12 @@ describe("PiiRedactionModelRoutingService.redactApiRoutingOf", () => {
   });
 
   describe("given the model is not configured or its flag is off", () => {
-    it.each([{ configured: false }, { flag: false }])("refuses %o as not enabled", async (setup) => {
-      expect(await routingOf(routingWith(setup))).toEqual({ kind: "not_enabled" });
-    });
+    it.each([{ configured: false }, { flag: false }])(
+      "refuses %o as not enabled",
+      async (setup) => {
+        expect(await routingOf(routingWith(setup))).toEqual({ kind: "not_enabled" });
+      },
+    );
   });
 
   describe("given a self-hosted install", () => {
@@ -130,7 +133,9 @@ describe("PiiRedactionModelRoutingService.redactApiRoutingOf", () => {
   describe("given a read that fails", () => {
     /** @scenario "A routing that cannot be read is a retryable error, never Presidio" */
     it("throws instead of falling back", async () => {
-      await expect(routingOf(routingWith({ unreadable: true }))).rejects.toThrow();
+      await expect(routingOf(routingWith({ unreadable: true }))).rejects.toThrow(
+        "feature flag service unreachable",
+      );
     });
   });
 });

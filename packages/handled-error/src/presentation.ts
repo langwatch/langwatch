@@ -4654,6 +4654,55 @@ const presentations = {
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
 
+  // ---- PII redaction API ----
+  // `POST /api/v1/pii/redact` runs only on the PII redaction model; its errors reach API callers.
+  pii_redaction_model_not_available: {
+    // `meta.reason` says why: not_enabled, not_accepted or not_licensed.
+    title: "The PII redaction model isn't available here",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "not_accepted") {
+        return "An organization admin has to accept the model's price first: pick Strict in Settings, Data Privacy.";
+      }
+      if (reason === "not_licensed") {
+        return "On a self-hosted install the PII redaction model needs an Enterprise license.";
+      }
+      return "The PII redaction model is not turned on for this organization. Contact us to turn it on.";
+    },
+  },
+  pii_redaction_model_unavailable: {
+    title: "The PII redaction model didn't answer",
+    describe: () => "It could not be reached or timed out. The request was not billed; try again.",
+  },
+  pii_redaction_request_too_large: {
+    // `meta.kind` is characters, items or placeholders; `meta.limit` the number it hit.
+    title: "That redact request is too large",
+    describe: (error) => {
+      const kind = str(error, "kind", "");
+      const limit = str(error, "limit", "");
+      if (kind === "placeholders") {
+        return "A placeholder type ran out of numbers. Start a new mapping.";
+      }
+      return limit && kind
+        ? `One request takes at most ${limit} ${kind}. Split it into smaller requests.`
+        : "Split it into smaller requests.";
+    },
+  },
+  pii_redaction_invalid_text: {
+    title: "A text isn't valid Unicode",
+    describe: () =>
+      "It holds half of an emoji or other character (a lone UTF-16 surrogate). Send valid Unicode.",
+  },
+  pii_redaction_paid_plan_required: {
+    title: "The PII redaction API needs a paid plan",
+    describe: () => "Upgrade your organization in Settings, Subscription to use it.",
+  },
+  pii_redaction_unplaceable_answer: {
+    title: "The PII redaction model's answer couldn't be used",
+    describe: () =>
+      "Its findings did not match the text, so the request was refused and not billed. Contact support with the request time.",
+  },
+
   // ---- data retention ----
   data_retention_not_on_plan: {
     title: "Retention settings need a paid plan",
