@@ -121,7 +121,9 @@ const restoreStream = (
       flush(controller) {
         for (const [key, restorer] of text) {
           const held = restorer.flush();
-          const [type, id] = key.split(/:(.*)/s);
+          const separator = key.indexOf(":");
+          const type = key.slice(0, separator);
+          const id = key.slice(separator + 1);
           if (held) controller.enqueue({ type, id, delta: held });
         }
       },
