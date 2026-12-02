@@ -264,6 +264,9 @@ minimumReleaseAgeExclude:
   # sql-escaper 1.10.0 is required by mysql2 3.26.0; published 2026-11-29.
   # Remove after 2026-12-06, once it clears the 7-day gate.
   - sql-escaper@1.10.0
+  # tar 8.0.5 fixes 24 tar advisories (CVE-2026-140118 and others, GHSA-8282-h5g3-523j,
+  # GHSA-844h-fxvq-x544, GHSA-p4w4-63wp-74wq); published 2026-12-02. Remove after 2026-12-09.
+  - tar@8.0.5
 
 allowBuilds:
   '@prisma/client': true
