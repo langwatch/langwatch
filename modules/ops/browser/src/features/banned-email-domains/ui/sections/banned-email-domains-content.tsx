@@ -47,11 +47,11 @@ export function BannedEmailDomainsContent() {
         reason={reason}
         onDomainChange={(value) => {
           setDomain(value);
-          ban.reset();
+          if (ban.error) ban.reset();
         }}
         onReasonChange={(value) => {
           setReason(value);
-          ban.reset();
+          if (ban.error) ban.reset();
         }}
         onBan={(input) => ban.mutate(input)}
         pending={ban.isPending}
