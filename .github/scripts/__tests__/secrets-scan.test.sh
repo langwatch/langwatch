@@ -85,9 +85,10 @@ build_checkout() {
   git -C "$origin" checkout -q main
   git -C "$origin" checkout -q -b pr
   # The binary-only case must not touch any text file, or it proves nothing.
-  if [ "$secret_at" != "pr-binary-only" ] && [ "$secret_at" != "pr-text-then-binary" ]; then
-    echo "a harmless line" >>"$origin/README.md"
-  fi
+  case "$secret_at" in
+    pr-binary-only | pr-binary-and-text | pr-text-then-binary) ;;
+    *) echo "a harmless line" >>"$origin/README.md" ;;
+  esac
   case "$secret_at" in
     pr-text-then-binary)
       echo "notes" >"$origin/pr-notes.md"
@@ -311,37 +312,40 @@ test_scan_that_examines_no_content_fails_loudly() {
   fi
 }
 
+# Runs the empty-scan stub for both scanners; every scanner must agree.
+assert_empty_scan_outcome() {
+  local work="$1" expect="$2" description="$3" scanner
+  for scanner in trufflehog gitleaks; do
+    if run_scan_with_empty_stub "$scanner" "$work"; then
+      [ "$expect" = "pass" ] && record yes "$scanner: $description" || record no "$scanner: $description"
+    else
+      [ "$expect" = "fail" ] && record yes "$scanner: $description" || record no "$scanner: $description"
+    fi
+  done
+}
+
 # @scenario "A pull request that only adds a binary file passes the empty-scan guard"
 test_binary_only_pull_request_passes_the_empty_scan_guard() {
   local work
   work="$(build_checkout binary-only pr-binary-only)"
-  if run_scan_with_empty_stub gitleaks "$work"; then
-    record yes "an empty gitleaks scan over a binary-only pull request passes"
-  else
-    record no "an empty gitleaks scan over a binary-only pull request passes"
-  fi
+  assert_empty_scan_outcome "$work" pass \
+    "an empty scan over a binary-only pull request passes"
 }
 
 # @scenario "A pull request that adds a binary and a text file still fails an empty scan"
 test_binary_and_text_pull_request_fails_an_empty_scan() {
   local work
   work="$(build_checkout binary-and-text pr-binary-and-text)"
-  if run_scan_with_empty_stub gitleaks "$work"; then
-    record no "an empty gitleaks scan over a binary-plus-text pull request is a failure"
-  else
-    record yes "an empty gitleaks scan over a binary-plus-text pull request is a failure"
-  fi
+  assert_empty_scan_outcome "$work" fail \
+    "an empty scan over a binary-plus-text pull request is a failure"
 }
 
 # @scenario "A pull request that adds a text file then replaces it with a binary still fails an empty scan"
 test_text_then_binary_pull_request_fails_an_empty_scan() {
   local work
   work="$(build_checkout text-then-binary pr-text-then-binary)"
-  if run_scan_with_empty_stub gitleaks "$work"; then
-    record no "an empty gitleaks scan over a text-then-binary pull request is a failure"
-  else
-    record yes "an empty gitleaks scan over a text-then-binary pull request is a failure"
-  fi
+  assert_empty_scan_outcome "$work" fail \
+    "an empty scan over a text-then-binary pull request is a failure"
 }
 
 # @scenario "The pattern scanner ignores a secret on an unrelated branch"

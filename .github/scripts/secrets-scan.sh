@@ -60,30 +60,32 @@ if [ "${SECRETS_SCAN_TRUFFLEHOG_MODE:-}" = "offline" ]; then
   trufflehog_flags=(--no-verification "--results=verified,unknown,unverified")
 fi
 
-# A scan can be scoped to nothing as easily as to the wrong thing, and both
-# report the same green check. If the range under test adds or modifies a file,
-# the scanner has to have read something. `$1` is the scanner's parsed
-# work-done counter — chunks for trufflehog, commits for gitleaks; empty when
-# the counter line was missing, which fails too (an unparseable report proves
-# as little as an empty one). Binary-only ranges are exempt: the scanners read
-# text patches, so there is nothing for them to count.
+# A scan scoped to nothing reports the same green check as a clean one. If the
+# range adds or modifies a text file, the scanner must have read something.
+# `$1` is its work counter (chunks for trufflehog, commits for gitleaks); empty
+# means the counter line was missing, which fails too. Binary-only ranges are
+# exempt: the scanners read text patches, so there is nothing to count.
 assert_scan_was_not_empty() {
   local counted="$1" numstat
 
   [ -n "$base_commit" ] || return 0
-  # The caller runs this under `|| exit 1`, which suspends set -e here, so a
-  # failing git log must return 1 explicitly instead of reading as "nothing
-  # to scan". Per-commit, not an endpoint diff: a text file added by any commit
-  # in the range still needs scanning. numstat prints "-" counts for binaries.
-  numstat="$(git log --numstat --format= --diff-filter=AM "$base_commit..$scan_branch")" || return 1
-  printf '%s\n' "$numstat" |
-    awk -F'\t' '$1 != "-" && NF > 1 { found = 1 } END { exit !found }' || return 0
-
   if [ -n "$counted" ] && [ "$counted" -gt 0 ]; then
     return 0
   fi
 
-  echo "::error::Secrets scan reached no commits, but ${base_commit:0:12}..HEAD adds or modifies files." >&2
+  # Per-commit log catches text added then replaced; the endpoint diff covers
+  # merge commits, which log --numstat skips. numstat prints "-" for binaries.
+  numstat="$(
+    git log --numstat --format= --no-renames --diff-filter=AMT "$base_commit..$scan_branch" &&
+      git diff --numstat --no-renames --diff-filter=AMT "$base_commit" "$scan_branch"
+  )" || {
+    echo "::error::cannot list changed files in ${base_commit:0:12}..HEAD (git log/diff failed)" >&2
+    return 1
+  }
+  printf '%s\n' "$numstat" |
+    awk -F'\t' '$1 != "-" && $1 > 0 && NF > 1 { found = 1 } END { exit !found }' || return 0
+
+  echo "::error::Secrets scan reached no commits, but ${base_commit:0:12}..HEAD adds or modifies text files." >&2
   echo "The gate examined nothing and would have passed regardless of content. Failing instead." >&2
   return 1
 }
