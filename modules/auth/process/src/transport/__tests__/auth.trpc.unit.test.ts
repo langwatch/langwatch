@@ -408,6 +408,21 @@ describe("the signed-out front door", () => {
       expect(requestNewAccountVerification).toHaveBeenCalledWith({ email: "ana@acme.com" });
     });
 
+    /** @scenario "The sign-up request carries the challenge token to auth" */
+    it("hands auth the challenge token the page sent with the address", async () => {
+      requestNewAccountVerification.mockResolvedValue({ sent: true });
+
+      await visitor.requestSignUpVerification({
+        email: "ana@acme.com",
+        captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+      });
+
+      expect(requestNewAccountVerification).toHaveBeenCalledWith({
+        email: "ana@acme.com",
+        captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+      });
+    });
+
     it("hands the screen the unconfirmed proof where no link could be sent", async () => {
       requestNewAccountVerification.mockResolvedValue({ sent: false, addressProof: "proof-1" });
 

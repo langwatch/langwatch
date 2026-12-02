@@ -199,6 +199,22 @@ export class DirectRegistrationUnavailableError extends HandledError {
   }
 }
 
+/** A new address's sign-up came without a passed Turnstile challenge (ADR-211). */
+export class SignUpChallengeFailedError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_sign_up_challenge_failed",
+      input.reason === "missing"
+        ? "The sign-up request carried no challenge token."
+        : "The sign-up challenge did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_challenge_failed") },
+    );
+    this.name = "SignUpChallengeFailedError";
+  }
+}
+
 /** A sign-up request arrived from a web address other than the installation's configured one. */
 export class InvalidAuthOriginError extends HandledError {
   declare readonly code: "auth_invalid_origin";

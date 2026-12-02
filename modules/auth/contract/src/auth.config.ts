@@ -18,6 +18,12 @@ import { namedProviderServesOnlyLegacySso } from "@langwatch/identity-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+/** Unset or blank reads as unset, so an empty line in an env file turns nothing on. */
+const optionalNonBlank = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().optional(),
+);
+
 const optionalBaseUrl = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
   z.string().url().optional(),
@@ -66,6 +72,11 @@ export const authServerConfig = Config.define((c) => ({
     "LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS",
     z.string().optional().transform(positiveSafeIntegerOrUndefined),
   ),
+  /**
+   * The Cloudflare Turnstile widget's public key. The challenge is on only beside
+   * TURNSTILE_SECRET_KEY, which the secrets chain resolves (ADR-211).
+   */
+  turnstileSiteKey: c.env("TURNSTILE_SITE_KEY", optionalNonBlank),
 }));
 
 /**
@@ -121,6 +132,8 @@ const authWebConfigSchemaDefinition = z.strictObject({
    * either way; this only stops offering a door most visitors cannot use.
    */
   signUpMode: z.enum(["open", "invite_only"]),
+  /** The Turnstile site key the sign-up address step renders its challenge with (ADR-211). */
+  turnstileSiteKey: z.string().min(1).optional(),
 });
 export interface AuthWebConfigSchema extends Named<typeof authWebConfigSchemaDefinition> {}
 export const authWebConfigSchema: AuthWebConfigSchema = authWebConfigSchemaDefinition;
@@ -176,6 +189,7 @@ export const authBrowserConfig = defineBrowserConfig({
       signUpMode: config.signUpMode,
       ...(authProvider ? { authProvider } : {}),
       ...(publicUrl ? { publicUrl } : {}),
+      ...(config.turnstileSiteKey ? { turnstileSiteKey: config.turnstileSiteKey } : {}),
     };
   },
 });

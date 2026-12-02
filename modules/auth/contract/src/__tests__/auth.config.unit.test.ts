@@ -154,6 +154,34 @@ describe("auth server configuration", () => {
     });
   });
 
+  describe("given a deployment that sets the Turnstile keys", () => {
+    const ALWAYS_PASSES_SECRET = "1x0000000000000000000000000000000AA";
+
+    /** @scenario "The page learns the site key, and never the secret key" */
+    it("hands the page the site key and nothing of the secret key", async () => {
+      const projected = await authBrowserConfig.project(
+        read({
+          TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+          TURNSTILE_SECRET_KEY: ALWAYS_PASSES_SECRET,
+        }),
+        void 0,
+      );
+
+      expect(projected.turnstileSiteKey).toBe("1x00000000000000000000AA");
+      expect(JSON.stringify(projected)).not.toContain(ALWAYS_PASSES_SECRET);
+    });
+
+    /** @scenario "The page learns the site key, and never the secret key" */
+    it("hands the page no site key when none is set, or a blank one", async () => {
+      await expect(authBrowserConfig.project(read({}), void 0)).resolves.not.toHaveProperty(
+        "turnstileSiteKey",
+      );
+      await expect(
+        authBrowserConfig.project(read({ TURNSTILE_SITE_KEY: "  " }), void 0),
+      ).resolves.not.toHaveProperty("turnstileSiteKey");
+    });
+  });
+
   describe("given only one half of the browser session identity is named", () => {
     /** @scenario "A cross-field rule refuses a half-configured feature at boot" */
     it("refuses the configuration and names both variables", () => {
@@ -178,6 +206,7 @@ describe("auth server configuration", () => {
             publicBaseUrl: undefined,
             nodeEnvironment: undefined,
             cliRefreshTokenTtlSeconds: undefined,
+            turnstileSiteKey: undefined,
             signInProviders: {
               authProvider: undefined,
               legacyProvider: undefined,

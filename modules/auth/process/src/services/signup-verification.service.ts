@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   DirectRegistrationUnavailableError,
   FrontDoorRateLimitedError,
+  SignUpChallengeFailedError,
   type SignUpVerificationRequest,
 } from "@langwatch/auth-contract";
 import {
@@ -15,6 +16,7 @@ import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-co
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
 
+import type { SignUpChallengeChannel } from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import type { SignUpVerificationTokenRepository } from "../repositories/signup-verification.repository.ts";
 
@@ -43,6 +45,8 @@ export interface SignUpVerificationDeps {
   buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
   isEmailUnconfigured(): Promise<boolean>;
+  /** The human check a new address passes first; null where no Turnstile keys are set. */
+  challenge: SignUpChallengeChannel | null;
   now?: () => Instant;
   mintToken?: () => string;
 }
@@ -130,9 +134,12 @@ export class SignUpVerificationService {
   async requestNewAccountVerification({
     email,
     callbackUrl,
+    captchaToken,
   }: {
     email: string;
     callbackUrl?: string;
+    /** The Turnstile token a new address's request carries where a challenge is set up. */
+    captchaToken?: string;
   }): Promise<SignUpVerificationRequest> {
     const decision = await this.deps.route({ identifier: email, breakGlass: false });
     if (isOrganizationManagedDecision(decision)) {
@@ -144,8 +151,9 @@ export class SignUpVerificationService {
       throw new EmailAlreadyRegisteredError();
     }
     // An address with an account is only finishing its confirmation, so the
-    // sign-up policy is asked of a new address alone.
+    // human check and the sign-up policy are asked of a new address alone.
     if (state === "unknown") {
+      await this.assertChallengePassed({ token: captchaToken });
       const verdict = await this.deps.checkSignUp({ email });
       if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
     }
@@ -166,6 +174,13 @@ export class SignUpVerificationService {
     }
     await this.requestVerification({ email, callbackUrl });
     return { sent: true };
+  }
+
+  /** Refuses a new address whose Turnstile token did not pass; no keys, no check (ADR-211). */
+  private async assertChallengePassed({ token }: { token: string | undefined }): Promise<void> {
+    if (!this.deps.challenge) return;
+    const verdict = await this.deps.challenge.verify({ token });
+    if (verdict !== "passed") throw new SignUpChallengeFailedError({ reason: verdict });
   }
 
   /** Mints a single-use proof for an address that could not be mailed; it confirms nothing. */
