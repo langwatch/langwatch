@@ -64,7 +64,8 @@ Feature: A stuck evaluation cannot take the evaluation service down with it
 
     @unit
     Scenario: A slow judge call gets a minute before the deadline is split into retries
-      Given an evaluation timeout too short for three one-minute model calls
+      Given no model timeout was set and the evaluation timeout is at least 65 seconds
+      And it is too short for three one-minute model calls
       When the server works out its attempts and the timeout of each call
       Then it makes fewer attempts rather than give any call less than a minute
       And every attempt and every wait between them still fits inside the evaluation timeout
