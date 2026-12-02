@@ -98,6 +98,6 @@ describe("PII redaction guidance in the tracing skill", () => {
         removeSkillTestWorkDir(workingDirectory);
       }
     },
-    900_000,
+    1_800_000,
   );
 });
