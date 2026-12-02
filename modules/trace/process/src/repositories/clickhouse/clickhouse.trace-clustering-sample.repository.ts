@@ -26,6 +26,27 @@ const pageRowsSchema = z.array(
 );
 
 /** Topic clustering's two reads of trace_summaries, as topic ran them before trace owned them. */
+type UnassignedFrom = NonNullable<
+  Parameters<TraceClusteringSampleRepository["findPageRows"]>[0]["unassignedFrom"]
+>;
+
+/** A trace with no known topic; a label naming a missing topic also counts, at any age. */
+function unassignedCondition({ topicIds, subtopicIds, newSinceMs }: UnassignedFrom): string {
+  const topicCondition =
+    topicIds.length > 0
+      ? `(argMax(TopicId, UpdatedAt) IS NULL OR argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))`
+      : "1=1";
+  const subtopicCondition =
+    subtopicIds.length > 0
+      ? `(argMax(SubTopicId, UpdatedAt) IS NULL OR argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))`
+      : "1=1";
+  const unassigned = `(${topicCondition} OR ${subtopicCondition})`;
+  if (newSinceMs === undefined) return unassigned;
+
+  const dangling = `((argMax(TopicId, UpdatedAt) IS NOT NULL AND argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)})) OR (argMax(SubTopicId, UpdatedAt) IS NOT NULL AND argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)})))`;
+  return `((toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) >= {newSinceMs:UInt64} AND ${unassigned}) OR ${dangling})`;
+}
+
 export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSampleRepository {
   static create(options: {
     resolveClient: TraceClickHouseResolver;
@@ -80,7 +101,11 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
     tenantId: string;
     windowStartMs: number;
     windowEndMs?: number;
-    unassignedFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    unassignedFrom?: {
+      topicIds: readonly string[];
+      subtopicIds: readonly string[];
+      newSinceMs?: number;
+    };
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]> {
     const windowEnd =
@@ -91,17 +116,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
     const subtopicIds = input.unassignedFrom?.subtopicIds ?? [];
     const pageHaving: string[] = [];
 
-    if (input.unassignedFrom) {
-      const topicCondition =
-        topicIds.length > 0
-          ? `(argMax(TopicId, UpdatedAt) IS NULL OR argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))`
-          : "1=1";
-      const subtopicCondition =
-        subtopicIds.length > 0
-          ? `(argMax(SubTopicId, UpdatedAt) IS NULL OR argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))`
-          : "1=1";
-      pageHaving.push(`(${topicCondition} OR ${subtopicCondition})`);
-    }
+    if (input.unassignedFrom) pageHaving.push(unassignedCondition(input.unassignedFrom));
 
     if (input.searchAfter) {
       // Mixed sort (OccurredAt DESC, TraceId ASC), so a tuple comparison cannot express it.
@@ -154,6 +169,9 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
         tenantId: input.tenantId,
         fetchWindowStartMs: input.windowStartMs,
         ...(input.windowEndMs === undefined ? {} : { fetchWindowEndMs: input.windowEndMs }),
+        ...(input.unassignedFrom?.newSinceMs === undefined
+          ? {}
+          : { newSinceMs: input.unassignedFrom.newSinceMs }),
         topicIds: topicIds.length > 0 ? [...topicIds] : ["__none__"],
         subtopicIds: subtopicIds.length > 0 ? [...subtopicIds] : ["__none__"],
         ...(input.searchAfter

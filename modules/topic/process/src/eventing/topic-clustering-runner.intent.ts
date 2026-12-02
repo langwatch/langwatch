@@ -518,6 +518,8 @@ const recordClusteredTopics = async ({
   runContext?: ClusteringRunContext;
 }): Promise<void> => {
   const { topics, subtopics } = clusteringResult;
+  // Only a run's first page replaces; later pages merge, or they delete earlier pages' topics.
+  const isFirstPageOfRun = (runContext?.page ?? 1) === 1;
   const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
   // No clustering topics_recorded may be appended before the project's
   // pre-ownership history is on the stream: per-aggregate log order then
@@ -528,7 +530,7 @@ const recordClusteredTopics = async ({
   await deps.commands.recordTopics({
     tenantId: projectId,
     occurredAt: nowInstant().epochMilliseconds,
-    mode: !isIncremental && topics.length > 0 ? "replace" : "merge",
+    mode: !isIncremental && topics.length > 0 && isFirstPageOfRun ? "replace" : "merge",
     source: "clustering",
     dedupeKey: runContext
       ? `run:${runContext.runId}:page-${runContext.page}`

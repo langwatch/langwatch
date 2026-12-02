@@ -27,7 +27,12 @@ export abstract class TraceClusteringSampleRepository {
     windowStartMs: number;
     /** Exclusive upper bound on OccurredAt; now when absent. */
     windowEndMs?: number;
-    unassignedFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    /** `newSinceMs` bounds unlabelled traces only; a label on a missing topic counts at any age. */
+    unassignedFrom?: {
+      topicIds: readonly string[];
+      subtopicIds: readonly string[];
+      newSinceMs?: number;
+    };
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]>;
 }

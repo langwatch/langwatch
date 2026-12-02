@@ -57,3 +57,17 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
     Given a project that has fewer than 1200 assigned traces
     When a run starts with a watermark
     Then the page reads the hot tier without the watermark
+
+  @unit
+  Scenario: Only the first page of a full rebuild replaces the project's topics
+    Given a batch run that walks several pages of conversations
+    When each page saves the topics it clustered
+    Then the first page replaces the project's earlier topics
+    And every later page of the same run merges, so the earlier pages' topics survive
+
+  @unit
+  Scenario: An incremental run repairs conversations labelled with a topic that no longer exists
+    Given a project whose conversations carry labels naming topics that are no longer stored
+    When an incremental run starts with a watermark
+    Then the run also reads those conversations, however old, within the hot tier
+    And conversations without any label are still read only from the watermark on

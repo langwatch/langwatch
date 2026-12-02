@@ -123,4 +123,19 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       lastTraceId: "trace-9",
     });
   });
+
+  it("also picks a trace labelled with a missing topic however old, past the watermark", async () => {
+    const { repository, clickhouse } = repositoryOver([]);
+
+    await repository.findPageRows({
+      tenantId: "project-1",
+      windowStartMs: 49,
+      unassignedFrom: { topicIds: ["topic-1"], subtopicIds: [], newSinceMs: 4_000 },
+    });
+
+    const request = clickhouse.requests[0];
+    expect(request?.query).toContain(">= {newSinceMs:UInt64}");
+    expect(request?.query).toContain("argMax(TopicId, UpdatedAt) IS NOT NULL");
+    expect(request?.query_params).toMatchObject({ newSinceMs: 4_000, topicIds: ["topic-1"] });
+  });
 });

@@ -169,4 +169,36 @@ describe("clusterTopicsForProject", () => {
       });
     });
   });
+  describe("when a full rebuild walks several pages", () => {
+    function depsClusteringATopic() {
+      const deps = depsReading({ page: tracePage(12) });
+      deps.evaluations.requestTopicClustering.mockResolvedValue({
+        kind: "clustered",
+        response: {
+          topics: [{ id: "topic-a", name: "A", centroid: [0], p95_distance: 1 }],
+          subtopics: [],
+          traces: [],
+          cost: null,
+        },
+      });
+      return deps;
+    }
+
+    /** @scenario "Only the first page of a full rebuild replaces the project's topics" */
+    it.each([
+      [1, "replace"],
+      [2, "merge"],
+      [3, "merge"],
+    ] as const)("page %i saves its topics with mode %s", async (page, mode) => {
+      const deps = depsClusteringATopic();
+
+      await clusterTopicsForProject(deps, {
+        projectId: "proj-1",
+        runContext: { runId: "run-1", page },
+        ...(page > 1 ? { searchAfter: [1, "trace-1"] as [number, string] } : {}),
+      });
+
+      expect(deps.commands.recordTopics).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+    });
+  });
 });

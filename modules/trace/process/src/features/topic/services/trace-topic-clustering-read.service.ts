@@ -11,6 +11,10 @@ import type {
   TraceClusteringSampleRow,
 } from "../repositories/trace-clustering-sample.repository.ts";
 
+type TraceClusteringUnassignedFrom = NonNullable<
+  Parameters<TraceClusteringSampleRepository["findPageRows"]>[0]["unassignedFrom"]
+>;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_WINDOW_DAYS = 30;
 /** The mode window reads light columns only, so it spans the project's whole year. */
@@ -18,6 +22,24 @@ const CLUSTERING_MODE_WINDOW_DAYS = 365;
 /** The fetch window reads the heavy input column, so it stays on the hot tier. */
 const CLUSTERING_FETCH_WINDOW_DAYS = 49;
 const MAX_INPUT_CHARACTERS = 8192;
+
+function unassignedFilter({
+  input,
+  hotTierStartMs,
+}: {
+  input: TraceTopicClusteringPageInput;
+  hotTierStartMs: number;
+}): { unassignedFrom?: TraceClusteringUnassignedFrom } {
+  const { topicIds, subtopicIds, occurredSinceMs } = input;
+  if (!input.isIncrementalProcessing || (topicIds.length === 0 && subtopicIds.length === 0)) {
+    return {};
+  }
+  const newSinceMs =
+    occurredSinceMs === undefined ? undefined : Math.max(hotTierStartMs, occurredSinceMs);
+  return {
+    unassignedFrom: { topicIds, subtopicIds, ...(newSinceMs === undefined ? {} : { newSinceMs }) },
+  };
+}
 
 /** The traces topic clustering counts and pages, read from trace's own summaries. */
 export class TraceTopicClusteringReadService {
@@ -56,11 +78,9 @@ export class TraceTopicClusteringReadService {
     const hotTierStartMs = this.now() - CLUSTERING_FETCH_WINDOW_DAYS * DAY_MS;
     const rawRows = await this.repository.findPageRows({
       tenantId: input.projectId,
-      windowStartMs: Math.max(hotTierStartMs, input.occurredSinceMs ?? hotTierStartMs),
+      windowStartMs: hotTierStartMs,
       ...(input.occurredBeforeMs === undefined ? {} : { windowEndMs: input.occurredBeforeMs }),
-      ...(input.isIncrementalProcessing && (topicIds.length > 0 || subtopicIds.length > 0)
-        ? { unassignedFrom: { topicIds, subtopicIds } }
-        : {}),
+      ...unassignedFilter({ input, hotTierStartMs }),
       ...(input.searchAfter ? { searchAfter: input.searchAfter } : {}),
     });
 

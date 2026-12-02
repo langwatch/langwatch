@@ -215,8 +215,26 @@ describe("TraceTopicClusteringReadService", () => {
       });
 
       expect(repository.pageQueries[0]).toMatchObject({
-        windowStartMs: NOW - DAY_MS,
+        windowStartMs: NOW - 49 * DAY_MS,
         windowEndMs: NOW - 3_600_000,
+      });
+    });
+
+    /** @scenario "An incremental run repairs conversations labelled with a topic that no longer exists" */
+    it("keeps the watermark as the start for unlabelled traces on an incremental page", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+
+      await reader(repository).readPage({
+        ...firstPage,
+        isIncrementalProcessing: true,
+        topicIds: ["topic-1"],
+        occurredSinceMs: NOW - DAY_MS,
+      });
+
+      expect(repository.pageQueries[0]?.unassignedFrom).toEqual({
+        topicIds: ["topic-1"],
+        subtopicIds: [],
+        newSinceMs: NOW - DAY_MS,
       });
     });
 
@@ -224,8 +242,14 @@ describe("TraceTopicClusteringReadService", () => {
     it("never reads past the hot tier, however old the watermark", async () => {
       const repository = new RecordingClusteringSampleRepository();
 
-      await reader(repository).readPage({ ...firstPage, occurredSinceMs: NOW - 400 * DAY_MS });
+      await reader(repository).readPage({
+        ...firstPage,
+        isIncrementalProcessing: true,
+        topicIds: ["topic-1"],
+        occurredSinceMs: NOW - 400 * DAY_MS,
+      });
 
+      expect(repository.pageQueries[0]?.unassignedFrom?.newSinceMs).toBe(NOW - 49 * DAY_MS);
       expect(repository.pageQueries[0]?.windowStartMs).toBe(NOW - 49 * DAY_MS);
       expect(repository.pageQueries[0]).not.toHaveProperty("windowEndMs");
     });
