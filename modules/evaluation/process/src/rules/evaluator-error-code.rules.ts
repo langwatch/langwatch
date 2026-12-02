@@ -20,10 +20,22 @@ export const EVALUATOR_ERROR_CODE_PATTERNS: readonly (readonly [code: string, pa
       "provider_auth",
       "unauthori[sz]ed|invalid api key|incorrect api key|authentication|\\b401\\b|\\b403\\b",
     ],
+    ["judge_no_verdict", "no verdict|judgeanswererror|answered without (a |calling the )?function"],
+    [
+      "model_not_found",
+      "notfounderror|\\b(model|deployment)\\b[^\\n]*\\b(does not exist|not found)\\b",
+    ],
+    [
+      "invalid_request",
+      "badrequesterror|unsupportedparamserror|invalidrequesterror|invalid_request_error|\\b400 bad request\\b|invalid request|does not support (tools|tool|function)|tool[^\\n]*not supported|unsupported (parameter|value)",
+    ],
+    ["evaluator_invalid_result", "unexpected response: (invalid|empty) results|invalid results?"],
+    ["evaluator_internal_error", "\\b500\\b|internal server error|internalservererror"],
     [
       "evaluator_unavailable",
-      "\\b50[234]\\b|service unavailable|bad gateway|connection refused|econnrefused|econnreset|socket hang up",
+      "\\b50[234]\\b|service unavailable|serviceunavailableerror|bad gateway|cannot be reached|connection refused|apiconnectionerror|econnrefused|econnreset|socket hang up",
     ],
+    ["workflow_execution_failed", "workflow execution failed"],
   ];
 
 /** A message that is already one plain lowercase word or snake_case code, kept as it is. */
