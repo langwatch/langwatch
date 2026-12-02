@@ -285,6 +285,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       events: repositories.events,
       ledger: repositories.copyLedger,
       ops: dependencies.ops,
+      availability: this.#availability,
       organizations: dependencies.organizations,
       projects: dependencies.projects,
       evaluators: dependencies.evaluators,
