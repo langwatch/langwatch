@@ -1,0 +1,420 @@
+/**
+ * The key map push: what a pushed server and the conflict markers hold after a reconcile.
+ * @see specs/lwql/isolation.feature
+ * @vitest-environment node
+ */
+import type * as Observability from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it, vi } from "vitest";
+
+import { MemoryLwqlKeyMapConflictRepository } from "../../repositories/memory/memory.langwatch-ql-key-map-conflict.repository.ts";
+import { MemoryLwqlPushedKeyMapRepository } from "../../repositories/memory/memory.langwatch-ql-pushed-key-map.repository.ts";
+import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
+import { lwqlOrganizationKeyHash } from "../../rules/lwql-pushed-key-map.rules.ts";
+import type {
+  LwqlPushConnection,
+  LwqlPushTargets,
+} from "../langwatch-ql-key-map-push-targets.service.ts";
+import { LwqlKeyMapPushService } from "../langwatch-ql-key-map-push.service.ts";
+
+const logCalls = vi.hoisted(() => [] as { level: string; fields: unknown }[]);
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  const at =
+    (level: string) =>
+    (...args: unknown[]) => {
+      logCalls.push({ level, fields: args.length > 1 ? args[0] : undefined });
+    };
+  return {
+    ...actual,
+    createLogger: () => ({
+      info: at("info"),
+      warn: at("warn"),
+      error: at("error"),
+      debug: at("debug"),
+    }),
+  };
+});
+
+const DATABASE = "customer_db";
+const PUSHED: LwqlKeyMapModeResult = { kind: "mode", mode: "pushed" };
+
+interface FakeProject {
+  id: string;
+  organizationId: string;
+  lwqlKey: string;
+}
+
+/** Live projects by organisation, read by keyset; archived ones resolve to their organisation. */
+function projectsOf(projects: readonly FakeProject[], archived: readonly FakeProject[] = []) {
+  return createApiFixture<ProjectApi>({
+    findLwqlKeysByOrganization: async ({ organizationId, afterId, limit }) =>
+      projects
+        .filter(
+          (project) =>
+            project.organizationId === organizationId &&
+            (afterId === undefined || project.id > afterId),
+        )
+        .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
+        .map(({ id, lwqlKey }) => ({ id, lwqlKey })),
+    findOrganizationId: async (projectId) =>
+      [...projects, ...archived].find((project) => project.id === projectId)?.organizationId,
+  });
+}
+
+/** Each organisation's server is a memory table; `findServers` names where a project is placed. */
+function targetsOf({
+  tables,
+  servers,
+}: {
+  tables: ReadonlyMap<string, MemoryLwqlPushedKeyMapRepository>;
+  servers: ReadonlyMap<string, string>;
+}): LwqlPushTargets {
+  return {
+    findConnections: async ({ projectId }): Promise<LwqlPushConnection[]> => {
+      const server = servers.get(projectId);
+      const repository = tables.get(projectId);
+      if (server === undefined || repository === undefined) return [];
+      return [{ repository, database: DATABASE, server, release: async () => undefined }];
+    },
+    findServers: async ({ projectId }) => {
+      const server = servers.get(projectId);
+      return server === undefined ? [] : [server];
+    },
+  };
+}
+
+const hashOf = ({ organizationId, lwqlKey }: { organizationId: string; lwqlKey: string }) =>
+  lwqlOrganizationKeyHash({ organizationId, lwqlKey });
+
+describe("LwqlKeyMapPushService", () => {
+  describe("given a pushed organisation whose server holds an old row and lacks the rest", () => {
+    /** @scenario "A reconcile inserts every live project's missing row and deletes nothing" */
+    it("when it is pushed, then every keyed project has its row, the old row stays and the aggregate has none", async () => {
+      const projects = [
+        ...Array.from({ length: 1_204 }, (_, index) => ({
+          id: `p${String(index).padStart(5, "0")}`,
+          organizationId: "org-a",
+          lwqlKey: `key-${index}`,
+        })),
+        { id: "p_aggregate", organizationId: "org-a", lwqlKey: "" },
+      ];
+      const table = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [
+          { TenantId: "p00000", KeyHash: "old-hash" },
+          { TenantId: "p_archived", KeyHash: "archived-hash" },
+        ],
+      });
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({
+          tables: new Map([["p00000", table]]),
+          servers: new Map([["p00000", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      const held = table.heldRows();
+      expect(outcome).toMatchObject({ kind: "pushed", inserted: 1_204, skippedProjects: 1 });
+      expect(held.filter((row) => row.TenantId === "p00001")).toEqual([
+        { TenantId: "p00001", KeyHash: hashOf({ organizationId: "org-a", lwqlKey: "key-1" }) },
+      ]);
+      expect(held).toContainEqual({ TenantId: "p00000", KeyHash: "old-hash" });
+      expect(held).toContainEqual({ TenantId: "p_archived", KeyHash: "archived-hash" });
+      expect(held.some((row) => row.TenantId === "p_aggregate")).toBe(false);
+      expect(held).toHaveLength(1_204 + 2);
+    });
+  });
+
+  describe("given a server that already holds every row", () => {
+    it("when it is pushed again, then it inserts nothing", async () => {
+      const projects = [{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }];
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({
+          tables: new Map([["p1", table]]),
+          servers: new Map([["p1", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      expect(outcome).toMatchObject({ kind: "pushed", inserted: 0 });
+      expect(table.heldRows()).toHaveLength(1);
+    });
+  });
+
+  describe("given an organisation in postgres mode", () => {
+    it("when it is pushed, then the server is not written", async () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
+        targets: targetsOf({
+          tables: new Map([["p1", table]]),
+          servers: new Map([["p1", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => ({ kind: "mode", mode: "postgres" }),
+      });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      expect(outcome).toEqual({ kind: "skipped" });
+      expect(table.heldRows()).toEqual([]);
+    });
+  });
+
+  describe("given the table holds more rows than twice the organisation's projects", () => {
+    /** @scenario "A read-back past its limit stops the reconcile by name and writes nothing" */
+    it("when it is pushed, then it throws by name and inserts nothing", async () => {
+      const crowded = ["h1", "h2", "h3"].map((KeyHash) => ({ TenantId: "p1", KeyHash }));
+      const table = MemoryLwqlPushedKeyMapRepository.create({ rows: crowded });
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
+        targets: targetsOf({
+          tables: new Map([["p1", table]]),
+          servers: new Map([["p1", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      await expect(
+        service.push({ organizationId: "org-a", onFailure: "throw" }),
+      ).rejects.toMatchObject({
+        name: "LwqlPushedKeyMapReadBackLimitError",
+        organizationId: "org-a",
+      });
+      expect(table.heldRows()).toEqual(crowded);
+    });
+  });
+
+  describe("given a row on A's server naming a project of organisation B", () => {
+    const projects: FakeProject[] = [
+      { id: "pa", organizationId: "org-a", lwqlKey: "ka" },
+      { id: "pb", organizationId: "org-b", lwqlKey: "kb" },
+    ];
+
+    async function pushA({ serverOfB }: { serverOfB: string }) {
+      const table = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [{ TenantId: "pb", KeyHash: "b-hash" }],
+      });
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({
+          tables: new Map([["pa", table]]),
+          servers: new Map([
+            ["pa", "https://a.example/db"],
+            ["pb", serverOfB],
+          ]),
+        }),
+        conflicts,
+        keyMapModeOf: ({ organizationId }) =>
+          organizationId === "org-a" ? PUSHED : { kind: "mode", mode: "postgres" },
+      });
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+      return { table, conflicts };
+    }
+
+    /** @scenario "A row naming another organisation's project refuses only the organisation being pushed" */
+    it("when B is placed on another server, then only A is marked and no row is deleted", async () => {
+      const { table, conflicts } = await pushA({ serverOfB: "https://b.example/db" });
+
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a"]);
+      expect(table.heldRows()).toContainEqual({ TenantId: "pb", KeyHash: "b-hash" });
+    });
+
+    /** @scenario "A row naming a project of an organisation placed on the same server and database refuses both" */
+    it("when B is placed on the same server and database, then both are marked and no row is deleted", async () => {
+      const { table, conflicts } = await pushA({ serverOfB: "https://a.example/db" });
+
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a", "org-b"]);
+      expect(table.heldRows()).toContainEqual({ TenantId: "pb", KeyHash: "b-hash" });
+    });
+  });
+
+  describe("given a row on A's server naming an archived project of A itself", () => {
+    it("when A is pushed, then nobody is marked", async () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [{ TenantId: "p_archived", KeyHash: "old" }],
+      });
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(
+          [{ id: "pa", organizationId: "org-a", lwqlKey: "ka" }],
+          [{ id: "p_archived", organizationId: "org-a", lwqlKey: "gone" }],
+        ),
+        targets: targetsOf({
+          tables: new Map([["pa", table]]),
+          servers: new Map([["pa", "https://a.example/db"]]),
+        }),
+        conflicts,
+        keyMapModeOf: () => PUSHED,
+      });
+
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual([]);
+    });
+  });
+
+  describe("given the admin login is refused", () => {
+    const refusing: LwqlPushTargets = {
+      findConnections: async () => {
+        throw new Error("login refused");
+      },
+      findServers: async () => [],
+    };
+    const create = () =>
+      LwqlKeyMapPushService.create({
+        projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
+        targets: refusing,
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+    /** @scenario "An event-driven reconcile that fails throws for retry; a periodic one warns" */
+    it("when the push is event-driven, then it throws so the outbox retries", async () => {
+      await expect(create().push({ organizationId: "org-a", onFailure: "throw" })).rejects.toThrow(
+        "login refused",
+      );
+    });
+
+    /** @scenario "An event-driven reconcile that fails throws for retry; a periodic one warns" */
+    it("when the push is periodic, then it returns failed and the next organisation still completes", async () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const projects = projectsOf([
+        { id: "p1", organizationId: "org-a", lwqlKey: "k1" },
+        { id: "p2", organizationId: "org-b", lwqlKey: "k2" },
+      ]);
+      const service = LwqlKeyMapPushService.create({
+        projects,
+        targets: {
+          findConnections: async ({ projectId }) => {
+            if (projectId === "p1") throw new Error("login refused");
+            return [
+              {
+                repository: table,
+                database: DATABASE,
+                server: "https://b.example/db",
+                release: async () => undefined,
+              },
+            ];
+          },
+          findServers: async () => [],
+        },
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      const first = await service.push({ organizationId: "org-a", onFailure: "warn" });
+      const second = await service.push({ organizationId: "org-b", onFailure: "warn" });
+
+      expect(first).toEqual({ kind: "failed" });
+      expect(second).toMatchObject({ kind: "pushed", inserted: 1 });
+      expect(table.heldRows()).toEqual([
+        { TenantId: "p2", KeyHash: hashOf({ organizationId: "org-b", lwqlKey: "k2" }) },
+      ]);
+    });
+  });
+
+  describe("given an organisation whose first project has no route", () => {
+    const projects = [
+      { id: "p1", organizationId: "org-a", lwqlKey: "" },
+      { id: "p2", organizationId: "org-a", lwqlKey: "k2" },
+    ];
+
+    it("when a later project is routed, then the push goes ahead through it", async () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({
+          tables: new Map([["p2", table]]),
+          servers: new Map([["p2", "https://a.example/db"]]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      expect(outcome).toMatchObject({ kind: "pushed", inserted: 1 });
+      expect(table.heldRows()).toEqual([
+        { TenantId: "p2", KeyHash: hashOf({ organizationId: "org-a", lwqlKey: "k2" }) },
+      ]);
+    });
+
+    it("when no project is routed, then it reports no_route and warns once with the organisation id", async () => {
+      logCalls.length = 0;
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(projects),
+        targets: targetsOf({ tables: new Map(), servers: new Map() }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      expect(outcome).toEqual({ kind: "no_route" });
+      expect(logCalls.filter((call) => call.level === "warn")).toEqual([
+        { level: "warn", fields: { organizationId: "org-a" } },
+      ]);
+    });
+  });
+
+  describe("given two projects of one organisation routed to different servers", () => {
+    const create = () => {
+      const table = MemoryLwqlPushedKeyMapRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf([
+          { id: "p1", organizationId: "org-a", lwqlKey: "k1" },
+          { id: "p2", organizationId: "org-a", lwqlKey: "k2" },
+        ]),
+        targets: targetsOf({
+          tables: new Map([
+            ["p1", table],
+            ["p2", table],
+          ]),
+          servers: new Map([
+            ["p1", "https://one.example/db"],
+            ["p2", "https://two.example/db"],
+          ]),
+        }),
+        conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+        keyMapModeOf: () => PUSHED,
+      });
+      return { table, service };
+    };
+
+    it("when the push is event-driven, then it throws by name and writes nothing", async () => {
+      const { table, service } = create();
+
+      await expect(
+        service.push({ organizationId: "org-a", onFailure: "throw" }),
+      ).rejects.toMatchObject({
+        name: "LwqlKeyMapSplitRouteError",
+        organizationId: "org-a",
+      });
+      expect(table.heldRows()).toEqual([]);
+    });
+
+    it("when the push is periodic, then it returns failed and writes nothing", async () => {
+      const { table, service } = create();
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "warn" });
+
+      expect(outcome).toEqual({ kind: "failed" });
+      expect(table.heldRows()).toEqual([]);
+    });
+  });
+});

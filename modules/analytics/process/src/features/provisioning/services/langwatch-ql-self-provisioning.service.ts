@@ -11,6 +11,7 @@ import type { LangWatchQLConnection } from "../../../repositories/langwatch-ql-e
 import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-provisioning.repository.ts";
 import { flooredViewName, flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewName, traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { isKeyMapReplaced } from "../../../rules/lwql-pushed-key-map-engine.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLAccessModelDefinitionService } from "../../../services/langwatch-ql-access-model-definition.service.ts";
 import {
@@ -99,6 +100,14 @@ export interface LwqlAppOwnedDrift {
   readonly clickHouse: readonly string[];
   readonly postgres: readonly LwqlPostgresGap[] | "unknown";
   readonly isKeyMapMissing: boolean;
+}
+
+/** A pushed server's engines, as its system tables answer them; its key map is built from them. */
+export interface LwqlPushedKeyMapTable {
+  /** `system.databases.engine` of the server's database; absent where it has none yet. */
+  readonly databaseEngine: string | undefined;
+  /** `system.tables.engine` of its key map; absent where it holds none yet. */
+  readonly existingEngine: string | undefined;
 }
 
 /** How each engine table of one run is bound: its collection, schema and credential stamp. */
@@ -206,6 +215,7 @@ export class LangWatchQLSelfProvisioningService {
     collectionLoaded = false,
     externalCollection,
     postgresKeyMap = false,
+    pushedKeyMap,
   }: {
     names: LangWatchQLNames;
     restrictedPassword: string;
@@ -233,6 +243,11 @@ export class LangWatchQLSelfProvisioningService {
      * over the scoped project keys, not a local table, so no key rows exist on this server.
      */
     postgresKeyMap?: boolean;
+    /**
+     * The organisation's key map is pushed (ADR-200): a local table, and no PostgreSQL-engine
+     * table, collection or view over one, so nothing on the server reads LangWatch's PostgreSQL.
+     */
+    pushedKeyMap?: LwqlPushedKeyMapTable;
   }): string[] {
     if (names.database !== sourceDatabase) {
       throw new Error(
@@ -256,8 +271,9 @@ export class LangWatchQLSelfProvisioningService {
         only,
       });
     }
+    const isPushed = pushedKeyMap !== undefined;
     const definition =
-      externalCollection === undefined
+      externalCollection === undefined && !isPushed
         ? accessModelDefinition.build({
             names,
             passwordSha256Hex: createHash("sha256").update(restrictedPassword).digest("hex"),
@@ -269,40 +285,74 @@ export class LangWatchQLSelfProvisioningService {
       names,
       sourceDatabase,
       includeAppFunctions,
-      localKeyMap: !postgresKeyMap,
+      localKeyMap: !postgresKeyMap && !isPushed,
     });
-    const engineTables = [
-      ...(externalCollection !== undefined && postgresKeyMap
-        ? [
-            postgresViews.keyMapEngineTableStatement({
-              names,
-              collection: externalCollection,
-              schema,
-            }),
-          ]
-        : []),
-      ...this.#engineTableStatements({
-        names,
-        engineTable,
-        views: catalogShapes.postgresViews(LWQL_VIEW_CATALOG),
-      }),
-    ];
+    const keyMap = this.#separateKeyMapStatements({
+      names,
+      sourceDatabase,
+      schema,
+      externalCollection: postgresKeyMap ? externalCollection : undefined,
+      pushedKeyMap,
+    });
+    const engineTables = isPushed
+      ? []
+      : this.#engineTableStatements({
+          names,
+          engineTable,
+          views: catalogShapes.postgresViews(LWQL_VIEW_CATALOG),
+        });
     const views = viewProvisioning.setupStatements({
       names,
       sourceDatabase,
+      views: isPushed
+        ? LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view))
+        : LWQL_VIEW_CATALOG,
       dedup: SHIPPED_LWQL_DEDUP,
     });
-    if (mode === "rendered") return [...structural, ...engineTables, ...views];
+    if (mode === "rendered") return [...structural, ...keyMap, ...engineTables, ...views];
     // A config-defined collection belongs to its file: no statement may write it.
     const configDefined =
       externalCollection !== undefined ||
+      isPushed ||
       server.configDefined?.includes(definition.namedCollection.collection);
     return [
       ...structural,
       ...(configDefined ? [] : accessModelDefinition.renderNamedCollectionDdl(definition)),
+      ...keyMap,
       ...engineTables,
       ...views,
       ...accessModelDefinition.renderDdl(definition),
+    ];
+  }
+
+  /** A key map made apart from the structural statements: pushed, or PostgreSQL-engine. */
+  #separateKeyMapStatements({
+    names,
+    sourceDatabase,
+    schema,
+    externalCollection,
+    pushedKeyMap,
+  }: {
+    names: LangWatchQLNames;
+    sourceDatabase: string;
+    schema: string;
+    externalCollection: string | undefined;
+    pushedKeyMap: LwqlPushedKeyMapTable | undefined;
+  }): string[] {
+    if (pushedKeyMap !== undefined) {
+      const { databaseEngine } = pushedKeyMap;
+      return [
+        accessModel.keyMapTableStatement({
+          names,
+          sourceDatabase,
+          databaseEngine,
+          replace: isKeyMapReplaced(pushedKeyMap),
+        }),
+      ];
+    }
+    if (externalCollection === undefined) return [];
+    return [
+      postgresViews.keyMapEngineTableStatement({ names, collection: externalCollection, schema }),
     ];
   }
 
