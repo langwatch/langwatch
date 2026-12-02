@@ -169,8 +169,8 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 	}
 	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0.0, "is_average": false},
 		listed["langwatch/instant-preview"].Pricing)
-	assert.Equal(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"])
-	assert.Equal(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"])
+	assert.InDelta(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
+	assert.InDelta(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
 	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
 }
 
