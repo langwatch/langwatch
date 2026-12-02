@@ -20,7 +20,7 @@ import {
  * looks like in the bundle.
  */
 import type { LangyMirrorTier } from "@langwatch/langy-contract";
-import { modelProviders } from "@langwatch/model-provider-contract";
+import { type LangWatchHostedModel, modelProviders } from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
 
 type GuardrailWire = {
@@ -224,6 +224,8 @@ export type GatewayConfigPayload = {
    * token; carrying it here bounds how long a stale value can be held, since the ETag moves.
    */
   expires_at: number | null;
+  /** A managed model key's LangWatch models (Go config_wire.go); absent for any other key. */
+  hosted_models?: HostedModelWire[];
 };
 
 type BundlePolicyRules = GatewayConfigPayload["policy_rules"];
@@ -600,4 +602,55 @@ export interface GatewayConfigAssembly {
  */
 export interface GatewayModelProviderCredentials {
   readCustomKeys(stored: unknown): Record<string, unknown>;
+}
+
+const LANGWATCH_MODELS_KEY_PREFIX = "lwm_";
+
+/** The project's own managed model key id (ruling 8), so concurrent first resolves meet on it. */
+export function langwatchModelsKeyIdFor(projectId: string): string {
+  return `${LANGWATCH_MODELS_KEY_PREFIX}${projectId}`;
+}
+
+/** Whether a virtual key is a project's managed model key, which carries `hosted_models`. */
+export function isLangwatchModelsKeyId(id: string): boolean {
+  return id.startsWith(LANGWATCH_MODELS_KEY_PREFIX);
+}
+
+/** One LangWatch model a models-only key may call, as the gateway lists and prices it. */
+type HostedModelWire = {
+  id: string;
+  aliases: string[];
+  owned_by: "langwatch";
+  pricing:
+    | { input_per_1m_tokens_usd: number; output_per_1m_tokens_usd: number }
+    | { per_1m_characters_usd: number };
+};
+
+/** The config payload rows a managed model key carries; models-only is a resolve-key claim. */
+type LangwatchModelsBundleWire = {
+  hosted_models: HostedModelWire[];
+};
+
+/** The LangWatch models offered on the gateway, each priced as listed; a 0 price stays 0. */
+export function langwatchModelsBundleWire({
+  models,
+}: {
+  models: readonly LangWatchHostedModel[];
+}): LangwatchModelsBundleWire {
+  return {
+    hosted_models: models
+      .filter((model) => model.offeredOnGateway)
+      .map((model) => ({
+        id: model.id,
+        aliases: [...model.aliases],
+        owned_by: "langwatch",
+        pricing:
+          model.listedPrice.unit === "tokens"
+            ? {
+                input_per_1m_tokens_usd: model.listedPrice.inputUsdPer1M,
+                output_per_1m_tokens_usd: model.listedPrice.outputUsdPer1M,
+              }
+            : { per_1m_characters_usd: model.listedPrice.usdPer1M },
+      })),
+  };
 }

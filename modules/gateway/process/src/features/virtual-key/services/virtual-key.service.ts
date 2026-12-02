@@ -22,7 +22,7 @@ import type { GatewayGovernanceSignals } from "../../../services/gateway-governa
 import type { GatewayScopeResolutionService } from "../../../services/gateway-scope-resolution.service.ts";
 import { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
-import { VirtualKeyLineageService } from "./virtual-key-lineage.service.ts";
+import { VirtualKeyLangwatchModelsService } from "./virtual-key-langwatch-models.service.ts";
 import { VirtualKeyProvisioningService } from "./virtual-key-provisioning.service.ts";
 import { VirtualKeyRotationService } from "./virtual-key-rotation.service.ts";
 import { VirtualKeyStatusService } from "./virtual-key-status.service.ts";
@@ -41,6 +41,7 @@ export class VirtualKeyService {
   private readonly provisioning: VirtualKeyProvisioningService;
   private readonly rotation: VirtualKeyRotationService;
   private readonly status: VirtualKeyStatusService;
+  private readonly langwatchModels: VirtualKeyLangwatchModelsService;
 
   private constructor({
     repository,
@@ -48,13 +49,16 @@ export class VirtualKeyService {
     provisioning,
     rotation,
     status,
+    langwatchModels,
   }: {
     repository: GatewayVirtualKeyRepository;
     crypto: GatewayVirtualKeyCrypto;
     provisioning: VirtualKeyProvisioningService;
     rotation: VirtualKeyRotationService;
     status: VirtualKeyStatusService;
+    langwatchModels: VirtualKeyLangwatchModelsService;
   }) {
+    this.langwatchModels = langwatchModels;
     this.repository = repository;
     this.crypto = crypto;
     this.provisioning = provisioning;
@@ -115,6 +119,12 @@ export class VirtualKeyService {
         governanceSignals: input.governanceSignals,
       }),
       status: VirtualKeyStatusService.create(shared),
+      langwatchModels: VirtualKeyLangwatchModelsService.create({
+        transactions: input.transactions,
+        repository: input.repository,
+        changeEvents: input.changeEvents,
+        crypto: input.crypto,
+      }),
     });
   }
 
@@ -225,6 +235,15 @@ export class VirtualKeyService {
     actorUserId: string;
   }): Promise<{ revoked: number }> {
     return this.status.revokeOfUser(input);
+  }
+
+  /** The project's managed model key a LangWatch API key resolves to, made once (ruling 8). */
+  async ensureLangwatchModelsKeyInternal(input: {
+    id: string;
+    organizationId: string;
+    projectId: string;
+  }): Promise<VirtualKeyWithScopes> {
+    return this.langwatchModels.ensure(input);
   }
 
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */

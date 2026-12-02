@@ -183,6 +183,9 @@ func (discardMetrics) WrapStream(iter domain.StreamIterator, _, _ string) domain
 // not run — a literal allowlist is authoritative, so there is no gap to
 // report.
 func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
+	if bundle.LangWatchModelsOnly {
+		return hostedModelList(bundle.Config.HostedModels), nil, nil
+	}
 	cfg := bundle.Config
 	var models []domain.Model
 	var gaps []domain.ModelDiscoveryGap

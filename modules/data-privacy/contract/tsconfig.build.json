@@ -37,6 +37,9 @@
     },
     {
       "path": "../../../packages/config/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/contract/tsconfig.build.json"
     }
   ]
 }

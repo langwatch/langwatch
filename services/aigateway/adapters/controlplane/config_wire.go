@@ -62,6 +62,41 @@ type configWire struct {
 	// Status is "active" or "revoked". Empty from a control plane older than
 	// the field, which reads as active.
 	Status string `json:"status"`
+	// HostedModels lists the LangWatch models a LangWatch key may call. Sent
+	// only for such a key.
+	HostedModels []hostedModelWire `json:"hosted_models"`
+}
+
+type hostedModelWire struct {
+	ID      string   `json:"id"`
+	Aliases []string `json:"aliases"`
+	OwnedBy string   `json:"owned_by"`
+	Pricing struct {
+		InputPer1MTokensUSD  *float64 `json:"input_per_1m_tokens_usd"`
+		OutputPer1MTokensUSD *float64 `json:"output_per_1m_tokens_usd"`
+		Per1MCharactersUSD   *float64 `json:"per_1m_characters_usd"`
+	} `json:"pricing"`
+}
+
+func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
+	if len(ws) == 0 {
+		return nil
+	}
+	out := make([]domain.HostedModel, 0, len(ws))
+	for _, w := range ws {
+		if w.ID == "" {
+			continue
+		}
+		out = append(out, domain.HostedModel{
+			ID: w.ID, Aliases: w.Aliases, OwnedBy: w.OwnedBy,
+			Pricing: domain.HostedModelPricing{
+				InputPer1MTokensUSD:  w.Pricing.InputPer1MTokensUSD,
+				OutputPer1MTokensUSD: w.Pricing.OutputPer1MTokensUSD,
+				Per1MCharactersUSD:   w.Pricing.Per1MCharactersUSD,
+			},
+		})
+	}
+	return out
 }
 
 // keyExpiry reads the key's own expiration date off the wire as the tri-state
@@ -238,6 +273,7 @@ func (w *configWire) toDomain() domain.BundleConfig {
 		ProvidersAllowed:         w.ProvidersAllowed,
 		RoutingMode:              w.RoutingMode,
 		RoutingExcludedProviders: toExcludedProviders(w.RoutingExcludedProviders),
+		HostedModels:             toHostedModels(w.HostedModels),
 		AccessExcludedProviders:  toExcludedProviders(w.AccessExcludedProviders),
 		RoutingPolicyName:        w.RoutingPolicyName,
 		Fallback: domain.FallbackConfig{

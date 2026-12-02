@@ -1,0 +1,102 @@
+/**
+ * A public PII call from the gateway on PII Redaction 1: refused until an organization admin
+ * accepted the price, then answered by the model and priced per character, once per caller key.
+ * Spec: specs/ai-gateway/pii-endpoints.feature
+ */
+import {
+  type PiiCallInput,
+  type PiiDetection,
+  type PiiEntity,
+  PiiPriceNotAcceptedError,
+  type PiiRedaction,
+} from "@langwatch/data-privacy-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+
+import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
+import { PII_REDACTION_MODEL_FREE_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
+import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
+import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+
+const NANO_USD_PER_USD = 1_000_000_000;
+
+/** Keeps a gateway call's request id apart from any ingested record's. */
+const RECORD_KEY_PREFIX = "gateway-pii:";
+
+type PiiGatewayCallDependencies = {
+  model: Pick<PresidioRedactionService, "answer">;
+  acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
+  selfHosted: boolean;
+  spend: Pick<PiiRedactionSpendService, "record">;
+  now: () => number;
+};
+
+type AnsweredCall = { entities: PiiEntity[]; anonymized: unknown; usage: PiiDetection["usage"] };
+
+export class PiiGatewayCallService {
+  static create(input: PiiGatewayCallDependencies): PiiGatewayCallService {
+    return new PiiGatewayCallService(input);
+  }
+
+  private constructor(private readonly deps: PiiGatewayCallDependencies) {}
+
+  async detect(input: PiiCallInput): Promise<PiiDetection> {
+    const { entities, usage } = await this.#call(input);
+    return { entities, usage };
+  }
+
+  async redact(input: PiiCallInput): Promise<PiiRedaction> {
+    const { entities, anonymized, usage } = await this.#call(input);
+    if (typeof anonymized !== "string") throw new Error("the model answered no redacted text");
+    return { text: anonymized, entities, usage };
+  }
+
+  async #call(input: PiiCallInput): Promise<AnsweredCall> {
+    const { organizationId, projectId } = input;
+    if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
+      throw new PiiPriceNotAcceptedError();
+    }
+    const free =
+      this.deps.selfHosted ||
+      (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+        kind: "organization",
+        organizationId,
+      }));
+
+    const startedAt = this.deps.now();
+    const answer = await this.deps.model.answer({
+      text: input.text,
+      piiRedactionLevel: "STRICT",
+      entities: input.entities,
+      projectId,
+    });
+    const durationMs = this.deps.now() - startedAt;
+    const findings = presidioFindingsSchema.parse(answer.findings ?? []);
+
+    await this.deps.spend.record({
+      organizationId,
+      projectId,
+      texts: [input.text],
+      recordKey: `${RECORD_KEY_PREFIX}${input.requestKey}`,
+      callDurationsMs: [durationMs],
+      priced: !free,
+    });
+    const characters = input.text.length;
+    return {
+      entities: findings.map(({ entity_type, start, end, score }) => ({
+        type: entity_type,
+        start,
+        end,
+        score,
+      })),
+      anonymized: answer.anonymized,
+      usage: {
+        characters,
+        costUsd: piiRedactionPriceNanoUsd({ characters, free }) / NANO_USD_PER_USD,
+      },
+    };
+  }
+}

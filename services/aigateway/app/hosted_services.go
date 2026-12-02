@@ -27,6 +27,8 @@ func WithHostedServices(h HostedServices) Option {
 type HostedCall struct {
 	Operation domain.HostedServiceOperation
 	Body      []byte
+	// IdempotencyKey is the caller's Idempotency-Key header, "" when absent.
+	IdempotencyKey string
 }
 
 // CallHostedService serves one hosted-service call for an authenticated caller.
@@ -42,7 +44,12 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 			"message": "hosted services are not available on this gateway",
 		})
 	}
-	if call.Operation == domain.HostedInstantEvalsClassify {
+	if call.Operation.LangWatchModels() {
+		if err := refuseHostedModelsCall(ctx, bundle, call); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
+	}
+	if call.Operation == domain.HostedInstantEvalsClassify || call.Operation.LangWatchModels() {
 		if err := a.refuseOverBudget(ctx, bundle); err != nil {
 			return domain.HostedServiceResponse{}, err
 		}
@@ -52,6 +59,7 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		VirtualKeyID:   bundle.VirtualKeyID,
 		OrganizationID: bundle.OrganizationID,
 		ProjectID:      bundle.ProjectID,
+		IdempotencyKey: call.IdempotencyKey,
 		Body:           call.Body,
 	})
 }

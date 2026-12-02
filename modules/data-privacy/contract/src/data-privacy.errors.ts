@@ -89,3 +89,17 @@ export class DepartmentScopeOwnershipUnavailableError extends HandledError {
     this.name = "DepartmentScopeOwnershipUnavailableError";
   }
 }
+
+/** A public PII call before any organization admin accepted the PII Redaction 1 price. */
+export class PiiPriceNotAcceptedError extends HandledError {
+  declare readonly code: "pii_price_not_accepted";
+
+  constructor() {
+    super(
+      "pii_price_not_accepted",
+      "An organization admin must accept the PII Redaction 1 price before PII calls run.",
+      { httpStatus: 403 },
+    );
+    this.name = "PiiPriceNotAcceptedError";
+  }
+}

@@ -1,0 +1,156 @@
+/**
+ * @vitest-environment node
+ * The gateway's public PII calls through the module: refused until the price is accepted, then
+ * answered by PII Redaction 1 and priced per character.
+ * Spec: specs/ai-gateway/pii-endpoints.feature
+ */
+import type { AuthzApi } from "@langwatch/authz-contract";
+import {
+  PII_REDACTION_SPEND_AGGREGATE_TYPE,
+  type PiiRedactionSpendPricedEventData,
+  piiRedactionSpendPricedEventDataSchema,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
+import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
+import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
+
+const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
+
+type Finding = { entity_type: string; start: number; end: number; score: number };
+
+/** Where `value` sits in `text`, as the model reports a finding of `type`. */
+function findingOf({ text, value, type }: { text: string; value: string; type: string }): Finding {
+  const start = text.indexOf(value);
+  return { entity_type: type, start, end: start + value.length, score: 0.9 };
+}
+
+/** One Cloud organization calling the PII endpoints, the model answering `answer` once. */
+async function piiCaller({
+  accepted = true,
+  answer,
+}: {
+  accepted?: boolean;
+  answer: { anonymized: string; results: Finding[] };
+}) {
+  const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
+  model.answerWith({
+    kind: "detected",
+    results: [{ status: "processed", raw_response: answer }],
+  });
+  const app = await createDataPrivacyTestApp({
+    dependencies: {
+      featureFlags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (key) => key === PII_REDACTION_MODEL_FLAG,
+      }),
+      permissions: createApiFixture<AuthzApi>(),
+      entitlements: createApiFixture<EntitlementApi>(),
+      organizations: createApiFixture<OrganizationApi>({
+        isPiiRedactionModelAccepted: async () => accepted,
+      }),
+    },
+    settings: { isSaas: true, piiRedactionModelEndpoint: "http://pii-redaction-model:8080" },
+    channels: async () => ({
+      presidio: MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" }),
+      piiRedactionModel: model,
+      dlp: MemoryGoogleDlpChannel.create(),
+    }),
+  });
+  const eventStore = EventStoreMemory.createForTesting();
+  const eventing = new EventSourcing({
+    eventStore,
+    processStore: InMemoryProcessStore.createForTesting(),
+  });
+  app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
+  const priced = async (): Promise<PiiRedactionSpendPricedEventData[]> => {
+    const events = await eventStore.getEvents({
+      aggregateId: ORGANIZATION_ID,
+      context: { tenantId: createTenantId(ORGANIZATION_ID) },
+      aggregateType: PII_REDACTION_SPEND_AGGREGATE_TYPE,
+    });
+    return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
+  };
+  const modelCalls = () => model.batches.filter((batch) => batch.texts.length > 0);
+  return { app, priced, modelCalls };
+}
+
+const caller = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
+
+describe("given a public PII detect call", () => {
+  /** @scenario "Detect returns each piece of personal data with its type and place" */
+  it("lists each entity with its type, start and end in the caller's text", async () => {
+    const text = "Maria Lopez, maria@example.com, +31 6 1234 5678";
+    const findings = [
+      findingOf({ text, value: "Maria Lopez", type: "PERSON" }),
+      findingOf({ text, value: "maria@example.com", type: "EMAIL_ADDRESS" }),
+      findingOf({ text, value: "+31 6 1234 5678", type: "PHONE_NUMBER" }),
+    ];
+    const { app } = await piiCaller({
+      answer: { anonymized: "<PERSON>, <EMAIL_ADDRESS>, <PHONE_NUMBER>", results: findings },
+    });
+
+    const detection = await app.detectPii({ ...caller, requestKey: "detect-1", text });
+
+    expect(detection.entities.map(({ type, start, end }) => ({ type, start, end }))).toEqual(
+      findings.map(({ entity_type, start, end }) => ({ type: entity_type, start, end })),
+    );
+  });
+
+  describe("when no organization admin accepted the PII Redaction 1 price", () => {
+    /** @scenario "A PII call is refused until the price is accepted" */
+    it("refuses with pii_price_not_accepted and charges nothing", async () => {
+      const text = "Maria Lopez asked about her order.";
+      const { app, priced, modelCalls } = await piiCaller({
+        accepted: false,
+        answer: { anonymized: "<PERSON> asked about her order.", results: [] },
+      });
+
+      await expect(
+        app.detectPii({ ...caller, requestKey: "detect-refused", text }),
+      ).rejects.toMatchObject({ code: "pii_price_not_accepted" });
+      expect(modelCalls()).toEqual([]);
+      expect(await priced()).toEqual([]);
+    });
+  });
+});
+
+describe("given a public PII redact call", () => {
+  /** @scenario "Redact returns the text with personal data masked by type" */
+  it("masks the name and the email by type and keeps the rest of the text", async () => {
+    const text = "Hi, I'm Maria Lopez, write to maria@example.com about the order.";
+    const { app } = await piiCaller({
+      answer: {
+        anonymized: "Hi, I'm <PERSON>, write to <EMAIL_ADDRESS> about the order.",
+        results: [
+          findingOf({ text, value: "Maria Lopez", type: "PERSON" }),
+          findingOf({ text, value: "maria@example.com", type: "EMAIL_ADDRESS" }),
+        ],
+      },
+    });
+
+    const redaction = await app.redactPii({ ...caller, requestKey: "redact-1", text });
+
+    expect(redaction.text).toBe("Hi, I'm <PERSON>, write to <EMAIL_ADDRESS> about the order.");
+  });
+
+  /** @scenario "A PII call is charged per character" */
+  it("records one priced fact at 2,000 characters times the price per character", async () => {
+    const sentence = "Maria Lopez from Rotterdam asked about her order on Tuesday. ";
+    const text = sentence.repeat(Math.ceil(2_000 / sentence.length)).slice(0, 2_000);
+    const { app, priced } = await piiCaller({ answer: { anonymized: text, results: [] } });
+
+    await app.redactPii({ ...caller, requestKey: "redact-2000", text });
+
+    expect(await priced()).toEqual([
+      expect.objectContaining({ characters: 2_000, priceNanoUsd: 2_000 * 500 }),
+    ]);
+  });
+});

@@ -11,6 +11,7 @@ import {
   PermissionDeniedError,
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -77,6 +78,7 @@ import {
   type gatewayInternalGuardrailAnswers,
   type gatewayInternalPatchSessionAnswers,
   type gatewayInternalReportUsageAnswers,
+  type gatewayInternalModelsAnswers,
   type gatewayInternalReserveSessionAnswers,
   type gatewayInternalResolveKeyAnswers,
   type gatewayInternalSpendCommandsAnswers,
@@ -155,6 +157,7 @@ import {
   VirtualKeyNotFoundError,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -300,6 +303,8 @@ import {
 } from "../services/gateway-scope-resolution.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
+import { LangwatchModelsKeyService } from "../services/langwatch-models-door-key.service.ts";
+import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
@@ -308,6 +313,7 @@ import type {
   GatewayInternalDoorApi,
   GatewayInternalGuardrailRequest,
   GatewayInternalRawRequest,
+  GatewayInternalModelsRequest,
   GatewayInternalResolveKeyRequest,
   GatewayInternalSessionRequest,
 } from "../transport/gateway-internal.rest.ts";
@@ -1192,6 +1198,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     apiKeys: ApiKeyApi,
     /** Derives the install's Connect upstream token; gateway pulls it on licensing's fact. */
     licensing: LicensingApi,
+    /** The metered judge a System One call on the LangWatch models door is answered by. */
+    instantEvalJudge: InstantEvalJudgeApi,
+    /** The PII model a LangWatch models PII call is answered and priced by. */
+    dataPrivacy: DataPrivacyApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1347,7 +1357,23 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       firstRequests: governanceEvents,
     });
 
+    const virtualKeys = controlPlane.internalVirtualKeys;
+    const langwatchModels = LangwatchModelsKeyService.create({
+      apiKeys: setup.dependencies.apiKeys,
+      authz: setup.dependencies.authz,
+      featureFlags: setup.dependencies.featureFlags,
+      managedKeys: {
+        ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
+      },
+    });
+    const modelsDoor = LangwatchModelsDoorService.create({
+      judge: setup.dependencies.instantEvalJudge,
+      pii: setup.dependencies.dataPrivacy,
+    });
+
     return new GatewayModule({
+      langwatchModels,
+      modelsDoor,
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
         webhook: GatewayElevenLabsWebhookService.create({
@@ -1434,6 +1460,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #budgetLedger: GatewayBudgetLedgerService | undefined;
   #internalProtocol: GatewayInternalProtocolService;
   #internalAnswers: GatewayInternalDoorService;
+  #modelsDoor: LangwatchModelsDoorService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
   #internalDoor: RestIdentity;
   #connectUpstream: GatewayConnectUpstreamService | undefined;
@@ -1459,7 +1486,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals,
     governanceEvents,
     unbudgetedSpend,
+    langwatchModels,
+    modelsDoor,
   }: {
+    langwatchModels?: LangwatchModelsKeyService;
+    modelsDoor?: LangwatchModelsDoorService;
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
@@ -1481,7 +1512,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     this.#spend = spend;
     this.#spendPipeline = spendPipeline;
     this.#internalProtocol = internalProtocol;
-    this.#internalAnswers = GatewayInternalDoorService.create({ protocol: internalProtocol });
+    this.#internalAnswers = GatewayInternalDoorService.create({
+      protocol: internalProtocol,
+      langwatchModels,
+    });
+    this.#modelsDoor = modelsDoor;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
     this.#internalDoor = internalDoor;
     this.#budgetOverviewDeps = budgetOverviewDeps;
@@ -1796,6 +1831,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     input: GatewayInternalSessionRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalReportUsageAnswers>> {
     return this.#internalAnswers.answerReportRealtimeUsage(input);
+  }
+
+  answerInternalModelsCall(
+    input: GatewayInternalModelsRequest,
+  ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>> {
+    if (!this.#modelsDoor) return Promise.resolve(LangwatchModelsDoorService.unavailable());
+    return this.#modelsDoor.answer(input);
   }
 
   getAgentCacheEntry(input: { projectId: string; name: string }): Promise<{

@@ -227,6 +227,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/instant-evals/classify", hostedServiceHandler(deps, domain.HostedInstantEvalsClassify))
 			v1.Get("/usage", hostedServiceHandler(deps, domain.HostedUsage))
 			v1.Put("/budget", hostedServiceHandler(deps, domain.HostedBudget))
+			v1.Post("/systemone", hostedModelsHandler(deps, domain.HostedModelsSystemOne))
+			v1.Post("/pii/detect", hostedModelsHandler(deps, domain.HostedModelsPIIDetect))
+			v1.Post("/pii/redact", hostedModelsHandler(deps, domain.HostedModelsPIIRedact))
 		})
 	})
 
@@ -1566,7 +1569,7 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 		// int / string.
 		data := make([]map[string]any, 0, len(models))
 		for _, m := range models {
-			data = append(data, map[string]any{
+			entry := map[string]any{
 				"id":     m.ID,
 				"object": "model",
 				// A gateway model list has no creation date to report:
@@ -1575,7 +1578,11 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 				// inventing a timestamp that would churn on every call.
 				"created":  0,
 				"owned_by": modelOwnedBy(m),
-			})
+			}
+			if m.Pricing != nil {
+				entry["pricing"] = listedPricing(*m.Pricing)
+			}
+			data = append(data, entry)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = sonic.ConfigDefault.NewEncoder(w).Encode(map[string]any{
@@ -1596,6 +1603,22 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 // a handle here would file an Anthropic model under "europe". The handle
 // belongs in the id, which is what a caller sends, and Model.ListingSpelling
 // puts it there.
+// listedPricing is the pricing object of a LangWatch model in the list: only
+// the prices its unit has, an explicit 0 kept.
+func listedPricing(p domain.HostedModelPricing) map[string]float64 {
+	out := map[string]float64{}
+	if p.InputPer1MTokensUSD != nil {
+		out["input_per_1m_tokens_usd"] = *p.InputPer1MTokensUSD
+	}
+	if p.OutputPer1MTokensUSD != nil {
+		out["output_per_1m_tokens_usd"] = *p.OutputPer1MTokensUSD
+	}
+	if p.Per1MCharactersUSD != nil {
+		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
+	}
+	return out
+}
+
 func modelOwnedBy(m domain.Model) string {
 	if m.ProviderID == "" {
 		return "langwatch"
@@ -2286,6 +2309,8 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrModelNotAllowed, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrOperationUnsupported, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrPermissionDenied, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrModelNotRecognized, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderError, http.StatusBadGateway)

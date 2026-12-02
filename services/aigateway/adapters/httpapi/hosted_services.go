@@ -58,6 +58,9 @@ func hostedServiceBody(deps RouterDeps, w http.ResponseWriter, r *http.Request) 
 // refusal from a proxy's error page the same way for both.
 func writeHostedAnswer(w http.ResponseWriter, answer domain.HostedServiceResponse) {
 	w.Header().Set("Content-Type", "application/json")
+	if answer.Route != "" {
+		w.Header().Set("X-Langwatch-Route", answer.Route)
+	}
 	if code := relayedErrorCode(answer); code != "" {
 		w.Header().Set(herr.HandledErrorHeader, code)
 	}
@@ -80,4 +83,36 @@ func relayedErrorCode(answer domain.HostedServiceResponse) string {
 		return ""
 	}
 	return envelope.Error.Code
+}
+
+// hostedModelsHandler terminates one LangWatch models route:
+//
+//	POST /v1/systemone
+//	POST /v1/pii/detect
+//	POST /v1/pii/redact
+//
+// The hosted lane again: the door on the control plane judges, redacts and
+// charges, so the gateway writes no dispatch spend row. The Idempotency-Key
+// travels with the call so a retried request is charged once.
+func hostedModelsHandler(deps RouterDeps, op domain.HostedServiceOperation) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		body, ok := readFullBody(deps.Logger, w, r, maxHostedServiceBodyBytes)
+		if !ok {
+			return
+		}
+		answer, err := deps.App.CallHostedService(r.Context(), bundle, app.HostedCall{
+			Operation:      op,
+			Body:           body,
+			IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		})
+		if err != nil {
+			writeError(deps.Logger, w, r.Context(), err)
+			return
+		}
+		writeHostedAnswer(w, answer)
+	}
 }

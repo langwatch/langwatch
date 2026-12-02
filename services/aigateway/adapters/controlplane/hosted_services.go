@@ -14,6 +14,10 @@ import (
 
 const (
 	hostedServicesPath = "/api/internal/gateway/connect"
+	// hostedModelsPath is the models door, a sibling of the connect door.
+	hostedModelsPath = "/api/internal/gateway/models"
+	// hostedRouteHeader names which path answered a LangWatch models call.
+	hostedRouteHeader = "X-Langwatch-Route"
 	// hostedServiceMaxResponseBytes bounds what one answer may carry back. A
 	// judgement is a few hundred bytes per question.
 	hostedServiceMaxResponseBytes = 4 << 20
@@ -26,6 +30,7 @@ type hostedServiceEnvelope struct {
 	VirtualKeyID   string          `json:"virtual_key_id"`
 	OrganizationID string          `json:"organization_id"`
 	ProjectID      string          `json:"project_id"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
 	Payload        json.RawMessage `json:"payload"`
 }
 
@@ -52,13 +57,18 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		VirtualKeyID:   call.VirtualKeyID,
 		OrganizationID: call.OrganizationID,
 		ProjectID:      call.ProjectID,
+		IdempotencyKey: call.IdempotencyKey,
 		Payload:        payload,
 	})
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
 
-	path, err := url.JoinPath(hostedServicesPath, url.PathEscape(string(call.Operation)))
+	door := hostedServicesPath
+	if call.Operation.LangWatchModels() {
+		door = hostedModelsPath
+	}
+	path, err := url.JoinPath(door, url.PathEscape(string(call.Operation)))
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
@@ -73,5 +83,9 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil,
 			fmt.Errorf("control plane returned %d for hosted service %s", resp.StatusCode, call.Operation))
 	}
-	return domain.HostedServiceResponse{StatusCode: resp.StatusCode, Body: answer}, nil
+	return domain.HostedServiceResponse{
+		StatusCode: resp.StatusCode,
+		Body:       answer,
+		Route:      resp.Header.Get(hostedRouteHeader),
+	}, nil
 }

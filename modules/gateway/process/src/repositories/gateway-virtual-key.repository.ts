@@ -55,7 +55,7 @@ export type CreateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   routingPolicyId?: string | null;
   routingMode?: "FALLBACK_ALL" | "NONE" | "POLICY";
-  purpose?: "LANGY" | "USER" | "CONNECT";
+  purpose?: "LANGY" | "USER" | "CONNECT" | "LANGWATCH_MODELS";
 };
 
 /**

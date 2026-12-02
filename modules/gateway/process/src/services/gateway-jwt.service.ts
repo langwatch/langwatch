@@ -30,6 +30,8 @@ export type GatewayJwtClaims = {
    *  key omits the claim and a license entitled to nothing sends `[]`: omitted, not null,
    *  because null would decode the same way the empty array does. */
   connect_services?: string[];
+  /** A LangWatch API key's managed model key: only the LangWatch models (ruling 2). */
+  langwatch_models_only?: boolean;
 };
 
 /** What a caller hands the signer: the identity claims, plus the key's own

@@ -1,0 +1,284 @@
+/**
+ * The internal door's resolve-key for a LangWatch API key: models:call, the release flag and the
+ * project's managed model key. Spec: specs/ai-gateway/langwatch-models-api-key-door.feature
+ */
+import type { ApiKeyApi, ResolvedApiKeyCredential } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayInternalProtocol, GatewayVirtualKeyRecord } from "@langwatch/gateway-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it, vi } from "vitest";
+
+import { GatewayAuthDecisionService } from "../gateway-auth-decision.service.ts";
+import { GatewayInternalKeyResolutionService } from "../gateway-internal-key-resolution.service.ts";
+import { GatewayJwtService } from "../gateway-jwt.service.ts";
+import {
+  type LangwatchModelsManagedKeys,
+  LangwatchModelsKeyService,
+} from "../langwatch-models-door-key.service.ts";
+
+const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
+const RELEASE_FLAG = "release_langwatch_models_api";
+const MANAGED_ID = "lwm_project-1";
+const TOKEN = "sk-lw-0123456789abcdefghijklmnopqrstuvwxyzABCDEF";
+/** Sequential-hex HMAC fixture, not a credential. */
+const JWT_TEST_SECRET = "0123456789abcdef0123456789abcdef";
+const PROJECT = {
+  id: "project-1",
+  name: "Project one",
+  slug: "project-one",
+  teamId: "team-1",
+  organizationId: "org-1",
+  isPersonal: false,
+  ownerUserId: null,
+  kind: "application",
+};
+
+const fullAccessKey: ResolvedApiKeyCredential = {
+  type: "apiKey",
+  apiKeyId: "key-1",
+  userId: "user-1",
+  organizationId: "org-1",
+  ingestSourceType: null,
+  ingestionTemplateId: null,
+  project: PROJECT,
+};
+
+function managedKeyRow({
+  id,
+  projectId,
+}: {
+  id: string;
+  projectId: string;
+}): GatewayVirtualKeyRecord {
+  return {
+    id,
+    organizationId: "org-1",
+    name: "LangWatch models",
+    description: null,
+    status: "ACTIVE",
+    purpose: "USER",
+    externalId: null,
+    metadata: {},
+    disabledAt: null,
+    disabledReason: null,
+    expiresAt: null,
+    hashedSecret: "hashed",
+    displayPrefix: "sk-lw-",
+    principalUserId: null,
+    traceProjectId: projectId,
+    config: {},
+    revision: 1n,
+    previousHashedSecret: null,
+    previousSecretValidUntil: null,
+    revokedAt: null,
+    revokedById: null,
+    createdAt: AT,
+    updatedAt: AT,
+    createdById: "system",
+    lastUsedAt: null,
+    routingPolicyId: null,
+    routingMode: "FALLBACK_ALL",
+    scopes: [{ scopeType: "PROJECT", scopeId: projectId }],
+    principalUser: null,
+    routingPolicy: null,
+  };
+}
+
+/** The claims of a signed gateway token, read without verifying it. */
+function claimsOf(token: string): Record<string, unknown> & { exp: number; iat: number } {
+  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as Record<
+    string,
+    unknown
+  > & { exp: number; iat: number };
+}
+
+/** The `exp` minus `iat` of a signed gateway token, in seconds. */
+function lifetimeSeconds(token: string): number {
+  const claims = claimsOf(token);
+  return claims.exp - claims.iat;
+}
+
+function harness({
+  credential = fullAccessKey,
+  granted = "every",
+  flagOn = true,
+}: {
+  credential?: ResolvedApiKeyCredential | null;
+  granted?: "every" | readonly string[];
+  flagOn?: boolean;
+} = {}) {
+  const tokens = new Map<string, ResolvedApiKeyCredential>(credential ? [[TOKEN, credential]] : []);
+  const ensure = vi.fn<LangwatchModelsManagedKeys["ensureForProjectInternal"]>(
+    async ({ id, projectId }) => managedKeyRow({ id, projectId }),
+  );
+  const managedKeys = createApiFixture<LangwatchModelsManagedKeys>({
+    ensureForProjectInternal: ensure,
+  });
+  const hasApiKeyPermission = vi.fn<AuthzApi["hasApiKeyPermission"]>(
+    async ({ permission }) => granted === "every" || granted.includes(permission),
+  );
+  const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(
+    async (flagKey) => flagOn && String(flagKey) === RELEASE_FLAG,
+  );
+  const jwt = GatewayJwtService.create({ secret: JWT_TEST_SECRET });
+  const signJwt = vi.fn<GatewayInternalProtocol["signJwt"]>((input) => jwt.sign(input));
+  const langwatchModels = LangwatchModelsKeyService.create({
+    apiKeys: createApiFixture<ApiKeyApi>({
+      findResolvedToken: async ({ token }) => tokens.get(token) ?? null,
+    }),
+    authz: createApiFixture<AuthzApi>({ hasApiKeyPermission }),
+    featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
+    managedKeys,
+  });
+  const keys = GatewayInternalKeyResolutionService.create({
+    protocol: createApiFixture<GatewayInternalProtocol>({
+      signJwt,
+      findTraceDestination: async (projectId) => ({ id: projectId, teamId: "team-1" }),
+      touchVirtualKeyUsage: async () => undefined,
+    }),
+    authDecisions: GatewayAuthDecisionService.create({}),
+    langwatchModels,
+  });
+  const resolve = () =>
+    keys.answerResolveKey({ raw: JSON.stringify({ key_presented: TOKEN }), node: undefined });
+
+  return { tokens, ensure, hasApiKeyPermission, isEnabled, signJwt, resolve };
+}
+
+describe("the internal door's resolve-key for a LangWatch API key", () => {
+  describe("when the key holds every permission", () => {
+    /** @scenario "A full-access LangWatch key is accepted for the LangWatch models" */
+    it("resolves to the project's managed model key and signs for it alone", async () => {
+      const { ensure, signJwt, resolve } = harness();
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(200);
+      expect(ensure).toHaveBeenCalledWith({
+        id: MANAGED_ID,
+        organizationId: "org-1",
+        projectId: "project-1",
+      });
+      expect(answered.body).toMatchObject({ key_id: MANAGED_ID, revision: "1" });
+      expect(signJwt).toHaveBeenCalledWith(
+        expect.objectContaining({ vk_id: MANAGED_ID, org_id: "org-1", project_id: "project-1" }),
+      );
+      expect(claimsOf((answered.body as { jwt: string }).jwt)).toMatchObject({
+        langwatch_models_only: true,
+      });
+    });
+  });
+
+  describe("when the key is restricted to agentCache:manage only", () => {
+    /** @scenario "A restricted key without models:call is refused" */
+    it("refuses with permission_denied and makes no managed model key", async () => {
+      const { ensure, hasApiKeyPermission, resolve } = harness({
+        granted: ["agentCache:manage"],
+      });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({ error: { code: "permission_denied" } });
+      expect(hasApiKeyPermission).toHaveBeenCalledWith(
+        expect.objectContaining({ apiKeyId: "key-1", permission: "models:call" }),
+      );
+      expect(ensure).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the key is restricted to models:call only", () => {
+    /** @scenario "A restricted key granted models:call is accepted" */
+    it("resolves to the project's managed model key", async () => {
+      const { ensure, resolve } = harness({ granted: ["models:call"] });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(200);
+      expect(answered.body).toMatchObject({ key_id: MANAGED_ID });
+      expect(ensure).toHaveBeenCalledWith(expect.objectContaining({ id: MANAGED_ID }));
+    });
+  });
+
+  describe("when the key is a legacy project key", () => {
+    /** @scenario "A legacy project key is refused" */
+    it("refuses with permission_denied before asking for any permission", async () => {
+      const { ensure, hasApiKeyPermission, resolve } = harness({
+        credential: { type: "legacyProjectKey", project: PROJECT },
+      });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({ error: { code: "permission_denied" } });
+      expect(hasApiKeyPermission).not.toHaveBeenCalled();
+      expect(ensure).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the key resolved earlier and is then revoked", () => {
+    /** @scenario "A revoked LangWatch key stops calling within a minute" */
+    it("signs a token that ends within 60 seconds and refuses the next resolve as invalid_api_key", async () => {
+      const { tokens, resolve } = harness();
+      const first = await resolve();
+      expect(first.status).toBe(200);
+      const signed = (first.body as { jwt: string }).jwt;
+
+      tokens.delete(TOKEN);
+      const next = await resolve();
+
+      expect(lifetimeSeconds(signed)).toBeLessThanOrEqual(60);
+      expect(next.status).toBe(401);
+      expect(next.body).toMatchObject({ error: { type: "invalid_api_key" } });
+    });
+  });
+
+  describe("when the same key resolves twice", () => {
+    // supports: "Resolving the same key twice reuses one managed model key"
+    it("answers both with the managed model key ensured on id lwm_<projectId>", async () => {
+      const { ensure, resolve } = harness();
+
+      const first = await resolve();
+      const second = await resolve();
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect((second.body as { key_id: string }).key_id).toBe(
+        (first.body as { key_id: string }).key_id,
+      );
+      expect(ensure.mock.calls.map(([sent]) => sent.id)).toEqual([MANAGED_ID, MANAGED_ID]);
+    });
+  });
+
+  describe("when the same key resolves twice at once for the first time", () => {
+    // supports: "Two first resolves of the same key at once make one managed model key"
+    // One row is the store's guarantee: langwatch-models-door-key.store.integration.test.ts.
+    it("ensures the managed model key on id lwm_<projectId> for both", async () => {
+      const { ensure, resolve } = harness();
+
+      const answers = await Promise.all([resolve(), resolve()]);
+
+      expect(answers.map((answered) => answered.status)).toEqual([200, 200]);
+      expect(ensure.mock.calls.map(([sent]) => sent.id)).toEqual([MANAGED_ID, MANAGED_ID]);
+    });
+  });
+
+  describe("when the release flag is off for the organization", () => {
+    /** @scenario "With the release flag off a LangWatch key reaches no model" */
+    it("refuses with invalid_api_key and makes no managed model key", async () => {
+      const { ensure, isEnabled, resolve } = harness({ flagOn: false });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(401);
+      expect(answered.body).toMatchObject({ error: { type: "invalid_api_key" } });
+      expect(isEnabled).toHaveBeenCalledWith(
+        RELEASE_FLAG,
+        expect.objectContaining({ organizationId: "org-1" }),
+      );
+      expect(ensure).not.toHaveBeenCalled();
+    });
+  });
+});

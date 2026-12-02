@@ -1,0 +1,72 @@
+Feature: The gateway's System One endpoint answers questions about a text with LangWatch Instant or Evals
+  As a developer who needs fast answers about a text
+  I want POST /v1/systemone on the gateway with my LangWatch API key
+  So that I get a verdict per question, yes or no with a probability, a score or a category
+  And so each call is charged as an Instant Evals judgement is today
+
+  # The call goes to the metered judge (InstantEvalJudgeApi.judge), never classify.
+  # x-langwatch-route is set by the door from the model: "decision" for Instant,
+  # the judge router's route for Evals. New gateway error code: operation_unsupported.
+  # Instant answers on the classifier; Evals goes through the judge router.
+
+  Background:
+    Given the release flag "release_langwatch_models_api" is on for the organization
+    And a LangWatch API key that may call LangWatch models
+
+  @unit
+  Scenario: A System One call on Instant returns a verdict per question
+    When the client POSTs /v1/systemone with model "langwatch/instant-preview", a text and two questions
+    Then the call goes to the control plane's LangWatch models door as operation "systemone"
+    And the response holds one verdict per question
+    And the response has the header "x-langwatch-route" set to "decision" and a usage cost
+
+  @unit
+  Scenario: A System One call on Evals goes through the judge router
+    When the client POSTs /v1/systemone with model "langwatch/evals-preview", a text and a score question
+    Then the judge router answers the question
+    And the response holds the score and its usage cost
+
+  @unit
+  Scenario: The old Instant id is answered as Instant
+    When the client POSTs /v1/systemone with model "langwatch/instant-evals"
+    Then it is answered as "langwatch/instant-preview"
+
+  @unit
+  Scenario: An unknown LangWatch model is refused by name
+    When the client POSTs /v1/systemone with model "langwatch/nope"
+    Then the call is refused with code "model_not_allowed"
+
+  @unit
+  Scenario: A System One call is charged once as an Instant Evals judgement
+    When a System One call on Instant with 600 input tokens is answered
+    Then exactly one priced fact is recorded for the key's project at 600 input tokens times the Instant rate times its markup
+    And the gateway writes no dispatch spend row for the call
+
+  @unit
+  Scenario: A System One call counts toward Instant Evals usage like any judgement
+    Given the organization has used its free Instant Evals budget and no subscription prices Instant Evals
+    When the client POSTs /v1/systemone
+    Then the call is refused with code "instant_eval_free_budget_exhausted"
+    And nothing is charged
+
+  @unit
+  Scenario: Repeating a System One call with the same idempotency key charges once
+    When the client POSTs the same System One call twice with the same Idempotency-Key
+    Then exactly one priced fact is recorded
+
+  @unit
+  Scenario: A malformed System One body is refused and not charged
+    When the client POSTs /v1/systemone with no questions
+    Then the response is 400
+    And nothing is charged
+
+  @unit
+  Scenario: A System One call asking to stream is refused by name
+    When the client POSTs /v1/systemone with "stream" true
+    Then the call is refused with code "operation_unsupported"
+
+  @unit
+  Scenario: A virtual key cannot call System One
+    Given a virtual key with an OpenAI provider
+    When the client POSTs /v1/systemone
+    Then the call is refused with code "model_not_allowed"

@@ -1,0 +1,388 @@
+package httpapi
+
+// Binds specs/ai-gateway/langwatch-models-catalogue.feature, the route-level
+// scenarios of systemone-endpoint.feature and the provider-model refusal of
+// langwatch-models-api-key-door.feature: a LangWatch key lists and calls
+// LangWatch's own models through the hosted lane, and nothing else.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
+	"github.com/langwatch/langwatch/services/aigateway/app"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+func usd(v float64) *float64 { return &v }
+
+// langWatchKeyBundle is what a LangWatch key resolves to. It still carries an
+// OpenAI slot, so a refusal of a provider model is the policy and not a
+// missing credential.
+func langWatchKeyBundle() *domain.Bundle {
+	b := testBundle()
+	b.LangWatchModelsOnly = true
+	b.Config.HostedModels = []domain.HostedModel{
+		{ID: "langwatch/instant-preview", Aliases: []string{"langwatch/instant-evals"}, OwnedBy: "langwatch",
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.055), OutputPer1MTokensUSD: usd(0)}},
+		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65)}},
+		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
+			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
+	}
+	return b
+}
+
+// countingProvider stands in for every model provider and counts what reached it.
+type countingProvider struct {
+	mu   sync.Mutex
+	hits int
+}
+
+func (c *countingProvider) mock() *mockProvider {
+	return &mockProvider{
+		dispatchFn: func(context.Context, *domain.Request, domain.Credential) (*domain.Response, error) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.hits++
+			return successResponse(), nil
+		},
+		listFn: func(context.Context, []domain.Credential) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
+			return []domain.Model{{ID: "gpt-5-mini", ProviderID: domain.ProviderOpenAI}}, nil, nil
+		},
+	}
+}
+
+func (c *countingProvider) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hits
+}
+
+// hostedOutage is a control plane whose LangWatch models door does not answer.
+type hostedOutage struct{ calls int }
+
+func (h *hostedOutage) CallHostedService(ctx context.Context, _ domain.HostedServiceRequest) (domain.HostedServiceResponse, error) {
+	h.calls++
+	return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil)
+}
+
+type lwModelsSetup struct {
+	bundle   *domain.Bundle
+	hosted   app.HostedServices
+	provider *countingProvider
+	spend    *spendLedger
+}
+
+func lwModelsRouter(setup lwModelsSetup) http.Handler {
+	opts := []app.Option{
+		app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+			return setup.bundle, nil
+		}}),
+		app.WithModels(modelresolver.New()),
+		app.WithLogger(zap.NewNop()),
+	}
+	if setup.provider != nil {
+		opts = append(opts, app.WithProviders(setup.provider.mock()))
+	}
+	if setup.hosted != nil {
+		opts = append(opts, app.WithHostedServices(setup.hosted))
+	}
+	if setup.spend != nil {
+		opts = append(opts, app.WithSpend(setup.spend))
+	}
+	return buildRouter(opts...)
+}
+
+func lwCall(router http.Handler, method, path, body string, headers ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer sk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	return env.Error.Code
+}
+
+type listedModel struct {
+	ID      string             `json:"id"`
+	OwnedBy string             `json:"owned_by"`
+	Pricing map[string]float64 `json:"pricing"`
+}
+
+func listModels(t *testing.T, router http.Handler) map[string]listedModel {
+	t.Helper()
+	rec := lwCall(router, http.MethodGet, "/v1/models", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var list struct {
+		Data []listedModel `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	byID := make(map[string]listedModel, len(list.Data))
+	for _, m := range list.Data {
+		byID[m.ID] = m
+	}
+	return byID
+}
+
+func ok200() *hostedControlPlane {
+	return &hostedControlPlane{answer: domain.HostedServiceResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)}}
+}
+
+const systemOneBody = `{"model":"langwatch/instant-preview","text":"Release the key?",` +
+	`"questions":[{"id":"q1","kind":"yes_no","question":"Is it safe?"}]}`
+
+// @scenario "The model list shows the LangWatch models a LangWatch key can call, with their prices"
+func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.T) {
+	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
+
+	for _, id := range []string{"langwatch/instant-preview", "langwatch/evals-preview", "langwatch/pii-redaction-1"} {
+		require.Contains(t, listed, id)
+		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
+	}
+	assert.Equal(t, map[string]float64{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0},
+		listed["langwatch/instant-preview"].Pricing)
+	assert.Equal(t, map[string]float64{"input_per_1m_tokens_usd": 0.13, "output_per_1m_tokens_usd": 0.65},
+		listed["langwatch/evals-preview"].Pricing)
+	assert.Equal(t, map[string]float64{"per_1m_characters_usd": 0.5}, listed["langwatch/pii-redaction-1"].Pricing)
+}
+
+// @scenario "The model list shows the old Instant id as an alias"
+func TestModelsList_LangWatchKey_ShowsTheOldInstantIDAsAnAlias(t *testing.T) {
+	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
+
+	require.Contains(t, listed, "langwatch/instant-evals")
+	require.Contains(t, listed, "langwatch/instant-preview")
+	assert.NotEmpty(t, listed["langwatch/instant-evals"].Pricing)
+	assert.Equal(t, listed["langwatch/instant-preview"].Pricing, listed["langwatch/instant-evals"].Pricing)
+}
+
+// @scenario "Every LangWatch model in the list can be called with the same key"
+func TestModelsList_EveryListedModelIsCallableWithTheSameKey(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted, provider: &countingProvider{}})
+	listed := listModels(t, router)
+	require.GreaterOrEqual(t, len(listed), 3, "a LangWatch key lists the hosted models")
+
+	for id := range listed {
+		path, body := "/v1/systemone", strings.Replace(systemOneBody, "langwatch/instant-preview", id, 1)
+		if strings.HasPrefix(id, "langwatch/pii-") {
+			path, body = "/v1/pii/redact", `{"text":"Call Ada on 555-0100"}`
+		}
+		rec := lwCall(router, http.MethodPost, path, body)
+		assert.Equal(t, http.StatusOK, rec.Code, "%s on %s: %s", id, path, rec.Body.String())
+		assert.NotEqual(t, string(domain.ErrModelNotAllowed), errorCode(t, rec), id)
+	}
+}
+
+// @scenario "The model list hides LangWatch models from a virtual key"
+func TestModelsList_VirtualKey_HidesTheHostedModels(t *testing.T) {
+	hostedList := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
+	require.Contains(t, hostedList, "langwatch/instant-preview", "the hosted list a LangWatch key sees")
+
+	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: testBundle(), provider: &countingProvider{}}))
+	for id := range hostedList {
+		if strings.HasPrefix(id, "langwatch/") {
+			assert.NotContains(t, listed, id)
+		}
+	}
+}
+
+// @scenario "A chat call naming a LangWatch model is refused by name"
+func TestChat_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+
+	rec := lwCall(router, http.MethodPost, "/v1/chat/completions",
+		`{"model":"langwatch/evals-preview","messages":[{"role":"user","content":"hi"}]}`)
+
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Zero(t, provider.count(), "no provider receives the call")
+}
+
+// @scenario "A decisions call naming a LangWatch model is refused by name"
+func TestDecisions_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+
+	rec := lwCall(router, http.MethodPost, "/v1/decisions",
+		strings.Replace(decisionsRequest, "openai/gpt-6-luna", "langwatch/instant-preview", 1))
+
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Zero(t, provider.count())
+}
+
+// supports: "A chat call naming a LangWatch model is refused by name"
+func TestOperationUnsupported_IsAGatewayErrorCodeAnswered400(t *testing.T) {
+	registerErrorStatusesOnce()
+	rec := httptest.NewRecorder()
+	ctx := context.Background()
+
+	writeError(zap.NewNop(), rec, ctx, herr.New(ctx, domain.ErrOperationUnsupported, herr.M{"message": "x"}))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec))
+}
+
+// @scenario "The gateway names the failure when the LangWatch models door is down"
+func TestSystemOne_DoorDown_IsRefusedAsHostedServiceUnavailable(t *testing.T) {
+	outage := &hostedOutage{}
+	spend := &spendLedger{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: outage, spend: spend})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrHostedServiceUnavailable), errorCode(t, rec))
+	assert.Equal(t, 1, outage.calls, "the call reached for the door")
+	assert.Zero(t, spend.admitted, "nothing is charged")
+}
+
+// @scenario "A LangWatch key cannot call a provider model"
+func TestChat_LangWatchKey_ProviderModel_IsRefusedAsModelNotAllowed(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+
+	rec := lwCall(router, http.MethodPost, "/v1/chat/completions",
+		`{"model":"openai/gpt-5-mini","messages":[{"role":"user","content":"hi"}]}`)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrModelNotAllowed), errorCode(t, rec))
+	assert.Zero(t, provider.count())
+}
+
+// @scenario "An unknown LangWatch model is refused by name"
+func TestSystemOne_UnknownLangWatchModel_IsRefusedAsModelNotAllowed(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone",
+		strings.Replace(systemOneBody, "langwatch/instant-preview", "langwatch/nope", 1))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrModelNotAllowed), errorCode(t, rec))
+	assert.Empty(t, hosted.calls)
+}
+
+// @scenario "A System One call asking to stream is refused by name"
+func TestSystemOne_Stream_IsRefusedAsOperationUnsupported(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", strings.Replace(systemOneBody, `{"model"`, `{"stream":true,"model"`, 1))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec))
+	assert.Empty(t, hosted.calls)
+}
+
+// @scenario "A virtual key cannot call System One"
+func TestSystemOne_VirtualKey_IsRefusedAsModelNotAllowed(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: testBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrModelNotAllowed), errorCode(t, rec))
+	assert.Empty(t, hosted.calls)
+}
+
+// supports: "Repeating a System One call with the same idempotency key charges once"
+func TestSystemOne_CarriesTheIdempotencyKeyToTheHostedCall(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody, "Idempotency-Key", "idem-42")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1)
+	assert.Equal(t, domain.HostedModelsSystemOne, hosted.calls[0].Operation)
+	assert.Equal(t, "idem-42", hosted.calls[0].IdempotencyKey)
+	assert.JSONEq(t, systemOneBody, string(hosted.calls[0].Body))
+}
+
+// hostedRouteCall posts one LangWatch models route with a LangWatch key and
+// returns what the hosted lane was asked.
+func hostedRouteCall(t *testing.T, path, body string) []domain.HostedServiceRequest {
+	t.Helper()
+	hosted := ok200()
+	rec := lwCall(lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted}), http.MethodPost, path, body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1)
+	assert.Equal(t, "proj-test", hosted.calls[0].ProjectID)
+	assert.JSONEq(t, body, string(hosted.calls[0].Body))
+	return hosted.calls
+}
+
+// supports: "A System One call on Instant returns a verdict per question"
+func TestSystemOne_PostsTheSystemOneOperation(t *testing.T) {
+	calls := hostedRouteCall(t, "/v1/systemone", systemOneBody)
+	assert.Equal(t, domain.HostedServiceOperation("systemone"), calls[0].Operation)
+}
+
+// supports: "Detect returns each piece of personal data with its type and place"
+func TestPIIDetect_PostsThePIIDetectOperation(t *testing.T) {
+	calls := hostedRouteCall(t, "/v1/pii/detect", `{"text":"Call Ada on 555-0100"}`)
+	assert.Equal(t, domain.HostedServiceOperation("pii-detect"), calls[0].Operation)
+}
+
+// Supporting: redact posts its own operation; lane A binds the scenario.
+func TestPIIRedact_PostsThePIIRedactOperation(t *testing.T) {
+	calls := hostedRouteCall(t, "/v1/pii/redact", `{"text":"Call Ada on 555-0100"}`)
+	assert.Equal(t, domain.HostedServiceOperation("pii-redact"), calls[0].Operation)
+}
+
+// The call must reach the hosted lane, or an untouched recorder proves nothing.
+//
+// supports: "A System One call is charged once as an Instant Evals judgement"
+func TestSystemOne_WritesNoDispatchSpendRow(t *testing.T) {
+	hosted := ok200()
+	spend := &spendLedger{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted, spend: spend})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1, "the call went through the hosted lane")
+	spend.mu.Lock()
+	defer spend.mu.Unlock()
+	assert.Zero(t, spend.admitted)
+	assert.Empty(t, spend.confirms)
+	assert.Empty(t, spend.fails)
+}
+
+// Supporting: the door's x-langwatch-route header reaches the caller.
+func TestSystemOne_RelaysTheRouteHeader(t *testing.T) {
+	hosted := &hostedControlPlane{answer: domain.HostedServiceResponse{StatusCode: 200, Body: []byte(`{}`), Route: "llm"}}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone",
+		strings.Replace(systemOneBody, "langwatch/instant-preview", "langwatch/evals-preview", 1))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "llm", rec.Header().Get("x-langwatch-route"))
+}

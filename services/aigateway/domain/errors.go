@@ -183,6 +183,10 @@ const (
 	// from the control plane for a hosted-service call. Nothing was judged and
 	// nothing was charged, so the caller can retry.
 	ErrHostedServiceUnavailable = herr.Code("hosted_service_unavailable")
+	// ErrOperationUnsupported means the named model is not answered on this route.
+	ErrOperationUnsupported = herr.Code("operation_unsupported")
+	// ErrPermissionDenied means the key lacks the permission the call needs.
+	ErrPermissionDenied = herr.Code("permission_denied")
 	// ErrNoProviderConfigured means the virtual key's bundle carries zero
 	// provider credentials — the organization has no ModelProvider configured.
 	// Without this guard the dispatcher would hand Bifrost a zero-value

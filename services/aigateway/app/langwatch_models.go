@@ -1,0 +1,96 @@
+package app
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/bytedance/sonic"
+
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// langWatchModelPrefix is the spelling every LangWatch model carries.
+const langWatchModelPrefix = "langwatch/"
+
+// hostedModelList is the model list of a LangWatch key: its LangWatch models
+// and their aliases, each with its price. A provider model is not listed,
+// because such a key cannot call one.
+func hostedModelList(rows []domain.HostedModel) []domain.Model {
+	models := make([]domain.Model, 0, len(rows))
+	seen := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		pricing := row.Pricing
+		for _, name := range append([]string{row.ID}, row.Aliases...) {
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			models = append(models, domain.Model{ID: name, Name: name, Pricing: &pricing})
+		}
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	return models
+}
+
+// refuseLangWatchModelsKey stops a LangWatch key on a dispatch route. Its
+// LangWatch models are answered only by their own routes, and it reaches no
+// provider model at all.
+func refuseLangWatchModelsKey(ctx context.Context, bundle *domain.Bundle, model string) error {
+	if !bundle.LangWatchModelsOnly {
+		return nil
+	}
+	if strings.HasPrefix(model, langWatchModelPrefix) {
+		return errOperationUnsupported(ctx, model)
+	}
+	return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
+		"message": "a LangWatch key calls LangWatch models only: " + model + " is not one",
+		"fault":   "customer",
+	})
+}
+
+func errOperationUnsupported(ctx context.Context, model string) error {
+	return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+		"message": model + " is not answered on this route. Call /v1/systemone or /v1/pii/*",
+		"fault":   "customer",
+	})
+}
+
+// refuseHostedModelsCall answers what the gateway itself knows about a
+// LangWatch models call before it reaches the door: only a LangWatch key may
+// make one, System One does not stream, and it names a model the key holds.
+func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
+	if !bundle.LangWatchModelsOnly {
+		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
+			"message": "LangWatch models are called with a LangWatch API key, not a virtual key",
+			"fault":   "customer",
+		})
+	}
+	if call.Operation != domain.HostedModelsSystemOne {
+		return nil
+	}
+	var head struct {
+		Model  string `json:"model"`
+		Stream bool   `json:"stream"`
+	}
+	if err := sonic.Unmarshal(call.Body, &head); err != nil {
+		return herr.New(ctx, domain.ErrBadRequest, herr.M{
+			"message": "the request body is not valid JSON",
+			"fault":   "customer",
+		})
+	}
+	if head.Stream {
+		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+			"message": "System One does not stream. Send the call without stream",
+			"fault":   "customer",
+		})
+	}
+	if _, ok := bundle.Config.HostedModel(head.Model); !ok {
+		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
+			"message": "model " + head.Model + " is not a LangWatch model this key can call",
+			"fault":   "customer",
+		})
+	}
+	return nil
+}

@@ -1,0 +1,118 @@
+package controlplane
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// A restricted LangWatch key without models:call is refused at resolve-key
+// with a 403 permission_denied; the caller must read that code, not revoked.
+//
+// supports: "A restricted key without models:call is refused"
+func TestResolveKey_PermissionDenied_IsPassedThrough(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"type":"permission_denied","code":"permission_denied","message":"models:call"}}`))
+	}))
+	defer srv.Close()
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}, HTTPClient: srv.Client()})
+
+	_, err := cp.ResolveKey(context.Background(), domain.PresentedKey{Token: "sk-lw-restricted"})
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrPermissionDenied)
+}
+
+// Supporting: a LangWatch models operation rides the signed channel to the
+// models door, a sibling of the connect door, with the idempotency key beside
+// the caller identity and outside the caller's payload.
+func TestCallHostedService_ModelsOperation_PostsToTheModelsDoorWithTheIdempotencyKey(t *testing.T) {
+	var path string
+	var envelope map[string]json.RawMessage
+	cp, signed := hostedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &envelope)
+		_, _ = w.Write([]byte(`{"verdicts":[]}`))
+	})
+
+	_, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation:      domain.HostedModelsSystemOne,
+		VirtualKeyID:   "vk_managed",
+		OrganizationID: "org_acme",
+		ProjectID:      "proj_a",
+		IdempotencyKey: "idem-42",
+		Body:           []byte(`{"model":"langwatch/instant-preview"}`),
+	})
+
+	require.NoError(t, err)
+	assert.True(t, *signed)
+	assert.Equal(t, "/api/internal/gateway/models/systemone", path)
+	assert.JSONEq(t, `"idem-42"`, string(envelope["idempotency_key"]))
+	assert.JSONEq(t, `{"model":"langwatch/instant-preview"}`, string(envelope["payload"]))
+}
+
+// Supporting: the langwatch_models_only claim marks a bundle resolved from a
+// LangWatch key; a key without the claim is not one.
+func TestExtractClaims_LangWatchModelsOnly(t *testing.T) {
+	base := func() map[string]any {
+		return map[string]any{"vk_id": "lwm_proj_a", "project_id": "proj_a", "org_id": "org_acme"}
+	}
+	marked := base()
+	marked["langwatch_models_only"] = true
+
+	assert.True(t, claimsToBundle(extractClaims(marked)).LangWatchModelsOnly, "the claim marks the bundle")
+	assert.False(t, claimsToBundle(extractClaims(base())).LangWatchModelsOnly, "an absent claim is an ordinary key")
+}
+
+// Supporting: hosted_models in the config payload decode with their aliases,
+// owner and pricing, an explicit 0 price kept rather than dropped.
+func TestConfigWire_HostedModelsDecodeWithTheirPricing(t *testing.T) {
+	const payload = `{"hosted_models":[` +
+		`{"id":"langwatch/instant-preview","aliases":["langwatch/instant-evals"],"owned_by":"langwatch",` +
+		`"pricing":{"input_per_1m_tokens_usd":0.055,"output_per_1m_tokens_usd":0}},` +
+		`{"id":"langwatch/pii-redaction-1","aliases":[],"owned_by":"langwatch","pricing":{"per_1m_characters_usd":0.5}}]}`
+	var wire configWire
+	require.NoError(t, json.Unmarshal([]byte(payload), &wire))
+
+	got := wire.toDomain().HostedModels
+
+	require.Len(t, got, 2)
+	assert.Equal(t, "langwatch/instant-preview", got[0].ID)
+	assert.Equal(t, []string{"langwatch/instant-evals"}, got[0].Aliases)
+	assert.Equal(t, "langwatch", got[0].OwnedBy)
+	require.NotNil(t, got[0].Pricing.InputPer1MTokensUSD)
+	require.NotNil(t, got[0].Pricing.OutputPer1MTokensUSD, "an explicit 0 output price is kept")
+	assert.InDelta(t, 0.055, *got[0].Pricing.InputPer1MTokensUSD, 1e-9)
+	assert.Zero(t, *got[0].Pricing.OutputPer1MTokensUSD)
+	assert.Nil(t, got[0].Pricing.Per1MCharactersUSD)
+	require.NotNil(t, got[1].Pricing.Per1MCharactersUSD)
+	assert.InDelta(t, 0.5, *got[1].Pricing.Per1MCharactersUSD, 1e-9)
+}
+
+// Supporting: the door names the path that answered in x-langwatch-route, and
+// the gateway carries it back (ruling 11).
+func TestCallHostedService_ModelsOperation_CarriesTheRouteHeaderBack(t *testing.T) {
+	cp, _ := hostedClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("x-langwatch-route", "decision")
+		_, _ = w.Write([]byte(`{"verdicts":[]}`))
+	})
+
+	answer, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/instant-preview"}`),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "decision", answer.Route)
+}

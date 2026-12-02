@@ -27,6 +27,8 @@ import {
   gatewayInternalPatchSessionAnswers,
   gatewayInternalReportUsageAnswers,
   gatewayInternalBootstrapAnswers,
+  gatewayInternalModelsAnswers,
+  gatewayInternalModelsParamsSchema,
 } from "@langwatch/gateway-contract";
 import { moduleApi } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
@@ -58,6 +60,9 @@ export type GatewayInternalConfigRequest = Readonly<{
 export type GatewayInternalChangesRequest = Readonly<{
   query: z.output<typeof gatewayInternalChangesQuerySchema>;
 }>;
+/** One LangWatch models call: the operation from the path, the signed envelope as sent. */
+export type GatewayInternalModelsRequest = Readonly<{ operation: string; raw: string }>;
+
 export type GatewayInternalBucketRequest = Readonly<{
   query: z.output<typeof gatewayInternalBucketQuerySchema>;
 }>;
@@ -94,6 +99,9 @@ export interface GatewayInternalDoorApi {
   answerInternalReportRealtimeUsage(
     input: GatewayInternalSessionRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalReportUsageAnswers>>;
+  answerInternalModelsCall(
+    input: GatewayInternalModelsRequest,
+  ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>>;
 }
 
 export const GatewayInternalDoorApi = moduleApi<GatewayInternalDoorApi>()("gateway");
@@ -234,6 +242,21 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .handle(({ app, input, raw }) =>
     app.answerInternalReportRealtimeUsage({ sessionId: input.session_id, raw }),
+  )
+
+  // A LangWatch models call (System One, PII): the caller the gateway resolved, signed.
+  .post("/api/internal/gateway/models/:operation", "gatewayInternalModelsCall")
+  .keepsRecords()
+  .withoutAudit("run, not a change")
+  .spends()
+  .withParams(gatewayInternalModelsParamsSchema)
+  .withRawBody("text", { mediaType: PRODUCES_JSON })
+  .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
+  .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
+  .responds(gatewayInternalModelsAnswers)
+  .withDocs({ hide: true })
+  .handle(({ app, input, raw }) =>
+    app.answerInternalModelsCall({ operation: input.operation, raw }),
   )
 
   // §9 — startup bootstrap: a paginated stream of non-revoked virtual-key JWTs

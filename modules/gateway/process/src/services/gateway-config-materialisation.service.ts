@@ -13,6 +13,7 @@ import {
 } from "@langwatch/gateway-contract";
 import { resolveLangyMirrorTier } from "@langwatch/langy-contract";
 import {
+  LANGWATCH_HOSTED_MODELS,
   type ModelProviderApi,
   ModelProviderCustomKeysMissingError,
   ModelProviderNotFoundError,
@@ -27,6 +28,8 @@ import {
   type GatewayConfigAssembly,
   type GatewayModelProviderCredentials,
   budgetToWire,
+  isLangwatchModelsKeyId,
+  langwatchModelsBundleWire,
   buildProviderSlot,
   cacheRuleToWire,
   toExpiresAtWire,
@@ -289,6 +292,9 @@ export class GatewayConfigMaterialiserService {
               { LANGY_MIRROR_PROJECT_ID: this.langyMirrorProjectId },
             )
           : "skip",
+      ...(isLangwatchModelsKeyId(vk.id)
+        ? langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS })
+        : {}),
       providers: slots,
       fallback: {
         chain: slots.map((slot) => slot.id),

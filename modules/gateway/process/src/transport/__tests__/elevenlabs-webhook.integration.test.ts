@@ -191,6 +191,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
       secret: peer("secret"),
       "api-key": peer("api key"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     })
     .boot();
   // The runtime hands out the API reference; it forwards every method of the installed

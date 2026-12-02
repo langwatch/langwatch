@@ -1,0 +1,273 @@
+/**
+ * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
+ * One on the metered judge, PII on data-privacy. Spec: specs/ai-gateway/systemone-endpoint.feature.
+ */
+import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
+import { HandledError } from "@langwatch/handled-error";
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeRefusalCode,
+  InstantEvalQuestion,
+  InstantEvalVerdict,
+} from "@langwatch/instant-eval-judge-contract";
+import { generate } from "@langwatch/ksuid";
+import { findLangWatchHostedModel } from "@langwatch/model-provider-contract";
+import { z } from "zod";
+
+/** The hosted operations the gateway posts to this door (ruling 1). */
+const LANGWATCH_MODELS_OPERATIONS = ["systemone", "pii-detect", "pii-redact"] as const;
+export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
+
+type LangwatchModelsDoorCollaborators = Readonly<{
+  judge: Pick<InstantEvalJudgeApi, "judge">;
+  pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+}>;
+
+/** The refusal statuses this door answers with; anything else a peer raises reads as 503. */
+const LANGWATCH_MODELS_REFUSAL_STATUSES = [400, 402, 403, 404, 409, 429, 503] as const;
+type RefusalStatus = (typeof LANGWATCH_MODELS_REFUSAL_STATUSES)[number];
+
+/** One door answer: the status, the JSON body and the headers the gateway relays. */
+type LangwatchModelsDoorAnswer =
+  | Readonly<{
+      status: 200;
+      headers: Readonly<Record<string, string>>;
+      body: Readonly<Record<string, unknown>>;
+    }>
+  | Readonly<{
+      status: RefusalStatus;
+      headers?: Readonly<Record<string, string>>;
+      body: { error: { type: string; code: string; message: string } };
+    }>;
+
+const envelopeSchema = z.object({
+  virtual_key_id: z.string().min(1),
+  organization_id: z.string().min(1),
+  project_id: z.string().min(1),
+  idempotency_key: z.string().min(1).optional(),
+  payload: z.unknown(),
+});
+type Envelope = z.infer<typeof envelopeSchema>;
+
+const systemOneQuestionSchema = z.discriminatedUnion("kind", [
+  z.object({ id: z.string().min(1), kind: z.literal("yes_no"), question: z.string().min(1) }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal("score"),
+    question: z.string().min(1),
+    min: z.number(),
+    max: z.number(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal("category"),
+    question: z.string().min(1),
+    categories: z.array(z.string().min(1)).min(2),
+  }),
+]);
+type SystemOneQuestion = z.infer<typeof systemOneQuestionSchema>;
+
+const systemOneSchema = z.object({
+  model: z.string().min(1),
+  text: z.string().min(1),
+  questions: z.array(systemOneQuestionSchema).min(1),
+  stream: z.boolean().optional(),
+});
+
+const piiSchema = z.object({
+  text: z.string().min(1),
+  entities: z.array(z.string().min(1)).optional(),
+});
+
+/** The judge's refusals keep the status the judge's own errors carry (ruling 10). */
+const JUDGE_REFUSAL_STATUS: Record<InstantEvalJudgeRefusalCode, RefusalStatus> = {
+  instant_eval_project_unknown: 404,
+  classifier_not_configured: 503,
+  instant_eval_free_budget_exhausted: 402,
+};
+
+function refusal(status: RefusalStatus, code: string, message: string): LangwatchModelsDoorAnswer {
+  return { status, body: { error: { type: code, code, message } } };
+}
+
+function refusalStatusOf(status: number): RefusalStatus {
+  const declared = LANGWATCH_MODELS_REFUSAL_STATUSES.find((candidate) => candidate === status);
+  return declared ?? (status >= 500 ? 503 : 400);
+}
+
+function readJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The judge's or PII model's request key: the caller's idempotency key namespaced by operation and
+ * project, so no two tenants share a charge; a call without one is its own charge.
+ */
+function getRequestKey({
+  operation,
+  envelope,
+}: {
+  operation: LangwatchModelsOperation;
+  envelope: Envelope;
+}): string {
+  const callKey = envelope.idempotency_key ?? generate("gateway").toString();
+  return `langwatch-models:${operation}:${envelope.project_id}:${callKey}`;
+}
+
+function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
+  switch (question.kind) {
+    case "yes_no":
+      return { id: question.id, kind: "boolean", instructions: question.question };
+    case "score":
+      return {
+        id: question.id,
+        kind: "score",
+        instructions: question.question,
+        range: { min: question.min, max: question.max },
+      };
+    case "category":
+      return {
+        id: question.id,
+        kind: "category",
+        instructions: question.question,
+        options: question.categories.map((name) => ({ name, description: name })),
+      };
+  }
+}
+
+function verdictWireOf({ questionId, ...answer }: InstantEvalVerdict): Record<string, unknown> {
+  return { id: questionId, ...answer };
+}
+
+export class LangwatchModelsDoorService {
+  static create(collaborators: LangwatchModelsDoorCollaborators): LangwatchModelsDoorService {
+    return new LangwatchModelsDoorService(collaborators);
+  }
+
+  private constructor(private readonly collaborators: LangwatchModelsDoorCollaborators) {}
+
+  /** The answer where this process serves no LangWatch models door: a 503, never silence. */
+  static unavailable(): LangwatchModelsDoorAnswer {
+    return refusal(503, "hosted_service_unavailable", "LangWatch models are not served here");
+  }
+
+  /** The caller is the one the gateway resolved in the signed envelope, never the payload. */
+  async answer({
+    operation,
+    raw,
+  }: {
+    operation: string;
+    raw: string;
+  }): Promise<LangwatchModelsDoorAnswer> {
+    const envelope = envelopeSchema.safeParse(readJson(raw));
+    if (!envelope.success) {
+      return refusal(400, "bad_request", "the envelope names no caller");
+    }
+    try {
+      switch (operation) {
+        case "systemone":
+          return await this.systemOne(envelope.data);
+        case "pii-detect":
+        case "pii-redact":
+          return await this.pii({ operation, envelope: envelope.data });
+        default:
+          return refusal(
+            404,
+            "operation_unsupported",
+            `no LangWatch models operation ${operation}`,
+          );
+      }
+    } catch (error) {
+      if (!HandledError.isHandled(error)) throw error;
+      return refusal(refusalStatusOf(error.httpStatus), error.code, error.message);
+    }
+  }
+
+  private async systemOne(envelope: Envelope): Promise<LangwatchModelsDoorAnswer> {
+    const parsed = systemOneSchema.safeParse(envelope.payload);
+    if (!parsed.success) {
+      return refusal(400, "invalid_request", "a System One call needs a text and its questions");
+    }
+    const { model: requested, text, questions, stream } = parsed.data;
+    if (stream) return refusal(400, "operation_unsupported", "System One does not stream");
+    const model = findLangWatchHostedModel(requested);
+    if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals")) {
+      return refusal(400, "model_not_allowed", `${requested} does not answer System One`);
+    }
+    if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
+      return refusal(400, "invalid_request", "a score question's min must be below its max");
+    }
+    const answered = await this.collaborators.judge.judge({
+      projectId: envelope.project_id,
+      text,
+      questions: questions.map(judgeQuestionOf),
+      requestKey: getRequestKey({ operation: "systemone", envelope }),
+      ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
+    });
+    if (answered.outcome === "refused") {
+      return refusal(JUDGE_REFUSAL_STATUS[answered.code], answered.code, answered.message);
+    }
+    const { judgement, priceUsd } = answered;
+    if (judgement.skippedReason) {
+      return refusal(503, judgement.skippedReason, "the judge could not answer this call");
+    }
+    return {
+      status: 200,
+      headers: { "x-langwatch-route": model.job === "instant" ? "decision" : "llm" },
+      body: {
+        model: model.id,
+        verdicts: judgement.verdicts.map(verdictWireOf),
+        usage: {
+          input_tokens: judgement.inputTokens,
+          output_tokens: judgement.outputTokens ?? 0,
+          cost_usd: priceUsd,
+        },
+      },
+    };
+  }
+
+  private async pii({
+    operation,
+    envelope,
+  }: {
+    operation: "pii-detect" | "pii-redact";
+    envelope: Envelope;
+  }): Promise<LangwatchModelsDoorAnswer> {
+    const parsed = piiSchema.safeParse(envelope.payload);
+    if (!parsed.success) return refusal(400, "invalid_request", "a PII call needs a text");
+    const input: PiiCallInput = {
+      organizationId: envelope.organization_id,
+      projectId: envelope.project_id,
+      requestKey: getRequestKey({ operation, envelope }),
+      text: parsed.data.text,
+      ...(parsed.data.entities ? { entities: parsed.data.entities } : {}),
+    };
+    const headers = { "x-langwatch-route": "pii" };
+    if (operation === "pii-detect") {
+      const found = await this.collaborators.pii.detectPii(input);
+      return {
+        status: 200,
+        headers,
+        body: { entities: found.entities, usage: usageWireOf(found.usage) },
+      };
+    }
+    const redacted = await this.collaborators.pii.redactPii(input);
+    return {
+      status: 200,
+      headers,
+      body: {
+        text: redacted.text,
+        entities: redacted.entities,
+        usage: usageWireOf(redacted.usage),
+      },
+    };
+  }
+}
+
+function usageWireOf(usage: { characters: number; costUsd: number }) {
+  return { characters: usage.characters, cost_usd: usage.costUsd };
+}

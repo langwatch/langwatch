@@ -119,6 +119,10 @@ func forbiddenKeyRefusal(ctx context.Context, respBody []byte) error {
 		return herr.New(ctx, domain.ErrKeyDisabled, herr.M{
 			"message": domain.KeyDisabledMessage,
 		})
+	case "permission_denied":
+		return herr.New(ctx, domain.ErrPermissionDenied, herr.M{
+			"message": "this key does not hold the permission the call needs",
+		})
 	case "virtual_key_expired":
 		return herr.New(ctx, domain.ErrKeyExpired, herr.M{
 			"message": domain.KeyExpiredMessage,
@@ -489,6 +493,9 @@ type Claims struct {
 	// nothing else, so an absent claim stays nil and a license entitled to
 	// nothing decodes to an empty non-nil slice.
 	ConnectServices []string
+	// LangWatchModelsOnly is the langwatch_models_only claim: the key reaches
+	// LangWatch's own models and nothing else.
+	LangWatchModelsOnly bool
 }
 
 func extractClaims(m map[string]any) *Claims {
@@ -517,6 +524,9 @@ func extractClaims(m map[string]any) *Claims {
 	if v, ok := m["connect_services"].([]any); ok {
 		c.ConnectServices = connectServicesClaim(v)
 	}
+	if v, ok := m["langwatch_models_only"].(bool); ok {
+		c.LangWatchModelsOnly = v
+	}
 	return c
 }
 
@@ -541,6 +551,8 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 		OrganizationID:  c.OrganizationID,
 		ExpiresAt:       time.Unix(c.ExpiresAt, 0),
 		ConnectServices: c.ConnectServices,
+
+		LangWatchModelsOnly: c.LangWatchModelsOnly,
 	}
 	// A zero claim stays the zero time rather than becoming 1970, which every
 	// clock comparison would read as an expired key.

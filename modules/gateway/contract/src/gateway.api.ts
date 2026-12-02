@@ -340,6 +340,8 @@ export type GatewayJwtClaimsInput = {
   notAfter?: Instant | null;
   /** The hosted services of the license a CONNECT key runs under; absent otherwise. */
   connect_services?: string[];
+  /** A LangWatch API key's managed model key: it may call only the LangWatch models (ruling 2). */
+  langwatch_models_only?: boolean;
 };
 
 export type GatewaySignedJwt = { jwt: string; expiresAt: number };

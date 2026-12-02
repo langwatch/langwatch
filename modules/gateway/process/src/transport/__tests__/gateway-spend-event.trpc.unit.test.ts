@@ -74,6 +74,8 @@ async function gatewayAppStub() {
       oneTimeReveals: peer("oneTimeReveals"),
       apiKeys: peer("apiKeys"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     },
     repositories,
     config: {
