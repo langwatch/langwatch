@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
 	"github.com/langwatch/langwatch/services/aigateway/app"
@@ -385,4 +386,57 @@ func TestSystemOne_RelaysTheRouteHeader(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "llm", rec.Header().Get("x-langwatch-route"))
+}
+
+// @scenario "A LangWatch models key reaches only the LangWatch model routes"
+func TestLangWatchKey_ReachesOnlyTheLangWatchModelRoutes(t *testing.T) {
+	hosted := ok200()
+	provider := &countingProvider{}
+	agentReached := false
+	reg := health.New("test")
+	reg.MarkStarted()
+	router := NewRouter(RouterDeps{
+		App: app.New(
+			app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+				return langWatchKeyBundle(), nil
+			}}),
+			app.WithModels(modelresolver.New()),
+			app.WithProviders(provider.mock()),
+			app.WithHostedServices(hosted),
+			app.WithLogger(zap.NewNop()),
+		),
+		Logger: zap.NewNop(),
+		Health: reg,
+		A2A: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			agentReached = true
+			w.WriteHeader(http.StatusOK)
+		}),
+	})
+
+	refused := []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/usage", ""},
+		{http.MethodPut, "/v1/budget", `{"cap_usd":1}`},
+		{http.MethodPost, "/a2a/billing", `{"jsonrpc":"2.0"}`},
+		{http.MethodPost, "/v1/embeddings", `{"model":"openai/text-embedding-3-small","input":"hi"}`},
+		{http.MethodPost, "/v1/instant-evals/classify", `{"text":"hi"}`},
+		{http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent", `{"contents":[]}`},
+	}
+	for _, tc := range refused {
+		rec := lwCall(router, tc.method, tc.path, tc.body)
+		assert.Equal(t, string(domain.ErrModelNotAllowed), errorCode(t, rec), "%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+	}
+	assert.False(t, agentReached, "no agent is reached")
+	assert.Empty(t, hosted.calls, "no refused route reaches the control plane")
+	assert.Zero(t, provider.count())
+
+	answered := []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/models", ""},
+		{http.MethodPost, "/v1/systemone", systemOneBody},
+		{http.MethodPost, "/v1/pii/detect", `{"text":"Call Ada"}`},
+		{http.MethodPost, "/v1/pii/redact", `{"text":"Call Ada"}`},
+	}
+	for _, tc := range answered {
+		rec := lwCall(router, tc.method, tc.path, tc.body)
+		assert.Equal(t, http.StatusOK, rec.Code, "%s %s: %s", tc.method, tc.path, rec.Body.String())
+	}
 }

@@ -270,6 +270,9 @@ type entry struct {
 	// authStartedAt is when the control-plane call that confirmed this key
 	// began. A revocation seen after it voids the entry (revocation.go).
 	authStartedAt time.Time
+	// lifetime is a LangWatch key token's life when the entry was built,
+	// from build to exp; zero for every other key. Set once, never changed.
+	lifetime time.Duration
 	// reconfirmAt paces the key re-check a fail-closed refusal makes.
 	reconfirmAt atomic.Int64
 }
@@ -501,6 +504,16 @@ func (e *entry) hardExpired() bool {
 	return time.Now().After(e.hardExpiresAt)
 }
 
+// refreshThreshold is how close to its exp the entry renews in the
+// background. A LangWatch key's token lives 60 s, under the configured
+// threshold, so it renews in its second half rather than on every hit.
+func (e *entry) refreshThreshold(configured time.Duration) time.Duration {
+	if e.lifetime > 0 && e.lifetime < configured {
+		return e.lifetime / 2
+	}
+	return configured
+}
+
 func (e *entry) nearSoftExpiry(threshold time.Duration) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -573,6 +586,8 @@ func classifyRefreshError(err error) refreshErrorClass {
 		errors.Is(err, domain.ErrKeyRevoked) ||
 		errors.Is(err, domain.ErrKeyDisabled) ||
 		errors.Is(err, domain.ErrKeyExpired) ||
+		// A LangWatch key whose models:call was taken away stops at once.
+		errors.Is(err, domain.ErrPermissionDenied) ||
 		isLicenseRefusal(err) {
 		return classAuthRejection
 	}
@@ -841,7 +856,7 @@ func (s *Service) resolveCached(ctx context.Context, lk lookup, e *entry) (serve
 	case entryFresh:
 		// Serve, maybe trigger background refresh on near-expiry.
 		s.recordHit()
-		if e.nearSoftExpiry(s.refreshThreshold) {
+		if e.nearSoftExpiry(e.refreshThreshold(s.refreshThreshold)) {
 			if e.tryBeginAuthRefresh() {
 				go s.refreshBackground(lk.key, lk.hash, e) //nolint:gosec // G118: intentional fire-and-forget refresh detached from request
 			}
@@ -1305,7 +1320,17 @@ func (s *Service) newEntry(bundle *domain.Bundle, configETag string, authStarted
 		configETag:         configETag,
 		budgetRollAckedFor: ackedBoundaryAtBuild(bundle, now),
 		authStartedAt:      authStartedAt,
+		lifetime:           langWatchKeyLifetime(bundle, softExpiresAt, now),
 	}
+}
+
+// langWatchKeyLifetime is the token life a LangWatch key's entry renews
+// against; zero, the configured threshold, for every other key.
+func langWatchKeyLifetime(bundle *domain.Bundle, exp, now time.Time) time.Duration {
+	if bundle == nil || !bundle.LangWatchModelsOnly {
+		return 0
+	}
+	return exp.Sub(now)
 }
 
 // publishL1 makes stored the live entry under h and records its org for the

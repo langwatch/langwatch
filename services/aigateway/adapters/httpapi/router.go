@@ -180,6 +180,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		v1.Group(func(v1 chi.Router) {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
+			v1.Use(LangWatchModelsReachMiddleware())
 			v1.Use(DispatchMetaMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -237,6 +238,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/a2a", func(a2a chi.Router) {
 			a2a.Use(noStoreMiddleware)
 			a2a.Use(AuthMiddleware(deps.App.Auth()))
+			a2a.Use(LangWatchModelsReachMiddleware())
 			a2a.Use(CustomerTraceMiddleware())
 			a2a.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			a2a.Handle("/*", deps.A2A)
@@ -252,6 +254,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// cachedContents/*) is accepted by the same handler.
 	r.Route("/v1beta", func(v1beta chi.Router) {
 		v1beta.Use(AuthMiddleware(deps.App.Auth()))
+		v1beta.Use(LangWatchModelsReachMiddleware())
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -1603,6 +1606,13 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 // a handle here would file an Anthropic model under "europe". The handle
 // belongs in the id, which is what a caller sends, and Model.ListingSpelling
 // puts it there.
+func modelOwnedBy(m domain.Model) string {
+	if m.ProviderID == "" {
+		return "langwatch"
+	}
+	return string(m.ProviderID)
+}
+
 // listedPricing is the pricing object of a LangWatch model in the list: only
 // the prices its unit has, an explicit 0 kept.
 func listedPricing(p domain.HostedModelPricing) map[string]float64 {
@@ -1617,13 +1627,6 @@ func listedPricing(p domain.HostedModelPricing) map[string]float64 {
 		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
 	}
 	return out
-}
-
-func modelOwnedBy(m domain.Model) string {
-	if m.ProviderID == "" {
-		return "langwatch"
-	}
-	return string(m.ProviderID)
 }
 
 // formatDiscoveryGaps renders gaps as "provider:reason" tokens, comma

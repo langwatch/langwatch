@@ -94,3 +94,41 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 	}
 	return nil
 }
+
+// LangWatchModelsRoute is the route a LangWatch key asked for, and the model
+// its body named on a dispatch route that reads one.
+type LangWatchModelsRoute struct {
+	Method string
+	Path   string
+	Model  string
+}
+
+// langWatchModelsRoutes are the only routes a LangWatch key reaches.
+var langWatchModelsRoutes = map[string]bool{
+	"GET /v1/models":      true,
+	"POST /v1/systemone":  true,
+	"POST /v1/pii/detect": true,
+	"POST /v1/pii/redact": true,
+}
+
+// LangWatchModelsRouteNamesModel reports whether a refusal on this route
+// names the model, so the caller reads the body's model first.
+func LangWatchModelsRouteNamesModel(method, path string) bool {
+	return method == "POST" && (path == "/v1/chat/completions" || path == "/v1/decisions")
+}
+
+// RefuseLangWatchModelsRoute admits a LangWatch key to its own routes only;
+// every other route, agents and usage included, is refused. On a chat or
+// decisions call the refusal names whether the model is a LangWatch one.
+func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, route LangWatchModelsRoute) error {
+	if !bundle.LangWatchModelsOnly || langWatchModelsRoutes[route.Method+" "+route.Path] {
+		return nil
+	}
+	if LangWatchModelsRouteNamesModel(route.Method, route.Path) {
+		return refuseLangWatchModelsKey(ctx, bundle, route.Model)
+	}
+	return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
+		"message": "a LangWatch key reaches only /v1/models, /v1/systemone, /v1/pii/detect and /v1/pii/redact",
+		"fault":   "customer",
+	})
+}
