@@ -426,3 +426,81 @@ def test_the_resolved_model_timeout_is_the_one_litellm_applies():
         )
         <= server.EVALUATION_TIMEOUT_SECONDS
     )
+
+
+def _flaky_exact_match(monkeypatch, failures: list[Exception]):
+    """ExactMatch whose first calls raise `failures` in order, then score normally."""
+    from langevals_core import base_evaluator
+    from langevals_langevals.exact_match import ExactMatchEvaluator
+
+    monkeypatch.setattr(base_evaluator, "RETRY_MIN_WAIT_SECONDS", 0)
+    monkeypatch.setattr(base_evaluator, "RETRY_MAX_WAIT_SECONDS", 0)
+    real_evaluate = ExactMatchEvaluator.evaluate
+    calls: list[int] = []
+
+    def flaky_evaluate(self, entry):
+        calls.append(1)
+        if len(calls) <= len(failures):
+            raise failures[len(calls) - 1]
+        return real_evaluate(self, entry)
+
+    monkeypatch.setattr(ExactMatchEvaluator, "evaluate", flaky_evaluate)
+    return calls
+
+
+def _one_attempt_batch():
+    from langevals_langevals.exact_match import ExactMatchEntry, ExactMatchEvaluator
+
+    [result] = ExactMatchEvaluator().evaluate_batch(
+        [ExactMatchEntry(output="42", expected_output="42")],
+        retries=1,
+        max_seconds=30,
+    )
+    return result
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_fast_rate_limit_gets_one_retry_when_the_budget_bought_one_attempt(
+    monkeypatch,
+):
+    import litellm
+
+    calls = _flaky_exact_match(
+        monkeypatch,
+        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")],
+    )
+
+    result = _one_attempt_batch()
+
+    assert result.status == "processed"
+    assert len(calls) == 2
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_timeout_is_never_retried_past_the_attempts_the_budget_bought(monkeypatch):
+    import litellm
+
+    calls = _flaky_exact_match(
+        monkeypatch,
+        [litellm.Timeout(message="timed out", model="m", llm_provider="openai")],
+    )
+
+    result = _one_attempt_batch()
+
+    assert result.error_type == "Timeout"
+    assert len(calls) == 1
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_second_fast_failure_is_not_retried_again(monkeypatch):
+    import litellm
+
+    calls = _flaky_exact_match(
+        monkeypatch,
+        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")] * 2,
+    )
+
+    result = _one_attempt_batch()
+
+    assert result.error_type == "RateLimitError"
+    assert len(calls) == 2

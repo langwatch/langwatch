@@ -196,3 +196,76 @@ describe("given an evaluate call whose evaluator ran", () => {
     });
   });
 });
+
+describe("given an evaluate call from a caller that asks for an event stream", () => {
+  const streamedApp = (reportEvaluation: EvaluationApi["reportEvaluation"]) =>
+    createRestRuntime({
+      authorization: restTestAuthorization(),
+      identity: {
+        authenticate: () => ({
+          actor: { type: "user", id: "user-1" },
+          scope: { tier: "project", id: PROJECT_ID },
+        }),
+      },
+    }).mount(evaluationsLegacyRest.router(), {
+      app: () =>
+        createApiFixture<EvaluationApi>({
+          findMonitorBySlug: () => Promise.resolve(null),
+          listCustomEvaluators: () => Promise.resolve([]),
+          findModelForFeature: () => Promise.resolve(null),
+          runEvaluator: () =>
+            Promise.resolve({ status: "processed", score: 1, passed: true } as never),
+          reportEvaluation,
+        }),
+      onError: (error, context) => context.json({ error: String(error) }, 500),
+    });
+
+  const evaluateStreamed = (app: ReturnType<typeof streamedApp>) =>
+    app.fetch(
+      new Request("http://api.test/api/evaluations/langevals/valid_format/evaluate", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify({ data: { input: "hi", output: "hello" }, settings: {} }),
+      }),
+    );
+
+  describe("when the evaluator answers", () => {
+    /** @scenario "An evaluate caller behind a proxy can ask for the answer as an event stream" */
+    it("streams the JSON answer and its status as one result event", async () => {
+      const response = await evaluateStreamed(
+        streamedApp(() => Promise.resolve(undefined as never)),
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      const text = await response.text();
+      expect(text.startsWith("event: result\ndata: ")).toBe(true);
+      const result = JSON.parse(text.slice("event: result\ndata: ".length)) as {
+        status: number;
+        body: { status: string; passed: boolean };
+      };
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ status: "processed", passed: true });
+    });
+  });
+
+  describe("when the run fails after the stream opened", () => {
+    /** @scenario "An evaluate caller behind a proxy can ask for the answer as an event stream" */
+    it("writes the failure's status into the result event with no internal detail", async () => {
+      const response = await evaluateStreamed(
+        streamedApp(() =>
+          Promise.reject(new Error("Cannot send to queue at 10.0.0.7 after its drain")),
+        ),
+      );
+
+      const text = await response.text();
+      const result = JSON.parse(text.slice("event: result\ndata: ".length)) as {
+        status: number;
+        body: { error: string; retryable: boolean };
+      };
+      expect(result.status).toBe(503);
+      expect(result.body.retryable).toBe(true);
+      expect(result.body.error).not.toContain("10.0.0.7");
+    });
+  });
+});

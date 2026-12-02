@@ -4,7 +4,14 @@
  * @see specs/monitors/guardrails-api-compatibility.feature
  */
 import { publicRoute } from "@langwatch/api/access";
-import { defineRestRouter, MANAGEMENT_API_VERSION, resolver } from "@langwatch/api/rest";
+import {
+  defineRestRouter,
+  MANAGEMENT_API_VERSION,
+  resolver,
+  type RestAnswer,
+  type RestEvent,
+  type RestProtocolProducer,
+} from "@langwatch/api/rest";
 import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
@@ -82,6 +89,11 @@ const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
  * through zod and drop whatever it does not name.
  */
 const PRODUCES_JSON = "application/json";
+
+const PRODUCES_EVENTS = "text/event-stream";
+
+/** JSON by default; an event stream for a caller that asks, so a slow judge outlives a proxy. */
+const EVALUATE_MEDIA_TYPES = [PRODUCES_JSON, PRODUCES_EVENTS] as const;
 
 const LEGACY_PROTOCOL_REASON =
   "Released SDKs parse these doors' own statuses and bodies, refusals included";
@@ -193,27 +205,30 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
     summary: "Run an evaluator",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted.",
+      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <HTTP status>, "body": <the JSON answer>}`. Use it when a proxy between you and LangWatch closes requests that stay silent for long.',
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: evaluator,
-        asGuardrail: false,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: false,
+        }),
+    }),
   )
 
   .post(
@@ -231,7 +246,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
@@ -242,16 +257,19 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, subpath, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: `${evaluator}/${subpath}`,
-        asGuardrail: false,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, subpath, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: false,
+        }),
+    }),
   )
 
   .post("/api/guardrails/:evaluator/evaluate", "postApiGuardrailsByEvaluatorEvaluate")
@@ -263,7 +281,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:manage", { legacyKey: "legacy_project_key_evaluations" })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
@@ -274,21 +292,65 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: evaluator,
-        asGuardrail: true,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: true,
+        }),
+    }),
   )
 
   .build();
 
 // ============ The three evaluate doors ============
+
+/**
+ * The JSON answer, or for a caller that asks for an event stream, the same
+ * answer as one `result` event once the run settles. The framework keeps the
+ * stream alive meanwhile, which is what lets a slow judge outlive an edge proxy.
+ */
+async function answerEvaluation({
+  request,
+  response,
+  run,
+}: {
+  request: Request;
+  response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
+  run: () => Promise<LegacyAnswer>;
+}): Promise<RestAnswer<"protocol">> {
+  if (!(request.headers.get("accept") ?? "").includes(PRODUCES_EVENTS)) {
+    return response.write(await run());
+  }
+
+  return response.events(settledEvaluation(run));
+}
+
+async function* settledEvaluation(run: () => Promise<LegacyAnswer>): AsyncGenerator<RestEvent> {
+  const settled = await run().catch(failedAnswer);
+
+  yield { event: "result", data: `{"status":${settled.status},"body":${settled.body}}` };
+}
+
+/** The stream is already open, so a failure is written into it rather than as a status. */
+function failedAnswer(error: unknown): LegacyAnswer {
+  if (HandledError.isHandled(error) && error.fault === "customer") {
+    return answer({ error: error.message, code: error.code }, error.httpStatus);
+  }
+
+  logger.error({ error }, "evaluation failed after its event stream opened");
+
+  const retryable = HandledError.isHandled(error) && error.retryable;
+  const status = HandledError.isHandled(error) ? error.httpStatus : 500;
+
+  return answer({ error: "The evaluation failed unexpectedly.", retryable }, status);
+}
 
 /** The evaluator a request settled on: built-in, custom, or a saved workflow. */
 type ResolvedEvaluatorDefinition =

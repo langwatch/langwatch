@@ -112,6 +112,16 @@ Feature: Evaluation service boundary
     When the cost is recorded
     Then the ledger holds one entry under the id the call chose, inside its project only
 
+  # An edge proxy closes a request that sends nothing for 100 seconds, so a judge
+  # that needs longer reached the caller as a 524 and the row got no grade.
+  @integration
+  Scenario: An evaluate caller behind a proxy can ask for the answer as an event stream
+    Given an evaluate call that sends Accept text/event-stream
+    When the evaluator runs
+    Then the answer is an event stream that the framework keeps alive while it waits
+    And its one result event carries the status and the JSON body the plain call would answer
+    And a failure after the stream opened is written into that event without internal detail
+
   # The verdict was answered 200 even when its reported event could not be sent,
   # so a result the caller saw was never stored.
   @integration
