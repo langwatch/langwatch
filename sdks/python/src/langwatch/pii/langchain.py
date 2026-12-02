@@ -13,7 +13,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AIMessage, BaseMessage
 
-from ._session import PiiLevel, PiiSession
+from ._session import PiiLevel, PiiSession, json_text_slots
 
 _Slot = tuple[str, Callable[[str], None]]
 
@@ -54,7 +54,9 @@ def _message_slots(message: BaseMessage) -> list[_Slot]:
                     def set_input(value: str, block: dict = block, key: str = key) -> None:
                         block[key] = json.loads(value)
 
-                    slots.append((json.dumps(block[key], ensure_ascii=False), set_input))
+                    slots.extend(
+                        json_text_slots(json.dumps(block[key], ensure_ascii=False), set_input)
+                    )
 
     if isinstance(message, AIMessage):
         for tool_call in message.tool_calls:
@@ -62,7 +64,9 @@ def _message_slots(message: BaseMessage) -> list[_Slot]:
             def set_args(value: str, tool_call: Any = tool_call) -> None:
                 tool_call["args"] = json.loads(value)
 
-            slots.append((json.dumps(tool_call["args"], ensure_ascii=False), set_args))
+            slots.extend(
+                json_text_slots(json.dumps(tool_call["args"], ensure_ascii=False), set_args)
+            )
     return slots
 
 

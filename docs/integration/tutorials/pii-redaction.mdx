@@ -13,6 +13,8 @@ Your agent can send `Email [NAME_1] at [EMAIL_1]` to the model instead of the re
 2. **Call the model.** The model only sees placeholders.
 3. **Restore.** The SDK swaps each placeholder in the model's tool call arguments and final text for its value. Restoring runs on your side, with no API call.
 
+In JSON tool arguments every string, key and number is redacted on its own, so the JSON stays valid. A redacted number becomes a JSON string (`"phone": "[PHONE_1]"`), and since the mapping holds text, it comes back as a string (`"phone": "5551234"`). Convert it in your tool if it needs a number.
+
 The same value gets the same placeholder for the whole conversation. A session object keeps the mapping and sends it with every redact call, so `Alice` is `[NAME_1]` on turn 1 and on turn 10. Tool results going back to the model on the next turn are redacted with the same numbers.
 
 LangWatch stores none of it: no texts and no mapping. The mapping only lives in your process. The [PII Redaction API](/platform/pii-redaction-api) page documents the endpoint for calling it without an SDK.

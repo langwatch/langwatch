@@ -8,7 +8,7 @@ import type { StreamRestorer } from "./restore";
  * numbering, since the session carries the mapping. Every other endpoint
  * that sends input to a model throws instead of sending it unredacted.
  */
-import { PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
+import { jsonTextSlots, PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
 
 type AnyRecord = Record<string, any>;
 
@@ -27,7 +27,7 @@ export const openAIMessageSlots = (messages: AnyRecord[]): TextSlot[] => {
     for (const toolCall of (message.tool_calls ?? []) as AnyRecord[]) {
       const fn = toolCall?.function as AnyRecord | undefined;
       if (fn && typeof fn.arguments === "string") {
-        slots.push({ text: fn.arguments, set: (value) => (fn.arguments = value) });
+        slots.push(...jsonTextSlots(fn.arguments, (value) => (fn.arguments = value)));
       }
     }
   }

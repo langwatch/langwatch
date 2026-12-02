@@ -13,6 +13,7 @@ const KNOWN_VALUES: Array<[string, string]> = [
   ["Alice Smith", "NAME"],
   ["Bob Jones", "NAME"],
   ["12 Main Street", "ADDRESS"],
+  ["5551234", "PHONE"],
 ];
 
 export class PiiEndpointDouble {

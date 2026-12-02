@@ -112,6 +112,97 @@ describe("PiiSession, given two redact calls at the same time", () => {
   });
 });
 
+describe("JSON tool arguments with personal data in keys and numbers", () => {
+  it("sends valid JSON with a redacted number as a string and a redacted key", async () => {
+    const { service, session } = newSession();
+    const raw = fakeOpenAI([completion({ role: "assistant", content: "ok" })]);
+    const client = wrapOpenAI(raw, { session });
+
+    await client.chat.completions.create({
+      model: "m",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "c1",
+              type: "function",
+              function: {
+                name: "save",
+                arguments: '{"Alice Smith": {"phone": 5551234, "age": 41, "vip": true}}',
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(raw.calls[0].messages[0].tool_calls[0].function.arguments).toBe(
+      '{"[NAME_1]": {"phone": "[PHONE_1]", "age": 41, "vip": true}}',
+    );
+    expect(service.requests[0]?.texts).toEqual([
+      "Alice Smith",
+      "phone",
+      "5551234",
+      "age",
+      "41",
+      "vip",
+    ]);
+  });
+
+  it("restores keys and values; a redacted number comes back as a string", async () => {
+    const { session } = newSession();
+    await session.redactTexts(["Alice Smith", "5551234"]);
+    const raw = fakeOpenAI([
+      completion({
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "c2",
+            type: "function",
+            function: { name: "save", arguments: '{"[NAME_1]":{"phone":"[PHONE_1]"}}' },
+          },
+        ],
+      }),
+    ]);
+    const client = wrapOpenAI(raw, { session });
+
+    const answer: any = await client.chat.completions.create({ model: "m", messages: [] });
+
+    expect(JSON.parse(answer.choices[0].message.tool_calls[0].function.arguments)).toEqual({
+      "Alice Smith": { phone: "5551234" },
+    });
+    expect(session.restore({ "[NAME_1]": { phone: "[PHONE_1]" } })).toEqual({
+      "Alice Smith": { phone: "5551234" },
+    });
+  });
+
+  it("redacts AI SDK tool call inputs token by token, keeping them objects", async () => {
+    const { session } = newSession();
+    const middleware = piiMiddleware({ session });
+    const params = await middleware.transformParams({
+      params: {
+        prompt: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "c1",
+                toolName: "save",
+                input: { "Alice Smith": { phone: 5551234 } },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(params.prompt[0].content[0].input).toEqual({ "[NAME_1]": { phone: "[PHONE_1]" } });
+  });
+});
+
 describe("PiiSession, given an answer that leaves texts out", () => {
   it("throws instead of answering with the original text", async () => {
     const { service, session } = newSession();

@@ -70,15 +70,20 @@ def restore(value: Any, mapping: Mapping[str, str]) -> Any:
     """Restore placeholders in text or in any structure.
 
     Strings are restored as text, JSON strings (tool call arguments) keep valid
-    JSON, and dicts, lists and tuples are walked to the leaves. Other values
-    come back unchanged. The input is never modified in place.
+    JSON, and dicts (keys included), lists and tuples are walked to the leaves.
+    Other values come back unchanged. The input is never modified in place.
+    The mapping holds text only, so a number the platform redacted comes back
+    as a string (``"phone": "5551234"``).
     """
     if isinstance(value, str):
         if _looks_like_json(value):
             return restore_json_text(value, mapping)
         return restore_text(value, mapping)
     if isinstance(value, Mapping):
-        return {key: restore(item, mapping) for key, item in value.items()}
+        return {
+            restore_text(key, mapping) if isinstance(key, str) else key: restore(item, mapping)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [restore(item, mapping) for item in value]
     if isinstance(value, tuple):

@@ -112,3 +112,59 @@ def test_a_failed_call_does_not_block_the_next_one():
         session.redact_texts(["Alice Smith wrote"])
     server.rewrite = None
     assert session.redact_texts(["Bob Jones wrote"]) == ["[NAME_2] wrote"]
+
+
+@pytest.mark.asyncio
+async def test_sync_and_async_callers_share_one_lock():
+    server, session = make_session()
+    server.delay = 0.05
+
+    sync_answer, async_answer = await asyncio.gather(
+        asyncio.to_thread(session.redact_texts, ["Alice Smith wrote"]),
+        session.aredact_texts(["Bob Jones wrote"]),
+    )
+
+    assert sorted(sync_answer + async_answer) == ["[NAME_1] wrote", "[NAME_2] wrote"]
+    assert server.requests[1]["mappingId"] == "pii_map_test1"
+    assert len(server.requests[1]["mapping"]) == 1
+
+
+def test_two_event_loops_on_one_session_get_different_numbers():
+    server, session = make_session()
+    server.delay = 0.05
+    results: list[list[str]] = []
+
+    def run(text: str) -> None:
+        results.append(asyncio.run(session.aredact_texts([text])))
+
+    threads = [
+        threading.Thread(target=run, args=(text,))
+        for text in ("Alice Smith wrote", "Bob Jones wrote")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(text for answer in results for text in answer) == [
+        "[NAME_1] wrote",
+        "[NAME_2] wrote",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_waiter_does_not_keep_the_lock():
+    server, session = make_session()
+    server.delay = 0.1
+    first = asyncio.create_task(session.aredact_texts(["Alice Smith wrote"]))
+    await asyncio.sleep(0.01)
+    waiter = asyncio.create_task(session.aredact_texts(["Bob Jones wrote"]))
+    await asyncio.sleep(0.01)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    await first
+
+    assert await asyncio.wait_for(session.aredact_texts(["Bob Jones wrote"]), 2) == [
+        "[NAME_2] wrote"
+    ]

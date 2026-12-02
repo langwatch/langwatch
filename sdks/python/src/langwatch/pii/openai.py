@@ -49,9 +49,8 @@ _UNCOVERED_NAMESPACES = frozenset(
         "with_streaming_response",
     }
 )
-_UNCOVERED_COMPLETION_ATTRIBUTES = frozenset(
-    {"stream", "with_raw_response", "with_streaming_response"}
-)
+_RAW_RESPONSE_VIEWS = frozenset({"with_raw_response", "with_streaming_response"})
+_UNCOVERED_COMPLETION_ATTRIBUTES = _RAW_RESPONSE_VIEWS | {"stream"}
 
 
 class _Refused:
@@ -263,6 +262,8 @@ class _Chat:
         self.completions = _Completions(chat.completions, session)
 
     def __getattr__(self, name: str) -> Any:
+        if name in _RAW_RESPONSE_VIEWS:
+            return _Refused(f"chat.{name}")
         return getattr(self._chat, name)
 
 

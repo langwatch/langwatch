@@ -5,44 +5,40 @@ import type { StreamRestorer } from "./restore";
  * the answer, streamed or not. Typed structurally so it works without a hard
  * dependency on `ai` or `@ai-sdk/provider`.
  */
-import { PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
+import { jsonTextSlots, PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
 
 type AnyRecord = Record<string, any>;
 
-const jsonSlot = (holder: AnyRecord, key: string): TextSlot | undefined => {
+/** Slots for a field: text as is, JSON text and structured values token by token. */
+const jsonSlots = (holder: AnyRecord, key: string): TextSlot[] => {
   const value = holder[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === "string") {
-    return value ? { text: value, set: (next) => (holder[key] = next) } : undefined;
-  }
-  return {
-    text: JSON.stringify(value),
-    set: (next) => (holder[key] = JSON.parse(next)),
-  };
+  if (value === undefined || value === null) return [];
+  if (typeof value === "string") return jsonTextSlots(value, (next) => (holder[key] = next));
+  return jsonTextSlots(JSON.stringify(value), (next) => (holder[key] = JSON.parse(next)));
 };
 
 /** The string fields of an AI SDK prompt that may carry personal data. */
 export const promptSlots = (prompt: AnyRecord[]): TextSlot[] => {
   const slots: TextSlot[] = [];
-  const push = (slot: TextSlot | undefined) => slot && slots.push(slot);
+  const push = (more: TextSlot[]) => slots.push(...more);
   for (const message of prompt) {
     if (typeof message.content === "string") {
-      push(jsonSlot(message, "content"));
+      push(jsonSlots(message, "content"));
       continue;
     }
     for (const part of (message.content ?? []) as AnyRecord[]) {
       switch (part?.type) {
         case "text":
         case "reasoning":
-          push(jsonSlot(part, "text"));
+          push(jsonSlots(part, "text"));
           break;
         case "tool-call":
-          push(jsonSlot(part, "input"));
+          push(jsonSlots(part, "input"));
           break;
         case "tool-result": {
           const output = part.output as AnyRecord | undefined;
-          if (output && "value" in output) push(jsonSlot(output, "value"));
-          else push(jsonSlot(part, "result"));
+          if (output && "value" in output) push(jsonSlots(output, "value"));
+          else push(jsonSlots(part, "result"));
           break;
         }
       }

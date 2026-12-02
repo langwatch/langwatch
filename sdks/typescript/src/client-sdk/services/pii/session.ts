@@ -188,3 +188,64 @@ export interface TextSlot {
 
 export const createPiiSession = (options?: PiiSessionOptions): PiiSession =>
   new PiiSession(options);
+
+/** A JSON string or number token; valid JSON has digits only at a number's start. */
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/**
+ * Slots for text that may be JSON, such as tool call arguments. In a JSON
+ * object or array every string, key and number is its own slot, as the
+ * platform does for `messages`, and a changed token is written back as a JSON
+ * string: a redacted number becomes `"[PHONE_1]"`, so the JSON stays valid.
+ * Every unchanged byte is kept. Other text is one plain slot.
+ */
+export const jsonTextSlots = (source: string, set: (value: string) => void): TextSlot[] => {
+  if (!source) return [];
+  const trimmed = source.trim();
+  let isJson = false;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      JSON.parse(trimmed);
+      isJson = true;
+    } catch {
+      isJson = false;
+    }
+  }
+  if (!isJson) return [{ text: source, set }];
+
+  const tokens = [...source.matchAll(JSON_TOKEN)].map((match) => {
+    const raw = match[0];
+    const start = match.index;
+    return {
+      start,
+      end: start + raw.length,
+      raw,
+      text: raw.startsWith('"') ? (JSON.parse(raw) as string) : raw,
+    };
+  });
+  const values = tokens.map((token) => token.text);
+  const rebuild = () => {
+    let out = "";
+    let cursor = 0;
+    tokens.forEach((token, index) => {
+      const value = values[index]!;
+      out += source.slice(cursor, token.start);
+      out += value === token.text ? token.raw : JSON.stringify(value);
+      cursor = token.end;
+    });
+    set(out + source.slice(cursor));
+  };
+  return tokens.flatMap((token, index) =>
+    token.text
+      ? [
+          {
+            text: token.text,
+            set: (value: string) => {
+              values[index] = value;
+              rebuild();
+            },
+          },
+        ]
+      : [],
+  );
+};

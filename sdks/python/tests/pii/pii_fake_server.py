@@ -20,6 +20,7 @@ KNOWN_VALUES: list[tuple[str, str]] = [
     ("Alice Smith", "NAME"),
     ("Bob Jones", "NAME"),
     ("12 Main Street", "ADDRESS"),
+    ("5551234", "PHONE"),
 ]
 
 

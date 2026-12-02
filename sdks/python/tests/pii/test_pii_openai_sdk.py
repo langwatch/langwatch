@@ -92,6 +92,10 @@ def test_endpoints_it_does_not_redact_raise_before_sending():
         client.chat.completions.with_raw_response.create(model="m", messages=USER)
     with pytest.raises(PiiUncoveredEndpointError):
         client.with_raw_response.chat.completions.create(model="m", messages=USER)
+    with pytest.raises(PiiUncoveredEndpointError):
+        client.chat.with_raw_response.completions.create(model="m", messages=USER)
+    with pytest.raises(PiiUncoveredEndpointError):
+        client.chat.with_streaming_response.completions.create(model="m", messages=USER)
     assert bodies == []
 
 

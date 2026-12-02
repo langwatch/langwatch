@@ -2,16 +2,19 @@
 
 Every redact call sends the mapping so far, so a value seen on an earlier turn
 keeps its placeholder, and merges the platform's answer back in. Restoring
-reads the same mapping. Calls on one session run one at a time (sync calls
-under a thread lock, async calls under an asyncio lock), so each sends the
-mapping and ``mappingId`` the previous one produced and two calls never hand
-out the same number.
+reads the same mapping. Calls on one session run one at a time, sync and async callers and
+any number of event loops sharing one lock, so each sends the mapping and
+``mappingId`` the previous one produced and two calls never hand out the
+same number.
 """
 
 import asyncio
+import contextlib
 import copy
+import json
+import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -119,6 +122,57 @@ def _parse(body: Mapping[str, Any]) -> RedactResult:
 
 Slot = tuple[str, Callable[[str], None]]
 
+# A JSON string or number token; valid JSON has digits only at a number's start.
+_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
+
+
+def json_text_slots(source: str, set_value: Callable[[str], None]) -> list[Slot]:
+    """Slots for text that may be JSON, such as tool call arguments.
+
+    In a JSON object or array every string, key and number is its own slot, as
+    the platform does for ``messages``, and a changed token is written back as a
+    JSON string: a redacted number becomes ``"[PHONE_1]"``, so the JSON stays
+    valid. Every unchanged byte is kept. Other text is one plain slot.
+    """
+    if not source:
+        return []
+    stripped = source.strip()
+    is_json = False
+    if stripped[:1] in ("{", "["):
+        try:
+            json.loads(stripped)
+            is_json = True
+        except ValueError:
+            is_json = False
+    if not is_json:
+        return [(source, set_value)]
+
+    tokens = []
+    for match in _JSON_TOKEN.finditer(source):
+        raw = match.group(0)
+        text = json.loads(raw) if raw.startswith('"') else raw
+        tokens.append((match.start(), match.end(), raw, text))
+    values = [text for *_, text in tokens]
+
+    def rebuild() -> None:
+        out: list[str] = []
+        cursor = 0
+        for (start, end, raw, text), value in zip(tokens, values):
+            out.append(source[cursor:start])
+            out.append(raw if value == text else json.dumps(value, ensure_ascii=False))
+            cursor = end
+        out.append(source[cursor:])
+        set_value("".join(out))
+
+    def setter(index: int) -> Callable[[str], None]:
+        def set_token(value: str) -> None:
+            values[index] = value
+            rebuild()
+
+        return set_token
+
+    return [(text, setter(index)) for index, (*_, text) in enumerate(tokens) if text]
+
 
 def _message_to_dict(message: Any) -> dict[str, Any]:
     if isinstance(message, Mapping):
@@ -155,7 +209,7 @@ def _openai_message_slots(messages: list[dict[str, Any]]) -> list[Slot]:
         for tool_call in message.get("tool_calls") or []:
             function = tool_call.get("function") if isinstance(tool_call, dict) else None
             if isinstance(function, dict) and isinstance(function.get("arguments"), str):
-                slots.append((function["arguments"], setter(function, "arguments")))
+                slots.extend(json_text_slots(function["arguments"], setter(function, "arguments")))
     return slots
 
 
@@ -189,17 +243,26 @@ class PiiSession:
         every call so the mapping keeps it."""
         self._known: dict[str, str] = {}
         self._rest_api_client = rest_api_client
-        self._lock = threading.RLock()
-        self._async_lock: asyncio.Lock | None = None
-        self._async_lock_loop: asyncio.AbstractEventLoop | None = None
+        # One lock for sync and async callers alike. A plain Lock, not an
+        # RLock: the async path acquires it in a worker thread and releases it
+        # on the event loop.
+        self._lock = threading.Lock()
 
-    def _alock(self) -> asyncio.Lock:
-        """The asyncio lock for the running event loop."""
-        loop = asyncio.get_running_loop()
-        if self._async_lock is None or self._async_lock_loop is not loop:
-            self._async_lock = asyncio.Lock()
-            self._async_lock_loop = loop
-        return self._async_lock
+    @contextlib.asynccontextmanager
+    async def _alock(self) -> AsyncIterator[None]:
+        """Hold the session lock from async code without blocking the loop."""
+        if not self._lock.acquire(blocking=False):
+            acquiring = asyncio.get_running_loop().run_in_executor(None, self._lock.acquire)
+            try:
+                await asyncio.shield(acquiring)
+            except asyncio.CancelledError:
+                # The worker still takes the lock: hand it back once it does.
+                acquiring.add_done_callback(lambda _: self._lock.release())
+                raise
+        try:
+            yield
+        finally:
+            self._lock.release()
 
     @property
     def mapping(self) -> dict[str, str]:

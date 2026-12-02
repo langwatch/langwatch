@@ -60,8 +60,9 @@ const looksLikeJson = (text: string): boolean => {
 
 /**
  * Restore placeholders in text or in any structure: strings as text, JSON
- * strings keeping valid JSON, objects and arrays down to the leaves. The input
- * is never modified.
+ * strings keeping valid JSON, objects (keys included) and arrays down to the
+ * leaves. The input is never modified. The mapping holds text only, so a
+ * number the platform redacted comes back as a string (`"phone": "5551234"`).
  */
 export const restore = <T>(value: T, mapping: PiiMapping): T => {
   if (typeof value === "string") {
@@ -74,7 +75,7 @@ export const restore = <T>(value: T, mapping: PiiMapping): T => {
   }
   if (value !== null && typeof value === "object" && isPlainObject(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, restore(item, mapping)]),
+      Object.entries(value).map(([key, item]) => [restoreText(key, mapping), restore(item, mapping)]),
     ) as T;
   }
   return value;
