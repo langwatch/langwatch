@@ -20,20 +20,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { TestModelProviderService } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
-import { NoopCodingAgentReadMetricsService } from "../../__tests__/support/coding-agent-read-metrics-noop.service.ts";
 import {
-  CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
   CodingAgentSessionFoldProjection,
   type CodingAgentSessionState,
 } from "../../eventing/coding-agent-session.projection.ts";
-import { toCodingAgentSessionRow } from "../../rules/coding-agent-session-row-mapper.rules.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
+import { CodingAgentProjectionPersistenceService } from "../../services/coding-agent-projection-persistence.service.ts";
+import { EventingCodingAgentSessionStoreService } from "../../services/coding-agent-session-store.service.ts";
 import {
   createTestClickHouseClient,
   testClickHouseUrl,
 } from "../clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
 import { CODING_AGENT_ID_INDEXES } from "../clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
-import { CodingAgentSessionClickHouseRepository } from "../clickhouse/clickhouse.coding-agent-session.repository.ts";
+import { ClickHouseCodingAgentRepositories } from "../clickhouse/clickhouse.coding-agent.repositories.ts";
+import type { CodingAgentProjectionRepositories } from "../coding-agent.repositories.ts";
 
 const clickHouseUrl = testClickHouseUrl();
 const baseMs = Date.now() - 60_000;
@@ -48,19 +48,15 @@ class FixedClock implements CodingAgentClock {
 }
 
 let ch: ClickHouseClient;
-let sessions: CodingAgentSessionClickHouseRepository;
-
-const projection = CodingAgentSessionFoldProjection.create({
-  store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
-  traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
-  modelProviders: new TestModelProviderService(() => 0),
-});
+let repositories: CodingAgentProjectionRepositories;
+let sessionStore: EventingCodingAgentSessionStoreService;
+let projection: CodingAgentSessionFoldProjection;
 
 beforeAll(async () => {
   if (clickHouseUrl === null) return;
   ch = createTestClickHouseClient(clickHouseUrl);
   const vendor = vendorQueryClient({ vendor: ch, indexes: CODING_AGENT_ID_INDEXES });
-  sessions = CodingAgentSessionClickHouseRepository.create({
+  repositories = ClickHouseCodingAgentRepositories.create({
     clickhouse: await readyIdIndexedClientDouble({
       indexes: CODING_AGENT_ID_INDEXES,
       driver: {
@@ -68,9 +64,18 @@ beforeAll(async () => {
         insert: async (request) => vendor.insert(request),
       },
     }),
-    defaultTraceRetentionDays: 30,
-    metrics: NoopCodingAgentReadMetricsService.create(),
+    defaultRetentionDays: 30,
     clock: new FixedClock(),
+  });
+  // The store the processing pipeline folds sessions into, writing to real ClickHouse.
+  sessionStore = EventingCodingAgentSessionStoreService.create({
+    persistence: CodingAgentProjectionPersistenceService.create(repositories),
+    defaultRetentionDays: () => 30,
+  });
+  projection = CodingAgentSessionFoldProjection.create({
+    store: sessionStore,
+    traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
+    modelProviders: new TestModelProviderService(() => 0),
   });
 });
 
@@ -150,16 +155,7 @@ function fold(events: LogFactsContributedEvent[]): CodingAgentSessionState {
 }
 
 async function store(sessionId: string, state: CodingAgentSessionState): Promise<void> {
-  await sessions.upsert(
-    toCodingAgentSessionRow({
-      state,
-      tenantId,
-      sessionId,
-      version: CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
-    }),
-    30,
-    [],
-  );
+  await sessionStore.store(state, { aggregateId: sessionId, tenantId: createTenantId(tenantId) });
 }
 
 describe.skipIf(clickHouseUrl === null)("Claude Code helper runs and placeholder names", () => {
@@ -209,7 +205,7 @@ describe.skipIf(clickHouseUrl === null)("Claude Code helper runs and placeholder
     await store(MAIN, main);
     await store(HELPER, helper);
 
-    const rows = await sessions.findManyRecent({
+    const rows = await repositories.sessions.findManyRecent({
       tenantId,
       fromMs: baseMs - 60_000,
       toMs: baseMs + 120_000,
