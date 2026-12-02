@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeOpsHost, renderWithOpsHost } from "../../../testing.tsx";
+import { BanDomainForm } from "../ui/blocks/ban-domain-form.tsx";
 import { BannedEmailDomainsContent } from "../ui/sections/banned-email-domains-content.tsx";
 
 type Row = {
@@ -212,6 +213,25 @@ describe("Banned email domains", () => {
 
       expect(screen.queryByTestId("banned-email-domains-refusal")).not.toBeInTheDocument();
       expect(screen.getByLabelText("Domain to ban")).toHaveValue("company.example");
+    });
+  });
+
+  describe("when a ban is still running", () => {
+    it("keeps both fields read-only, so a success cannot clear a later edit", () => {
+      renderWithOpsHost(
+        <BanDomainForm
+          domain="spam-one.example"
+          reason=""
+          onDomainChange={() => undefined}
+          onReasonChange={() => undefined}
+          onBan={() => undefined}
+          pending
+          error={null}
+        />,
+      );
+
+      expect(screen.getByLabelText("Domain to ban")).toBeDisabled();
+      expect(screen.getByLabelText("Reason (optional)")).toBeDisabled();
     });
   });
 

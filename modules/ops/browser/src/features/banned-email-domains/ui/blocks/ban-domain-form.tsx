@@ -1,7 +1,10 @@
 import { Box, Button, HStack, Input, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 
-/** The domain and optional reason to ban; a refusal shows under it and keeps what was typed. */
+/**
+ * The domain and optional reason to ban, read-only while the ban runs so a success never clears
+ * a later edit. A refusal shows under the form and keeps what was typed.
+ */
 export function BanDomainForm({
   domain,
   reason,
@@ -34,6 +37,7 @@ export function BanDomainForm({
             aria-label="Domain to ban"
             placeholder="spam-domain.example"
             value={domain}
+            disabled={pending}
             required
             onChange={(event) => onDomainChange(event.target.value)}
             maxWidth="280px"
@@ -43,6 +47,7 @@ export function BanDomainForm({
             aria-label="Reason (optional)"
             placeholder="Reason (optional)"
             value={reason}
+            disabled={pending}
             maxLength={500}
             onChange={(event) => onReasonChange(event.target.value)}
             maxWidth="360px"
