@@ -5,8 +5,10 @@ import type { StreamRestorer } from "./restore";
  * model only sees placeholders. In the answer, tool call arguments, parsed
  * output and content are restored, so the app's tools run with real values.
  * Tool results sent back on the next turn are redacted again with the same
- * numbering, since the session carries the mapping. Every other endpoint
- * that sends input to a model throws instead of sending it unredacted.
+ * numbering, since the session carries the mapping. The wrapper denies by
+ * default: every other method or resource, the raw `post()`/`request()`
+ * included, throws `PiiUncoveredEndpointError`; only `models` and plain
+ * values such as `apiKey` or `baseURL` are passed through.
  */
 import { jsonTextSlots, PiiSession, type PiiSessionOptions, type TextSlot } from "./session";
 
@@ -44,21 +46,20 @@ export class PiiUncoveredEndpointError extends Error {
   }
 }
 
-/** Client namespaces whose calls send input to a model. */
-const UNCOVERED_NAMESPACES = new Set([
-  "audio",
-  "beta",
-  "completions",
-  "conversations",
-  "embeddings",
-  "images",
-  "moderations",
-  "realtime",
-  "responses",
-  "videos",
-]);
-/** `chat.completions` helpers that send messages but are not redacted. */
-const UNCOVERED_COMPLETION_METHODS = new Set(["stream", "runTools", "runFunctions"]);
+/** Client namespaces that are passed through: they send no conversation text. */
+const ALLOWED_NAMESPACES = new Set(["models"]);
+
+/**
+ * A value read from the client that cannot send a request: a primitive (the
+ * API key, base URL, timeout) or a plain options object. Resources, methods
+ * and class instances can send one, so they are refused.
+ */
+const isPlainData = (value: unknown): boolean => {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return true;
+  if (typeof value === "function") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 
 /** A stand-in whose every call throws `PiiUncoveredEndpointError`. */
 const refuse = (path: string): any =>
@@ -234,15 +235,18 @@ export const wrapOpenAI = <T extends object>(
     get: (target, property, receiver) => {
       if (property === "create") return create;
       if (property === "parse") return parse;
-      if (typeof property === "string" && UNCOVERED_COMPLETION_METHODS.has(property)) {
-        return refuse(`chat.completions.${property}`);
-      }
-      return Reflect.get(target, property, receiver);
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof property === "symbol" || isPlainData(value)) return value;
+      return refuse(`chat.completions.${property}`);
     },
   });
   const wrappedChat = new Proxy(source.chat as AnyRecord, {
-    get: (target, property, receiver) =>
-      property === "completions" ? wrappedCompletions : Reflect.get(target, property, receiver),
+    get: (target, property, receiver) => {
+      if (property === "completions") return wrappedCompletions;
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof property === "symbol" || isPlainData(value)) return value;
+      return refuse(`chat.${property}`);
+    },
   });
   return new Proxy(source, {
     get: (target, property, receiver) => {
@@ -251,10 +255,10 @@ export const wrapOpenAI = <T extends object>(
       if (property === "withOptions" && typeof target.withOptions === "function") {
         return (...args: unknown[]) => wrapOpenAI(target.withOptions(...args), { session });
       }
-      if (typeof property === "string" && UNCOVERED_NAMESPACES.has(property)) {
-        return refuse(property);
-      }
-      return Reflect.get(target, property, receiver);
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof property === "symbol" || isPlainData(value)) return value;
+      if (ALLOWED_NAMESPACES.has(property)) return value;
+      return refuse(property);
     },
   }) as T & { piiSession: PiiSession };
 };

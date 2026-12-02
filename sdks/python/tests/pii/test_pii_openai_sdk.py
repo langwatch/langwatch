@@ -99,6 +99,46 @@ def test_endpoints_it_does_not_redact_raise_before_sending():
     assert bodies == []
 
 
+def test_denies_by_default_other_namespaces_and_raw_request_methods():
+    raw, bodies = model_double([])
+    client = wrap_openai(raw, session=redacted_session())
+    body = {"messages": USER}
+
+    calls = {
+        "fine_tuning.jobs.create": lambda: client.fine_tuning.jobs.create(
+            model="m", training_file="f"
+        ),
+        "evals.create": lambda: client.evals.create(name="x"),
+        "batches.create": lambda: client.batches.create(
+            input_file_id="f", endpoint="/v1/chat/completions", completion_window="24h"
+        ),
+        "files.create": lambda: client.files.create(file=b"x", purpose="batch"),
+        "post": lambda: client.post("/chat/completions", body=body, cast_to=dict),
+        "request": lambda: client.request(dict, None),
+        "get": lambda: client.get("/chat/completions", cast_to=dict),
+        "put": lambda: client.put("/x", body=body, cast_to=dict),
+        "patch": lambda: client.patch("/x", body=body, cast_to=dict),
+        "delete": lambda: client.delete("/x", cast_to=dict),
+        "chat.completions.list": lambda: client.chat.completions.list(),
+        "chat.completions.messages": lambda: client.chat.completions.messages.list("c1"),
+    }
+    for name, call in calls.items():
+        with pytest.raises(PiiUncoveredEndpointError):
+            call()
+            pytest.fail(f"{name} was sent")
+    assert bodies == []
+
+
+def test_passes_models_and_plain_values_through():
+    raw, _ = model_double([])
+    client = wrap_openai(raw, session=redacted_session())
+
+    assert client.models is raw.models
+    assert client.api_key == "sk-test"
+    assert str(client.base_url) == "http://model.test/v1/"
+    assert client.max_retries == 0
+
+
 def test_a_client_made_with_with_options_stays_wrapped():
     raw, bodies = model_double([completion("Mailed [NAME_1]")])
     client = wrap_openai(raw, session=redacted_session()).with_options(timeout=5)

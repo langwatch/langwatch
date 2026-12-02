@@ -14,7 +14,7 @@ npm install langwatch
 
 ## OpenAI SDK
 
-`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It covers `chat.completions.create` and `chat.completions.parse`. Streams are restored chunk by chunk and keep the SDK's `Stream` helpers. Other endpoints that send input to a model, such as `responses.create` or `chat.completions.stream`, throw `PiiUncoveredEndpointError` instead of sending text unredacted.
+`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It covers `chat.completions.create` and `chat.completions.parse`. Streams are restored chunk by chunk and keep the SDK's `Stream` helpers. Every other method of the wrapped client, such as `responses.create`, `chat.completions.stream` or the raw `post()`, throws `PiiUncoveredEndpointError` instead of sending a request. `models`, `withOptions()` and plain values such as `apiKey` work as usual.
 
 ```typescript
 import OpenAI from "openai";

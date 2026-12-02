@@ -6,14 +6,18 @@ model only sees placeholders. In the answer, tool call arguments, parsed
 output and the assistant's content are restored, so the app's tools run with
 real values and the user reads real values. Tool results sent back on the
 next turn are redacted again with the same numbering, because the session
-carries the mapping across calls. Every other endpoint that sends input to a
-model raises :class:`PiiUncoveredEndpointError` instead of sending it
-unredacted.
+carries the mapping across calls. The wrapper denies by default: every other
+method or resource, the raw ``post()``/``request()`` included, raises
+:class:`PiiUncoveredEndpointError`; only ``models``, ``with_options`` and
+``copy`` (which stay wrapped) and plain values such as ``api_key`` or
+``base_url`` are passed through.
 """
 
 import inspect
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
+
+import httpx
 
 from ._restore import StreamRestorer
 from ._session import PiiLevel, PiiSession
@@ -31,26 +35,25 @@ class PiiUncoveredEndpointError(RuntimeError):
         )
 
 
-# Client namespaces whose calls send input to a model, and the raw-response
-# views that would skip the wrapper.
-_UNCOVERED_NAMESPACES = frozenset(
-    {
-        "audio",
-        "beta",
-        "completions",
-        "conversations",
-        "embeddings",
-        "images",
-        "moderations",
-        "realtime",
-        "responses",
-        "videos",
-        "with_raw_response",
-        "with_streaming_response",
-    }
-)
-_RAW_RESPONSE_VIEWS = frozenset({"with_raw_response", "with_streaming_response"})
-_UNCOVERED_COMPLETION_ATTRIBUTES = _RAW_RESPONSE_VIEWS | {"stream"}
+# Client namespaces passed through: they send no conversation text.
+_ALLOWED_NAMESPACES = frozenset({"models"})
+
+
+def _is_plain_data(value: Any) -> bool:
+    """A value that cannot send a request: the API key, base URL, timeout,
+    headers. Resources, methods and other objects can, so they are refused."""
+    return value is None or isinstance(
+        value, (str, bytes, int, float, bool, httpx.URL, httpx.Timeout, Mapping)
+    )
+
+
+def _passed_or_refused(target: Any, name: str, path: str) -> Any:
+    if name.startswith("__"):
+        raise AttributeError(name)
+    value = getattr(target, name)
+    if _is_plain_data(value):
+        return value
+    return _Refused(path)
 
 
 class _Refused:
@@ -251,9 +254,7 @@ class _Completions:
         return _restore_completion(response, self._session, mapping_id)
 
     def __getattr__(self, name: str) -> Any:
-        if name in _UNCOVERED_COMPLETION_ATTRIBUTES:
-            return _Refused(f"chat.completions.{name}")
-        return getattr(self._completions, name)
+        return _passed_or_refused(self._completions, name, f"chat.completions.{name}")
 
 
 class _Chat:
@@ -262,17 +263,15 @@ class _Chat:
         self.completions = _Completions(chat.completions, session)
 
     def __getattr__(self, name: str) -> Any:
-        if name in _RAW_RESPONSE_VIEWS:
-            return _Refused(f"chat.{name}")
-        return getattr(self._chat, name)
+        return _passed_or_refused(self._chat, name, f"chat.{name}")
 
 
 class PiiOpenAI:
     """An OpenAI client whose chat completions redact and restore PII.
 
-    ``chat.completions.create`` and ``parse`` redact and restore; endpoints
-    that send input to a model without redaction raise
-    :class:`PiiUncoveredEndpointError`; the rest is the wrapped client's own.
+    ``chat.completions.create`` and ``parse`` redact and restore; ``models``
+    and plain values are the wrapped client's own; every other method or
+    resource raises :class:`PiiUncoveredEndpointError`.
     ``pii_session`` holds the mapping for the whole conversation.
     """
 
@@ -288,9 +287,9 @@ class PiiOpenAI:
         return PiiOpenAI(self._client.copy(*args, **kwargs), self.pii_session)
 
     def __getattr__(self, name: str) -> Any:
-        if name in _UNCOVERED_NAMESPACES:
-            return _Refused(name)
-        return getattr(self._client, name)
+        if name in _ALLOWED_NAMESPACES:
+            return getattr(self._client, name)
+        return _passed_or_refused(self._client, name, name)
 
 
 def wrap_openai(

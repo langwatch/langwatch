@@ -146,6 +146,67 @@ describe("wrapOpenAI with the OpenAI SDK, given a parse call", () => {
   });
 });
 
+describe("wrapOpenAI with the OpenAI SDK, given placeholders in JSON keys and multi-line values", () => {
+  it("restores a placeholder key in parsed output", async () => {
+    const { client: raw } = modelDouble([
+      { json: completion({ role: "assistant", content: '{"cc":{"[EMAIL_1]":true}}', refusal: null }) },
+    ]);
+    const client = wrapOpenAI(raw, { session: await redactedSession() });
+
+    const result = await client.chat.completions.parse({
+      model: "m",
+      messages: USER,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "cc", schema: { type: "object" } },
+      },
+    });
+
+    expect(result.choices[0]!.message.parsed).toEqual({ cc: { "alice@acme.com": true } });
+  });
+
+  it("gives a tool a real line break for a multi-line value", async () => {
+    const { client: raw, bodies } = modelDouble([
+      {
+        json: completion({
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "c2",
+              type: "function",
+              function: { name: "ship", arguments: '{"address":"[ADDRESS_1]"}' },
+            },
+          ],
+        }),
+      },
+    ]);
+    const client = wrapOpenAI(raw, { session: new PiiSession({ service: new PiiEndpointDouble().service }) });
+
+    const answer = await client.chat.completions.create({
+      model: "m",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "c1",
+              type: "function",
+              function: { name: "ship", arguments: '{"address":"1 Main St\\nSpringfield"}' },
+            },
+          ],
+        },
+        { role: "tool", tool_call_id: "c1", content: "shipped" },
+      ],
+    });
+
+    expect(bodies[0].messages[0].tool_calls[0].function.arguments).toBe('{"address":"[ADDRESS_1]"}');
+    const toolCall = answer.choices[0]!.message.tool_calls![0]! as { function: { arguments: string } };
+    expect(JSON.parse(toolCall.function.arguments)).toEqual({ address: "1 Main St\nSpringfield" });
+  });
+});
+
 describe("wrapOpenAI with the OpenAI SDK, given a stream", () => {
   const chunks = [
     chunk({ role: "assistant", content: "Hi [NA" }),
@@ -222,6 +283,41 @@ describe("wrapOpenAI with the OpenAI SDK, given an endpoint it does not redact",
       PiiUncoveredEndpointError,
     );
     expect(bodies).toEqual([]);
+  });
+
+  it("denies by default: other namespaces and the raw request methods throw", async () => {
+    const { client: raw, bodies } = modelDouble([]);
+    const client = wrapOpenAI(raw, { session: await redactedSession() }) as any;
+    const body = { body: { messages: USER } };
+
+    const calls: Array<[string, () => unknown]> = [
+      ["fineTuning.jobs.create", () => client.fineTuning.jobs.create({ model: "m", training_file: "f" })],
+      ["evals.create", () => client.evals.create({ name: "x" })],
+      ["batches.create", () => client.batches.create({ input_file_id: "f" })],
+      ["files.create", () => client.files.create({ file: "x", purpose: "batch" })],
+      ["post", () => client.post("/chat/completions", body)],
+      ["request", () => client.request({ method: "post", path: "/chat/completions", ...body })],
+      ["get", () => client.get("/chat/completions")],
+      ["put", () => client.put("/x", body)],
+      ["patch", () => client.patch("/x", body)],
+      ["delete", () => client.delete("/x")],
+      ["chat.completions.list", () => client.chat.completions.list()],
+      ["chat.completions.update", () => client.chat.completions.update("c1", { metadata: {} })],
+    ];
+    for (const [name, call] of calls) {
+      expect(call, name).toThrow(PiiUncoveredEndpointError);
+    }
+    expect(bodies).toEqual([]);
+  });
+
+  it("passes models and plain values through", async () => {
+    const { client: raw } = modelDouble([]);
+    const client = wrapOpenAI(raw, { session: await redactedSession() });
+
+    expect(client.models).toBe(raw.models);
+    expect(client.apiKey).toBe("sk-test");
+    expect(client.baseURL).toBe("https://model.test/v1");
+    expect(client.maxRetries).toBe(0);
   });
 
   it("keeps a client made with withOptions() wrapped", async () => {

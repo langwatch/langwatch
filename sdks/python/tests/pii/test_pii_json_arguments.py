@@ -76,6 +76,59 @@ def test_history_arguments_stay_valid_json_with_keys_and_numbers_redacted():
     assert server.requests[0]["texts"] == ["Alice Smith", "phone", "5551234", "age", "41"]
 
 
+def test_a_multi_line_value_reaches_the_tool_with_a_real_line_break():
+    server, session = make_session()
+    completions = Completions(
+        [
+            completion(
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "c2",
+                            "type": "function",
+                            "function": {"name": "ship", "arguments": '{"address":"[ADDRESS_1]"}'},
+                        }
+                    ],
+                }
+            )
+        ]
+    )
+    client = wrap_openai(client_with(completions), session=session)
+
+    answer = client.chat.completions.create(
+        model="m",
+        messages=[
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "ship",
+                            "arguments": '{"address":"1 Main St\\nSpringfield"}',
+                        },
+                    }
+                ],
+            }
+        ],
+    )
+
+    sent = completions.calls[0]["messages"][0]["tool_calls"][0]["function"]["arguments"]
+    assert sent == '{"address":"[ADDRESS_1]"}'
+    arguments = answer.choices[0].message.tool_calls[0].function.arguments
+    assert json.loads(arguments) == {"address": "1 Main St\nSpringfield"}
+
+
+def test_restore_gives_a_placeholder_key_back_in_parsed_output():
+    _, session = make_session()
+    session.redact_texts(["alice@acme.com"])
+    assert session.restore({"cc": {"[EMAIL_1]": True}}) == {"cc": {"alice@acme.com": True}}
+
+
 def test_restore_gives_keys_back_and_a_redacted_number_as_a_string():
     _, session = make_session()
     session.redact_texts(["Alice Smith", "5551234"])

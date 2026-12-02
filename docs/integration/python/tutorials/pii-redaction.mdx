@@ -14,7 +14,7 @@ pip install langwatch
 
 ## OpenAI SDK
 
-`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not, for `chat.completions.create` and `chat.completions.parse`. Other endpoints that send input to a model, such as `responses.create` or `with_raw_response`, raise `PiiUncoveredEndpointError` instead of sending text unredacted.
+`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not, for `chat.completions.create` and `chat.completions.parse`. Every other method of the wrapped client, such as `responses.create`, `with_raw_response` or the raw `post()`, raises `PiiUncoveredEndpointError` instead of sending a request. `models`, `with_options()` and plain values such as `api_key` work as usual.
 
 ```python
 import json
