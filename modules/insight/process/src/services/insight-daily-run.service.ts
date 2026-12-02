@@ -82,6 +82,8 @@ type ReadyRun = Readonly<{
 
 type StartedTurn = Readonly<{ conversationId: string; turnId: string }>;
 
+type RunOwner = "held" | "handed_on" | "unread";
+
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
 
@@ -223,7 +225,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const { projectId, userId, scheduleId, runId, slot, since } = input;
     const turn = await this.askLangy(input, ready);
     if ("outcome" in turn) return turn;
-    if (await this.isHandedOn(input)) {
+    if ((await this.ownerOf(input)) === "handed_on") {
       await this.stop({ projectId, userId, ...turn });
       return failed("timeout", turn.conversationId);
     }
@@ -402,19 +404,9 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   /**
    * Whether the schedule's process no longer waits on this run: a newer run took it over and
    * records it as lost, or its outcome is on the record. Recording its start or outcome now
-   * would name it the newest after a newer run; a replay keeps the first outcome and would not.
+   * would name it the newest after a newer run. An unread store is no handover; only filing stops.
    */
-  private async isHandedOn(input: RunInput): Promise<boolean> {
-    // A failed read must not skip the outcome: it is recorded as if nothing handed it on.
-    return (await this.ownerOf(input)) === "handed_on";
-  }
-
-  /** Whether this run still holds its schedule, a newer run took it, or the store can't say. */
-  private async ownerOf({
-    projectId,
-    scheduleId,
-    runId,
-  }: RunInput): Promise<"held" | "handed_on" | "unread"> {
+  private async ownerOf({ projectId, scheduleId, runId }: RunInput): Promise<RunOwner> {
     // No store lent, or no instance: nothing says the run was handed on.
     if (!this.#instances) return "held";
     let pendingRunId: string | undefined;
@@ -449,7 +441,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    */
   private async settleSuperseded(input: RunInput): Promise<void> {
     const { projectId, scheduleId, userId, board, supersedes } = input;
-    if (!supersedes || (await this.isHandedOn(input))) return;
+    if (!supersedes || (await this.ownerOf(input)) === "handed_on") return;
     await this.members.runCommands.settleRun({
       tenantId: projectId,
       occurredAt: nowInstant().epochMilliseconds,
@@ -476,7 +468,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     end: RunEnd;
     startedAt: number;
   }): Promise<void> {
-    if (await this.isHandedOn(input)) return;
+    if ((await this.ownerOf(input)) === "handed_on") return;
     const { projectId, scheduleId, userId, runId, slot, since, skippedDaysBefore } = input;
     const { board = input.board, ...result } = end;
     const envelope = { tenantId: projectId, scheduleId, userId, board };
