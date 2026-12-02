@@ -43,11 +43,9 @@ import {
 export const apiKeyEventing = defineEventingModule({
   pipeline: "agent_sandbox_maintenance",
   build: ({ repositories, app, processStore }: EventingSetup<ApiKeyRepositories, ApiKeyModule>) => {
-    const reap = AgentSandboxKeyReapService.create({ repository: repositories.apiKeys });
-    const workflowRunReap = WorkflowRunKeyReapService.create({ repository: repositories.apiKeys });
-    const langySessionReap = LangySessionKeyReapService.create({
-      repository: repositories.apiKeys,
-    });
+    const reap = AgentSandboxKeyReapService.create({ sweep: app });
+    const workflowRunReap = WorkflowRunKeyReapService.create({ sweep: app });
+    const langySessionReap = LangySessionKeyReapService.create({ sweep: app });
     const loginKeyReap = CliLoginKeyReapService.create({
       repository: repositories.apiKeys,
       revoke: ({ id, organizationId, userId }) =>

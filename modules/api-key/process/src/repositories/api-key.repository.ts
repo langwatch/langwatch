@@ -42,8 +42,21 @@ export type ApiKeyUpdateRecord = {
   lookupId?: string;
 };
 
-/** A key a suspension revoked: enough to forget its answer and release its grants. */
+/** A key a suspension or a sweep revoked: enough to forget its answer and release its grants. */
 export type SuspensionRevokedKey = Pick<ApiKeyRow, "id" | "organizationId" | "lookupId">;
+
+/** What the hourly sweep names: one reserved key name, the instant it reads, and its marking. */
+export type ExpiredKeySweepInput = {
+  name: string;
+  now: Instant;
+  /** Only keys the system minted, for a name a customer key may also carry. */
+  systemManagedOnly?: boolean;
+};
+
+/** The sweep a reaper runs: revokes one name's elapsed keys, releases their grants, counts them. */
+export interface ExpiredKeySweep {
+  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number>;
+}
 
 /** What the auth path reads about a key's ancestor: whether it is live, its kind and its parent. */
 export type KeyLiveness = {
@@ -126,16 +139,11 @@ export abstract class ApiKeyRepository {
     userId: string;
   }): Promise<ApiKeyRow[]>;
   /**
-   * Revokes every unrevoked key of one reserved name past expiry.
+   * Revokes every unrevoked key of one reserved name past expiry and answers the keys it revoked.
    * Cross-tenant by design (a fleet-wide sweep, not a request); the name is
    * a parameter because choosing which reserved name to sweep is policy.
    */
-  abstract revokeExpiredByName(input: {
-    name: string;
-    now: Instant;
-    /** Only keys the system minted, for a name a customer key may also carry. */
-    systemManagedOnly?: boolean;
-  }): Promise<number>;
+  abstract revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]>;
   /**
    * The live keys minted under one key, inside its organization. Bounded
    * by `organizationId` so the cascade goes through the ordinary tenancy

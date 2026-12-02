@@ -92,6 +92,7 @@ import {
   type DocsPlaygroundRevocationPipeline,
 } from "../eventing/docs-playground-revocation.pipeline.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
+import type { ExpiredKeySweepInput } from "../repositories/api-key.repository.ts";
 import { AgentSandboxKeyService } from "../services/agent-sandbox-key.service.ts";
 import { ApiKeyTokenService } from "../services/api-key-token.service.ts";
 import { ApiKeyService } from "../services/api-key.service.ts";
@@ -402,6 +403,10 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
+  }
+  /** The module's own hourly sweep, not a contract operation: revokes and releases elapsed keys. */
+  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number> {
+    return this.#service.revokeExpiredByName(input);
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {

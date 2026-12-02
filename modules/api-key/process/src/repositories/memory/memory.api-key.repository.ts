@@ -16,6 +16,7 @@ import type {
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
+  ExpiredKeySweepInput,
   KeyLiveness,
   SuspensionRevokedKey,
 } from "../api-key.repository.ts";
@@ -272,11 +273,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     );
   }
 
-  async revokeExpiredByName(input: {
-    name: string;
-    now: Instant;
-    systemManagedOnly?: boolean;
-  }): Promise<number> {
+  async revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]> {
     const now = toDate(input.now);
     const elapsed = this.#database
       .keys()
@@ -291,7 +288,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
 
     for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
 
-    return elapsed.length;
+    return elapsed.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async findLiveChildren(input: {

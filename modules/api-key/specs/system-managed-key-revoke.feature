@@ -12,3 +12,12 @@ Feature: Revoking a key the platform minted for itself releases its grants
     And its grants are released once, and a second revoke answers false
     And a customer key revoked the same way is left alone
 
+
+  @unit
+  Scenario: The hourly sweep releases the grants of the Langy session keys it retires
+    Given a Langy session key past its expiry with a custom-role grant
+    And a Langy session key that has not expired yet
+    When the hourly sweep runs
+    Then the elapsed key is revoked, its cached answer is forgotten and its grants and custom role are released
+    And the live key keeps its grants
+    And a second sweep releases nothing more

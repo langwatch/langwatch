@@ -6,18 +6,13 @@ import { Temporal, nowInstant } from "@langwatch/time";
  */
 import { describe, expect, it, vi } from "vitest";
 
-import type { ApiKeyRepository } from "../../repositories/api-key.repository.ts";
-import { MemoryApiKeyDatabase } from "../../repositories/memory/memory.api-key.database.ts";
-import { MemoryApiKeyRepository } from "../../repositories/memory/memory.api-key.repository.ts";
+import type { ExpiredKeySweep } from "../../repositories/api-key.repository.ts";
 import { AgentSandboxKeyReapService } from "../agent-sandbox-key-reap.service.ts";
 
-function repositoryDouble(count = 0) {
-  const revokeExpiredByName = vi.fn<ApiKeyRepository["revokeExpiredByName"]>(async () => count);
-  const repository = Object.assign(
-    MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() }),
-    { revokeExpiredByName },
-  );
-  return { repository, revokeExpiredByName };
+function sweepDouble(count = 0) {
+  const revokeExpiredByName = vi.fn<ExpiredKeySweep["revokeExpiredByName"]>(async () => count);
+  const sweep: ExpiredKeySweep = { revokeExpiredByName };
+  return { sweep, revokeExpiredByName };
 }
 
 describe("the agent sandbox key sweep", () => {
@@ -25,10 +20,10 @@ describe("the agent sandbox key sweep", () => {
     describe("when the sweep runs", () => {
       /** @scenario "The sandbox sweep revokes only elapsed sandbox keys" */
       it("asks for the reserved sandbox name and nothing else", async () => {
-        const { repository, revokeExpiredByName } = repositoryDouble(1);
+        const { sweep, revokeExpiredByName } = sweepDouble(1);
         const now = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
 
-        await AgentSandboxKeyReapService.create({ repository, now: () => now }).reap();
+        await AgentSandboxKeyReapService.create({ sweep, now: () => now }).reap();
 
         // Written out rather than read from the constant the service passes: a
         // sweep pointed at another name has to fail here, which is the whole
@@ -41,7 +36,7 @@ describe("the agent sandbox key sweep", () => {
 
       /** @scenario "The sandbox sweep revokes only elapsed sandbox keys" */
       it("compares against the same instant it stamps", async () => {
-        const { repository, revokeExpiredByName } = repositoryDouble(1);
+        const { sweep, revokeExpiredByName } = sweepDouble(1);
         const ticks = [
           Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
           Temporal.Instant.from("2026-01-01T00:00:05.000Z"),
@@ -49,7 +44,7 @@ describe("the agent sandbox key sweep", () => {
         let tick = 0;
 
         await AgentSandboxKeyReapService.create({
-          repository,
+          sweep,
           now: () => ticks[tick++]!,
         }).reap();
 
@@ -59,11 +54,11 @@ describe("the agent sandbox key sweep", () => {
 
       /** @scenario "A key whose lifetime has passed is retired" */
       it("retires a key only once its lifetime has elapsed", async () => {
-        const { repository, revokeExpiredByName } = repositoryDouble(3);
+        const { sweep, revokeExpiredByName } = sweepDouble(3);
         const now = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
 
         const count = await AgentSandboxKeyReapService.create({
-          repository,
+          sweep,
           now: () => now,
         }).reap();
 
@@ -76,9 +71,9 @@ describe("the agent sandbox key sweep", () => {
 
       /** @scenario "The sandbox sweep reports how many keys it retired" */
       it("answers how many keys it retired", async () => {
-        const { repository } = repositoryDouble(3);
+        const { sweep } = sweepDouble(3);
 
-        await expect(AgentSandboxKeyReapService.create({ repository }).reap()).resolves.toBe(3);
+        await expect(AgentSandboxKeyReapService.create({ sweep }).reap()).resolves.toBe(3);
       });
     });
   });
@@ -86,10 +81,10 @@ describe("the agent sandbox key sweep", () => {
   describe("given no caller-supplied clock", () => {
     describe("when the sweep runs", () => {
       it("reads the wall clock at the moment it sweeps", async () => {
-        const { repository, revokeExpiredByName } = repositoryDouble();
+        const { sweep, revokeExpiredByName } = sweepDouble();
         const before = nowInstant().epochMilliseconds;
 
-        await AgentSandboxKeyReapService.create({ repository }).reap();
+        await AgentSandboxKeyReapService.create({ sweep }).reap();
 
         const { now } = revokeExpiredByName.mock.calls[0]![0];
         expect(now.epochMilliseconds).toBeGreaterThanOrEqual(before);

@@ -386,16 +386,29 @@ export class ApiKeyLifecycleService {
     return revoked;
   }
 
-  /**
-   * Suspension (ADR-209): one fenced statement revokes the person's keys and every key of the
-   * organizations named, then each key's answer is forgotten and its grants released, as `retire`
-   * does after its row. A grant left behind is logged: the key is already refused.
-   */
+  /** Suspension (ADR-209): revokes the person's keys and the named orgs' keys, then releases. */
   async revokeForSuspension(input: {
     userId: string;
     organizationIds: readonly string[];
   }): Promise<{ revoked: number }> {
     const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
+    await this.releaseRevoked(revoked);
+    return { revoked: revoked.length };
+  }
+
+  /** The hourly sweep: every elapsed key of one reserved name, then the same release. */
+  async revokeExpiredByName(
+    input: Parameters<ApiKeyRepository["revokeExpiredByName"]>[0],
+  ): Promise<number> {
+    const revoked = await this.repository.revokeExpiredByName(input);
+    await this.releaseRevoked(revoked);
+    return revoked.length;
+  }
+
+  /** What `retire` does after its row, for keys one statement revoked; a grant left is logged. */
+  private async releaseRevoked(
+    revoked: readonly Pick<StoredApiKey, "id" | "organizationId" | "lookupId">[],
+  ): Promise<void> {
     for (const key of revoked) {
       await this.answers.forget({ lookupId: key.lookupId, revoked: true });
     }
@@ -403,10 +416,9 @@ export class ApiKeyLifecycleService {
       try {
         await this.released.release({ key, callerUserId: null });
       } catch (err) {
-        logger.error({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
+        logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
       }
     }
-    return { revoked: revoked.length };
   }
 
   /** Retires the live keys minted under one key and answers how many it retired. */

@@ -1,6 +1,6 @@
 /**
  * The sweeps the worker process used to assemble, now declared by the module: same pipeline, a
- * revoke through this module's own repositories rather than an inert stand-in, and an outbox
+ * revoke through the installing graph's own app rather than an inert stand-in, and an outbox
  * pruned against the installing graph's store.
  */
 
@@ -22,15 +22,15 @@ import { AGENT_SANDBOX_KEY_REAP_PROCESS_NAME } from "../agent-sandbox-key-reap.p
 import { apiKeyEventing } from "../api-key.pipeline.ts";
 import { CLI_LOGIN_KEY_REAP_PROCESS_NAME } from "../cli-login-key-reap.process.ts";
 
-/** The sandbox sweep never calls into the app, so a stand-in proves nothing there. */
+/** Registering the pipeline runs no sweep, so a stand-in app proves nothing there. */
 const unusedApp = createApiFixture<ApiKeyModule>();
 
 function installed(participation: "produce" | "consume" = "consume") {
   const repositories = MemoryApiKeyRepositories.create();
-  const revokeExpiredByName = vi.spyOn(repositories.apiKeys, "revokeExpiredByName");
   const sweepElapsedLoginKeys = vi.spyOn(repositories.apiKeys, "sweepElapsedLoginKeys");
   const revoke = vi.fn(async (input: { id: string }) => ({ id: input.id }) as never);
-  const app = createApiFixture<ApiKeyModule>({ revoke });
+  const revokeExpiredByName = vi.fn<ApiKeyModule["revokeExpiredByName"]>(async () => 0);
+  const app = createApiFixture<ApiKeyModule>({ revoke, revokeExpiredByName });
   const processStore = InMemoryProcessStore.createForTesting();
   const deleteDispatchedBefore = vi.spyOn(processStore, "deleteDispatchedBefore");
   const definition = apiKeyEventing.build({
@@ -81,7 +81,7 @@ describe("given the API-key module's eventing declaration", () => {
 
     /** @scenario "A module declares its event sourcing beside its transports" */
     /** @scenario The worker composes the sandbox sweep from the feature package */
-    it("revokes sandbox keys through the module's own repositories when the schedule fires", async () => {
+    it("revokes sandbox keys through the installing graph's own app when the schedule fires", async () => {
       const { definition, revokeExpiredByName } = installed();
 
       await reapIntentOf(definition, AGENT_SANDBOX_KEY_REAP_PROCESS_NAME)(

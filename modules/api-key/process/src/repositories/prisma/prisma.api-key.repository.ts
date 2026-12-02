@@ -18,6 +18,7 @@ import type {
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
+  ExpiredKeySweepInput,
   KeyLiveness,
   SuspensionRevokedKey,
 } from "../api-key.repository.ts";
@@ -263,18 +264,14 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
    * reserved name, and a name a customer key could also carry needs `isSystemManaged`.
    * `"expiresAt" IS NOT NULL` is explicit: a NULL "before now" would revoke every key of the name.
    */
-  async revokeExpiredByName(input: {
-    name: string;
-    now: Instant;
-    systemManagedOnly?: boolean;
-  }): Promise<number> {
+  async revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]> {
     if (!RESERVED_SYSTEM_KEY_NAMES.includes(input.name)) {
       throw new Error(`The key sweep refuses "${input.name}", which is not a reserved name`);
     }
     const markedOnly =
       input.systemManagedOnly === true || !HIDDEN_SYSTEM_KEY_NAMES.includes(input.name);
     const now = toDate(input.now);
-    return this.database.$executeRaw`
+    return this.database.$queryRaw<SuspensionRevokedKey[]>`
       ${skipTenantCheck({
         // Fleet-wide sweep of one reserved system key name, bounded to elapsed rows.
         SKIP_TENANT_CHECK: true,
@@ -287,6 +284,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
          AND "expiresAt" IS NOT NULL
          AND "expiresAt" <= ${now}
          AND ("isSystemManaged" = true OR ${markedOnly} = false)
+      RETURNING "id", "organizationId", "lookupId"
     `;
   }
   findLiveChildren(input: {

@@ -146,6 +146,13 @@ export class ApiKeyService {
     return this.lifecycle.revokeForSuspension(input);
   }
 
+  /** The hourly sweep of one reserved name: revokes the elapsed keys and releases their grants. */
+  async revokeExpiredByName(
+    input: Parameters<ApiKeyLifecycleService["revokeExpiredByName"]>[0],
+  ): Promise<number> {
+    return this.lifecycle.revokeExpiredByName(input);
+  }
+
   /** Suspension (ADR-209): the legacy keys of the person's sole-member organizations' projects. */
   async revokeLegacyProjectKeys(
     input: RevokeLegacyProjectKeysInput,
