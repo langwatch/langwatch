@@ -123,7 +123,7 @@ export class PiiRedactionModelUnavailableError extends HandledError {
   constructor() {
     super(
       "pii_redaction_model_unavailable",
-      "The PII redaction model did not answer in time. Nothing was billed; try again.",
+      "The PII redaction model could not be reached or did not answer in time. The request was not billed; try again.",
       { httpStatus: 503 },
     );
     this.name = "PiiRedactionModelUnavailableError";
@@ -155,5 +155,19 @@ export class PiiRedactInvalidTextError extends HandledError {
       { httpStatus: 400, fault: "customer" },
     );
     this.name = "PiiRedactInvalidTextError";
+  }
+}
+
+/** A Cloud organization on the Free plan: the redact API is for paid plans only, with no free list. */
+export class PiiRedactionPaidPlanRequiredError extends HandledError {
+  declare readonly code: "pii_redaction_paid_plan_required";
+
+  constructor() {
+    super(
+      "pii_redaction_paid_plan_required",
+      "The PII redaction API needs a paid plan. Upgrade your organization in Settings, Subscription to use it.",
+      { httpStatus: 402, fault: "customer" },
+    );
+    this.name = "PiiRedactionPaidPlanRequiredError";
   }
 }

@@ -70731,7 +70731,7 @@ Keep the tool result redacted when you send it back to the provider: send it thr
 | `mapping` | `object` | The mapping of an earlier call, to keep its numbers. |
 | `mappingId` | `string` | The `mappingId` of an earlier call, to keep it. Without it, a new one is issued. |
 
-One request takes up to 1,000 texts or messages and up to 100,000 characters to redact.
+One request takes up to 1,000 texts or messages and up to 100,000 characters to redact. A text longer than one model call takes (8,000 characters) is cut into pieces at a blank line, a line break or the end of a sentence where it can be, and the pieces go to the model in parallel. The findings are placed back on the whole text, so a value that appears in two pieces gets one placeholder.
 
 ## Response
 
@@ -70751,14 +70751,15 @@ Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, an
 | 422 | Validation error | Both or neither of `texts` and `messages`, a `mapping` key that is not a placeholder, or a field of the wrong type. `error.meta.reasons` lists each problem |
 | 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
 | 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
+| 402 | `pii_redaction_paid_plan_required` | The organization is on the Free plan. Upgrade under **Settings > Subscription** to use the API |
 | 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |
-| 503 | `pii_redaction_model_unavailable` | The model did not answer in time. The request is not billed; retry |
+| 503 | `pii_redaction_model_unavailable` | The model could not be reached or did not answer in time. The request is not billed; retry |
 
-The API runs only on the LangWatch PII Redaction Model. It never answers from a rule-based detector, so after an error your agent should not send the messages on: they are not redacted.
+The API runs only on the LangWatch PII Redaction Model. It never falls back to Presidio or any other rule-based detector, so after an error your agent should not send the messages on: they are not redacted.
 
 ## Pricing and access
 
-The API key needs `traces:create`, which every key that sends traces holds. A request is billed like Strict trace redaction: $0.50 per 1M characters sent, on the same `pii_redaction` line. On a self-hosted deployment it is part of the Enterprise license. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
+The API key needs `traces:create`, which every key that sends traces holds. On LangWatch Cloud the API needs a paid plan and has no free tier. A request is billed like Strict trace redaction: $0.50 per 1M characters sent, on the same `pii_redaction` line. On a self-hosted deployment it is part of the Enterprise license. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
 
 ## SDKs
 

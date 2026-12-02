@@ -110,11 +110,23 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
 
     @unit
     Scenario: A long text is cut into pieces and its findings keep their place
-      Given a text longer than one model batch with a name past the first piece
+      Given a text longer than one model call takes (8,000 characters) with a name past the first piece
       When it is redacted
-      Then the name's entity points at its place in the whole text
+      Then its pieces go to the model in parallel
+      And the name's entity points at its place in the whole text
+      And numbering runs over the whole text, so a value in two pieces keeps one placeholder
 
-  Rule: Only the PII redaction model answers, billed as trace redaction
+    @unit
+    Scenario: A long text is cut at the safest boundary near the limit
+      Given a text over the limit with a line break or a sentence end near it
+      When it is cut into pieces
+      Then the cut falls after the line break or the sentence end, not inside a name
+
+  Rule: Only the PII redaction model answers, for paid plans, billed as trace redaction
+
+    There is no fallback to Presidio or any other detector, and no free tier: on Cloud the
+    organization needs a paid plan, and the free list that makes trace redaction free does not
+    reach this API.
 
     @unit
     Scenario: A redacted request is billed once on the PII meter
@@ -131,9 +143,28 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
 
       Examples:
         | routing      | reason       |
-        | presidio     | not_enabled  |
+        | not_enabled  | not_enabled  |
         | not_accepted | not_accepted |
         | not_licensed | not_licensed |
+
+    @unit @integration
+    Scenario: An organization on the Free plan is asked to upgrade
+      Given a Cloud organization on the Free plan
+      When a request is redacted
+      Then it is refused with 402 pii_redaction_paid_plan_required, which says to upgrade
+      And no detector is called and nothing is billed
+
+    @unit
+    Scenario: The free list does not reach the redact API
+      Given a Cloud organization on a paid plan and on the model's free list
+      When a request is redacted
+      Then the call is priced like any other
+
+    @unit
+    Scenario: A routing that cannot be read is a retryable error, never Presidio
+      Given the feature flag or the plan cannot be read
+      When a request is redacted
+      Then it fails with pii_redaction_model_unavailable and no detector is called
 
     @unit
     Scenario: A model failure is a retryable error and nothing is billed

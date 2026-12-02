@@ -4,32 +4,37 @@ import {
   PiiRedactRequestTooLargeError,
   PiiRedactionModelNotAvailableError,
   PiiRedactionModelUnavailableError,
+  PiiRedactionPaidPlanRequiredError,
   piiRedactInputSchema,
 } from "@langwatch/data-privacy-contract";
 import type { PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import { PiiRedactService } from "../pii-redact.service.ts";
+import type { RedactApiRouting } from "../pii-redaction-model-routing.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { modelAnswerTo } from "./pii-redact.fixture.ts";
 
-type Routing =
-  | { kind: "model"; organizationId: string; priced: boolean }
-  | { kind: "presidio" }
-  | { kind: "not_accepted" | "not_licensed"; organizationId: string; firstInAMinute: boolean };
+type Routing = RedactApiRouting;
 
 type Recorded = { texts: readonly string[]; priced: boolean; recordKey?: string | undefined };
 
 function setup({
   routing = { kind: "model", organizationId: "org-1", priced: true },
   fail = false,
-}: { routing?: Routing; fail?: boolean } = {}) {
+  routingFails = false,
+}: { routing?: Routing; fail?: boolean; routingFails?: boolean } = {}) {
   const batches: PiiDetectionRequest[] = [];
   const recorded: Recorded[] = [];
+  const calls = { inFlight: 0, most: 0 };
   const model = PresidioRedactionService.create({
     presidio: {
       detect: async (input) => {
         batches.push(input);
+        calls.inFlight++;
+        calls.most = Math.max(calls.most, calls.inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        calls.inFlight--;
         if (fail) {
           const error = new Error("aborted");
           error.name = "AbortError";
@@ -44,7 +49,12 @@ function setup({
   });
   const service = PiiRedactService.create({
     model,
-    routing: { routingOf: async () => routing },
+    routing: {
+      redactApiRoutingOf: async () => {
+        if (routingFails) throw new Error("database down");
+        return routing;
+      },
+    },
     spend: {
       record: async (call) => {
         recorded.push({ texts: call.texts, priced: call.priced, recordKey: call.recordKey });
@@ -54,7 +64,7 @@ function setup({
   });
   const redact = (body: unknown) =>
     service.redact({ ...piiRedactInputSchema.parse(body), projectId: "project-1" });
-  return { redact, batches, recorded };
+  return { redact, batches, recorded, calls };
 }
 
 describe("PiiRedactService", () => {
@@ -98,6 +108,23 @@ describe("PiiRedactService", () => {
         { placeholder: "[NAME_1]", type: "NAME", index: 0, start: 12_000, end: 12_004 },
       ]);
       expect(result.texts?.[0]?.endsWith("[NAME_1]")).toBe(true);
+    });
+
+    it("sends the pieces in parallel and numbers a value in two pieces once", async () => {
+      const { redact, batches, calls } = setup();
+      const filler = "lorem ipsum ".repeat(1_000);
+      const text = `Dave ${filler}Dave ${filler}Dave`;
+
+      const result = await redact({ texts: [text] });
+
+      expect(batches.length).toBeGreaterThan(2);
+      expect(calls.most).toBeGreaterThan(1);
+      expect(result.entities.map((entity) => entity.placeholder)).toEqual([
+        "[NAME_1]",
+        "[NAME_1]",
+        "[NAME_1]",
+      ]);
+      expect(result.mapping).toEqual({ "[NAME_1]": "Dave" });
     });
   });
 
@@ -189,20 +216,10 @@ describe("PiiRedactService", () => {
 
   describe("given where the project's batches go", () => {
     /** @scenario "A project without the model is refused, never sent to Presidio" */
-    it.each([
-      [{ kind: "presidio" } as const, "not_enabled"],
-      [
-        { kind: "not_accepted", organizationId: "org-1", firstInAMinute: true } as const,
-        "not_accepted",
-      ],
-      [
-        { kind: "not_licensed", organizationId: "org-1", firstInAMinute: true } as const,
-        "not_licensed",
-      ],
-    ])(
-      "refuses routing %o with reason %s, calling and billing nothing",
-      async (routing, reason) => {
-        const { redact, batches, recorded } = setup({ routing });
+    it.each(["not_enabled", "not_accepted", "not_licensed"] as const)(
+      "refuses routing %s with that reason, calling and billing nothing",
+      async (reason) => {
+        const { redact, batches, recorded } = setup({ routing: { kind: reason } });
 
         const failure = await redact({ texts: ["Alice"] }).catch((error: unknown) => error);
 
@@ -211,6 +228,24 @@ describe("PiiRedactService", () => {
         expect([batches.length, recorded.length]).toEqual([0, 0]);
       },
     );
+
+    /** @scenario "An organization on the Free plan is asked to upgrade" */
+    it("refuses an organization without a paid plan with an upgrade error", async () => {
+      const { redact, batches, recorded } = setup({ routing: { kind: "not_subscribed" } });
+
+      await expect(redact({ texts: ["Alice"] })).rejects.toThrow(
+        PiiRedactionPaidPlanRequiredError,
+      );
+      expect([batches.length, recorded.length]).toEqual([0, 0]);
+    });
+
+    /** @scenario "A routing that cannot be read is a retryable error, never Presidio" */
+    it("fails as unavailable when the routing cannot be read, calling nothing", async () => {
+      const { redact, batches, recorded } = setup({ routingFails: true });
+
+      await expect(redact({ texts: ["Alice"] })).rejects.toThrow(PiiRedactionModelUnavailableError);
+      expect([batches.length, recorded.length]).toEqual([0, 0]);
+    });
 
     /** @scenario "A redacted request is billed once on the PII meter" */
     it("bills one priced call for the characters sent, under a fresh request key", async () => {
@@ -226,7 +261,7 @@ describe("PiiRedactService", () => {
       expect(recorded[0]?.recordKey).not.toBe(recorded[1]?.recordKey);
     });
 
-    it("records a free organization's call unpriced", async () => {
+    it("records a self-hosted licensed call unpriced", async () => {
       const { redact, recorded } = setup({
         routing: { kind: "model", organizationId: "org-1", priced: false },
       });

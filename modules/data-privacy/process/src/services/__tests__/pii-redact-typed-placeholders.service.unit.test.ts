@@ -15,7 +15,7 @@ function setup() {
   });
   const service = PiiRedactService.create({
     model,
-    routing: { routingOf: async () => ({ kind: "model", organizationId: "org-1", priced: true }) },
+    routing: { redactApiRoutingOf: async () => ({ kind: "model", organizationId: "org-1", priced: true }) },
     spend: { record: async () => {} },
     log: { info: () => {}, warn: () => {} },
   });

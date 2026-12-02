@@ -18,7 +18,9 @@ import { dataPrivacyRest } from "../data-privacy.rest.ts";
 
 const API_KEY = { type: "api_key" as const, id: "key-of-project-1" };
 
-function host({ routed = true }: { routed?: boolean } = {}) {
+function host({
+  refusal,
+}: { refusal?: "not_enabled" | "not_accepted" | "not_licensed" | "not_subscribed" } = {}) {
   const billed: number[] = [];
   const model = PresidioRedactionService.create({
     presidio: { detect: async (input) => modelAnswerTo(input) },
@@ -29,10 +31,10 @@ function host({ routed = true }: { routed?: boolean } = {}) {
   const service = PiiRedactService.create({
     model,
     routing: {
-      routingOf: async () =>
-        routed
-          ? { kind: "model" as const, organizationId: "organization-1", priced: true }
-          : { kind: "presidio" as const },
+      redactApiRoutingOf: async () =>
+        refusal
+          ? { kind: refusal }
+          : { kind: "model" as const, organizationId: "organization-1", priced: true },
     },
     spend: { record: async (call) => void billed.push(call.texts.length) },
     log: { info: () => {}, warn: () => {} },
@@ -111,13 +113,26 @@ describe("POST /api/v1/pii/redact", () => {
   describe("given the model is not routed for the organization", () => {
     /** @scenario "A project without the model is refused, never sent to Presidio" */
     it("answers 403 pii_redaction_model_not_available with its reason", async () => {
-      const { post, billed } = host({ routed: false });
+      const { post, billed } = host({ refusal: "not_enabled" });
 
       const { status, json } = await post({ texts: ["Alice"] });
 
       expect(status).toBe(403);
       expect(JSON.stringify(json)).toContain("pii_redaction_model_not_available");
       expect(JSON.stringify(json)).toContain("not_enabled");
+      expect(billed).toEqual([]);
+    });
+  });
+
+  describe("given the organization is on the Free plan", () => {
+    /** @scenario "An organization on the Free plan is asked to upgrade" */
+    it("answers 402 pii_redaction_paid_plan_required", async () => {
+      const { post, billed } = host({ refusal: "not_subscribed" });
+
+      const { status, json } = await post({ texts: ["Alice"] });
+
+      expect(status).toBe(402);
+      expect(JSON.stringify(json)).toContain("pii_redaction_paid_plan_required");
       expect(billed).toEqual([]);
     });
   });

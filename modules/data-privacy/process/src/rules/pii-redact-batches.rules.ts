@@ -1,6 +1,8 @@
 /**
- * How the redact API sends its strings to the model: each cut into pieces of at most one batch,
- * at whitespace where it can be, and the pieces packed into batches the model answers in one call.
+ * How the redact API sends its strings to the model: each cut into pieces of at most one batch
+ * (8,000 characters, the cap LangWatch puts on one model call so it answers inside its timeout), at the safest boundary near the limit, and the
+ * pieces packed into batches the model answers in one call. The caller places each piece's findings
+ * back at the piece's offset, so numbering runs over whole strings.
  * Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
@@ -8,13 +10,25 @@ import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privac
 /** A piece of one string: which string, where the piece starts in it, and its text. */
 export type PiiRedactPiece = Readonly<{ slot: number; offset: number; text: string }>;
 
-/** Within this many characters of the limit a cut looks back for whitespace, so a value stays whole. */
+/** Within this many characters of the limit a cut looks back for a boundary, so a value stays whole. */
 const CUT_LOOKBACK = 1_000;
 
-/** Where to cut `text` at or before `limit`: after the last whitespace close to it, never mid pair. */
+/**
+ * Boundaries a cut prefers, safest first: a blank line, a line break, the end of a sentence, then
+ * any whitespace. Each matches the characters a cut may follow.
+ */
+const BOUNDARIES: readonly RegExp[] = [/\n\s*\n$/, /\n$/, /[.!?]\s$/, /\s$/];
+
+/**
+ * Where to cut `text` at or before `limit`: after the safest boundary within the look-back, never
+ * between the halves of a surrogate pair.
+ */
 function cutAt(text: string, limit: number): number {
-  for (let at = limit; at > limit - CUT_LOOKBACK && at > 0; at--) {
-    if (/\s/.test(text[at - 1] ?? "")) return at;
+  const floor = Math.max(1, limit - CUT_LOOKBACK);
+  for (const boundary of BOUNDARIES) {
+    for (let at = limit; at >= floor; at--) {
+      if (boundary.test(text.slice(Math.max(0, at - 3), at))) return at;
+    }
   }
   const code = text.charCodeAt(limit - 1);
   return code >= 0xd800 && code <= 0xdbff ? limit - 1 : limit;

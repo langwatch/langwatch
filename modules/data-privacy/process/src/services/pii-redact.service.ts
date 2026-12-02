@@ -16,6 +16,7 @@ import {
   PiiRedactRequestTooLargeError,
   PiiRedactionModelNotAvailableError,
   PiiRedactionModelUnavailableError,
+  PiiRedactionPaidPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -34,14 +35,20 @@ import {
 } from "../rules/pii-redact-messages.rules.ts";
 import { batchCharactersOf, failureName } from "../rules/pii-redaction-model.rules.ts";
 import { mappingIdFor } from "../rules/pii-typed-placeholder.rules.ts";
-import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import type {
+  PiiRedactionModelRoutingService,
+  RedactApiRouting,
+} from "./pii-redaction-model-routing.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redact");
 
-/** Model calls one request runs at once. */
-const CONCURRENT_CALLS = 4;
+/**
+ * Model calls one request runs at once: enough that a request at the character limit sends all
+ * its batches in parallel.
+ */
+const CONCURRENT_CALLS = 16;
 
 /** Counts and ids only: never a text, a value or an error message. */
 type RedactLogger = {
@@ -51,7 +58,7 @@ type RedactLogger = {
 
 type PiiRedactDependencies = {
   model: Pick<PresidioRedactionService, "detections">;
-  routing: Pick<PiiRedactionModelRoutingService, "routingOf">;
+  routing: Pick<PiiRedactionModelRoutingService, "redactApiRoutingOf">;
   spend: Pick<PiiRedactionSpendService, "record">;
   log: RedactLogger;
 };
@@ -82,8 +89,8 @@ export class PiiRedactService {
     }
     if (texts.some(hasLoneSurrogate)) throw new PiiRedactInvalidTextError();
 
-    const routing = await this.deps.routing.routingOf({ projectId: input.projectId });
-    if (routing.kind === "presidio") throw new PiiRedactionModelNotAvailableError("not_enabled");
+    const routing = await this.#routingOf(input.projectId);
+    if (routing.kind === "not_subscribed") throw new PiiRedactionPaidPlanRequiredError();
     if (routing.kind !== "model") throw new PiiRedactionModelNotAvailableError(routing.kind);
 
     const pieces = piecesOf({ texts });
@@ -135,6 +142,19 @@ export class PiiRedactService {
       mappingId: mappingIdFor({ sent: input.mappingId }),
       entities,
     };
+  }
+
+  /** The routing, or unavailable when it cannot be read: never another detector in its place. */
+  async #routingOf(projectId: string): Promise<RedactApiRouting> {
+    try {
+      return await this.deps.routing.redactApiRoutingOf({ projectId });
+    } catch (error) {
+      this.deps.log.warn(
+        { projectId, outcome: "routing_error", errorName: failureName(error) },
+        "PII redact API call failed",
+      );
+      throw new PiiRedactionModelUnavailableError();
+    }
   }
 
   /** Every piece through the model, its findings placed back on the string it came from. */

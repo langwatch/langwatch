@@ -96,6 +96,23 @@ describe("piecesOf", () => {
   it("skips empty and whitespace-only strings", () => {
     expect(piecesOf({ texts: ["", "   ", "Bob"] })).toEqual([{ slot: 2, offset: 0, text: "Bob" }]);
   });
+
+  /** @scenario "A long text is cut at the safest boundary near the limit" */
+  it("prefers a line break over the space closest to the limit", () => {
+    const text = "Call Alice Smith.\nThen Bob Jones";
+
+    const pieces = piecesOf({ texts: [text], limit: 26 });
+
+    expect(pieces.map((p) => p.text)).toEqual(["Call Alice Smith.\n", "Then Bob Jones"]);
+  });
+
+  it("prefers a sentence end over a space inside a name", () => {
+    const text = "Hi there. Bob Jones";
+
+    const pieces = piecesOf({ texts: [text], limit: 14 });
+
+    expect(pieces.map((p) => p.text)).toEqual(["Hi there. ", "Bob Jones"]);
+  });
 });
 
 describe("batchesOf", () => {
