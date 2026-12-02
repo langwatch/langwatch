@@ -197,5 +197,15 @@ describe("given an installation with no way to send email", () => {
 
       expect(answers).toEqual([null, null]);
     });
+
+    /** @scenario "An installation with no email configured refuses nobody for an unconfirmed address" */
+    it("does not look the person or the organization up at all", async () => {
+      const { check, findById, holdsConfirmedMember } = door({ mailConfigured: false });
+
+      await check({ userId: "sam", projectId: "project_1" });
+      await check({ userId: null, projectId: "project_1" });
+
+      expect([findById.mock.calls.length, holdsConfirmedMember.mock.calls.length]).toEqual([0, 0]);
+    });
   });
 });

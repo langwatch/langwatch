@@ -33,8 +33,8 @@ export class ApiDoorEmailConfirmationService {
   ) {}
 
   async assertEmailConfirmed(input: EmailCheckInput): Promise<void> {
-    if (await this.confirmedBehind(input)) return;
     if (isEmailUnconfigured({ mail: await this.peers.mail.getMailDelivery() })) return;
+    if (await this.confirmedBehind(input)) return;
 
     throw new EmailConfirmationRequiredError();
   }
