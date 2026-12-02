@@ -65,12 +65,18 @@ fi
 # the scanner has to have read something. `$1` is the scanner's parsed
 # work-done counter — chunks for trufflehog, commits for gitleaks; empty when
 # the counter line was missing, which fails too (an unparseable report proves
-# as little as an empty one).
+# as little as an empty one). Binary-only ranges are exempt: the scanners read
+# text patches, so there is nothing for them to count.
 assert_scan_was_not_empty() {
-  local counted="$1"
+  local counted="$1" numstat
 
   [ -n "$base_commit" ] || return 0
-  git diff --quiet --diff-filter=AM "$base_commit" "$scan_branch" && return 0
+  # The caller runs this under `|| exit 1`, which suspends set -e here, so a
+  # failing git diff must return 1 explicitly instead of reading as "nothing
+  # to scan". numstat prints "-" counts for binaries.
+  numstat="$(git diff --numstat --diff-filter=AM "$base_commit" "$scan_branch")" || return 1
+  printf '%s\n' "$numstat" |
+    awk -F'\t' '$1 != "-" && NF > 1 { found = 1 } END { exit !found }' || return 0
 
   if [ -n "$counted" ] && [ "$counted" -gt 0 ]; then
     return 0
