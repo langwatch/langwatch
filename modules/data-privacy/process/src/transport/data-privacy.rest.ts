@@ -13,7 +13,7 @@ import {
 const PII_TAGS = ["PII Redaction"];
 
 const REDACT_DESCRIPTION =
-  "Replace the PII in texts, or in chat messages, with numbered placeholders such as [NAME_1] and [EMAIL_1], and get back the mapping that restores them. The same value gets the same placeholder everywhere in the request; send the mapping of an earlier call to keep its numbers. For messages, message text and tool call arguments are redacted, and roles, ids and every other field come back as sent. Runs on the LangWatch PII redaction model only, billed per character like Strict trace redaction. Nothing is stored. Restore by replacing each placeholder with its value from the mapping.";
+  "Replace the PII in texts, or in chat messages, with numbered placeholders such as [NAME_1] and [EMAIL_1], and get back the mapping that restores them. The same value gets the same placeholder everywhere in the request; send the mapping of an earlier call to keep its numbers. For messages, message text and tool call arguments are redacted, and roles, ids and every other field come back as sent. Runs on the LangWatch PII redaction model only, billed per character like Strict trace redaction. LangWatch does not store the texts or the mapping. Restore by replacing each placeholder with its value from the mapping.";
 
 export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
   .withNamespace("pii")
@@ -46,7 +46,7 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
       {
         status: 503,
         description:
-          "The model did not answer in time; nothing was billed and a retry may pass (pii_redaction_model_unavailable)",
+          "The model did not answer in time; the request is not billed and a retry may pass (pii_redaction_model_unavailable)",
       },
     ],
   })

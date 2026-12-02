@@ -330,7 +330,7 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
     dirName: "pii",
     pathPrefixes: ["/api/v1/pii"],
     overviewDescription:
-      "Replace the personal data in texts or chat messages with numbered placeholders such as [NAME_1], and get back the mapping that restores them. Nothing is stored.",
+      "Replace the personal data in texts or chat messages with numbered placeholders such as [NAME_1], and get back the mapping that restores them. LangWatch does not store them.",
   },
   {
     name: "Run Plans",

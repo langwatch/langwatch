@@ -70738,6 +70738,7 @@ Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, an
 
 | Status | Code | When |
 |--------|------|------|
+| 422 | Validation error | Both or neither of `texts` and `messages`, a `mapping` key that is not a placeholder, or a field of the wrong type. `error.meta.reasons` lists each problem |
 | 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
 | 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
 | 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |

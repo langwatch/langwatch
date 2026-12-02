@@ -89,12 +89,12 @@ describe("POST /api/v1/pii/redact", () => {
       expect(billed).toEqual([2]);
     });
 
-    it("refuses a body with both texts and messages as invalid input", async () => {
+    it("refuses a body with both texts and messages as invalid input, 422", async () => {
       const { post, billed } = host();
 
       const { status } = await post({ texts: ["a"], messages: [{ role: "user", content: "a" }] });
 
-      expect(status).toBe(400);
+      expect(status).toBe(422);
       expect(billed).toEqual([]);
     });
 
@@ -103,7 +103,7 @@ describe("POST /api/v1/pii/redact", () => {
 
       const { status } = await post({ texts: ["a"], mapping: { Alice: "Alice" } });
 
-      expect(status).toBe(400);
+      expect(status).toBe(422);
     });
   });
 
