@@ -77,6 +77,13 @@ Feature: The secrets gate only fails a pull request for what that pull request a
       Then the scan passes
 
     @unit
+    Scenario: A pull request that only renames a text file passes the empty-scan guard
+      Given the pull request only renames a text file
+      And the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan passes
+
+    @unit
     Scenario: A pull request that adds a binary and a text file still fails an empty scan
       Given the pull request adds a binary file and a text file
       But the scanner reports that it examined no content

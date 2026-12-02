@@ -86,10 +86,13 @@ build_checkout() {
   git -C "$origin" checkout -q -b pr
   # The binary-only case must not touch any text file, or it proves nothing.
   case "$secret_at" in
-    pr-binary-only | pr-binary-and-text | pr-text-then-binary) ;;
+    pr-binary-only | pr-binary-and-text | pr-text-then-binary | pr-rename-only) ;;
     *) echo "a harmless line" >>"$origin/README.md" ;;
   esac
   case "$secret_at" in
+    pr-rename-only)
+      git -C "$origin" mv README.md README-renamed.md
+      ;;
     pr-text-then-binary)
       echo "notes" >"$origin/pr-notes.md"
       ;;
@@ -318,8 +321,10 @@ assert_empty_scan_outcome() {
   for scanner in trufflehog gitleaks; do
     if run_scan_with_empty_stub "$scanner" "$work"; then
       [ "$expect" = "pass" ] && record yes "$scanner: $description" || record no "$scanner: $description"
+    elif [ "$expect" = "fail" ] && printf '%s' "$LAST_OUTPUT" | grep -qF "reached no commits"; then
+      record yes "$scanner: $description"
     else
-      [ "$expect" = "fail" ] && record yes "$scanner: $description" || record no "$scanner: $description"
+      record no "$scanner: $description (wrong failure or unexpected fail)"
     fi
   done
 }
@@ -330,6 +335,14 @@ test_binary_only_pull_request_passes_the_empty_scan_guard() {
   work="$(build_checkout binary-only pr-binary-only)"
   assert_empty_scan_outcome "$work" pass \
     "an empty scan over a binary-only pull request passes"
+}
+
+# @scenario "A pull request that only renames a text file passes the empty-scan guard"
+test_rename_only_pull_request_passes_the_empty_scan_guard() {
+  local work
+  work="$(build_checkout rename-only pr-rename-only)"
+  assert_empty_scan_outcome "$work" pass \
+    "an empty scan over a rename-only pull request passes"
 }
 
 # @scenario "A pull request that adds a binary and a text file still fails an empty scan"
@@ -375,6 +388,7 @@ test_secret_added_then_deleted_within_the_pull_request_still_fails
 test_shell_function_names_do_not_fail_the_check
 test_scan_that_examines_no_content_fails_loudly
 test_binary_only_pull_request_passes_the_empty_scan_guard
+test_rename_only_pull_request_passes_the_empty_scan_guard
 test_binary_and_text_pull_request_fails_an_empty_scan
 test_text_then_binary_pull_request_fails_an_empty_scan
 test_pattern_scanner_ignores_a_secret_on_an_unrelated_branch

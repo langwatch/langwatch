@@ -62,9 +62,9 @@ fi
 
 # A scan scoped to nothing reports the same green check as a clean one. If the
 # range adds or modifies a text file, the scanner must have read something.
-# `$1` is its work counter (chunks for trufflehog, commits for gitleaks); empty
-# means the counter line was missing, which fails too. Binary-only ranges are
-# exempt: the scanners read text patches, so there is nothing to count.
+# `$1` is its work counter (chunks for trufflehog, commits for gitleaks); a
+# missing counter fails only when the range adds text lines. Binary-only and
+# pure-rename ranges are exempt: the scanners read text patches.
 assert_scan_was_not_empty() {
   local counted="$1" numstat
 
@@ -76,8 +76,8 @@ assert_scan_was_not_empty() {
   # Per-commit log catches text added then replaced; the endpoint diff covers
   # merge commits, which log --numstat skips. numstat prints "-" for binaries.
   numstat="$(
-    git log --numstat --format= --no-renames --diff-filter=AMT "$base_commit..$scan_branch" &&
-      git diff --numstat --no-renames --diff-filter=AMT "$base_commit" "$scan_branch"
+    git log --numstat --format= --diff-filter=AMRT "$base_commit..$scan_branch" &&
+      git diff --numstat --diff-filter=AMRT "$base_commit" "$scan_branch"
   )" || {
     echo "::error::cannot list changed files in ${base_commit:0:12}..HEAD (git log/diff failed)" >&2
     return 1
