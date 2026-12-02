@@ -44,8 +44,8 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
 - **`changes`** is a log of what the hook did: "Created account acct_42 with loyalty tier gold". Entries are plain strings: the judge reads prose, and objects can be accepted later without breaking anyone.
 - **`state`** stays handoff data, with the 64 KiB cap. It is no longer shown to the judge or the simulated user.
 - Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all. The run (the scenario child) checks them after the answer arrives, in the same order as the Scenario Connector. Over a limit, the hook fails with a message that names the limit. Setup's state is kept, so teardown can still clean up.
-- A hook's answer is read as `{ changes?, state? }` only when it is an object with at least one key, every key is `changes` or `state`, and `changes` is missing, null or a list. Anything else is old-style state: the whole answer is the state. A connector teardown may also return other keys beside `changes`; they are its returned object.
-- A change that is not a string makes the SDK send an error result that still carries the state.
+- A hook's answer is read as `{ changes?, state? }` only when it is an object with at least one key, every key is `changes` or `state`, `changes` is absent, null or a list, and `state` is absent, null or a plain object. Anything else is old-style state: the whole answer is the state. A connector teardown may also return other keys beside `changes`; they are its returned object.
+- A change that is not a string makes the SDK send an error result that still carries the state. A failed hook's state is handed back in the relay's error only for a failed setup, so teardown can still run. It is kept out of logs. The gap for other serialisers is tracked in langwatch/tasks#1326.
 - The run record caps call-block changes at 64 KiB in all and flags `callsTooLarge` when it drops turns.
 
 ### Who sees what
