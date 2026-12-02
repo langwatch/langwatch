@@ -80,6 +80,8 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   counterpartOrganizationName: z.string().nullable(),
   /** The people an `account:suspend` request names (ADR-209), each with their email. */
   subjects: z.array(z.object({ userId: z.string(), email: z.string().nullable() })),
+  /** The sign-up email domains a `signup:ban-domain` request names (ADR-210). */
+  bannedDomains: z.array(z.string()),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),

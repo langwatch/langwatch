@@ -9,6 +9,7 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { OrganizationAdmission } from "./admission-seat.ts";
+import type { BanEmailDomainsActor, BannedEmailDomain } from "./banned-email-domains.ts";
 import type {
   GroupDetail,
   GroupListItem,
@@ -302,7 +303,7 @@ export interface OrganizationApi {
   }>;
   /**
    * Whether this address may create a new account on the installation
-   * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`). The default settings answer without a read;
+   * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least;
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
   checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
@@ -939,6 +940,26 @@ export interface OrganizationApi {
    * (ADR-002). For our own team on the ops console; `counted: false` until counting opened.
    */
   getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
+  /** Every email domain a platform operator banned from signing up, newest first (ADR-210). */
+  findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+  /**
+   * Bans 1 to 25 domains from signing up, all or none; each bans its subdomains too.
+   * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
+   * @throws {BannedEmailDomainBareSuffixError} for one label alone, such as `com`
+   * @throws {BannedEmailDomainDuplicateError} for a domain already banned
+   */
+  banEmailDomains(
+    input: Readonly<{
+      domains: readonly string[];
+      reason: string | null;
+      by: BanEmailDomainsActor;
+    }>,
+  ): Promise<BannedEmailDomain[]>;
+  /**
+   * Lets a banned domain sign up again; never reached by an agent (ADR-210, decision 6).
+   * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
+   */
+  unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
   /** Whether one more of a limited resource fits the organization's plan, for this caller. */
   checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,

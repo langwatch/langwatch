@@ -17746,7 +17746,8 @@
                                           "gatewayA2aTargets:manage",
                                           "opsRead:view",
                                           "opsCopy:create",
-                                          "opsSuspend:create"
+                                          "opsSuspend:create",
+                                          "opsBanDomain:create"
                                         ]
                                       }
                                     ]
@@ -17981,7 +17982,8 @@
                                     "gatewayA2aTargets:manage",
                                     "opsRead:view",
                                     "opsCopy:create",
-                                    "opsSuspend:create"
+                                    "opsSuspend:create",
+                                    "opsBanDomain:create"
                                   ]
                                 }
                               ]
@@ -18616,7 +18618,8 @@
                                                   "gatewayA2aTargets:manage",
                                                   "opsRead:view",
                                                   "opsCopy:create",
-                                                  "opsSuspend:create"
+                                                  "opsSuspend:create",
+                                                  "opsBanDomain:create"
                                                 ]
                                               }
                                             ]
@@ -18851,7 +18854,8 @@
                                             "gatewayA2aTargets:manage",
                                             "opsRead:view",
                                             "opsCopy:create",
-                                            "opsSuspend:create"
+                                            "opsSuspend:create",
+                                            "opsBanDomain:create"
                                           ]
                                         }
                                       ]
@@ -19307,7 +19311,8 @@
                                         "gatewayA2aTargets:manage",
                                         "opsRead:view",
                                         "opsCopy:create",
-                                        "opsSuspend:create"
+                                        "opsSuspend:create",
+                                        "opsBanDomain:create"
                                       ]
                                     }
                                   ]
@@ -130711,7 +130716,8 @@
                         "org:metadata",
                         "org:content",
                         "org:support",
-                        "account:suspend"
+                        "account:suspend",
+                        "signup:ban-domain"
                       ]
                     }
                   },
@@ -130762,6 +130768,16 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    }
+                  },
+                  "bannedDomains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
                     }
                   }
                 },
@@ -130900,7 +130916,8 @@
                           "org:metadata",
                           "org:content",
                           "org:support",
-                          "account:suspend"
+                          "account:suspend",
+                          "signup:ban-domain"
                         ]
                       }
                     },
@@ -132225,6 +132242,125 @@
                 },
                 "required": [
                   "userIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/banned-email-domains": {
+      "post": {
+        "operationId": "banStaffAccessEmailDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "banned": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "bannedBy": {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "email"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "via": {
+                            "type": "string",
+                            "enum": [
+                              "ops",
+                              "agent"
+                            ]
+                          },
+                          "staffAccessRequestId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "domain",
+                          "reason",
+                          "bannedBy",
+                          "via",
+                          "staffAccessRequestId",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "banned"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsBanDomain:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
                 ],
                 "additionalProperties": false
               }

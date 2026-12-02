@@ -1,9 +1,10 @@
-import type { AuthzApi } from "@langwatch/authz-contract";
 /**
- * Who may create an account here, and who may found an organization, from
- * `SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, `SIGN_UP_DISPOSABLE_EMAILS` and `ADMIN_EMAILS`.
- * Specs: specs/auth/sign-up-restriction.feature, specs/auth/sign-up-disposable-email.feature
+ * Who may create an account here, and who may found an organization, from the sign-up settings,
+ * `ADMIN_EMAILS` and the banned domains (ADR-210). Specs: specs/auth/sign-up-restriction.feature,
+ * sign-up-disposable-email.feature and sign-up-banned-domains.feature
  */
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { Logger } from "@langwatch/observability";
 import {
   OrganizationCreationRestrictedError,
   type OrganizationCreationVerdict,
@@ -12,7 +13,9 @@ import {
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 
+import type { BannedEmailDomainRepository } from "../repositories/banned-email-domain.repository.ts";
 import type { SignUpPolicyRepository } from "../repositories/sign-up-policy.repository.ts";
+import { bannedDomainCandidates } from "../rules/banned-email-domain.rules.ts";
 import { isDisposableEmailDomain } from "../rules/disposable-email.rules.ts";
 
 export interface SignUpPolicySettings {
@@ -28,6 +31,9 @@ export interface SignUpPolicySettings {
 interface SignUpPolicyDependencies {
   settings: SignUpPolicySettings;
   repository: SignUpPolicyRepository;
+  /** The domains platform operators banned (ADR-210), read once per sign-up. */
+  bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
+  logger: Logger;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
@@ -62,12 +68,14 @@ export class SignUpPolicyService {
     const address = email.trim().toLowerCase();
     const domain = domainOf(address);
     // A domain the operator lists in SIGN_UP_ALLOWED_DOMAINS is their decision, not a throwaway.
-    const disposable =
+    const floor =
       refuseDisposableEmails &&
       !allowedDomains.includes(domain) &&
       isDisposableEmailDomain({ domain });
+    // Past the code floor, an operator's ban applies whatever the throwaway setting (ADR-210).
+    const disposable = floor || (allowedDomains.length === 0 && (await this.isBanned({ domain })));
 
-    // The default configuration answers a permanent address without a database read.
+    // The default configuration answers a permanent address after the one banned-domain read.
     const inviteOnly = mode === "invite_only";
     if (!inviteOnly && allowedDomains.length === 0 && !disposable) {
       return { allowed: true, via: "open" };
@@ -94,6 +102,21 @@ export class SignUpPolicyService {
       return { allowed: true, via: "first_account" };
     }
     return { allowed: false, reason: "invite_only" };
+  }
+
+  /** Whether an operator banned the domain or a parent; a failed read counts as banned. */
+  private async isBanned({ domain }: { domain: string }): Promise<boolean> {
+    const domains = bannedDomainCandidates({ domain });
+    if (domains.length === 0) return false;
+    try {
+      return (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0;
+    } catch (error) {
+      this.dependencies.logger.error(
+        { error, domain },
+        "banned email domains could not be read; the sign-up is refused",
+      );
+      return true;
+    }
   }
 
   /**

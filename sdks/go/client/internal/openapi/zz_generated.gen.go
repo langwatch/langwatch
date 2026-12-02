@@ -31620,6 +31620,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsRead:view"
@@ -31849,6 +31850,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsBanDomainCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate:
 		return true
@@ -32109,6 +32112,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsRead:view"
@@ -32338,6 +32342,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsBanDomainCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate:
 		return true
@@ -32598,6 +32604,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsRead:view"
@@ -32827,6 +32834,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsBanDomainCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate:
 		return true
@@ -33207,6 +33216,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsRead:view"
@@ -33436,6 +33446,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsBanDomainCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate:
 		return true
@@ -33696,6 +33708,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsRead:view"
@@ -33925,6 +33938,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsBanDomainCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate:
 		return true
@@ -36723,6 +36738,24 @@ func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
 	}
 }
 
+// Defines values for BanStaffAccessEmailDomains200JSONResponseBodyBannedVia.
+const (
+	BanStaffAccessEmailDomains200JSONResponseBodyBannedViaAgent BanStaffAccessEmailDomains200JSONResponseBodyBannedVia = "agent"
+	BanStaffAccessEmailDomains200JSONResponseBodyBannedViaOps   BanStaffAccessEmailDomains200JSONResponseBodyBannedVia = "ops"
+)
+
+// Valid indicates whether the value is a known member of the BanStaffAccessEmailDomains200JSONResponseBodyBannedVia enum.
+func (e BanStaffAccessEmailDomains200JSONResponseBodyBannedVia) Valid() bool {
+	switch e {
+	case BanStaffAccessEmailDomains200JSONResponseBodyBannedViaAgent:
+		return true
+	case BanStaffAccessEmailDomains200JSONResponseBodyBannedViaOps:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CopyStaffAccessOrganization200JSONResponseBodyItemsKind.
 const (
 	CopyStaffAccessOrganization200JSONResponseBodyItemsKindDataset   CopyStaffAccessOrganization200JSONResponseBodyItemsKind = "dataset"
@@ -36812,13 +36845,13 @@ func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionAct
 
 // Defines values for SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind.
 const (
-	Agent SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind = "agent"
+	SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1KindAgent SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind = "agent"
 )
 
 // Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind enum.
 func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind) Valid() bool {
 	switch e {
-	case Agent:
+	case SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1KindAgent:
 		return true
 	default:
 		return false
@@ -36926,13 +36959,14 @@ func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
 
 // Defines values for CreateStaffAccessRequestJSONBodyScopes.
 const (
-	CreateStaffAccessRequestJSONBodyScopesAccountSuspend CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
-	CreateStaffAccessRequestJSONBodyScopesCopySource     CreateStaffAccessRequestJSONBodyScopes = "copy:source"
-	CreateStaffAccessRequestJSONBodyScopesCopyTarget     CreateStaffAccessRequestJSONBodyScopes = "copy:target"
-	CreateStaffAccessRequestJSONBodyScopesOpsRead        CreateStaffAccessRequestJSONBodyScopes = "ops:read"
-	CreateStaffAccessRequestJSONBodyScopesOrgContent     CreateStaffAccessRequestJSONBodyScopes = "org:content"
-	CreateStaffAccessRequestJSONBodyScopesOrgMetadata    CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
-	CreateStaffAccessRequestJSONBodyScopesOrgSupport     CreateStaffAccessRequestJSONBodyScopes = "org:support"
+	CreateStaffAccessRequestJSONBodyScopesAccountSuspend  CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
+	CreateStaffAccessRequestJSONBodyScopesCopySource      CreateStaffAccessRequestJSONBodyScopes = "copy:source"
+	CreateStaffAccessRequestJSONBodyScopesCopyTarget      CreateStaffAccessRequestJSONBodyScopes = "copy:target"
+	CreateStaffAccessRequestJSONBodyScopesOpsRead         CreateStaffAccessRequestJSONBodyScopes = "ops:read"
+	CreateStaffAccessRequestJSONBodyScopesOrgContent      CreateStaffAccessRequestJSONBodyScopes = "org:content"
+	CreateStaffAccessRequestJSONBodyScopesOrgMetadata     CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
+	CreateStaffAccessRequestJSONBodyScopesOrgSupport      CreateStaffAccessRequestJSONBodyScopes = "org:support"
+	CreateStaffAccessRequestJSONBodyScopesSignupBanDomain CreateStaffAccessRequestJSONBodyScopes = "signup:ban-domain"
 )
 
 // Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyScopes enum.
@@ -36951,6 +36985,8 @@ func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	case CreateStaffAccessRequestJSONBodyScopesOrgMetadata:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesOrgSupport:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesSignupBanDomain:
 		return true
 	default:
 		return false
@@ -37004,13 +37040,14 @@ func (e EndStaffAccessSession200JSONResponseBodyEnded) Valid() bool {
 
 // Defines values for RedeemStaffAccessRequest200JSONResponseBodyScopes.
 const (
-	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource     RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget     RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead        RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata    RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend  RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead         RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent      RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport      RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain RedeemStaffAccessRequest200JSONResponseBodyScopes = "signup:ban-domain"
 )
 
 // Valid indicates whether the value is a known member of the RedeemStaffAccessRequest200JSONResponseBodyScopes enum.
@@ -37029,6 +37066,8 @@ func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain:
 		return true
 	default:
 		return false
@@ -61663,6 +61702,14 @@ type CallStaffAccessFunctionJSONBody struct {
 	Input interface{} `json:"input,omitempty"`
 }
 
+// BanStaffAccessEmailDomainsJSONBody defines parameters for BanStaffAccessEmailDomains.
+type BanStaffAccessEmailDomainsJSONBody struct {
+	Domains []string `json:"domains"`
+}
+
+// BanStaffAccessEmailDomains200JSONResponseBodyBannedVia defines parameters for BanStaffAccessEmailDomains.
+type BanStaffAccessEmailDomains200JSONResponseBodyBannedVia string
+
 // CopyStaffAccessOrganizationJSONBody defines parameters for CopyStaffAccessOrganization.
 type CopyStaffAccessOrganizationJSONBody struct {
 	DryRun         *bool     `json:"dryRun,omitempty"`
@@ -61807,6 +61854,7 @@ type SuspendStaffAccessAccount200JSONResponseBody_Outcomes_Item struct {
 
 // CreateStaffAccessRequestJSONBody defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBody struct {
+	BannedDomains           *[]string                                           `json:"bannedDomains,omitempty"`
 	CodeChallenge           string                                              `json:"codeChallenge"`
 	CodeChallengeMethod     CreateStaffAccessRequestJSONBodyCodeChallengeMethod `json:"codeChallengeMethod"`
 	CounterpartOrganization *string                                             `json:"counterpartOrganization,omitempty"`
@@ -66845,6 +66893,9 @@ type PutApiSecretsByIdJSONRequestBody PutApiSecretsByIdJSONBody
 
 // CallStaffAccessFunctionJSONRequestBody defines body for CallStaffAccessFunction for application/json ContentType.
 type CallStaffAccessFunctionJSONRequestBody CallStaffAccessFunctionJSONBody
+
+// BanStaffAccessEmailDomainsJSONRequestBody defines body for BanStaffAccessEmailDomains for application/json ContentType.
+type BanStaffAccessEmailDomainsJSONRequestBody BanStaffAccessEmailDomainsJSONBody
 
 // CopyStaffAccessOrganizationJSONRequestBody defines body for CopyStaffAccessOrganization for application/json ContentType.
 type CopyStaffAccessOrganizationJSONRequestBody CopyStaffAccessOrganizationJSONBody
@@ -141745,6 +141796,11 @@ type ClientInterface interface {
 
 	CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// BanStaffAccessEmailDomainsWithBody request with any body
+	BanStaffAccessEmailDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	BanStaffAccessEmailDomains(ctx context.Context, body BanStaffAccessEmailDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CopyStaffAccessOrganizationWithBody request with any body
 	CopyStaffAccessOrganizationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -148481,6 +148537,30 @@ func (c *Client) CallStaffAccessFunctionWithBody(ctx context.Context, functionNa
 
 func (c *Client) CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCallStaffAccessFunctionRequest(c.Server, functionName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BanStaffAccessEmailDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBanStaffAccessEmailDomainsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BanStaffAccessEmailDomains(ctx context.Context, body BanStaffAccessEmailDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBanStaffAccessEmailDomainsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -167148,6 +167228,46 @@ func NewCallStaffAccessFunctionRequestWithBody(server string, functionName strin
 	return req, nil
 }
 
+// NewBanStaffAccessEmailDomainsRequest calls the generic BanStaffAccessEmailDomains builder with application/json body
+func NewBanStaffAccessEmailDomainsRequest(server string, body BanStaffAccessEmailDomainsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBanStaffAccessEmailDomainsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewBanStaffAccessEmailDomainsRequestWithBody generates requests for BanStaffAccessEmailDomains with any type of body
+func NewBanStaffAccessEmailDomainsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/banned-email-domains")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCopyStaffAccessOrganizationRequest calls the generic CopyStaffAccessOrganization builder with application/json body
 func NewCopyStaffAccessOrganizationRequest(server string, body CopyStaffAccessOrganizationJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -171964,6 +172084,11 @@ type ClientWithResponsesInterface interface {
 	CallStaffAccessFunctionWithBodyWithResponse(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
 
 	CallStaffAccessFunctionWithResponse(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
+
+	// BanStaffAccessEmailDomainsWithBodyWithResponse request with any body
+	BanStaffAccessEmailDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BanStaffAccessEmailDomainsResponse, error)
+
+	BanStaffAccessEmailDomainsWithResponse(ctx context.Context, body BanStaffAccessEmailDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*BanStaffAccessEmailDomainsResponse, error)
 
 	// CopyStaffAccessOrganizationWithBodyWithResponse request with any body
 	CopyStaffAccessOrganizationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error)
@@ -200390,6 +200515,48 @@ func (r CallStaffAccessFunctionResponse) ContentType() string {
 	return ""
 }
 
+type BanStaffAccessEmailDomainsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Banned []struct {
+			BannedBy struct {
+				Email  *string `json:"email"`
+				UserId string  `json:"userId"`
+			} `json:"bannedBy"`
+			CreatedAt            float32                                                `json:"createdAt"`
+			Domain               string                                                 `json:"domain"`
+			Reason               *string                                                `json:"reason"`
+			StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
+			Via                  BanStaffAccessEmailDomains200JSONResponseBodyBannedVia `json:"via"`
+		} `json:"banned"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r BanStaffAccessEmailDomainsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BanStaffAccessEmailDomainsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BanStaffAccessEmailDomainsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CopyStaffAccessOrganizationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -208606,6 +208773,23 @@ func (c *ClientWithResponses) CallStaffAccessFunctionWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseCallStaffAccessFunctionResponse(rsp)
+}
+
+// BanStaffAccessEmailDomainsWithBodyWithResponse request with arbitrary body returning *BanStaffAccessEmailDomainsResponse
+func (c *ClientWithResponses) BanStaffAccessEmailDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BanStaffAccessEmailDomainsResponse, error) {
+	rsp, err := c.BanStaffAccessEmailDomainsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBanStaffAccessEmailDomainsResponse(rsp)
+}
+
+func (c *ClientWithResponses) BanStaffAccessEmailDomainsWithResponse(ctx context.Context, body BanStaffAccessEmailDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*BanStaffAccessEmailDomainsResponse, error) {
+	rsp, err := c.BanStaffAccessEmailDomains(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBanStaffAccessEmailDomainsResponse(rsp)
 }
 
 // CopyStaffAccessOrganizationWithBodyWithResponse request with arbitrary body returning *CopyStaffAccessOrganizationResponse
@@ -240597,6 +240781,44 @@ func ParseCallStaffAccessFunctionResponse(rsp *http.Response) (*CallStaffAccessF
 			Name   string      `json:"name"`
 			Output interface{} `json:"output"`
 			Rows   int         `json:"rows"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBanStaffAccessEmailDomainsResponse parses an HTTP response from a BanStaffAccessEmailDomainsWithResponse call
+func ParseBanStaffAccessEmailDomainsResponse(rsp *http.Response) (*BanStaffAccessEmailDomainsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BanStaffAccessEmailDomainsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Banned []struct {
+				BannedBy struct {
+					Email  *string `json:"email"`
+					UserId string  `json:"userId"`
+				} `json:"bannedBy"`
+				CreatedAt            float32                                                `json:"createdAt"`
+				Domain               string                                                 `json:"domain"`
+				Reason               *string                                                `json:"reason"`
+				StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
+				Via                  BanStaffAccessEmailDomains200JSONResponseBodyBannedVia `json:"via"`
+			} `json:"banned"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

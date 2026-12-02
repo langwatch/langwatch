@@ -50,6 +50,7 @@ import {
   isoText,
   later,
   organizationNameMatches,
+  namedTargetLines,
   pendingRequestRow,
   pkceChallengeOf,
   STAFF_ACCESS_RATE_WINDOW_MS,
@@ -175,9 +176,7 @@ export class StaffAccessRequestService {
         { label: "Organization", value: organization?.name ?? "None (ops read only)" },
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
-        ...(subjects.length > 0
-          ? [{ label: "Accounts to suspend", value: subjects.join(", ") }]
-          : []),
+        ...namedTargetLines({ subjects, bannedDomains: row.bannedDomains }),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },

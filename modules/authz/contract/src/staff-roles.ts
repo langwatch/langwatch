@@ -20,6 +20,7 @@ export const STAFF_ACCESS_SCOPES = [
   "org:content",
   "org:support",
   "account:suspend",
+  "signup:ban-domain",
 ] as const;
 
 export type StaffAccessScope = (typeof STAFF_ACCESS_SCOPES)[number];
@@ -30,11 +31,16 @@ export const STAFF_ACCESS_COPY_SCOPES: readonly StaffAccessScope[] = ["copy:sour
 /** An agent's ask to suspend 1 to 25 people (ADR-209); it names them, never an organization. */
 export const STAFF_ACCESS_SUSPEND_SCOPE = "account:suspend" as const satisfies StaffAccessScope;
 
+/** An agent's ask to ban 1 to 25 sign-up email domains (ADR-210); it names them, nothing else. */
+export const STAFF_ACCESS_BAN_DOMAIN_SCOPE =
+  "signup:ban-domain" as const satisfies StaffAccessScope;
+
 /** The scopes answered by the staff access door; they never mint an organization key. */
 export const STAFF_ACCESS_PLATFORM_SCOPES: readonly StaffAccessScope[] = [
   "ops:read",
   ...STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
 ];
 
 /** Whether the scopes reach into one organization, which mints an organization key. */

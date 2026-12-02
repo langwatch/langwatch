@@ -947,6 +947,8 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
       },
       // Suspend an abusive account in one step, and lift it, each signed with a passkey.
       { path: "/ops/suspensions", page: "pages/ops/suspensions" },
+      // Sign-up email domains an operator banned (ADR-210).
+      { path: "/ops/banned-email-domains", page: "pages/ops/banned-email-domains" },
       {
         // Organization steps are the Organizations tab of the Upgrades page.
         path: "/ops/migrations",

@@ -10,7 +10,9 @@ Feature: Sign-up refuses disposable email addresses
   # The check belongs to the sign-up policy, so every door that creates an
   # account asks it: the confirmation link, the registration form, a passkey
   # sign-up and a first sign-in through an identity provider. It is asked of a
-  # new address only, so an existing account is never affected.
+  # new address only, so an existing account is never affected. Domains a
+  # platform operator bans at runtime are refused the same way, whatever this
+  # setting says: specs/auth/sign-up-banned-domains.feature (ADR-210).
 
   @unit
   Scenario: A new address on a disposable email domain is refused
@@ -22,7 +24,7 @@ Feature: Sign-up refuses disposable email addresses
   Scenario: A new address on a permanent email domain is admitted
     Given the installation refuses disposable email addresses
     When "sam@acme.com" signs up
-    Then the sign-up policy admits it without reading anything
+    Then the sign-up policy admits it after one read of the banned domains
 
   @unit
   Scenario: A disposable domain is refused whatever its case and on any subdomain

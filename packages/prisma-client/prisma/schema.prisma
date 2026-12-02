@@ -8411,6 +8411,8 @@ model StaffAccessRequest {
   copyGrant            String[]  @default([])
   /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
   subjectUserIds       String[]  @default([])
+  /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-210).
+  bannedDomains        String[]  @default([])
   reason               String
   codeChallenge        String
   machine              String
@@ -8604,4 +8606,22 @@ model AccountSuspension {
   @@index([userId])
   @@index([suspendedAt])
   @@index([status])
+}
+
+/// A sign-up email domain a platform operator banned (ADR-210): it and every subdomain are refused
+/// at sign-up as a throwaway address. Platform-wide; owned by the organization module.
+model BannedEmailDomain {
+  id                   String   @id
+  /// Lowercase, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who banned it, or who approved the agent that did.
+  bannedById           String
+  /// `ops` (the Ops screen) or `agent` (an approved staff access session).
+  via                  String   @default("ops")
+  /// The staff access request an agent's ban ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
 }

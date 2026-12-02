@@ -14,6 +14,7 @@ import { seatPeakEventing } from "./eventing/seat-peak.pipeline.ts";
 import { organizationRepositories } from "./repositories/organization-repositories.registry.ts";
 import { OrganizationPageBackfillService } from "./services/organization-page-backfill.service.ts";
 import { OrganizationPresenceSettingBackfillService } from "./services/organization-presence-setting-backfill.service.ts";
+import { bannedEmailDomainsTrpcTransport } from "./transport/banned-email-domains.trpc.ts";
 import { groupsRest } from "./transport/group.rest.ts";
 import { groupTrpcTransport } from "./transport/group.trpc.ts";
 import { inviteTrpcTransport } from "./transport/invite.trpc.ts";
@@ -44,6 +45,7 @@ export const organizationProcessModule: PublishedProcessModule<
     personalWorkspaceFeaturesTrpcTransport,
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
+    bannedEmailDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,

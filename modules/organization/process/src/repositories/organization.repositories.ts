@@ -2,6 +2,7 @@ import type { AuthzGrantsService } from "@langwatch/authz-contract";
 
 import type { PersonalTeamScopeReader } from "../features/personal-workspace/services/personal-team-scope.service.ts";
 import type { OrganizationScopeGraphReader } from "../services/organization-scope-graph.service.ts";
+import type { BannedEmailDomainRepository } from "./banned-email-domain.repository.ts";
 import type { GroupRepository } from "./group.repository.ts";
 import type { OrganizationAccessNoticeRepository } from "./organization-access-notice.repository.ts";
 import type { OrganizationDeparturesRepository } from "./organization-departures.repository.ts";
@@ -36,6 +37,8 @@ export interface OrganizationRepositories {
   readonly scopeGraph: OrganizationScopeGraphReader;
   /** The installation-wide reads the sign-up policy decides over. */
   readonly signUpPolicy: SignUpPolicyRepository;
+  /** The sign-up email domains a platform operator banned (ADR-210). */
+  readonly bannedEmailDomains: BannedEmailDomainRepository;
   /** The fixed-window counter both invitation throttles spend. */
   readonly inviteRateLimit: OrganizationInviteRateLimitRepository;
   /** Role changes waiting on a seat payment (role-change-seat.feature). */

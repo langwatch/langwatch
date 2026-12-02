@@ -35,6 +35,7 @@ import type {
 import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
 import type {
   OrganizationApi,
+  BannedEmailDomain,
   OrganizationIdPage,
   OrganizationIdPageInput,
 } from "@langwatch/organization-contract";
@@ -153,6 +154,8 @@ export function staffAccessWorld({
     withoutEmail: new Set<string>(),
     /** What the account suspension module's own peers answer about the people it suspends. */
     suspension: suspensionPeerState(),
+    /** The sign-up email domains the organization owner holds banned (ADR-210). */
+    bannedDomains: [] as BannedEmailDomain[],
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -294,6 +297,12 @@ export function staffAccessWorld({
       projectIds: [`${organizationId}_project`],
     }),
     listTeams: copy.organizations.listTeams as never,
+    findBannedEmailDomains: async () => [...state.bannedDomains],
+    banEmailDomains: async (input) => {
+      const banned = bannedRowsOf({ ...input, at: state.at });
+      state.bannedDomains.push(...banned);
+      return banned;
+    },
   });
 
   const projects = createApiFixture<ProjectApi>({
@@ -565,6 +574,25 @@ export function staffAccessWorld({
   };
 }
 
+/** The rows organization's ban answers, as the world keeps them (ADR-210). */
+function bannedRowsOf({
+  domains,
+  reason,
+  by,
+  at,
+}: Parameters<OrganizationApi["banEmailDomains"]>[0] & { at: Instant }): BannedEmailDomain[] {
+  const userId = by.kind === "agent" ? by.operatorUserId : by.userId;
+  const requestId = by.kind === "agent" ? by.requestId : null;
+  return domains.map((domain) => ({
+    domain,
+    reason,
+    bannedBy: { userId, email: null },
+    via: requestId ? "agent" : "ops",
+    staffAccessRequestId: requestId,
+    createdAt: at.epochMilliseconds,
+  }));
+}
+
 /** A valid request body for the scopes given. */
 export function requestBody({
   scopes,
@@ -573,6 +601,7 @@ export function requestBody({
   reason = "fix ACME's broken evaluator",
   functions,
   subjectUserIds,
+  bannedDomains,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -580,6 +609,7 @@ export function requestBody({
   reason?: string;
   functions?: string[];
   subjectUserIds?: string[];
+  bannedDomains?: string[];
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -592,6 +622,7 @@ export function requestBody({
     ...(namesOrganization(scopes) ? { organization } : {}),
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
     ...(subjectUserIds ? { subjectUserIds } : {}),
+    ...(bannedDomains ? { bannedDomains } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,

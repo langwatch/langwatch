@@ -15717,6 +15717,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/organization-contract':
+        specifier: workspace:*
+        version: link:../../organization/contract
       zod:
         specifier: 'catalog:'
         version: 4.6.7

@@ -15,6 +15,8 @@ import type {
   StaffAccessRequestCreated,
   StaffAccessRequestStatusAnswer,
   StaffAccessSuspendBody,
+  StaffAccessBanDomainAnswer,
+  StaffAccessBanDomainBody,
   StaffAccessUsage,
 } from "./staff-access-rest.schemas.ts";
 import {
@@ -130,6 +132,14 @@ export interface StaffAccessApi {
   suspendAccount(
     input: StaffAccessAgent & { body: StaffAccessSuspendBody },
   ): Promise<AccountSuspensionBatchResult>;
+
+  /**
+   * Bans exactly the sign-up email domains the bearer session's passkey signed (ADR-210), ending
+   * the session first: one approval runs one ban. No operation unbans for an agent.
+   */
+  banEmailDomains(
+    input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
+  ): Promise<StaffAccessBanDomainAnswer>;
 
   /** Audits every session whose hour passed with no revoke, once each. */
   sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;

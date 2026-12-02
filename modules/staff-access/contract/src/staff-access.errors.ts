@@ -344,6 +344,20 @@ export class StaffCopyDirectionMismatchError extends HandledError {
   }
 }
 
+/** A ban-domain approval's ops token names other domains than its passkey signed (ADR-210). */
+export class StaffBanDomainMismatchError extends HandledError {
+  declare readonly code: "staff_ban_domain_mismatch";
+
+  constructor() {
+    super(
+      "staff_ban_domain_mismatch",
+      "This approval bans other domains. Request a new approval naming these.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_ban_domain_mismatch") },
+    );
+    this.name = "StaffBanDomainMismatchError";
+  }
+}
+
 /** A suspend approval's ops token names another person than the one its passkey signed. */
 export class StaffSuspendSubjectMismatchError extends HandledError {
   declare readonly code: "staff_suspend_subject_mismatch";

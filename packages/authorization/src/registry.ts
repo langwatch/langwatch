@@ -247,6 +247,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-210. An approved staff agent banning the sign-up email domains its operator's passkey
+  // signed.
+  opsBanDomain: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Proposed
+**Status:** Accepted
 
 > One line: a platform operator bans a **domain** (and every subdomain) from the Ops screen, the
 > organization module owns the **`BannedEmailDomain`** table and the sign-up check reads it, and
@@ -54,41 +54,43 @@
 
 ## Constants
 
-| Name | Value | Purpose |
-| --- | --- | --- |
-| Table | `BannedEmailDomain` | the operator list |
-| Permission | `ops:manage` / `ops:view`, `at: "platform"` | who may change / read |
-| Scope | `signup:ban-domain` | the agent's approved write |
-| Refusal reason | `disposable_email` | same message as a throwaway domain |
+| Name            | Value                                       | Purpose                             |
+| --------------- | ------------------------------------------- | ----------------------------------- |
+| Table           | `BannedEmailDomain`                         | the operator list                   |
+| Permission      | `ops:manage` / `ops:view`, `at: "platform"` | who may change / read               |
+| Scope           | `signup:ban-domain`                         | the agent's approved write          |
+| Door permission | `opsBanDomain:create`                       | the agent route's declared door ask |
+| Ops function    | `signup.banned_domains`                     | the agent's read of the list        |
+| Refusal reason  | `disposable_email`                          | same message as a throwaway domain  |
 
 ## Invariants
 
-| Invariant | Meaning | Test anchor |
-| --- | --- | --- |
-| A subdomain of a banned domain is refused | match on the domain or any parent | unit: rule over `a.b.banned.example` |
-| A look-alike is admitted | `notbanned.example` is not banned | unit |
-| The table applies with throwaway refusal off | decision 2 | unit: policy with `refuseDisposableEmails` false |
-| A read failure refuses | fail closed | unit: repository throws |
-| An agent bans only what was signed | body must equal the approved names | integration: approve `a.example`, post `b.example` refused; second post on the session refused as ended |
-| An agent cannot unban | no scope or route | integration |
-| A non-operator is refused | declared permission | integration on the tRPC door |
+| Invariant                                    | Meaning                            | Test anchor                                                                                             |
+| -------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A subdomain of a banned domain is refused    | match on the domain or any parent  | unit: rule over `a.b.banned.example`                                                                    |
+| A look-alike is admitted                     | `notbanned.example` is not banned  | unit                                                                                                    |
+| The table applies with throwaway refusal off | decision 2                         | unit: policy with `refuseDisposableEmails` false                                                        |
+| A read failure refuses                       | fail closed                        | unit: repository throws                                                                                 |
+| An agent bans only what was signed           | body must equal the approved names | integration: approve `a.example`, post `b.example` refused; second post on the session refused as ended |
+| An agent cannot unban                        | no scope or route                  | integration                                                                                             |
+| A non-operator is refused                    | declared permission                | integration on the tRPC door                                                                            |
 
 ## Assumptions
 
-| Assumption | What breaks if false |
-| --- | --- |
-| Sign-up volume is low enough for one indexed read each | latency on sign-up; add a short in-process cache |
-| Every sign-up path goes through `checkSignUp` | a path would bypass the table (spec asserts the shared hook) |
-| `ops:manage` at platform scope is the operator grant | the permission name changes with authz |
+| Assumption                                             | What breaks if false                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------ |
+| Sign-up volume is low enough for one indexed read each | latency on sign-up; add a short in-process cache             |
+| Every sign-up path goes through `checkSignUp`          | a path would bypass the table (spec asserts the shared hook) |
+| `ops:manage` at platform scope is the operator grant   | the permission name changes with authz                       |
 
 ## Gates
 
-| Path | Reversible? | Blast radius | Gate |
-| --- | --- | --- | --- |
-| Migration creating `BannedEmailDomain` | no (rollback keeps the table) | small, additive | `IF NOT EXISTS`, IRREVERSIBLE header, reviewed |
-| Sign-up check reads the table | yes | large: every sign-up | unit and integration tests; fail closed asserted |
-| Operator ban / unban | yes (unban) | medium: refuses new sign-ups | declared permission, audit row |
-| Agent ban through staff access | yes (operator unbans) | medium | passkey over exact names, one-write session |
+| Path                                   | Reversible?                   | Blast radius                 | Gate                                             |
+| -------------------------------------- | ----------------------------- | ---------------------------- | ------------------------------------------------ |
+| Migration creating `BannedEmailDomain` | no (rollback keeps the table) | small, additive              | `IF NOT EXISTS`, IRREVERSIBLE header, reviewed   |
+| Sign-up check reads the table          | yes                           | large: every sign-up         | unit and integration tests; fail closed asserted |
+| Operator ban / unban                   | yes (unban)                   | medium: refuses new sign-ups | declared permission, audit row                   |
+| Agent ban through staff access         | yes (operator unbans)         | medium                       | passkey over exact names, one-write session      |
 
 ## Schema
 
@@ -98,13 +100,15 @@ model BannedEmailDomain {
   domain     String   @unique // lowercase, no leading dot, never a bare suffix
   reason     String?
   bannedById String   // the operator, or the operator who approved the agent
+  via        String   @default("ops") // "ops" or "agent"
+  staffAccessRequestId String? // the approved request an agent's ban ran under
   createdAt  DateTime @default(now())
 }
 ```
 
 ## Rejected alternatives
 
-- Feature-flag store: no history, no owner. 
+- Feature-flag store: no history, no owner.
 - A table in `ops`: sign-up policy is `organization`'s; a second owner would read it across modules.
 - An unban for agents: reopens the door on an injected prompt.
 - A standing admin key for agents: ADR-202 refuses it.
@@ -125,3 +129,10 @@ model BannedEmailDomain {
 - v1 (2026-12-02): drafted from the map; the challenger's objection that approval did not name
   the domain became decision 6; table-versus-setting and fail-closed are defaults taken under
   the standing rule to pick and log, pending the owner's yes.
+- v2 (2026-12-02): Accepted on the owner's "go". Built as: `findBannedEmailDomains`,
+  `banEmailDomains` (1 to 25 domains, all or none, so one agent approval is one write) and
+  `unbanEmailDomain` (ADR-146 verbs); the row also records `via` and the staff access request, so
+  the Ops page shows how a ban arrived; the agent's read is the ops function
+  `signup.banned_domains`, which answers the operator's user id, never an email; the door
+  permission is `opsBanDomain:create`. As with a throwaway domain, an invited address and an
+  address in `ADMIN_EMAILS` are still admitted on a banned domain.

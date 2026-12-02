@@ -8,10 +8,15 @@ import {
 } from "@langwatch/account-suspension-contract";
 import {
   namesOrganization,
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
 } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import {
+  bannedEmailDomainListSchema,
+  bannedEmailDomainSchema,
+} from "@langwatch/organization-contract";
 import { z } from "zod";
 
 import {
@@ -47,6 +52,8 @@ const staffAccessRequestBodySchemaDefinition = z
       .optional(),
     /** The 1 to 25 people an `account:suspend` request names, and only it (ADR-209). */
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
+    /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-210). */
+    bannedDomains: bannedEmailDomainListSchema.optional(),
   })
   .strict()
   .superRefine((body, context) => {
@@ -85,7 +92,35 @@ const staffAccessRequestBodySchemaDefinition = z
     }
     refineCopySide({ body, context });
     refineSuspend({ body, context });
+    refineBanDomain({ body, context });
   });
+/** A ban-domain request is approved alone and names its domains, nothing else (ADR-210). */
+function refineBanDomain({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; bannedDomains?: string[]; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const ban = body.scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE);
+  if (ban && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A ban is approved alone." });
+  }
+  if (ban !== (body.bannedDomains !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["bannedDomains"],
+      message: "signup:ban-domain names the domains to ban, and only it names any.",
+    });
+  }
+  if (ban && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "signup:ban-domain calls no function.",
+    });
+  }
+}
 /** A suspend request is approved alone and names its people, no organization and no function. */
 function refineSuspend({
   body,
@@ -453,3 +488,25 @@ export const staffAccessSuspendBodySchema: StaffAccessSuspendBodySchema =
 export const staffAccessSuspendAnswerSchema = accountSuspensionBatchResultSchema;
 
 export type StaffAccessSuspendBody = z.infer<typeof staffAccessSuspendBodySchema>;
+
+/** `POST /api/staff-access/ops/banned-email-domains`: exactly the domains the passkey signed. */
+const staffAccessBanDomainBodySchemaDefinition = z
+  .object({ domains: bannedEmailDomainListSchema })
+  .strict();
+export interface StaffAccessBanDomainBodySchema extends Named<
+  typeof staffAccessBanDomainBodySchemaDefinition
+> {}
+export const staffAccessBanDomainBodySchema: StaffAccessBanDomainBodySchema =
+  staffAccessBanDomainBodySchemaDefinition;
+export type StaffAccessBanDomainBody = z.infer<typeof staffAccessBanDomainBodySchema>;
+
+/** The ban's answer: each domain as now listed, with the approving operator (ADR-210). */
+const staffAccessBanDomainAnswerSchemaDefinition = z.object({
+  banned: z.array(bannedEmailDomainSchema),
+});
+export interface StaffAccessBanDomainAnswerSchema extends Named<
+  typeof staffAccessBanDomainAnswerSchemaDefinition
+> {}
+export const staffAccessBanDomainAnswerSchema: StaffAccessBanDomainAnswerSchema =
+  staffAccessBanDomainAnswerSchemaDefinition;
+export type StaffAccessBanDomainAnswer = z.infer<typeof staffAccessBanDomainAnswerSchema>;

@@ -1,6 +1,6 @@
 /**
  * The platform ops functions (ADR-202): what each service runs, which upgrade steps fail, which
- * evaluators run across the platform, and one organization's retention.
+ * evaluators run across the platform, one organization's retention and the banned sign-up domains.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { z } from "zod";
@@ -116,6 +116,23 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           errors: z.number().int(),
           skipped: z.number().int(),
           errorsByCode: countsByCode,
+        })
+        .strict(),
+    ),
+  }),
+  "signup.banned_domains": entry({
+    title: "The sign-up email domains operators banned, with who, when and how",
+    scope: "platform",
+    answers: "Whether a domain is already banned before asking to ban it (ADR-210).",
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          domain: z.string(),
+          reason: z.string().nullable(),
+          bannedByUserId: z.string(),
+          via: z.enum(["ops", "agent"]),
+          bannedAt: isoTime,
         })
         .strict(),
     ),

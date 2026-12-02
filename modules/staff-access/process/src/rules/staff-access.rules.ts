@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
   staffCopyGrant,
@@ -66,7 +67,8 @@ export function mintsOpsToken({
     scopes.includes("ops:read") ||
     functions.length > 0 ||
     isCopySide(scopes) ||
-    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)
+    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE)
   );
 }
 
@@ -114,6 +116,8 @@ export type StaffAccessApprovalFields = Readonly<{
   subjectUserIds: readonly string[];
   /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
   subjectBases: readonly SubjectBasis[];
+  /** The domains a ban-domain request names (ADR-210); left out of the hash when there are none. */
+  bannedDomains: readonly string[];
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -153,8 +157,32 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
             .map(({ userId, basis, liftUnfinished }) => [userId, basis, liftUnfinished] as const)
             .toSorted(([a], [b]) => (a < b ? -1 : 1)),
         }),
+    ...(fields.bannedDomains.length === 0
+      ? {}
+      : { bannedDomains: fields.bannedDomains.toSorted() }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
+}
+
+/** A domain as a ban-domain request signs and compares it: trimmed, lowercase, no trailing dot. */
+export function canonicalDomain(domain: string): string {
+  return domain.trim().toLowerCase().replace(/\.$/, "");
+}
+
+/** The owner's mail lines naming who a suspend request suspends and what a ban request bans. */
+export function namedTargetLines({
+  subjects,
+  bannedDomains,
+}: {
+  subjects: readonly string[];
+  bannedDomains: readonly string[];
+}): { label: string; value: string }[] {
+  return [
+    ...(subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : []),
+    ...(bannedDomains.length > 0
+      ? [{ label: "Sign-up domains to ban", value: bannedDomains.join(", ") }]
+      : []),
+  ];
 }
 
 /** The PKCE S256 transform of a verifier. */
@@ -295,6 +323,7 @@ export function pendingRequestRow({
     codeChallenge: string;
     machine: string;
     subjectUserIds?: readonly string[] | undefined;
+    bannedDomains?: readonly string[] | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -314,6 +343,7 @@ export function pendingRequestRow({
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
     subjectUserIds: [...(body.subjectUserIds ?? [])],
+    bannedDomains: (body.bannedDomains ?? []).map(canonicalDomain),
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -360,6 +390,7 @@ export function approvalFieldsOf({
     copyGrant: row.copyGrant,
     subjectUserIds: row.subjectUserIds,
     subjectBases,
+    bannedDomains: row.bannedDomains,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

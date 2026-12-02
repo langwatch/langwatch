@@ -5,6 +5,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
@@ -42,6 +43,7 @@ type PlatformReadsDeps = Readonly<{
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType">;
+  organizations: Pick<OrganizationApi, "findBannedEmailDomains">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -60,6 +62,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "signup.banned_domains": (call) => this.bannedDomains(call),
     };
   }
 
@@ -282,6 +285,26 @@ export class StaffAccessPlatformFunctionReadsService {
       ...pageInputOf(input),
     });
     return { ...page, items: page.items.map((entry) => entry.row) };
+  }
+
+  private async bannedDomains({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"signup.banned_domains">;
+  }): Promise<StaffAccessFunctionOutput<"signup.banned_domains">> {
+    const banned = await this.deps.organizations.findBannedEmailDomains();
+    return pageOf({
+      rows: banned.map((row) => ({
+        domain: row.domain,
+        reason: row.reason,
+        bannedByUserId: row.bannedBy.userId,
+        via: row.via,
+        bannedAt: isoOfMs(row.createdAt),
+      })),
+      keyOf: (row) => row.domain,
+      name: "signup.banned_domains",
+      ...pageInputOf(input),
+    });
   }
 }
 

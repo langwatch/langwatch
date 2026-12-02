@@ -1,7 +1,7 @@
 /**
  * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A
- * requester key asks, checks, withdraws, redeems and ends; an ops token reads the `ops:read`
- * allowlist, calls its approved functions, copies an organization and suspends one account.
+ * requester key asks, checks, withdraws, redeems and ends; an ops token reads, calls its
+ * functions, copies, suspends accounts and bans sign-up email domains (ADR-209, ADR-210).
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
@@ -30,6 +30,8 @@ import {
   staffAccessSuspendAnswerSchema,
   staffAccessSuspendBodySchema,
   staffAccessUsageSchema,
+  staffAccessBanDomainAnswerSchema,
+  staffAccessBanDomainBodySchema,
 } from "@langwatch/staff-access-contract";
 
 const AGENT = anyAuthenticated({
@@ -156,4 +158,14 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsSuspend:create", OPS_PLATFORM)
   .withOutput(staffAccessSuspendAnswerSchema)
   .handle(({ app, session, input }) => app.suspendAccount({ session, body: input }))
+
+  .post("/api/staff-access/ops/banned-email-domains", "banStaffAccessEmailDomains")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the ban row names the approving operator and request",
+  )
+  .withInput(staffAccessBanDomainBodySchema)
+  .withPermission("opsBanDomain:create", OPS_PLATFORM)
+  .withOutput(staffAccessBanDomainAnswerSchema)
+  .handle(({ app, session, input }) => app.banEmailDomains({ session, body: input }))
   .build();
