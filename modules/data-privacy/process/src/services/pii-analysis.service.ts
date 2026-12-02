@@ -15,7 +15,7 @@ const logger = createLogger("langwatch:data-privacy:pii-analysis");
  * The stable error line of a Presidio PII call (ADR-211), one per level, so a Strict fallback is
  * its own error signature and alert apart from levels that run Presidio by design.
  */
-export function presidioCalledMessage(level: string): string {
+function presidioCalledMessage(level: string): string {
   return `PII check ran on Presidio at level ${level}`;
 }
 
