@@ -36,13 +36,13 @@
     "@langwatch/webhook-contract": "workspace:*",
     "croner": "catalog:",
     "liquidjs": "catalog:",
-    "marked": "^18.0.5",
-    "sanitize-html": "^2.18.1",
+    "marked": "^18.3.0",
+    "sanitize-html": "^2.18.2",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/sanitize-html": "^2.16.0",
+    "@types/sanitize-html": "^2.16.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
