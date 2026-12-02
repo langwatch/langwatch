@@ -59,7 +59,10 @@ export const RETENTION_PRESETS: RetentionPreset[] = [
   { value: "1827", label: "5 years", days: 1827 },
 ];
 
-/** A new policy opens on "30 days", never on the shortest length, so Create deletes nothing by surprise. */
+/**
+ * A new policy opens on "30 days", never on the shortest length, so Create deletes nothing by
+ * surprise.
+ */
 export const DEFAULT_RETENTION_PRESET_VALUE = String(GROWTH_RETENTION_OPTIONS[0].days);
 
 /** Select value for a grandfathered policy whose stored retention isn't offered
