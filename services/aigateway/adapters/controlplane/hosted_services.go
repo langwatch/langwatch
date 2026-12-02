@@ -74,7 +74,7 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
-	resp, err := c.postHosted(ctx, call.Operation, path, body)
+	resp, err := c.postHosted(ctx, call.Operation, signedRequest{path: path, body: body})
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
 	}
@@ -94,12 +94,12 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 
 // postHosted posts a hosted call. A models call skips the pooled client's
 // 10 s limit, which a long text or a routed judgement can pass.
-func (c *Client) postHosted(ctx context.Context, op domain.HostedServiceOperation, path string, body []byte) (*http.Response, error) {
+func (c *Client) postHosted(ctx context.Context, op domain.HostedServiceOperation, sent signedRequest) (*http.Response, error) {
 	if !op.LangWatchModels() {
-		return c.signedPost(ctx, path, body)
+		return c.signedPostVia(ctx, c.client, sent)
 	}
 	ctx, cancel := context.WithTimeout(ctx, hostedModelsTimeout)
-	resp, err := c.signedPostVia(ctx, c.pollClient, path, body)
+	resp, err := c.signedPostVia(ctx, c.pollClient, sent)
 	if err != nil {
 		cancel()
 		return nil, err
