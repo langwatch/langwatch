@@ -1,3 +1,4 @@
+import type { DigestTracesWeekProps } from "./templates/digest-traces-week.tsx";
 import type { DigestWeekProps } from "./templates/digest-week.tsx";
 import type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 import type { PlatformOperatorChangeEmailProps } from "./templates/platform-operator-change-email.tsx";
@@ -49,4 +50,9 @@ export abstract class MailRender {
 
   /** A person's weekly digest of one organisation: its feed rows, capped. */
   abstract renderDigestWeek(input: DigestWeekProps): Promise<{ subject: string; html: string }>;
+
+  /** The weekly digest's version A (ADR-004): one project's week in numbers. */
+  abstract renderDigestTracesWeek(
+    input: DigestTracesWeekProps,
+  ): Promise<{ subject: string; html: string }>;
 }

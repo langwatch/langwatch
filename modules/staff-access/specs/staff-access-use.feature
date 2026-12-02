@@ -134,6 +134,29 @@ Feature: Using ops agent access
     Then each refusal wrote a trail row with its status and error code
 
   @integration
+  Scenario: Every refused ops token call leaves exactly one trail row
+    Given a redeemed ops token on ACME approved for "org.snapshot" only
+    When it calls a function its approval did not name, an unknown or over-long name, or bad input
+    And it sends a body the route refuses, or calls an ops route its scopes do not reach
+    And it calls a requester-only route, or calls from another address
+    Then each call is refused as before
+    And each refusal wrote exactly one trail row with the status and error code it answered
+    And a call refused after its own trail row was written leaves that one row, not two
+
+  @integration
+  Scenario: A function read, a copy or a suspension refused after its trail row leaves that one row
+    Given a redeemed ops token for a function read, a copy or a suspension
+    When the call fails after its own trail row was written
+    Then the caller is answered with the failure's status, and its error code unless the answer masks a server error as "internal_error"
+    And each session it names holds exactly that one row, with that status and the failure's own error code
+
+  @integration
+  Scenario: A refused call whose trail row cannot be written is answered as before
+    Given a staff key or an ops token whose refusal is reported
+    When the trail write, the gate's report or the door's report fails
+    Then the caller still gets the refusal's own status and error code
+
+  @integration
   Scenario: A support key cannot touch members, API keys or secrets
     Given a redeemed "org:support" key on ACME
     When the agent lists or changes members, creates an API key or reads secrets

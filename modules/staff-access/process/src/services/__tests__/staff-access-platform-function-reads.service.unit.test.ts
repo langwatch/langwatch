@@ -1,7 +1,10 @@
 /** @see modules/staff-access/specs/staff-access-functions-platform.feature */
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EvaluationApi, EvaluatorTypeUsage } from "@langwatch/evaluation-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +12,7 @@ import {
   platformPeerState,
 } from "../../app/__tests__/support/staff-access-platform-peers.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
+import { inFlightCounter } from "./support/in-flight.ts";
 
 const AT = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
@@ -29,6 +33,55 @@ function readsOver({
     traces: createApiFixture({}),
     evaluations: evaluations ?? platformPeers.evaluatorUsage(state),
   }).reads;
+}
+
+/** An organization of `count` projects, recording whose retention and traces were read. */
+function retentionStore({ count }: { count: number }) {
+  const projectIds = Array.from(
+    { length: count },
+    (_, index) => `project_${String(index).padStart(4, "0")}`,
+  );
+  const readFor = new Set<string>();
+  const counted: string[][] = [];
+  const settings = inFlightCounter();
+  const rewrites = inFlightCounter();
+  const reads = StaffAccessPlatformFunctionReadsService.create({
+    ops: createApiFixture({}),
+    langy: createApiFixture({}),
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization">>({
+      listIdsByOrganization: async () => projectIds.toReversed(),
+    }),
+    dataRetention: createApiFixture<
+      Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">
+    >({
+      getResolvedForProject: ({ projectId }) => {
+        readFor.add(projectId);
+        return settings.track({ traces: 30, scenarios: 90, experiments: 180 });
+      },
+      getRetroactiveMutationProgress: ({ projectId }) => {
+        readFor.add(projectId);
+        return rewrites.track([]);
+      },
+    }),
+    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
+      countIngestionByProject: async (input) => {
+        counted.push(input.projectIds);
+        return input.projectIds.map((projectId) => ({
+          projectId,
+          traces: 1,
+          lastTraceAt: null,
+          planLimitRefusals: 0,
+        }));
+      },
+    }),
+    evaluations: createApiFixture({}),
+  }).reads;
+  return {
+    reads,
+    readFor,
+    counted,
+    inFlight: { settings: settings.counter, rewrites: rewrites.counter },
+  };
 }
 
 function usage(evaluatorType: string): EvaluatorTypeUsage {
@@ -112,6 +165,57 @@ describe("the platform ops function reads", () => {
 
       expect(seen.toSorted()).toEqual(["langevals/llm_boolean", "other", "other"]);
       expect(JSON.stringify(seen)).not.toContain("ACME");
+    });
+  });
+
+  describe("when an organization has more projects than one page", () => {
+    /** @scenario "org.retention reads only the projects of the page it answers" */
+    it("reads retention and monthly traces for the page's projects only", async () => {
+      const store = retentionStore({ count: 3_000 });
+
+      const first = await store.reads["org.retention"]({
+        input: { limit: 1 },
+        organizationId: "org_large",
+        at: AT,
+      });
+
+      expect(first).toMatchObject({ total: 3_000, truncated: true });
+      expect(first.items.map((row) => row.projectId)).toEqual(["project_0000"]);
+      expect([...store.readFor]).toEqual(["project_0000"]);
+      expect(store.counted).toHaveLength(12);
+      expect(store.counted.every((ids) => ids.join() === "project_0000")).toBe(true);
+      expect(first.items[0]).toMatchObject({
+        tracesRetentionDays: 30,
+        oldestMonthWithTraces: expect.any(String),
+        pendingRetentionRewrites: 0,
+      });
+
+      store.readFor.clear();
+      const next = await store.reads["org.retention"]({
+        input: { limit: 1, cursor: first.nextCursor ?? "" },
+        organizationId: "org_large",
+        at: AT,
+      });
+
+      expect(next.items.map((row) => row.projectId)).toEqual(["project_0001"]);
+      expect([...store.readFor]).toEqual(["project_0001"]);
+    });
+
+    /** @scenario "org.retention reads at most 8 projects at a time" */
+    it("reads a full page at most 8 projects at a time", async () => {
+      const store = retentionStore({ count: 3_000 });
+
+      const page = await store.reads["org.retention"]({
+        input: { limit: 200 },
+        organizationId: "org_large",
+        at: AT,
+      });
+
+      expect(page.items).toHaveLength(200);
+      expect(store.readFor.size).toBe(200);
+      expect(store.inFlight.settings.most).toBeGreaterThan(1);
+      expect(store.inFlight.settings.most).toBeLessThanOrEqual(8);
+      expect(store.inFlight.rewrites.most).toBeLessThanOrEqual(8);
     });
   });
 });

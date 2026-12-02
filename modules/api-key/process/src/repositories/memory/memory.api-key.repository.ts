@@ -5,14 +5,19 @@ import {
   type ApiKeyRevocationCause,
 } from "@langwatch/api-key-contract";
 import { generate } from "@langwatch/ksuid";
-import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
+import { fromDate, nowEpochMs, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import {
+  API_KEY_PENDING_WINDOW_MS,
+  API_KEY_SUSPENSION_PENDING_WINDOW_MS,
+} from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
   KeyLiveness,
+  SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
 
@@ -53,7 +58,13 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
   }
 
   async activate(input: { id: string }): Promise<ApiKeyRow> {
-    return this.#write(input.id, (key) => ({ ...key, revokedAt: null }));
+    return this.#write(input.id, (key) => {
+      const expired =
+        key.revokedAt !== null &&
+        key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
+      if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
+      return { ...key, revokedAt: null };
+    });
   }
 
   async findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
@@ -130,6 +141,36 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
         ? { ...key, revokedAt: toDate(nowInstant()), revocationCause: input.cause }
         : key,
     );
+  }
+
+  async revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]> {
+    const now = toDate(nowInstant());
+    const live = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt === null &&
+          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of live) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
+    }
+    const pending = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt !== null &&
+          key.revokedAt.getTime() > now.getTime() - API_KEY_SUSPENSION_PENDING_WINDOW_MS &&
+          key.revocationCause == null &&
+          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of pending) this.#database.replaceKey({ ...key, revocationCause: input.cause });
+
+    return live.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async rotateSecret(input: {

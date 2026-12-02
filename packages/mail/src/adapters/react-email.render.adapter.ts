@@ -1,4 +1,8 @@
 import { MailRender } from "../mail-render.ts";
+import {
+  type DigestTracesWeekProps,
+  renderDigestTracesWeekEmail,
+} from "../templates/digest-traces-week.tsx";
 import { type DigestWeekProps, renderDigestWeekEmail } from "../templates/digest-week.tsx";
 import {
   renderJoinRequestExpiredEmail,
@@ -78,5 +82,9 @@ export class ReactEmailMailRenderer extends MailRender {
 
   renderDigestWeek(input: DigestWeekProps): Promise<{ subject: string; html: string }> {
     return renderDigestWeekEmail(input);
+  }
+
+  renderDigestTracesWeek(input: DigestTracesWeekProps): Promise<{ subject: string; html: string }> {
+    return renderDigestTracesWeekEmail(input);
   }
 }

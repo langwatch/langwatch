@@ -108,6 +108,30 @@ describe("findInstantEvalScenarioVerdictReading", () => {
     ]);
   });
 
+  /** @scenario "Criteria the LLM writes as a JSON string are read as the scenario SDK reads them" */
+  it("reads criteria written as a JSON string by their keys", () => {
+    const { criteria, reasoning } = finishTestInput({
+      criterion_0: "failed",
+      criterion_1: "passed",
+    });
+    const reading = findInstantEvalScenarioVerdictReading({
+      criteria: JSON.stringify(criteria),
+      reasoning,
+    });
+
+    expect(reading && [...reading.criteria]).toEqual([
+      ["criterion_0", "false"],
+      ["criterion_1", "true"],
+    ]);
+  });
+
+  /** @scenario "Criteria the LLM writes as a JSON string are read as the scenario SDK reads them" */
+  it("reads no criteria from a string that is not a JSON object", () => {
+    for (const criteria of ["not json", "[1, 2]", "null"]) {
+      expect(findInstantEvalScenarioVerdictReading({ criteria })?.criteria.size).toBe(0);
+    }
+  });
+
   /** @scenario "Unsure criteria share one send of the judge's own verdict call" */
   it("reads nothing from arguments with no criteria object", () => {
     expect(findInstantEvalScenarioVerdictReading({ verdict: "success" })).toBeUndefined();

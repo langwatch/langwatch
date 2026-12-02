@@ -156,7 +156,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<C
 
 #### `findDailySessionCounts`
 
-Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds.
+Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds. The projects are one organization's, read as one set.
 
 ```typescript
 findDailySessionCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<CodingAgentDailySessionCount[]>;

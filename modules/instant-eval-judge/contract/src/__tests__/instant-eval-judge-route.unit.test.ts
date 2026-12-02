@@ -7,6 +7,7 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
+  instantEvalJudgeRoutePricingSchema,
   instantEvalJudgeRouteSlotsOf,
   instantEvalJudgeRouteTableSchema,
   isInstantEvalJudgeEntryEnabled,
@@ -115,6 +116,41 @@ describe("judge route table", () => {
       const parsed = instantEvalJudgeRouteTableSchema.safeParse(table);
       expect(parsed.success).toBe(false);
       expect(JSON.stringify(parsed.error?.issues)).toContain("llm_judge / all / instant");
+    });
+
+    /** @scenario "The route table refuses an entry that can never answer as written" */
+    it.each([
+      ["a pair with itself", { primary: "jev", pairWith: "jev" }, "pairs jev with itself"],
+      [
+        "an escalation to itself",
+        { primary: "jev", escalateTo: "jev", threshold: 0.5 },
+        "escalates jev to itself",
+      ],
+      [
+        "a threshold with nothing to escalate to",
+        { primary: "jev", threshold: 0.9 },
+        "a threshold needs an escalateTo",
+      ],
+    ])("refuses %s, naming the slot", (_label, entry, message) => {
+      const table = tableWith();
+      (table.routes as Record<string, Record<string, unknown>>).llm_judge!.all = slot(entry);
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(table);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        `llm_judge / all / instant: ${message}`,
+      ]);
+    });
+
+    /** @scenario "The route table refuses an entry that can never answer as written" */
+    it("refuses a yes-or-no slot key that is not a bucket, and checks its entries", () => {
+      const table = tableWith();
+      (table.routes as Record<string, Record<string, unknown>>).search!.extra = slot({
+        primary: "nope",
+      });
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(table);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        "search / extra: not a bucket or the arithmetic slot",
+        "search / extra / instant: unknown backend nope",
+      ]);
     });
 
     /** @scenario "A gate names a hosted classifier backend and an escalation, nothing else" */
@@ -629,6 +665,37 @@ describe("spent cost", () => {
       routedInputTokens: 20_000,
     });
     expect(costUsd).toBe(0);
+  });
+});
+
+describe("judge route pricing, given a long-context tier", () => {
+  const priceOf = (longContext: Record<string, unknown>) =>
+    instantEvalJudgeRoutePricingSchema.parse({
+      version: "test",
+      backends: {
+        llm: {
+          usdPerMillionInputTokens: 1.25,
+          usdPerMillionOutputTokens: 10,
+          longContext: { aboveInputTokens: 200_000, ...longContext },
+        },
+      },
+    }).backends.llm?.longContext;
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the base output rate when the tier sets only an input rate", () => {
+    expect(priceOf({ usdPerMillionInputTokens: 2.5 })).toEqual({
+      aboveInputTokens: 200_000,
+      usdPerMillionInputTokens: 2.5,
+      usdPerMillionOutputTokens: 10,
+    });
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the tier's own output rate when it sets one", () => {
+    expect(
+      priceOf({ usdPerMillionInputTokens: 2.5, usdPerMillionOutputTokens: 15 })
+        ?.usdPerMillionOutputTokens,
+    ).toBe(15);
   });
 });
 

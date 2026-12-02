@@ -123,6 +123,23 @@ describe("given a production deployment and its public address", () => {
     });
   });
 
+  describe("when the LinkedIn Insight Tag reports a sign-up", () => {
+    const directive = (name: string) =>
+      browserBundleDefaults({ production: true })
+        .read("Content-Security-Policy")
+        ?.split("; ")
+        .find((candidate) => candidate.startsWith(`${name} `))
+        ?.split(" ")
+        .slice(1) ?? [];
+
+    /** @scenario "The app's policy admits the LinkedIn Insight Tag and its collector" */
+    it("admits the tag's script and its collector for images and requests", () => {
+      expect(directive("script-src")).toContain("https://snap.licdn.com");
+      expect(directive("img-src")).toContain("https://px.ads.linkedin.com");
+      expect(directive("connect-src")).toContain("https://px.ads.linkedin.com");
+    });
+  });
+
   describe("when the deployment runs in development over an https address", () => {
     it("sends neither, as before", () => {
       const headers = browserBundleDefaults({

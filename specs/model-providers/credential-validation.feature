@@ -404,6 +404,36 @@ Feature: Credential Validation
     And the provider form stays open
 
   @unit
+  Scenario: A provider cannot be switched on with no credential it can reach
+    Given a provider that stores no API key and that the deployment supplies none for
+    When it is created switched on, or switched on later
+    Then the save is refused and nothing is stored
+    And a self-hosted deployment's own setting, a managed provider or a stored key still lets it save
+
+  @unit
+  # The module wires isSaas false today: the hosted deployment rests on its provider
+  # fallbacks holding base URLs, region and project but never an API key.
+  Scenario: On the hosted deployment only a stored key lets a provider be switched on
+    Given the hosted deployment, whose environment holds LangWatch's own provider keys
+    When a provider with no stored key is created switched on, or switched on later
+    Then the save is refused and nothing is stored
+    And a stored key or a managed provider still lets it save
+
+  @unit
+  Scenario: A managed marker does not switch on a provider LangWatch does not manage
+    Given an organization LangWatch does not manage the provider for
+    When the provider is created switched on with only the managed marker as its keys
+    Then the save is refused and nothing is stored
+    And only an organization LangWatch manages the provider for saves it with the marker alone
+
+  @integration
+  Scenario: A save refused for a missing key asks for it in the form
+    Given the save of a provider is refused because it has no API key
+    When the refusal comes back
+    Then the form asks for the API key beside the credential fields
+    And no toast is shown
+
+  @unit
   Scenario: The API key is never sent in a URL
     Given a key to check
     When validation runs

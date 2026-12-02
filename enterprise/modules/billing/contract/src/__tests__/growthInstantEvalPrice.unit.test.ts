@@ -10,9 +10,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   createCheckoutLineItems,
+  GROWTH_INSTANT_EVAL_PRICE_NAMES,
+  GROWTH_PII_REDACTION_PRICE_NAMES,
   isGrowthInstantEvalPriceProvisioned,
   pickGrowthInstantEvalPriceId,
   type StripePriceMap,
+  usagePriceNames,
 } from "../index.ts";
 
 const prices = {
@@ -65,37 +68,33 @@ describe("given a Stripe mode where both currencies' Instant Evals prices are pr
     });
   });
 
-  describe("when an annual Growth checkout is built", () => {
-    // Pins today's behaviour: Stripe Checkout refuses the monthly usage lines on an annual plan
-    // (ADR-174 decision 18), in either currency; leaving them out is a separate change.
+  describe("when an annual Growth checkout is built where only the monthly usage prices are mapped", () => {
+    /** @scenario "An annual Growth checkout works where the annual usage prices are not provisioned" */
     it.each([
-      ["USD", "price_seat_usd_annual", "price_events_usd_annual", "price_instant_eval_usd"],
-      ["EUR", "price_seat_eur_annual", "price_events_eur_annual", "price_instant_eval_eur"],
-    ] as const)(
-      "adds the monthly %s Instant Evals line, as for dollars",
-      (currency, seat, events, usage) => {
-        const items = createCheckoutLineItems({
-          coreMembers: 2,
-          currency,
-          interval: "annual",
-          prices: {
-            ...prices,
-            GROWTH_SEAT_USD_ANNUAL: "price_seat_usd_annual",
-            GROWTH_EVENTS_USD_ANNUAL: "price_events_usd_annual",
-          } as StripePriceMap,
-        });
+      ["USD", "price_seat_usd_annual", "price_events_usd_annual"],
+      ["EUR", "price_seat_eur_annual", "price_events_eur_annual"],
+    ] as const)("leaves the %s monthly usage lines off", (currency, seat, events) => {
+      const items = createCheckoutLineItems({
+        coreMembers: 2,
+        currency,
+        interval: "annual",
+        prices: {
+          ...prices,
+          GROWTH_SEAT_USD_ANNUAL: "price_seat_usd_annual",
+          GROWTH_EVENTS_USD_ANNUAL: "price_events_usd_annual",
+        } as StripePriceMap,
+      });
 
-        expect(items).toEqual([{ price: seat, quantity: 2 }, { price: events }, { price: usage }]);
-      },
-    );
+      expect(items).toEqual([{ price: seat, quantity: 2 }, { price: events }]);
+    });
   });
 
   describe("when the price is asked for directly", () => {
     it("answers each currency with its own price, and reports the mode provisioned", () => {
-      expect(pickGrowthInstantEvalPriceId({ currency: "USD", prices })).toBe(
+      expect(pickGrowthInstantEvalPriceId({ currency: "USD", interval: "monthly", prices })).toBe(
         "price_instant_eval_usd",
       );
-      expect(pickGrowthInstantEvalPriceId({ currency: "EUR", prices })).toBe(
+      expect(pickGrowthInstantEvalPriceId({ currency: "EUR", interval: "monthly", prices })).toBe(
         "price_instant_eval_eur",
       );
       expect(isGrowthInstantEvalPriceProvisioned({ prices })).toBe(true);
@@ -126,8 +125,72 @@ describe("given a Stripe mode that maps only the dollar Instant Evals price", ()
   describe("when the euro price is asked for directly", () => {
     it("answers nothing rather than the dollar price", () => {
       expect(
-        pickGrowthInstantEvalPriceId({ currency: "EUR", prices: dollarsOnly as StripePriceMap }),
+        pickGrowthInstantEvalPriceId({
+          currency: "EUR",
+          interval: "monthly",
+          prices: dollarsOnly as StripePriceMap,
+        }),
       ).toBeUndefined();
+    });
+  });
+});
+
+describe("given a Stripe mode where the annual usage prices are provisioned in both currencies", () => {
+  const annualPrices = {
+    GROWTH_SEAT_USD_ANNUAL: "price_seat_usd_annual",
+    GROWTH_SEAT_EUR_ANNUAL: "price_seat_eur_annual",
+    GROWTH_EVENTS_USD_ANNUAL: "price_events_usd_annual",
+    GROWTH_EVENTS_EUR_ANNUAL: "price_events_eur_annual",
+    GROWTH_INSTANT_EVAL_USD: "price_instant_eval_usd",
+    GROWTH_INSTANT_EVAL_EUR: "price_instant_eval_eur",
+    GROWTH_PII_REDACTION_USD: "price_pii_redaction_usd",
+    GROWTH_PII_REDACTION_EUR: "price_pii_redaction_eur",
+    GROWTH_INSTANT_EVAL_USD_ANNUAL: "price_instant_eval_usd_annual",
+    GROWTH_INSTANT_EVAL_EUR_ANNUAL: "price_instant_eval_eur_annual",
+    GROWTH_PII_REDACTION_USD_ANNUAL: "price_pii_redaction_usd_annual",
+    GROWTH_PII_REDACTION_EUR_ANNUAL: "price_pii_redaction_eur_annual",
+  } as StripePriceMap;
+
+  describe("when an annual Growth checkout is built", () => {
+    /** @scenario "An annual Growth checkout carries the annual Instant Evals and PII redaction prices" */
+    it.each([
+      ["USD", "usd"],
+      ["EUR", "eur"],
+    ] as const)(
+      "carries the %s annual usage lines with no quantity, and no monthly one",
+      (currency, c) => {
+        const items = createCheckoutLineItems({
+          coreMembers: 3,
+          currency,
+          interval: "annual",
+          prices: annualPrices,
+        });
+
+        expect(items).toEqual([
+          { price: `price_seat_${c}_annual`, quantity: 3 },
+          { price: `price_events_${c}_annual` },
+          { price: `price_instant_eval_${c}_annual` },
+          { price: `price_pii_redaction_${c}_annual` },
+        ]);
+      },
+    );
+  });
+
+  describe("when the monthly report asks which prices carry each usage meter", () => {
+    /** @scenario "A line on an annual usage price counts as the meter's price" */
+    it("names the annual prices in both currencies beside the monthly ones", () => {
+      expect(usagePriceNames(GROWTH_INSTANT_EVAL_PRICE_NAMES)).toEqual([
+        "GROWTH_INSTANT_EVAL_USD",
+        "GROWTH_INSTANT_EVAL_EUR",
+        "GROWTH_INSTANT_EVAL_USD_ANNUAL",
+        "GROWTH_INSTANT_EVAL_EUR_ANNUAL",
+      ]);
+      expect(usagePriceNames(GROWTH_PII_REDACTION_PRICE_NAMES)).toEqual([
+        "GROWTH_PII_REDACTION_USD",
+        "GROWTH_PII_REDACTION_EUR",
+        "GROWTH_PII_REDACTION_USD_ANNUAL",
+        "GROWTH_PII_REDACTION_EUR_ANNUAL",
+      ]);
     });
   });
 });

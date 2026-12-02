@@ -115,3 +115,46 @@ describe("the organization copy allowlist", () => {
     );
   });
 });
+
+describe("an account:suspend request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const suspend = { ...base, scopes: ["account:suspend"], subjectUserIds: ["user_sam"] };
+  const people = (count: number) => Array.from({ length: count }, (_, i) => `user_${i}`);
+
+  /** @scenario "A suspend request names one to 25 people and no organization" */
+  it("names one to 25 different people and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(suspend)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...suspend,
+        subjectUserIds: ["user_sam", "user_tom", "user_ravi"],
+      }),
+    ).toBe(true);
+    const { subjectUserIds: _subjects, ...withoutPerson } = suspend;
+    for (const invalid of [
+      withoutPerson,
+      { ...suspend, subjectUserIds: [] },
+      { ...suspend, subjectUserIds: people(26) },
+      { ...suspend, subjectUserIds: ["user_sam", "user_sam"] },
+      { ...suspend, organization: "acme" },
+      { ...suspend, functions: ["org.snapshot"] },
+      { ...suspend, scopes: ["account:suspend", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A suspend request names one to 25 people and no organization" */
+  it("refuses any other scope naming a person", () => {
+    expect(
+      staffAccessRequestBodySchema.validate({ ...request, subjectUserIds: ["user_sam"] }),
+    ).toBe(false);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...base,
+        scopes: ["ops:read"],
+        subjectUserIds: ["u"],
+      }),
+    ).toBe(false);
+  });
+});

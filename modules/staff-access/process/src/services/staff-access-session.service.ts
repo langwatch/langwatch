@@ -21,17 +21,22 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import {
+  awaitingApproval,
   isoText,
   later,
   shownStatus,
   STAFF_ACCESS_RECENT_WINDOW_MS,
+  STAFF_ACCESS_REQUEST_TTL_MS,
 } from "../rules/staff-access.rules.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 
 const logger = createLogger("langwatch:staff-access:session");
 
 const RECENT_SESSIONS_LIMIT = 100;
+/** More pending requests than five an hour per requester for two hours ever makes. */
+const AWAITING_SCAN_LIMIT = 1000;
 const SWEEP_BATCH = 100;
 
 type SessionDeps = Readonly<{
@@ -41,6 +46,7 @@ type SessionDeps = Readonly<{
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
 }>;
 
@@ -160,14 +166,35 @@ export class StaffAccessSessionService {
     return { revoked, failed };
   }
 
+  /**
+   * The operator's own requests still waiting for their passkey, read over the last request
+   * lifetime only, so a busy week of other sessions never pushes one out.
+   */
+  async findAwaitingApproval({ userId }: { userId: string }): Promise<StaffAccessSessionView[]> {
+    const at = this.deps.now();
+    const rows = await this.deps.requests.findRecent({
+      since: later({ at, ms: -STAFF_ACCESS_REQUEST_TTL_MS }),
+      limit: AWAITING_SCAN_LIMIT,
+    });
+    return awaitingApproval({
+      sessions: await this.viewsOf({ rows, viewerUserId: userId }),
+      userId,
+      at,
+    });
+  }
+
   /** Live and recent sessions across every operator, newest first. */
-  async findRecentSessions(): Promise<StaffAccessSessionView[]> {
+  async findRecentSessions({
+    viewerUserId,
+  }: {
+    viewerUserId: string;
+  }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const rows = await this.deps.requests.findRecent({
       since: later({ at, ms: -STAFF_ACCESS_RECENT_WINDOW_MS }),
       limit: RECENT_SESSIONS_LIMIT,
     });
-    return this.viewsOf({ rows });
+    return this.viewsOf({ rows, viewerUserId });
   }
 
   /**
@@ -217,6 +244,7 @@ export class StaffAccessSessionService {
   }): Promise<boolean> {
     const at = this.deps.now();
     if (!(await this.deps.requests.revoke({ id: row.id, at, byUserId, cause }))) return false;
+    await this.deps.facts.changed({ row, change: "ended" });
     const [current] = await this.deps.requests.findById({ id: row.id });
     const ended = current ?? {
       ...row,
@@ -317,16 +345,18 @@ export class StaffAccessSessionService {
 
   async viewsOf({
     rows,
+    viewerUserId,
   }: {
     rows: readonly StaffAccessRequestRow[];
+    viewerUserId: string;
   }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const requesters = await this.deps.requesters.findByIds({
       ids: rows.map((row) => row.requesterId),
     });
-    const ownerIds = [...new Set(rows.map((row) => row.ownerUserId))];
-    const owners = await Promise.all(ownerIds.map((id) => this.deps.users.findById({ id })));
-    const emailOf = new Map(ownerIds.map((id, index) => [id, owners[index]?.email ?? null]));
+    const userIds = [...new Set(rows.flatMap((row) => [row.ownerUserId, ...row.subjectUserIds]))];
+    const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
+    const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
 
     return rows.map((row) => ({
@@ -338,12 +368,17 @@ export class StaffAccessSessionService {
       functions: row.functions.map((name) => functionViewOf({ name })),
       counterpartOrganizationId: row.counterpartOrganizationId,
       counterpartOrganizationName: row.counterpartOrganizationName,
+      subjects: row.subjectUserIds.map((userId) => ({
+        userId,
+        email: emailOf.get(userId) ?? null,
+      })),
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,
       requesterName: nameOf.get(row.requesterId) ?? "",
       ownerUserId: row.ownerUserId,
       ownerEmail: emailOf.get(row.ownerUserId) ?? null,
+      isOwnedByViewer: row.ownerUserId === viewerUserId,
       spendApproved: row.spendApproved,
       createdAt: isoText(row.createdAt),
       expiresAt: isoText(row.expiresAt),

@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * What a member's weekly email says: the rows' input read off the week's folds, and the props
- * `@langwatch/mail`'s digest-week template is rendered with, parsed by its own schema.
+ * `@langwatch/mail`'s digest-week and digest-traces-week templates are rendered with, parsed by
+ * their own schemas, every link into the app tagged with the version (ADR-004).
  * @see enterprise/modules/digest/specs/digest.feature
  */
 import { mailTemplates } from "@langwatch/mail";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDigestTracesWeekProps,
   buildDigestWeekProps,
   derivePlanUsage,
   type DigestProjectName,
   digestRowsInput,
   evaluatorOf,
   type OrganizationWeek,
+  withDigestTags,
 } from "../digest-email.rules.ts";
 import {
   emptyProjectWeek,
@@ -57,8 +60,20 @@ const NOW = Date.parse("2026-11-16T09:00:00Z");
 const NAMES = new Map<string, DigestProjectName>([
   ["project-1", { name: "Support bot", slug: "support-bot" }],
 ]);
+const TAGS = "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest";
+/** A link into the app as the feed's rules build it, for a feed-arm reader. */
+const feedLink = (path = "") => `${BASE}${path}?${TAGS}&utm_content=digest-week&utm_term=feed`;
+const statsLink = (path = "") =>
+  `${BASE}${path}?${TAGS}&utm_content=digest-traces-week&utm_term=simple-stats`;
+/** Two named projects, so the busier of them is the one picked. */
+const statsProjects = (): ReadonlyMap<string, DigestProjectName> =>
+  new Map<string, DigestProjectName>([
+    ...NAMES,
+    ["project-2", { name: "Order search", slug: "order-search" }],
+  ]);
 
 const template = mailTemplates.find((candidate) => candidate.id === "digest-week");
+const statsTemplate = mailTemplates.find((candidate) => candidate.id === "digest-traces-week");
 
 function propsFor({
   week: organizationWeek,
@@ -76,6 +91,8 @@ function propsFor({
     organizationName: "Acme",
     projects,
     baseUrl: BASE,
+    campaign: "weekly-digest",
+    arm: "feed",
     preferencesUrl: PREFERENCES,
     now: NOW,
   });
@@ -148,13 +165,13 @@ describe("buildDigestWeekProps()", () => {
         costUsd: 3.5,
         p95Milliseconds: 2_400,
         topModel: { name: "gpt-5", traces: 700 },
-        url: `${BASE}/support-bot/traces`,
+        url: feedLink("/support-bot/traces"),
       });
       expect(props).toMatchObject({
         weekLabel: "Nov 9 to 15",
         preferencesUrl: PREFERENCES,
         organizationName: "Acme",
-        everythingUrl: BASE,
+        everythingUrl: feedLink(),
       });
     });
 
@@ -195,8 +212,8 @@ describe("buildDigestWeekProps()", () => {
           limit: 1_000,
           daysLeft: 15,
           resetsOn: "Dec 1",
-          url: `${BASE}/settings/usage`,
-          upgradeUrl: `${BASE}/settings/subscription`,
+          url: feedLink("/settings/usage"),
+          upgradeUrl: feedLink("/settings/subscription"),
         },
       ]);
     });
@@ -224,9 +241,9 @@ describe("buildDigestWeekProps()", () => {
         tokens: 1_200,
         commits: 4,
         pullRequests: 2,
-        topRepository: { name: "acme/api", sessions: 5 },
+        topRepository: { name: "acme/api" },
         totalsAtLeast: false,
-        url: BASE,
+        url: feedLink(),
       });
     });
 
@@ -244,7 +261,7 @@ describe("buildDigestWeekProps()", () => {
       const repositories = { "acme/web": 1, "acme/api": 3, "acme/docs": 2 };
 
       expect(codingRowOf(propsFor({ week: codingWeek(userFold({ repositories })) }))).toMatchObject(
-        { topRepository: { name: "acme/api", sessions: 3 } },
+        { topRepository: { name: "acme/api" } },
       );
     });
 
@@ -317,5 +334,208 @@ describe("evaluatorOf()", () => {
     for (const custom of ["custom", "custom/evaluator_abc123", "workflow/wf_1"]) {
       expect(evaluatorOf(custom)).toEqual({ kind: "custom" });
     }
+  });
+});
+
+describe("withDigestTags()", () => {
+  const tags = `${TAGS}&utm_content=digest-week&utm_term=feed`;
+  const tag = (url: string) =>
+    withDigestTags({ url, campaign: "weekly-digest", templateId: "digest-week", arm: "feed" });
+
+  /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
+  it("adds the version's tags after any query the link had, and before its #fragment", () => {
+    expect(tag(`${BASE}/support-bot/traces`)).toBe(`${BASE}/support-bot/traces?${tags}`);
+    expect(tag(`${BASE}/traces?view=table`)).toBe(`${BASE}/traces?view=table&${tags}`);
+    expect(tag(`${BASE}/settings#usage`)).toBe(`${BASE}/settings?${tags}#usage`);
+    expect(tag(`${BASE}/traces?view=table#top`)).toBe(`${BASE}/traces?view=table&${tags}#top`);
+  });
+
+  /** @scenario "A staff test send's links carry the test campaign" */
+  it("tags a staff test's link with the test campaign, keeping the version", () => {
+    const tagged = withDigestTags({
+      url: `${BASE}/support-bot/traces`,
+      campaign: "weekly-digest-test",
+      templateId: "digest-week",
+      arm: "feed",
+    });
+
+    expect(tagged).toBe(
+      `${BASE}/support-bot/traces?utm_source=langwatch&utm_medium=email` +
+        "&utm_campaign=weekly-digest-test&utm_content=digest-week&utm_term=feed",
+    );
+  });
+
+  /** @scenario "Links into LangWatch carry the email's version and the person's arm" */
+  it("tags the person's arm as utm_term, apart from the email it is on", () => {
+    const tagged = withDigestTags({
+      url: `${BASE}/support-bot/traces`,
+      campaign: "weekly-digest",
+      templateId: "digest-week",
+      arm: "simple-stats",
+    });
+
+    expect(new URL(tagged).searchParams.get("utm_term")).toBe("simple-stats");
+    expect(new URL(tagged).searchParams.get("utm_content")).toBe("digest-week");
+  });
+});
+
+describe("buildDigestTracesWeekProps()", () => {
+  const statsFor = (organizationWeek: OrganizationWeek) => {
+    const props = buildDigestTracesWeekProps({
+      week: organizationWeek,
+      organizationName: "Acme",
+      projects: statsProjects(),
+      baseUrl: BASE,
+      campaign: "weekly-digest",
+      arm: "simple-stats",
+      preferencesUrl: PREFERENCES,
+    });
+    // The template's own schema refuses a wrong shape.
+    if (props) statsTemplate?.schema.parse(props);
+    return props;
+  };
+
+  describe("when two projects traced and the busier one ran four evals with checks", () => {
+    const busy = week({
+      projects: [
+        fold({ projectId: "project-2", traces: 300 }),
+        fold({
+          traces: 1_200,
+          errors: 12,
+          tokens: 50_000.4,
+          costUsd: 3.5,
+          p50Ms: 400.6,
+          p95Ms: 2_400.4,
+          models: { "gpt-5": 700, "claude-sonnet": 500, "gpt-5-mini": 20, o4: 5 },
+          // Unequal checks, so the order is the sort's; the fourth group falls past the top three.
+          evaluators: {
+            "ragas/faithfulness": { runs: 10, passed: 9, failed: 1 },
+            "custom/evaluator_abc": { runs: 12, passed: 10, failed: 2 },
+            "workflow/wf_1": { runs: 8, passed: 2, failed: 6 },
+            "ragas/answer_relevancy": { runs: 8, passed: 6, failed: 2 },
+            "langevals/toxicity": { runs: 5, passed: 5, failed: 0 },
+            "langevals/tone": { runs: 3, passed: 0, failed: 0 },
+          },
+        }),
+      ],
+      previousTraces: new Map([["project-1", 1_000]]),
+    });
+
+    /** @scenario "A simple-stats person with a traced project is sent the simple stats email" */
+    it("shows the busier project's week, the project the feed's traces row is about", () => {
+      const feedTraces = propsFor({ week: busy, projects: statsProjects() })?.rows.find(
+        (row) => row.kind === "traces",
+      );
+
+      expect(statsFor(busy)).toEqual({
+        weekLabel: "Nov 9 to 15",
+        preferencesUrl: PREFERENCES,
+        organizationName: "Acme",
+        projectName: "Support bot",
+        traces: 1_200,
+        previousTraces: 1_000,
+        errors: 12,
+        costUsd: 3.5,
+        tokens: 50_000,
+        p50Milliseconds: 401,
+        p95Milliseconds: 2_400,
+        topModels: [
+          { name: "gpt-5", traces: 700 },
+          { name: "claude-sonnet", traces: 500 },
+          { name: "gpt-5-mini", traces: 20 },
+        ],
+        evaluations: [
+          { evaluator: { kind: "custom" }, passRatePercent: 60 },
+          { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 90 },
+          { evaluator: { kind: "catalogue", name: "answer relevancy" }, passRatePercent: 75 },
+        ],
+        tracesUrl: statsLink("/support-bot/traces"),
+      });
+      expect(feedTraces).toMatchObject({ projectName: "Support bot" });
+    });
+
+    /** @scenario "A simple-stats person with a traced project is sent the simple stats email" */
+    it("picks the busier project whichever order the week lists them in", () => {
+      const busierFirst = { ...busy, projects: busy.projects.toReversed() };
+
+      expect(busierFirst.projects[0]?.projectId).toBe("project-1");
+      expect(statsFor(busierFirst)?.projectName).toBe("Support bot");
+    });
+
+    /** @scenario "Links into LangWatch carry the email's version, and opt-out links do not" */
+    it("tags every app link in both emails with its version, and never the preferences", () => {
+      const linksOf = (value: unknown): string[] => {
+        if (typeof value === "string") return value.startsWith("http") ? [value] : [];
+        if (typeof value !== "object" || value === null) return [];
+        return Object.entries(value).flatMap(([key, inner]) =>
+          key === "preferencesUrl" ? [] : linksOf(inner),
+        );
+      };
+      const admin = { ...busy, planUsage: { used: 950, limit: 1_000 } };
+      const feed = buildDigestWeekProps({
+        week: admin,
+        admin: true,
+        mode: "every-row",
+        organizationName: "Acme",
+        projects: statsProjects(),
+        baseUrl: BASE,
+        campaign: "weekly-digest",
+        arm: "feed",
+        preferencesUrl: PREFERENCES,
+        now: NOW,
+      });
+      const stats = statsFor(admin);
+
+      expect(linksOf(feed).length).toBeGreaterThan(3);
+      expect(linksOf(stats)).toEqual([statsLink("/support-bot/traces")]);
+      for (const link of linksOf(feed)) {
+        expect(link).toContain(`${TAGS}&utm_content=digest-week&utm_term=feed`);
+      }
+      for (const link of linksOf(stats)) {
+        expect(link).toContain(`${TAGS}&utm_content=digest-traces-week&utm_term=simple-stats`);
+      }
+      expect(feed?.preferencesUrl).toBe(PREFERENCES);
+      expect(stats?.preferencesUrl).toBe(PREFERENCES);
+    });
+  });
+
+  describe("when the busiest project's evaluators only gave scores or labels", () => {
+    /** @scenario "The simple stats email says when no evaluator recorded a pass or fail" */
+    it("lists no pass rate, as none had a check to pass or fail", () => {
+      const scoreOnly = week({
+        projects: [
+          fold({
+            traces: 400,
+            evaluators: {
+              "ragas/faithfulness": { runs: 12, passed: 0, failed: 0 },
+              "custom/evaluator_abc": { runs: 5, passed: 0, failed: 0 },
+            },
+          }),
+        ],
+      });
+
+      expect(statsFor(scoreOnly)?.evaluations).toEqual([]);
+    });
+  });
+
+  describe("when no project traced this week", () => {
+    /** @scenario "A simple-stats person with no traced project is sent the feed" */
+    it("builds no simple stats email", () => {
+      const quiet = week({
+        projects: [fold({})],
+        previousTraces: new Map([["project-1", 500]]),
+      });
+
+      expect(statsFor(quiet)).toBeUndefined();
+      expect(propsFor({ week: quiet })).toBeDefined();
+    });
+  });
+
+  describe("when the only traced project has no name", () => {
+    it("builds no simple stats email", () => {
+      const unnamed = week({ projects: [fold({ projectId: "unnamed", traces: 40 })] });
+
+      expect(statsFor(unnamed)).toBeUndefined();
+    });
   });
 });

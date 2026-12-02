@@ -1,3 +1,4 @@
+import { isQueueStagingClosed } from "@langwatch/group-queue";
 import type {
   CanonicalLogRecord,
   LogApi,
@@ -125,11 +126,20 @@ export class LogRequestCollectionService {
 
       return true;
     } catch (error) {
+      const recordCount = preparation.accepted.length;
+      // The sender retries an unavailable answer against a pod still serving.
+      if (isQueueStagingClosed(error)) {
+        this.logger.warn(
+          { tenantId, recordCount },
+          "Log records refused: shutdown closed queue staging before this request finished",
+        );
+        return false;
+      }
       this.logger.error(
         {
           error,
           tenantId,
-          recordCount: preparation.accepted.length,
+          recordCount,
           recordIds: preparation.accepted.slice(0, 10).map(({ record }) => record.recordId),
         },
         "Failed to enqueue canonical log record batch",

@@ -5,7 +5,7 @@ import {
   StaffAccessRevokedError,
 } from "@langwatch/api";
 import type { PlatformDecision } from "@langwatch/api/access";
-import type { RestCaller, RestIdentity } from "@langwatch/api/hosting";
+import type { RestCaller, RestDoorRefusal, RestIdentity } from "@langwatch/api/hosting";
 import { ClientAddress } from "@langwatch/api/policy";
 import type { PlatformTierPermission } from "@langwatch/authorization";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
@@ -20,8 +20,10 @@ import {
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
+import type { StaffAccessRequestRow } from "../repositories/staff-access.repository.ts";
 import { hasPassed, parseToken, secretMatches } from "../rules/staff-access.rules.ts";
 import type { StaffAccessAvailabilityService } from "./staff-access-availability.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 
@@ -30,15 +32,19 @@ type DoorDeps = Readonly<{
   requesters: Pick<StaffAccessRequesterService, "verify">;
   sessions: Pick<StaffAccessSessionService, "findByOpsTokenLookupId">;
   ops: Pick<OpsApi, "listPlatformOperators">;
+  refusals: Pick<StaffAccessRefusalTrailService, "record" | "wasWritten">;
   now: () => Instant;
 }>;
 
 /**
- * The `staff_access` door (ADR-202). It reads the bearer itself: an `lwsr_` requester key stands
- * for an enrolled agent, an `lwsa_` ops token for one live redeemed session pinned to its
- * address. It answers `opsRead:view` and `opsCopy:create` from that session's scopes, nothing else.
+ * The `staff_access` door (ADR-202). It reads the bearer itself: an `lwsr_` requester key for an
+ * enrolled agent, an `lwsa_` ops token for one live redeemed session pinned to its address. It
+ * answers only the platform permissions `DOOR_PERMISSION_SCOPES` maps to that session's scopes.
  */
 export class StaffAccessDoorService implements RestIdentity {
+  /** The session each request's ops token matched, kept from before its liveness checks. */
+  readonly #matched = new WeakMap<Request, StaffAccessRequestRow>();
+
   private constructor(private readonly deps: DoorDeps) {}
 
   static create(deps: DoorDeps): StaffAccessDoorService {
@@ -55,7 +61,7 @@ export class StaffAccessDoorService implements RestIdentity {
     const ipAddress = ClientAddress.resolvedFor(request) ?? null;
     const userAgent = request.headers.get("user-agent");
     const session = token.startsWith(STAFF_ACCESS_OPS_TOKEN_PREFIX)
-      ? await this.opsSessionOf({ token, ipAddress, userAgent })
+      ? await this.opsSessionOf({ request, token, ipAddress, userAgent })
       : await this.requesterSessionOf({ token, ipAddress, userAgent });
     return { actor: null, scope: null, session };
   }
@@ -92,11 +98,43 @@ export class StaffAccessDoorService implements RestIdentity {
     };
   }
 
+  /**
+   * A refused request whose ops token matched a session leaves one trail row with the answer it
+   * got (ADR-202), unless the service that refused it already wrote that row.
+   */
+  async refused({
+    request,
+    error,
+    status,
+    errorCode,
+    operation,
+    permissions,
+  }: RestDoorRefusal): Promise<void> {
+    const session = this.#matched.get(request);
+    if (!session || this.deps.refusals.wasWritten(error)) return;
+    await this.deps.refusals.record({
+      session,
+      call: {
+        method: request.method,
+        path: new URL(request.url).pathname,
+        operation,
+        permissions,
+        projectId: null,
+        ipAddress: ClientAddress.resolvedFor(request) ?? null,
+        userAgent: request.headers.get("user-agent"),
+        status,
+        errorCode,
+      },
+    });
+  }
+
   private async opsSessionOf({
+    request,
     token,
     ipAddress,
     userAgent,
   }: {
+    request: Request;
     token: string;
     ipAddress: string | null;
     userAgent: string | null;
@@ -112,6 +150,7 @@ export class StaffAccessDoorService implements RestIdentity {
     ) {
       throw new StaffAccessCredentialRefusedError();
     }
+    this.#matched.set(request, session);
     if (session.revokedAt !== null || session.status !== "redeemed") {
       throw new StaffAccessRevokedError();
     }
@@ -140,6 +179,7 @@ export class StaffAccessDoorService implements RestIdentity {
 const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, StaffAccessScope>> = {
   "opsRead:view": "ops:read",
   "opsCopy:create": "copy:target",
+  "opsSuspend:create": "account:suspend",
 };
 
 /** RFC 6750: the Bearer scheme in any case, then the token; anything else presents "". */

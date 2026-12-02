@@ -158,7 +158,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<I
 
 #### `findDailyRunCounts`
 
-Runs created in `[since, until)` per project and UTC day; epoch milliseconds.
+Runs created in `[since, until)` per project and UTC day; epoch milliseconds. The projects are one organization's, read as one set.
 
 ```typescript
 findDailyRunCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<InstantEvalDailyRunCount[]>;

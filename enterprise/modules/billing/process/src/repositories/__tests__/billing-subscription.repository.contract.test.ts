@@ -91,6 +91,7 @@ describe.each(backends)("given the $name billing repositories", ({ create }) => 
         ...month,
         lastReportedTotal: 0,
         pendingReportedTotal: 120,
+        pendingSinceMs: 1_800_000_000_000,
       });
 
       await expect(repositories.checkpoints.findCheckpoint(month)).resolves.toEqual({
@@ -98,6 +99,7 @@ describe.each(backends)("given the $name billing repositories", ({ create }) => 
         pendingReportedTotal: 120,
         consecutiveFailures: 0,
         lastCountedEventId: null,
+        pendingSinceMs: 1_800_000_000_000,
       });
 
       await repositories.checkpoints.confirm({ ...month, lastReportedTotal: 120 });
@@ -107,6 +109,7 @@ describe.each(backends)("given the $name billing repositories", ({ create }) => 
         pendingReportedTotal: null,
         consecutiveFailures: 0,
         lastCountedEventId: null,
+        pendingSinceMs: null,
       });
     });
   });

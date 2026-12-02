@@ -26,11 +26,13 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import { functionFitsScopes } from "../rules/staff-access-function.rules.ts";
 import type { StaffAccessFunctionReadsService } from "./staff-access-function-reads.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
 type FunctionDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: StaffAccessEventRepository;
   reads: StaffAccessFunctionReadsService;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -100,14 +102,18 @@ export class StaffAccessFunctionService {
 
     const eventId = await this.trail({ session, row, name, input: parsed.data, organizationId });
     const startedAt = this.deps.now();
-    const finish = (status: number, errorCode: string | null, rowCount?: number) =>
+    const finish = (
+      status: number,
+      errorCode: string | null,
+      answered: { rowCount?: number; projectId?: string } = {},
+    ) =>
       this.deps.events
         .finish({
           id: eventId,
           status,
           errorCode,
           durationMs: this.deps.now().epochMilliseconds - startedAt.epochMilliseconds,
-          ...(rowCount === undefined ? {} : { rowCount }),
+          ...answered,
         })
         .catch(() => undefined);
     try {
@@ -119,11 +125,17 @@ export class StaffAccessFunctionService {
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);
-      await finish(200, null, rows);
+      // Only a call that answered for an organization named a project of it.
+      const projectId = organizationId ? projectIdOf(parsed.data) : undefined;
+      await finish(200, null, {
+        rowCount: rows,
+        ...(projectId === undefined ? {} : { projectId }),
+      });
       return { name, rows, output };
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }
@@ -167,6 +179,11 @@ export class StaffAccessFunctionService {
     }
     return id;
   }
+}
+
+function projectIdOf(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null || !("projectId" in input)) return undefined;
+  return typeof input.projectId === "string" ? input.projectId : undefined;
 }
 
 /** A page answers its items; any other answer is one row. */

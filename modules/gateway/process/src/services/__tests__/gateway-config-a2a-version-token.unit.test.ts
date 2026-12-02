@@ -59,6 +59,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({ ...target, projectId: null });
       await a2aTargets.create({ ...target, projectId: "p_gone", agentName: "Shadowing agent" });
@@ -102,6 +103,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({
         organizationId: vk.organizationId,

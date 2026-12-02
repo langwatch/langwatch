@@ -270,6 +270,19 @@ const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: st
 const endpointRefusal = (error: HandledErrorShape) =>
   ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
 
+/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
+const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
+  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
+  cloud_internal_domain:
+    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
+  on_premise_domain:
+    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  private_address:
+    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
+  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
+  invalid_url: "Use a full http or https address.",
+};
+
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
   "Set the model where this endpoint expects it, then try again.";
@@ -424,7 +437,15 @@ export const PROVIDER_MODEL_MISSING_REASONS: ReadonlySet<string> = new Set([
   "model_not_found",
   "not_found_error",
   "ResourceNotFoundException",
+  // A model the provider retired is one it no longer serves to anyone.
+  "llm_provider_model_retired",
 ]);
+
+const RETIRED_MODEL_DESCRIPTION =
+  "The model provider has retired this model and no longer serves it. Pick another model.";
+
+/** The proxy's name for a model the provider retired (llmproxy.go ErrProviderModelRetired). */
+const PROVIDER_MODEL_RETIRED_REASONS: ReadonlySet<string> = new Set(["llm_provider_model_retired"]);
 
 /*
  * The proxy's status fallback plus the providers' own body codes: OpenAI and
@@ -1746,6 +1767,14 @@ const presentations = {
       return `${where} of the allowed models list is not a valid pattern. Correct it and save again. Nothing was saved.`;
     },
   },
+  model_provider_credentials_required: {
+    // Codex signs in with an OpenAI account rather than taking a key, so it is told to sign in.
+    title: "This provider needs its credentials first",
+    describe: (error) =>
+      strEq(error, "provider", "openai_codex")
+        ? "Codex can't be switched on before you sign in with your OpenAI account, so nothing was saved. Sign in, then save again."
+        : "It can't be switched on without credentials, so nothing was saved. Add the API key, then save again.",
+  },
   model_provider_credentials_unreadable: {
     title: "This provider needs its credentials again",
     describe: () =>
@@ -2619,6 +2648,55 @@ const presentations = {
     title: "That team isn't in this organization",
     describe: () => "Pick a team that belongs to this organization.",
   },
+  account_email_mismatch: {
+    title: "The emails do not match",
+    describe: () =>
+      "Type the email of every account this request suspends, one per line, exactly as shown.",
+  },
+  account_not_suspended: {
+    title: "This account is not suspended",
+    describe: () => "There is no open suspension to lift for this account.",
+  },
+  account_suspension_decision_changed: {
+    title: "The suspension changed since you signed",
+    describe: () =>
+      "Someone suspended or lifted this account after you signed. Review it and sign again.",
+  },
+  account_suspension_decision_expired: {
+    title: "The passkey confirmation ran out",
+    describe: () => "A suspension is signed for five minutes. Start again and sign once more.",
+  },
+  account_suspension_lift_unfinished: {
+    title: "An earlier lift has not finished",
+    describe: () =>
+      "The last lift of this account finished part way. Lift it again, then suspend it.",
+  },
+  account_suspension_operator_refused: {
+    title: "A platform operator cannot be suspended",
+    describe: () => "Remove their platform operator grant first, then suspend the account.",
+  },
+  account_suspension_self_refused: {
+    title: "You cannot suspend yourself",
+    describe: () => "Another platform operator has to suspend your account.",
+  },
+  account_suspension_user_not_found: {
+    title: "No account has this id",
+    describe: () => "Check the user id and try again.",
+  },
+  staff_suspend_subject_mismatch: {
+    title: "This approval suspends someone else",
+    describe: () =>
+      "An approval to suspend an account names one person, and this call names another.",
+  },
+  staff_suspend_subject_without_email: {
+    title: "This account has no email",
+    describe: () =>
+      "An approval confirms each account by its email, and this one has none. Suspend it from Ops.",
+  },
+  user_suspended: {
+    title: "This account is suspended",
+    describe: () => "Lift the suspension in Ops to reactivate this account.",
+  },
   user_last_platform_operator: {
     title: "This is the last platform operator",
     describe: () =>
@@ -2801,6 +2879,11 @@ const presentations = {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
+  },
+  auth_sign_up_disposable_email: {
+    title: "Please use a permanent email address",
+    describe: () =>
+      "Sign-up does not accept addresses from disposable email services. Use your work or personal email instead.",
   },
   organization_creation_restricted: {
     title: "Organizations here are created by an administrator",
@@ -4762,6 +4845,10 @@ const presentations = {
     title: "Too many files opened at once",
     describe: () => "Wait a moment, then open the file again.",
   },
+  image_proxy_rate_limited: {
+    title: "Too many pictures loaded at once",
+    describe: () => "Wait a moment, then load the page again.",
+  },
   stored_object_write_conflict: {
     // Every row write lost to another writer; nothing failed, so a retry settles it.
     title: "The file changed while we were updating it",
@@ -5085,6 +5172,14 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_owner_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () => "Wait an hour, then ask again.",
+  },
+  digest_owner_unavailable: {
+    title: "No owner configured",
+    describe: () => "This is on our side. Try again later.",
   },
   digest_person_not_found: {
     title: "No account with that email",
@@ -6520,6 +6615,12 @@ const presentations = {
     title: "The session is invalid or has expired",
     describe: () => "Start the call again.",
   },
+  gateway_a2a_target_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: (error) =>
+      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
+      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
+  },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",
     describe: () =>
@@ -6799,8 +6900,12 @@ const presentations = {
       if (hasReasonCode(error.reasons, PROVIDER_ALLOWANCE_REASONS)) {
         return "This provider account is out of credit";
       }
-      return hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)
-        ? "This provider rejected the API key"
+      // Same order as `describe`: a refused key outranks a retired model.
+      if (hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)) {
+        return "This provider rejected the API key";
+      }
+      return hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)
+        ? "The model provider retired this model"
         : undefined;
     },
     describe: (error) => {
@@ -6809,6 +6914,9 @@ const presentations = {
       }
       if (hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)) {
         return "The model provider refused this key or its permissions for this model. Check the credential configured for it and that it has access to the model, or pick a different model.";
+      }
+      if (hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)) {
+        return RETIRED_MODEL_DESCRIPTION;
       }
       if (hasReasonCode(error.reasons, PROVIDER_MODEL_MISSING_REASONS)) {
         return "The model provider does not serve this model to this key. Check the model name, or pick a different model.";
@@ -6831,6 +6939,10 @@ const presentations = {
     title: "This provider account is out of credit",
     describe: () =>
       "The model provider took the key and refused to generate: the account behind it has no credit left. Top it up with the provider, or pick a model from a different provider.",
+  },
+  llm_provider_model_retired: {
+    title: "The model provider retired this model",
+    describe: () => RETIRED_MODEL_DESCRIPTION,
   },
   llm_provider_key_rejected: {
     title: "This provider rejected the API key",

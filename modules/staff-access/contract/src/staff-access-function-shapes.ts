@@ -23,6 +23,10 @@ export const pageInput = {
   limit: z.number().int().min(1).max(STAFF_ACCESS_FUNCTION_LIMITS.maxPageSize).optional(),
   cursor: z.string().min(1).max(500).optional(),
 };
+/** How a fleet scan pages (ADR-202, amendment 2026-12-02); `total` counts the page. */
+export const SCAN_PAGES =
+  "Each call checks up to 500 organizations and answers the matches among them, so a page " +
+  "can be short or empty; read on while nextCursor is set, and total counts this page.";
 export const rangeInput = {
   /** Start of the range; at most 31 days before `until`. */
   since: isoTime,
@@ -30,7 +34,9 @@ export const rangeInput = {
   until: isoTime.optional(),
 };
 
-/** A page of `item`: never a silent cut, `truncated` says more exist and `nextCursor` reads on. */
+/**
+ * A page of `item`: never a silent cut, `truncated` says more may exist and `nextCursor` reads on.
+ */
 export type StaffAccessPageSchema<Item extends z.ZodType> = z.ZodObject<
   {
     items: z.ZodArray<Item>;

@@ -116,3 +116,90 @@ Feature: Ops agent access pages
     Given a request that expired, was approved, lapsed unredeemed, is in use, ended its hour, or was denied
     When Olivia opens its approval page
     Then she reads that outcome and no approve button is offered
+
+  @integration
+  Scenario: The owner of a waiting request is offered Approve in the sessions list
+    Given Olivia's agent has a request waiting
+    When she opens "/ops/agents"
+    Then its row offers "Approve", which opens "/ops/agents/approve/<request id>"
+    And approving itself stays on that page, after she has read the request
+
+  @integration
+  Scenario: Another operator's waiting request offers no Approve
+    Given Pedro's agent has a request waiting
+    When Olivia opens "/ops/agents"
+    Then its row offers no "Approve"
+
+  @integration
+  Scenario: A request that expires on screen loses its Approve
+    Given Olivia's agent has a request that expires in a moment
+    When it expires with the page open
+    Then its row offers no "Approve" and no "Revoke"
+
+  @integration
+  Scenario: The server says which sessions are the reader's own
+    Given requests from Olivia's agent and from Pedro's
+    When each reads the agents overview
+    Then only their own agent's request is marked as theirs
+
+  @integration
+  Scenario: A waiting request says how long is left to approve it
+    Given Olivia's agent has a request waiting with 1 hour 59 minutes left
+    When she opens "/ops/agents"
+    Then its row reads "1 h 59 min left to approve"
+
+  @unit
+  Scenario: An approved request says how long its agent has to start
+    Given an approved request with 9 minutes left
+    Then its row reads "9 min left to start"
+    And a live session reads when its hour ends
+
+  @unit
+  Scenario: A denied request never started
+    Given a request denied before it ran out
+    Then its row reads "Never started" and no time still ahead
+
+  @integration
+  Scenario: A new request shows without reloading the page
+    Given Olivia has "/ops/agents" open
+    When her agent asks for access
+    Then her browser is hinted to read the page again, and the request shows
+    And Pedro's open page is hinted too
+    And the page also reads again when she returns to the tab, and never on a timer
+
+  @integration
+  Scenario: A late answer to an approval never puts a session back
+    Given Olivia approves a request and its agent starts before the answer arrives
+    When "/ops/agents" already shows the session as started
+    Then it still shows it as started once the answer arrives
+
+  @unit
+  Scenario: The agents page goes stale when a request changes
+    Given the agents page's overview is cached
+    When one of its operator's requests changes
+    Then the overview is stale
+
+  @integration
+  Scenario: Each step of a request is recorded once for each operator
+    Given Olivia's agent asks for access
+    When she approves it, the agent starts and she ends the session
+    Then each step is recorded for Olivia and for Pedro, with the request's id and nothing else about it
+    And a step that cannot be recorded still happens
+
+  @unit
+  Scenario: A step is recorded for its owner when the operators cannot be listed
+    Given the operators cannot be listed
+    When a request of Olivia's agent moves on
+    Then the step is recorded for Olivia
+
+  @integration
+  Scenario: A failed refresh keeps the page
+    Given Olivia has just enrolled an agent and its key is on screen
+    When the next read of "/ops/agents" fails
+    Then the key stays on screen and the page says it could not load
+
+  @integration
+  Scenario: A decided request leaves the waiting list at once
+    Given Olivia came from "/ops/agents" to approve a request
+    When she approves or denies it and goes back
+    Then "/ops/agents" shows its new status, waits on her no more and reads the list again

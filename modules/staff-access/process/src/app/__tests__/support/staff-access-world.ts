@@ -1,9 +1,10 @@
 /**
- * A staff access module over real repositories and stand-in peers: operators, passkeys, an
- * organization, a clock, and recorders for the audit log, mail and minted keys.
+ * A staff access module over real repositories, the real account suspension module and stand-in
+ * peers: operators, passkeys, an organization, a clock, and recorders for audit, mail and keys.
  */
 import { createHash, randomUUID } from "node:crypto";
 
+import type { AccountSuspensionApi } from "@langwatch/account-suspension-contract";
 import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import { ClientAddress } from "@langwatch/api/policy";
 import type { AuditLogApi, RecordAuditLogCommand } from "@langwatch/audit-log-contract";
@@ -26,9 +27,17 @@ import {
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
+import type {
+  NotificationService,
+  RequestWebPushDeliveryCommand,
+  SendEmailCommand,
+} from "@langwatch/notification-contract";
 import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import type {
+  OrganizationApi,
+  OrganizationIdPage,
+  OrganizationIdPageInput,
+} from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -41,15 +50,19 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
+import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
+import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
 import {
   platformPeers,
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 
 export const OLIVIA = "user_olivia";
 export const PEDRO = "user_pedro";
@@ -120,11 +133,26 @@ export function staffAccessWorld({
     usersRefused: false,
     keyRevokeRefused: new Set<string>(),
     mail: [] as SendEmailCommand[],
+    pushes: [] as RequestWebPushDeliveryCommand[],
+    pushRefused: false,
+    /** Every step of a request recorded for its owner's open page. */
+    steps: [] as RecordStaffAccessRequestChangedCommandData[],
+    stepsRefused: false,
+    /** Each person's staff access notification choice; absent means they never chose. */
+    notificationChoices: new Map<string, "enabled" | "declined">(),
+    notificationChoicesRefused: false,
     minted: [] as { apiKeyId: string; organizationId: string; kind: string; expiresAt: Date }[],
     revokedKeys: [] as string[],
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
+    experiments: experimentPeerState(),
+    /** The suspension store is down: a whole run fails, as no person's refusal would. */
+    suspendRefused: false,
+    /** People whose account has no email. */
+    withoutEmail: new Set<string>(),
+    /** What the account suspension module's own peers answer about the people it suspends. */
+    suspension: suspensionPeerState(),
   };
 
   const operators = (): OpsPlatformOperator[] =>
@@ -248,7 +276,8 @@ export function staffAccessWorld({
       invitedUserIds: organizationId === ACME.id ? ["user_acme_ben"] : [],
     }),
     organizationIdsForMember: async (input) => peopleOrganizationIds(input),
-    listAllIds: async () => ({ ids: [ACME.id, GLOBEX.id, "org_empty"], next: null }),
+    listAllIds: async (input) =>
+      organizationIdPage({ ids: summaries.map((summary) => summary.id), input }),
     countMemberSeats: async ({ organizationId }) => peopleSeats({ organizationId }),
     findProvisioningSummary: async (id: string) =>
       state.organizationsGone.has(id)
@@ -351,7 +380,12 @@ export function staffAccessWorld({
     sendEmail: async (command) => {
       state.mail.push(command);
     },
+    requestWebPushDelivery: pushRecorder(state),
   });
+
+  /** The real account suspension module, installed on first use; staff access calls its Api. */
+  let installed: Promise<AccountSuspensionApi> | undefined;
+  const accountSuspensions = () => (installed ??= installAccountSuspensions(state));
 
   const app = StaffAccessModule.create({
     repositories,
@@ -370,12 +404,13 @@ export function staffAccessWorld({
       users: createApiFixture<UserApi>({
         findSignInAccounts: async ({ email }) => peopleSignInAccounts({ email }),
         getProfiles: async ({ userIds }) => peopleProfiles({ userIds }) as never,
+        getNotificationPreference: notificationChoiceReader(state),
         findById: async ({ id }) => {
           if (state.usersRefused) throw new Error("user store unavailable");
           return {
             id,
             name: id === OLIVIA ? "Olivia" : "Pedro",
-            email: `${id}@langwatch.test`,
+            email: state.withoutEmail.has(id) ? null : `${id}@langwatch.test`,
           } as never;
         },
       }),
@@ -443,6 +478,7 @@ export function staffAccessWorld({
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
+      experiments: experimentPeer(state.experiments),
       billing,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
@@ -452,6 +488,15 @@ export function staffAccessWorld({
       }),
       prompts: copy.prompts,
       datasets: copy.datasets,
+      accountSuspensions: createApiFixture<AccountSuspensionApi>({
+        previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),
+        findSuspensionBases: async (input) =>
+          (await accountSuspensions()).findSuspensionBases(input),
+        suspend: async (input) => {
+          if (state.suspendRefused) throw new Error("account suspension store unavailable");
+          return (await accountSuspensions()).suspend(input);
+        },
+      }),
     },
     now: () => state.at,
   });
@@ -463,6 +508,8 @@ export function staffAccessWorld({
     ipAddress: AGENT_IP,
     userAgent: "langwatch-cli",
   });
+
+  app.connectRequestFacts({ recordRequestChanged: { send: stepRecorder(state) } });
 
   /** Olivia enrols an agent through the passkey ceremony; answers its key and session. */
   async function enrol({ userId = OLIVIA, name = "laptop agent" } = {}) {
@@ -498,7 +545,24 @@ export function staffAccessWorld({
     state.at = state.at.add({ minutes });
   }
 
-  return { app, state, repositories, copy, operator, enrol, approve, advance, requesterSession };
+  /** Every suspension the module holds, newest first, as Ops lists them. */
+  async function suspensions() {
+    return (await (await accountSuspensions()).overview(operator(OLIVIA))).suspensions;
+  }
+
+  return {
+    app,
+    state,
+    repositories,
+    copy,
+    operator,
+    enrol,
+    approve,
+    advance,
+    requesterSession,
+    accountSuspensions,
+    suspensions,
+  };
 }
 
 /** A valid request body for the scopes given. */
@@ -508,12 +572,14 @@ export function requestBody({
   counterpartOrganization,
   reason = "fix ACME's broken evaluator",
   functions,
+  subjectUserIds,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
   counterpartOrganization?: string;
   reason?: string;
   functions?: string[];
+  subjectUserIds?: string[];
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -525,6 +591,7 @@ export function requestBody({
     scopes,
     ...(namesOrganization(scopes) ? { organization } : {}),
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
+    ...(subjectUserIds ? { subjectUserIds } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -791,4 +858,51 @@ export async function redeemedSession({
   ClientAddress.fromTrustedProxies({}).handle({ request, socketAddress: AGENT_IP });
   const identified = await Promise.resolve(world.app.staffAccessDoor.identify?.({ request }));
   return identified?.session as StaffAccessOpsSession;
+}
+
+/** The choices the world holds, refused while its user store is down. */
+function notificationChoiceReader(state: {
+  notificationChoicesRefused: boolean;
+  notificationChoices: ReadonlyMap<string, "enabled" | "declined">;
+}): UserApi["getNotificationPreference"] {
+  return async ({ id, topic }) => {
+    if (state.notificationChoicesRefused) throw new Error("user store unavailable");
+    return { topic, choice: state.notificationChoices.get(id) ?? null };
+  };
+}
+
+/** Records what would be pushed, refused while its push queue is down. */
+function pushRecorder(state: {
+  pushRefused: boolean;
+  pushes: RequestWebPushDeliveryCommand[];
+}): NotificationService["requestWebPushDelivery"] {
+  return async (command) => {
+    if (state.pushRefused) throw new Error("push queue unavailable");
+    state.pushes.push(command);
+    return { queued: 1 };
+  };
+}
+
+/** Records each step of a request, refused while its command queue is down. */
+function stepRecorder(state: {
+  stepsRefused: boolean;
+  steps: RecordStaffAccessRequestChangedCommandData[];
+}): StaffAccessRequestSenders["recordRequestChanged"]["send"] {
+  return async (command) => {
+    if (state.stepsRefused) throw new Error("command queue unavailable");
+    state.steps.push(command);
+  };
+}
+
+/** The ids after `input.after`, at most `input.limit`, as `listAllIds` pages them. */
+function organizationIdPage({
+  ids,
+  input = {},
+}: {
+  ids: string[];
+  input?: OrganizationIdPageInput;
+}): OrganizationIdPage {
+  const rest = ids.filter((id) => input.after === undefined || id > input.after);
+  const page = input.limit === undefined ? rest : rest.slice(0, input.limit);
+  return { ids: page, next: page.length < rest.length ? (page.at(-1) ?? null) : null };
 }

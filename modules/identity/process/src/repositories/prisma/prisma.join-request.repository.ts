@@ -194,19 +194,28 @@ export class PrismaJoinCandidateRepository implements JoinCandidateRepository {
     // list even if a caller forgot to check. The matcher checks again.
     if (!domain || isPublicEmailDomain(domain)) return [];
 
-    const verifiedOnDomain = await this.prisma.identifier.findMany({
-      where: { domain, state: { in: [...VERIFIED_IDENTIFIER_STATES] } },
-      select: { userId: true },
-      distinct: ["userId"],
-    });
+    const [verifiedOnDomain, owningConnections, legacyOwners] = await Promise.all([
+      this.prisma.identifier.findMany({
+        where: { domain, state: { in: [...VERIFIED_IDENTIFIER_STATES] } },
+        select: { userId: true },
+        distinct: ["userId"],
+      }),
+      // The domain's identity-provider owner is a candidate even when none of
+      // its members holds an address there: the lookup names it (#10158).
+      this.prisma.ssoConnection.findMany({
+        where: { state: "ACTIVE", verifiedDomains: { has: domain } },
+        select: { organizationId: true },
+      }),
+      this.prisma.organization.findMany({ where: { ssoDomain: domain }, select: { id: true } }),
+    ]);
     const userIds = verifiedOnDomain.map((row) => row.userId);
-    if (userIds.length === 0) return [];
-
-    const memberships = await this.prisma.organizationUser.findMany({
-      where: { userId: { in: userIds }, disabledAt: null },
-      select: { organizationId: true, userId: true },
-    });
-    if (memberships.length === 0) return [];
+    const memberships =
+      userIds.length === 0
+        ? []
+        : await this.prisma.organizationUser.findMany({
+            where: { userId: { in: userIds }, disabledAt: null },
+            select: { organizationId: true, userId: true },
+          });
 
     const verifiedByOrganization = new Map<string, Set<string>>();
     for (const membership of memberships) {
@@ -214,12 +223,14 @@ export class PrismaJoinCandidateRepository implements JoinCandidateRepository {
       held.add(membership.userId);
       verifiedByOrganization.set(membership.organizationId, held);
     }
+    const organizationIds = new Set([
+      ...verifiedByOrganization.keys(),
+      ...owningConnections.map((row) => row.organizationId),
+      ...legacyOwners.map((row) => row.id),
+    ]);
+    if (organizationIds.size === 0) return [];
 
-    return this.describe({
-      organizationIds: [...verifiedByOrganization.keys()],
-      domain,
-      verifiedByOrganization,
-    });
+    return this.describe({ organizationIds: [...organizationIds], domain, verifiedByOrganization });
   }
 
   async getCandidateOrganization({

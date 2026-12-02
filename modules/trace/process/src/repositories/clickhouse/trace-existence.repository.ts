@@ -14,8 +14,10 @@ const traceIdRowsSchema = z.array(z.looseObject({ TraceId: chString }));
 const tenantIdRowsSchema = z.array(z.looseObject({ TenantId: chString }));
 const totalRowsSchema = z.array(z.looseObject({ Total: chString }));
 const projectCountRowsSchema = z.array(
-  z.looseObject({ Total: chNumber, LastAtMs: chNumber.nullable() }),
+  z.looseObject({ TenantId: chString, Total: chNumber, LastAtMs: chNumber }),
 );
+/** Project ids per set statement, as data-retention's `RETENTION_LOOKUP_CHUNK`. */
+const PROJECT_COUNT_CHUNK = 1_000;
 const presenceRowsSchema = z.array(
   z.looseObject({ FirstSeenMs: chNumber, LastSeenMs: chNumber, SpanCount: chNumber }),
 );
@@ -203,8 +205,9 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
   }
 
   /**
-   * One statement per project on its own tenant client, `OccurredAt` (the partition key) bounding
-   * the range. A trace re-folded into several summary versions counts once.
+   * One set statement per chunk of one organisation's projects, one chunk after another,
+   * `OccurredAt` (the partition key) bounding the range. A trace re-folded into several summary
+   * versions counts once; a project with no row counts zero.
    */
   async countTracesByProject({
     projectIds,
@@ -215,27 +218,41 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     since: number;
     until: number;
   }): Promise<TraceProjectCount[]> {
-    return Promise.all(
-      [...new Set(projectIds)].map(async (projectId) => {
-        const client = await this.resolveClient(projectId);
-        const result = await client.query({
-          // ID_BOUND_SKIP: a count over the caller's occurred-time range, not a by-id read.
-          query: `
-            SELECT
-              count(DISTINCT TraceId) AS Total,
-              if(count() = 0, NULL, toUnixTimestamp64Milli(max(OccurredAt))) AS LastAtMs
-            FROM trace_summaries
-            WHERE TenantId = {tenantId:String}
-              AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
-              AND OccurredAt < fromUnixTimestamp64Milli({until:Int64})`,
-          query_params: { tenantId: projectId, since, until },
-          format: "JSONEachRow",
-        });
-        const [row] = projectCountRowsSchema.parse(await result.json());
-        const traces = row?.Total ?? 0;
-        return { projectId, traces, lastTraceAt: traces === 0 ? null : (row?.LastAtMs ?? null) };
-      }),
-    );
+    const asked = [...new Set(projectIds)];
+    if (asked.length === 0) return [];
+    const clickhouse = this.clickhouse;
+    if (clickhouse === undefined) {
+      throw new Error("No ClickHouse member was composed for a read over a tenant set");
+    }
+    const counted = new Map<string, { Total: number; LastAtMs: number }>();
+    for (let start = 0; start < asked.length; start += PROJECT_COUNT_CHUNK) {
+      const tenantIds = asked.slice(start, start + PROJECT_COUNT_CHUNK);
+      const [firstTenantId] = tenantIds;
+      if (firstTenantId === undefined) break;
+      const result = await clickhouse.query({
+        tenantId: firstTenantId,
+        tenantIds,
+        table: "trace_summaries",
+        // ID_BOUND_SKIP: a count over the caller's occurred-time range, not a by-id read.
+        sql: `
+          SELECT
+            TenantId,
+            count(DISTINCT TraceId) AS Total,
+            toUnixTimestamp64Milli(max(OccurredAt)) AS LastAtMs
+          FROM trace_summaries
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND OccurredAt < fromUnixTimestamp64Milli({until:Int64})
+          GROUP BY TenantId`,
+        params: { tenantIds, since, until },
+      });
+      for (const row of projectCountRowsSchema.parse(result.rows)) counted.set(row.TenantId, row);
+    }
+    return asked.map((projectId) => {
+      const row = counted.get(projectId);
+      const traces = row?.Total ?? 0;
+      return { projectId, traces, lastTraceAt: traces === 0 ? null : (row?.LastAtMs ?? null) };
+    });
   }
 
   /** Arrival times are the stored rows' write stamps; `SpanCount` counts each span id once. */

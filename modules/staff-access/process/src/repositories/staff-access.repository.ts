@@ -40,6 +40,8 @@ export type StaffAccessRequestRow = Readonly<{
   counterpartOrganizationName: string | null;
   /** What a copy target may create, fixed when the request was made; empty otherwise. */
   copyGrant: string[];
+  /** The people an `account:suspend` request names; empty for every other request. */
+  subjectUserIds: string[];
   reason: string;
   codeChallenge: string;
   machine: string;
@@ -197,6 +199,8 @@ export interface StaffAccessEventRepository {
     errorCode: string | null;
     durationMs: number;
     rowCount?: number;
+    /** The project the call answered for, once it is known to be the organization's. */
+    projectId?: string;
   }): Promise<void>;
   findByRequest(input: { requestId: string }): Promise<StaffAccessEventRow[]>;
 }

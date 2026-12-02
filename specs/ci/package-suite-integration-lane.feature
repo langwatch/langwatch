@@ -133,9 +133,9 @@ Feature: A package's integration suite runs in CI when it declares one
     # runs alone: design-system's story tests time out under any CPU sharing.
     # Integration suites
     # stay one at a time because their files share one datastore and run serially
-    # for that reason. Browser suites stay one at a time because each installs its
-    # browser through apt, which holds a machine-wide lock. Each suite's output is
-    # held back and printed as one group when it ends, so two never interleave.
+    # for that reason. Browser suites stay one at a time because they share
+    # one Playwright browser cache. Each suite's output is held back and printed as
+    # one group when it ends, so two never interleave.
     # An integration suite and a browser suite never overlap either (tasks#1178).
 
     @unit

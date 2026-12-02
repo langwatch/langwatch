@@ -205,6 +205,18 @@ Feature: A module fills a new read model at deploy by replaying a projection lan
     When the step replays the lane
     Then the read fails with that error and no half is read
 
+  # A slice cannot hold less than one aggregate, and a map lane has usually written rows from an
+  # earlier slice by then, so its batch can neither split nor page that aggregate. The source reads
+  # an aggregate over the budget alone in pages within the budget instead, whatever its size.
+
+  @unit @integration
+  Scenario: An aggregate over the read budget alone is read in pages within it
+    Given a batch holding an aggregate whose payloads alone outgrow the server's memory for one read
+    And other aggregates of the batch whose events were applied before it
+    When the step replays the lane
+    Then that aggregate's events are read in pages within the read budget, never in one read
+    And every event is applied once, each aggregate's in the order it was recorded
+
   # A heavy tenant's batch can outgrow ClickHouse's per-query memory limit on its event query.
   # That is a size failure: a fold lane splits its batch in halves down to one aggregate.
   # Unlike the group queue's bisection (LANGWATCH_GQ_BISECTION_SPLIT_BUDGET), it has no budget;
