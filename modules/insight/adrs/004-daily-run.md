@@ -494,7 +494,7 @@ contract; insight knows nothing of ops.
 - The clean-up reads a member's rows per project of the organisation. The row has no
   index on the person; a project's rows that are on are few.
 - There is still no cap on how many boards a person turns on.
-- `InsightRunInFlightProjection` is a new table (migration `20261119130000`), created
+- `InsightRunInFlightProjection` is a new table (migration `20261201100001`), created
   empty and not replayed: Run now is new, so no earlier run is in flight, and a schedule
   with no row reads no run in flight and no start, the browser reading its last run by its
   settle time, as before. Its first `run_started` writes the row. The schedule's table and
