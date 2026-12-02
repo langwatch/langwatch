@@ -98,7 +98,7 @@ describe("numberPlaceholders", () => {
 });
 
 describe("numberPlaceholders past the last number", () => {
-  /** @scenario "A placeholder number past 9 digits is refused" */
+  /** @scenario "A placeholder type that ran out of numbers asks for a new mapping" */
   it("refuses a new value when its type has used the last number", () => {
     const text = "Bob";
 

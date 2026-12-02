@@ -47,7 +47,7 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
 
 ## Redact chat messages
 
-Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the arguments of each tool call. JSON arguments are redacted value by value, so each mapping value is plain text, and a changed call comes back as compact JSON. Roles, tool call ids, function names and every other field come back as you sent them.
+Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the arguments of each tool call. In JSON arguments every string, key and number is redacted on its own, so each mapping value is plain text. Only the changed tokens are replaced, and a redacted number comes back as a JSON string. Roles, tool call ids, function names and every other field come back as you sent them.
 
 ```bash
 curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
@@ -129,14 +129,17 @@ function restore(text: string, mapping: Record<string, string>): string {
 const reply = await openai.chat.completions.create({ model, messages: redacted.messages });
 const message = reply.choices[0].message;
 
-// Parse the arguments first, then restore each string in them, so a value holding
+// Parse the arguments first, then restore each string and key in them, so a value holding
 // a quote, a backslash or a line break never breaks the JSON.
 function restoreValues(value: unknown, mapping: Record<string, string>): unknown {
   if (typeof value === "string") return restore(value, mapping);
   if (Array.isArray(value)) return value.map((item) => restoreValues(item, mapping));
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, restoreValues(item, mapping)]),
+      Object.entries(value).map(([key, item]) => [
+        restore(key, mapping),
+        restoreValues(item, mapping),
+      ]),
     );
   }
   return value;
@@ -170,7 +173,7 @@ One request takes up to 1,000 texts or messages and up to 100,000 characters to 
 | `texts` or `messages` | The redacted input, in the same order and shape. |
 | `mapping` | Every placeholder and its value, the ones you sent included. |
 | `mappingId` | The conversation's mapping id: the one you sent, or a new random one. |
-| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments.to` for the `to` value of JSON arguments; the offsets of a JSON value count in the parsed value. |
+| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments.to` for the `to` member of JSON arguments (its key or its value); the offsets of a JSON string count in the parsed string. |
 
 Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, and national id types such as `US_SSN` or `UK_NHS`.
 
@@ -179,7 +182,7 @@ Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, an
 | Status | Code | When |
 |--------|------|------|
 | 422 | Validation error | Both or neither of `texts` and `messages`, a `mapping` key that is not a placeholder, or a field of the wrong type. `error.meta.reasons` lists each problem |
-| 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
+| 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, over 100,000 characters, or a placeholder type past `[TYPE_999999999]` (`meta.kind` is `placeholders`: start a new mapping) |
 | 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
 | 402 | `pii_redaction_paid_plan_required` | The organization is on the Free plan. Upgrade under **Settings > Subscription** to use the API |
 | 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |

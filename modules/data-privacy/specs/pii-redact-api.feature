@@ -111,12 +111,20 @@ Feature: A public API redacts PII into numbered placeholders that the caller can
       Then the request is refused as invalid, so every number stays an exact integer
 
     @unit
+    Scenario: A placeholder type that ran out of numbers asks for a new mapping
+      Given a mapping that already holds [NAME_999999999]
+      When a new name is found
+      Then the request is refused with 400 pii_redaction_request_too_large, kind placeholders
+      And the message says to start a new mapping
+
+    @unit
     Scenario: JSON tool arguments are redacted value by value
-      Given a tool call whose arguments are a JSON object holding a name with quotes in it
+      Given a tool call whose arguments are a JSON object holding a name with quotes in it, a key and a number
       When the message is redacted
-      Then each string value of the arguments is redacted on its own, with a path to its key
+      Then each string, key and number of the arguments is redacted on its own, with a path to its member
       And the mapping holds the name as plain text, so it restores after the caller parses the arguments
-      And arguments that changed nothing come back exactly as sent
+      And a redacted number comes back as a JSON string
+      And every byte that did not change comes back exactly as sent, big integers and duplicate keys included
 
     @unit
     Scenario: Sending both texts and messages is refused

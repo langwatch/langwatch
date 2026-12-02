@@ -11,13 +11,13 @@ export const PII_REDACT_MAX_ITEMS = 1_000;
 /** At most this many characters (UTF-16 code units) to redact across one request. */
 export const PII_REDACT_MAX_CHARACTERS = 100_000;
 
+/** The highest placeholder number: past it a type has no placeholder left to give. */
+export const PII_PLACEHOLDER_MAX_NUMBER = 999_999_999;
+
 /**
  * A numbered placeholder: `[NAME_1]`, `[EMAIL_12]`. At most 9 digits, so every number and the
  * next one stay exact integers.
  */
-/** The highest placeholder number: past it a type has no placeholder left to give. */
-export const PII_PLACEHOLDER_MAX_NUMBER = 999_999_999;
-
 export const PII_PLACEHOLDER_PATTERN = /^\[([A-Z][A-Z0-9_]*)_([1-9][0-9]{0,8})\]$/;
 
 export const piiRedactLevelSchema = z.enum(["essential", "strict"]);

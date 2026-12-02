@@ -4679,11 +4679,11 @@ const presentations = {
     title: "That redact request is too large",
     describe: (error) => {
       const kind = str(error, "kind", "");
-      const limit = str(error, "limit", "");
+      const limit = num(error, "limit", 0);
       if (kind === "placeholders") {
         return "A placeholder type ran out of numbers. Start a new mapping.";
       }
-      return limit && kind
+      return limit > 0 && kind
         ? `One request takes at most ${limit} ${kind}. Split it into smaller requests.`
         : "Split it into smaller requests.";
     },

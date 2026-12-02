@@ -1,6 +1,6 @@
 /**
- * The strings the redact API reads from chat messages (text, text parts, each string value of JSON
- * tool arguments), and the messages rebuilt with them redacted; other fields pass through.
+ * The strings the redact API reads from chat messages (text, text parts, each string, key and
+ * number of JSON tool arguments), and the messages rebuilt with them redacted.
  * Spec: modules/data-privacy/specs/pii-redact-api.feature
  */
 import type { PiiRedactMessage } from "@langwatch/data-privacy-contract";
@@ -12,47 +12,65 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Each string of one message, with its path and a setter onto a copy of the message. */
-type MessageString = Readonly<{
-  path: string;
-  text: string;
-  set: (copy: Record<string, unknown>, value: string) => void;
+/** One string of a message and its path. */
+type MessageString = Readonly<{ path: string; text: string }>;
+
+/** The strings of one message and how to write their redacted forms onto a copy of it. */
+type MessageStrings = Readonly<{
+  strings: MessageString[];
+  apply: (copy: Record<string, unknown>, values: readonly string[]) => void;
 }>;
 
-function stringsOf(message: PiiRedactMessage): MessageString[] {
-  const strings: MessageString[] = [];
-  const { content, tool_calls: toolCalls } = message;
+type Setter = (copy: Record<string, unknown>, values: readonly string[]) => void;
+type Collected = { strings: MessageString[]; setters: Setter[] };
+
+function collectContent(content: PiiRedactMessage["content"], into: Collected): void {
+  const { strings, setters } = into;
   if (typeof content === "string") {
-    strings.push({ path: "content", text: content, set: (copy, value) => (copy.content = value) });
-  } else if (Array.isArray(content)) {
-    content.forEach((part: unknown, j) => {
-      if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") return;
-      strings.push({
-        path: `content.${j}.text`,
-        text: part.text,
-        set: (copy, value) => {
-          const parts = copy.content as unknown[];
-          parts[j] = { ...(parts[j] as Record<string, unknown>), text: value };
-        },
-      });
-    });
+    const at = strings.length;
+    strings.push({ path: "content", text: content });
+    setters.push((copy, values) => (copy.content = values[at] ?? content));
+    return;
   }
-  if (Array.isArray(toolCalls)) {
-    toolCalls.forEach((call: unknown, k) => {
-      if (!isRecord(call) || !isRecord(call.function)) return;
-      const args = call.function.arguments;
-      if (typeof args !== "string") return;
-      strings.push(...argumentStringsOf({ k, args }));
+  if (!Array.isArray(content)) return;
+  content.forEach((part: unknown, j) => {
+    if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") return;
+    const at = strings.length;
+    const text = part.text;
+    strings.push({ path: `content.${j}.text`, text });
+    setters.push((copy, values) => {
+      const parts = copy.content as unknown[];
+      parts[j] = { ...(parts[j] as Record<string, unknown>), text: values[at] ?? text };
     });
-  }
-  return strings;
+  });
 }
 
-/** The arguments string of tool call `k` on a copy of the message. */
-function argumentsOn(copy: Record<string, unknown>, k: number): string {
-  const call = (copy.tool_calls as Record<string, unknown>[])[k];
-  const fn = call?.function as Record<string, unknown> | undefined;
-  return fn?.arguments as string;
+function collectToolCalls(toolCalls: unknown, into: Collected): void {
+  if (!Array.isArray(toolCalls)) return;
+  toolCalls.forEach((call: unknown, k) => {
+    if (!isRecord(call) || !isRecord(call.function)) return;
+    const args = call.function.arguments;
+    if (typeof args !== "string") return;
+    const from = into.strings.length;
+    const tokens = argumentTokensOf({ k, args });
+    into.strings.push(...tokens.map(({ path, text }) => ({ path, text })));
+    into.setters.push((copy, values) => {
+      const rebuilt = argumentsWith({ args, tokens, values: values.slice(from) });
+      if (rebuilt !== args) setArgumentsOn(copy, k, rebuilt);
+    });
+  });
+}
+
+function stringsOf(message: PiiRedactMessage): MessageStrings {
+  const into: Collected = { strings: [], setters: [] };
+  collectContent(message.content, into);
+  collectToolCalls(message.tool_calls, into);
+  return {
+    strings: into.strings,
+    apply: (copy, values) => {
+      for (const set of into.setters) set(copy, values);
+    },
+  };
 }
 
 function setArgumentsOn(copy: Record<string, unknown>, k: number, value: string): void {
@@ -64,62 +82,150 @@ function setArgumentsOn(copy: Record<string, unknown>, k: number, value: string)
   };
 }
 
-/** Each string value inside parsed JSON, with its key path, outermost first. */
-function jsonStringsOf(value: unknown, path: readonly (string | number)[] = []) {
-  const found: { path: readonly (string | number)[]; text: string }[] = [];
-  if (typeof value === "string") found.push({ path, text: value });
-  else if (Array.isArray(value)) {
-    value.forEach((item, i) => found.push(...jsonStringsOf(item, [...path, i])));
-  } else if (isRecord(value)) {
-    for (const [key, item] of Object.entries(value)) {
-      found.push(...jsonStringsOf(item, [...path, key]));
-    }
-  }
-  return found;
+/** A string or number token of JSON arguments: its source span, path and the text sent. */
+type ArgumentToken = Readonly<{
+  path: string;
+  text: string;
+  start: number;
+  end: number;
+  kind: "string" | "number" | "whole";
+}>;
+
+const NUMBER_TOKEN = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const LITERAL_TOKEN = /true|false|null/y;
+
+/** Where the string literal opening at `start` ends, past its closing quote. */
+function stringEndOf(source: string, start: number): number {
+  let at = start + 1;
+  while (at < source.length && source[at] !== '"') at += source[at] === "\\" ? 2 : 1;
+  return at + 1;
 }
 
-function withJsonString(value: unknown, path: readonly (string | number)[], text: string): unknown {
-  const [head, ...rest] = path;
-  if (head === void 0) return text;
-  if (Array.isArray(value)) {
-    return value.map((item, i) => (i === head ? withJsonString(item, rest, text) : item));
+/** One open JSON container while walking the arguments: its path and the member being read. */
+type Frame = { path: string; array: boolean; index: number; key: string | null; onKey: boolean };
+
+function memberPathOf(frame: Frame): string {
+  return `${frame.path}.${frame.array ? frame.index : (frame.key ?? "")}`;
+}
+
+/** The state of one walk over JSON arguments. */
+type Walk = { source: string; root: string; at: number; stack: Frame[]; tokens: ArgumentToken[] };
+
+function pathHere(walk: Walk): string {
+  const frame = walk.stack.at(-1);
+  return frame ? memberPathOf(frame) : walk.root;
+}
+
+const STRUCTURE: Readonly<Record<string, (walk: Walk, frame: Frame | undefined) => void>> = {
+  "{": (walk) => walk.stack.push(openFrame(walk, false)),
+  "[": (walk) => walk.stack.push(openFrame(walk, true)),
+  "}": (walk) => walk.stack.pop(),
+  "]": (walk) => walk.stack.pop(),
+  ",": (_, frame) => {
+    if (!frame) return;
+    if (frame.array) frame.index++;
+    else frame.onKey = true;
+  },
+  ":": (_, frame) => {
+    if (frame) frame.onKey = false;
+  },
+};
+
+function openFrame(walk: Walk, array: boolean): Frame {
+  return { path: pathHere(walk), array, index: 0, key: null, onKey: !array };
+}
+
+function readString(walk: Walk, frame: Frame | undefined): void {
+  const start = walk.at;
+  const end = stringEndOf(walk.source, start);
+  const text = JSON.parse(walk.source.slice(start, end)) as string;
+  if (frame && !frame.array && frame.onKey) frame.key = text;
+  walk.tokens.push({ path: pathHere(walk), text, start, end, kind: "string" });
+  walk.at = end;
+}
+
+function readScalar(walk: Walk): void {
+  NUMBER_TOKEN.lastIndex = walk.at;
+  const number = NUMBER_TOKEN.exec(walk.source)?.[0];
+  if (number) {
+    const end = walk.at + number.length;
+    walk.tokens.push({ path: pathHere(walk), text: number, start: walk.at, end, kind: "number" });
+    walk.at = end;
+    return;
   }
-  if (isRecord(value)) {
-    return { ...value, [head]: withJsonString(value[head as string], rest, text) };
-  }
-  return value;
+  LITERAL_TOKEN.lastIndex = walk.at;
+  walk.at += LITERAL_TOKEN.exec(walk.source)?.[0].length ?? 1;
 }
 
 /**
- * A tool call's arguments to redact. JSON arguments are read value by value, so each value is
- * mapped as plain text and restores after the caller parses them; a changed call is written back
- * as compact JSON. Other arguments are read as one string.
+ * Every string (keys included) and number of valid JSON arguments, at its place in the source,
+ * so keys and numbers reach the model too and the source is changed only where a value changed.
  */
-function argumentStringsOf({ k, args }: { k: number; args: string }): MessageString[] {
+function jsonTokensOf(source: string, root: string): ArgumentToken[] {
+  const walk: Walk = { source, root, at: 0, stack: [], tokens: [] };
+  while (walk.at < source.length) {
+    const char = source[walk.at] ?? "";
+    const frame = walk.stack.at(-1);
+    const structural = STRUCTURE[char];
+    if (structural) {
+      structural(walk, frame);
+      walk.at++;
+    } else if (char === '"') readString(walk, frame);
+    else readScalar(walk);
+  }
+  return walk.tokens;
+}
+
+/**
+ * A tool call's arguments to redact. In JSON arguments (an object or array) every string, key
+ * and number is read on its own, so a mapping value is plain text; other arguments are one string.
+ */
+function argumentTokensOf({ k, args }: { k: number; args: string }): ArgumentToken[] {
+  const at = `tool_calls.${k}.function.arguments`;
   let parsed: unknown;
   try {
     parsed = JSON.parse(args);
   } catch {
     parsed = void 0;
   }
-  const at = `tool_calls.${k}.function.arguments`;
   if (!Array.isArray(parsed) && !isRecord(parsed)) {
-    return [{ path: at, text: args, set: (copy, value) => setArgumentsOn(copy, k, value) }];
+    return [{ path: at, text: args, start: 0, end: args.length, kind: "whole" }];
   }
-  return jsonStringsOf(parsed).map(({ path, text }) => ({
-    path: [at, ...path].join("."),
-    text,
-    set: (copy, value) => {
-      if (value === text) return;
-      const current: unknown = JSON.parse(argumentsOn(copy, k));
-      setArgumentsOn(copy, k, JSON.stringify(withJsonString(current, path, value)));
-    },
-  }));
+  return jsonTokensOf(args, at);
+}
+
+/**
+ * The arguments with each changed token replaced in place: a JSON token by its redacted text as a
+ * JSON string, so every byte that did not change is kept as sent.
+ */
+function argumentsWith({
+  args,
+  tokens,
+  values,
+}: {
+  args: string;
+  tokens: readonly ArgumentToken[];
+  values: readonly string[];
+}): string {
+  let out = "";
+  let cursor = 0;
+  tokens.forEach((token, i) => {
+    const value = values[i] ?? token.text;
+    if (value === token.text) return;
+    if (token.kind === "whole") {
+      out += value;
+      cursor = args.length;
+      return;
+    }
+    out += args.slice(cursor, token.start) + JSON.stringify(value);
+    cursor = token.end;
+  });
+  return out + args.slice(cursor);
 }
 
 export function slotsOfMessages(messages: readonly PiiRedactMessage[]): PiiRedactSlot[] {
   return messages.flatMap((message, index) =>
-    stringsOf(message).map(({ path, text }) => ({ index, path, text })),
+    stringsOf(message).strings.map(({ path, text }) => ({ index, path, text })),
   );
 }
 
@@ -133,15 +239,16 @@ export function messagesWithRedacted({
 }): PiiRedactMessage[] {
   let next = 0;
   return messages.map((message) => {
-    const strings = stringsOf(message);
+    const { strings, apply } = stringsOf(message);
     if (strings.length === 0) return message;
     const copy: Record<string, unknown> = { ...message };
     if (Array.isArray(message.content)) copy.content = [...message.content];
     if (Array.isArray(message.tool_calls)) copy.tool_calls = [...message.tool_calls];
-    for (const string of strings) {
-      string.set(copy, redacted[next] ?? string.text);
-      next++;
-    }
+    apply(
+      copy,
+      strings.map((string, i) => redacted[next + i] ?? string.text),
+    );
+    next += strings.length;
     return copy as PiiRedactMessage;
   });
 }
