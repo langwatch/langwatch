@@ -158,6 +158,8 @@ export function staffAccessWorld({
     operators: [OLIVIA, PEDRO],
     /** The operator grants cannot be read: listing them fails. */
     operatorsUnreadable: false,
+    /** Runs as the operator grants are read, before they answer. */
+    onOperatorsRead: null as (() => void) | null,
     passkeys: new Set([OLIVIA]),
     audit: [] as RecordAuditLogCommand[],
     auditRefused: false,
@@ -214,6 +216,7 @@ export function staffAccessWorld({
     offersCloudOps: () => state.cloudOps,
     listPlatformOperators: async () => {
       if (state.operatorsUnreadable) throw new Error("the grant store is unreachable");
+      state.onOperatorsRead?.();
       return operators();
     },
     ...platformPeers.ops(state.platform),

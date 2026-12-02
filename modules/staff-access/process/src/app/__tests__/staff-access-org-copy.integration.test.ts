@@ -426,6 +426,27 @@ function scenarios(backend: Backend): void {
         expect(report.items.find((item) => item.kind === "dataset")?.outcome).toBe("stopped");
       });
 
+      /** @scenario "A revoked approval stops a running copy" */
+      it("stops at the next item when an approval lapses while the other checks are read", async () => {
+        const { report } = await copyInterrupted({
+          change: (w) => {
+            w.state.onOperatorsRead = () => {
+              w.state.onOperatorsRead = null;
+              w.advance({ minutes: 61 });
+            };
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("source_approval_ended");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+      });
+
       /** @scenario "An operator who loses the platform-operator grant stops their running copy" */
       it("stops at the next item once the approving operator loses the grant", async () => {
         const { report, stopped, madeInGlobex } = await copyInterrupted({
