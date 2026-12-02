@@ -1324,6 +1324,35 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
+  describe("when a draft made here is stored as a board homed elsewhere", () => {
+    /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
+    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
+      releasedTo({ org_1: true });
+      resolvedBoards = { board_1: { homeProduct: "gateway", scope: "ORGANIZATION" } };
+      const tree = (pathname: string) => (
+        <WithStubNavigationHost readings={{ ...BASE_READINGS, ...libraryReadings, pathname }}>
+          <NavigationShell>
+            <div data-testid="page-body" />
+          </NavigationShell>
+        </WithStubNavigationHost>
+      );
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/board_1"));
+
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
+
+      rerender(tree("/dashboards"));
+      rerender(tree("/dashboards/board_1"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+  });
+
   describe("when the organization has the new flag off", () => {
     /** @scenario "With the flag off, /dashboards forwards to my project as before" */
     it("forwards to the reader's project, as the address did before, drawing no page", async () => {

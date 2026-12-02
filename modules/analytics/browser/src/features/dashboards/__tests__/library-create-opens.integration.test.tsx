@@ -10,13 +10,20 @@ import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { StubAnalyticsHost } from "../../../testing.tsx";
+import { AnalyticsHostProvider } from "../../../model/analytics-host.ts";
+import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import DashboardsLibraryScreen from "../ui/sections/dashboards-library.screen.tsx";
 import OrganizationBoardScreen from "../ui/sections/organization-board.screen.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
+
+// jsdom loads no stylesheet, so the theme colours the new widget's chart frame reads have no value.
+vi.mock(import("@langwatch/design-system/color-mode"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getRawColorValue: () => "#123456",
+}));
 
 const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
 const UNAVAILABLE = "This dashboard was deleted or isn't shared with you.";
@@ -39,11 +46,14 @@ class NavigatingHost extends StubAnalyticsHost {
   override setQuery(next: Query, options?: { replace?: boolean }): void {
     this.query = next;
     this.queryWrites.push({ query: next, replace: options?.replace ?? false });
+    this.onNavigate();
   }
 
   override navigate(to: string, options?: { replace?: boolean }): void {
     super.navigate(to, options);
-    this.dashboardId = to.split("/").at(-1);
+    const [path = "", search = ""] = to.split("?");
+    this.dashboardId = path.split("/").at(-1);
+    this.query = Object.fromEntries(new URLSearchParams(search));
     this.onNavigate();
   }
 }
@@ -54,16 +64,20 @@ function HeldList() {
   return null;
 }
 
+/**
+ * A new host object on every address change, as the router's is: a compiled screen reads the
+ * address again only for a new host. It is the same double underneath.
+ */
 function Pages({ host }: { host: NavigatingHost }) {
-  const [, setAddress] = useState(0);
+  const [atAddress, setAtAddress] = useState(host);
   useEffect(() => {
-    host.onNavigate = () => setAddress((count) => count + 1);
+    host.onNavigate = () => setAtAddress(new Proxy(host, {}));
   }, [host]);
   return (
-    <>
+    <AnalyticsHostProvider value={atAddress}>
       <HeldList />
       {host.dashboardId ? <OrganizationBoardScreen /> : <DashboardsLibraryScreen />}
-    </>
+    </AnalyticsHostProvider>
   );
 }
 
@@ -207,6 +221,43 @@ describe("a board made in the library", () => {
       },
     ]);
     expect(await screen.findByRole("button", { name: "Per team" })).toBeInTheDocument();
+  });
+
+  /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
+  /** @scenario "The widget editor stays open when the draft is stored" */
+  it('keeps the page and the widget editor while "I\'ll build it myself" stores the draft', async () => {
+    const host = new NavigatingHost({
+      flags: { release_dashboards: true, release_langy_enabled: true },
+      permissions: [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"],
+      projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+    });
+    const seen = { blank: false };
+    renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls: [] }) });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+    const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
+    if (!newDashboard) throw new Error("no New dashboard button");
+    await user.click(newDashboard);
+    await user.click(await screen.findByRole("radio", { name: /Organization/ }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByRole("heading", { name: "Untitled dashboard 1" });
+    const watcher = new MutationObserver(() => {
+      if (!screen.queryByRole("heading", { name: "Untitled dashboard 1" })) seen.blank = true;
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+
+    await user.click(screen.getAllByRole("button", { name: /Add a widget/ })[0]!);
+    await user.click(await screen.findByRole("button", { name: "I'll build it myself" }));
+
+    await waitFor(() =>
+      expect(host.replacements).toEqual(["/dashboards/board-new?editWidget=new"]),
+    );
+    await screen.findByRole("tab", { name: "API / MCP" });
+    watcher.disconnect();
+    // The draft's address, then the stored board's in its place, still carrying the open editor.
+    expect(host.navigations).toEqual(["/dashboards/new", "/dashboards/board-new?editWidget=new"]);
+    expect(seen.blank).toBe(false);
+    expect(screen.getByRole("tab", { name: "API / MCP" })).toBeInTheDocument();
   });
 
   describe("when the library is opened at ?new=1", () => {

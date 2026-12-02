@@ -156,6 +156,11 @@ DEFAULT 'llm-ops'`, added by migration
    a board. This departs from the prototype, which widens other people's moves to
    Organization.
 
+   **Amended 2026-12-02.** A draft opened from `/dashboards` that is stored on its
+   first edit keeps drawing the Dashboards chrome at `/dashboards/<id>`, with its
+   widget editor open, instead of switching to the board's home product at once.
+   The home product applies from the next time the board is opened.
+
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
    projects; the card says so above that. A project view still reads its own

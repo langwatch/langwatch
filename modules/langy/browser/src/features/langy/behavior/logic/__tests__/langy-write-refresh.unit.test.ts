@@ -222,6 +222,17 @@ describe("createdBoardDestination", () => {
     ).toBe("/demo/dashboards/dash_new");
   });
 
+  /** @scenario "A board Langy creates from Dashboards opens in Dashboards" */
+  it("keeps a reader in the organization's Dashboards, whatever address the server gives", () => {
+    const board = { id: "y", platformUrl: `${origin}/demo/dashboards/y` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards/x", origin })).toBe(
+      "/dashboards/y",
+    );
+    expect(createdBoardDestination({ board, pathname: "/demo/dashboards/x", origin })).toBe(
+      "/demo/dashboards/y",
+    );
+  });
+
   it("builds the address from the id, in the area the reader is in", () => {
     const board = { id: "dash_new", platformUrl: null };
     expect(createdBoardDestination({ board, pathname: "/demo/dashboards", origin })).toBe(

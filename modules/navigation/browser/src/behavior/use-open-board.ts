@@ -3,10 +3,16 @@
  * The shell reads it for the chrome and hands it to the top bar's project pick through context.
  */
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useRef } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
-import { isOrganizationCuratedPath, type OpenBoard, openBoardIdAt } from "../model/open-board.ts";
+import {
+  AREA_BOARD,
+  isOrganizationCuratedPath,
+  isOrganizationDraftPath,
+  type OpenBoard,
+  openBoardIdAt,
+} from "../model/open-board.ts";
 import { navigationApi } from "./navigation-api.ts";
 import { useFollowBoardProject } from "./use-follow-board-project.ts";
 
@@ -22,7 +28,9 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
   const pathname = host.pathname();
   const organizationId = host.organization()?.id ?? "";
   const dashboardId = openBoardIdAt(pathname) ?? "";
-  const asks = enabled && organizationId !== "" && dashboardId !== "";
+  const stayingId = useStayingBoardId({ pathname, dashboardId });
+  const isStaying = dashboardId !== "" && dashboardId === stayingId;
+  const asks = enabled && organizationId !== "" && dashboardId !== "" && !isStaying;
   const resolved = navigationApi.boards.resolve.useQuery(
     { organizationId, dashboardId },
     { enabled: asks },
@@ -31,12 +39,35 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
   if (enabled && isOrganizationCuratedPath(pathname)) {
     return { openBoard: CURATED_BOARD, isLoading: false };
   }
+  if (enabled && isStaying) return { openBoard: AREA_BOARD, isLoading: false };
   if (!asks) return { openBoard: null, isLoading: false };
   if (resolved.data) {
     const { homeProduct, scope } = resolved.data;
     return { openBoard: { homeProduct, isProjectShared: scope === "PROJECT" }, isLoading: false };
   }
   return { openBoard: null, isLoading: !resolved.isError };
+}
+
+/**
+ * The id of the board the unsaved draft at `/dashboards/new` just became, until the address moves
+ * on. Its page keeps drawing the Dashboards chrome with no read in flight, so the open widget
+ * editor is not unmounted; the board's home product applies the next time it is opened.
+ */
+function useStayingBoardId({
+  pathname,
+  dashboardId,
+}: {
+  pathname: string;
+  dashboardId: string;
+}): string | null {
+  const previous = useRef(pathname);
+  const staying = useRef<string | null>(null);
+  if (previous.current !== pathname) {
+    staying.current =
+      isOrganizationDraftPath(previous.current) && dashboardId !== "" ? dashboardId : null;
+    previous.current = pathname;
+  }
+  return staying.current;
 }
 
 /** The open board the shell resolved; null outside a shell or with no board open. */

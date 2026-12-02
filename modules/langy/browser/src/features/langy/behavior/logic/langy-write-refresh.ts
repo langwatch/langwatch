@@ -250,9 +250,11 @@ export function createdBoardDestination({
   const project = PROJECT_DASHBOARDS.exec(pathname);
   const atOrganization = ORGANIZATION_DASHBOARDS.test(pathname);
   if (!project && !atOrganization) return null;
-  const precise = board.platformUrl
-    ? toRelativeSameOriginHref({ url: board.platformUrl, origin })
-    : null;
+  // The server's address is project-scoped; the organization area keeps its own.
+  const precise =
+    board.platformUrl && !atOrganization
+      ? toRelativeSameOriginHref({ url: board.platformUrl, origin })
+      : null;
   if (precise) return precise;
   if (!board.id) return null;
   const id = encodeURIComponent(board.id);
