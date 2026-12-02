@@ -14,6 +14,7 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import type * as observabilityContext from "@langwatch/observability/context";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -31,6 +32,15 @@ import {
 } from "../../app/__tests__/evaluation.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+
+const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+const SPAN_ID = "b7ad6b7169203331";
+
+/** The request span the api opens is live in production; a test names its ids. */
+vi.mock("@langwatch/observability/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof observabilityContext>()),
+  getOtelSpanContext: () => ({ traceId: TRACE_ID, spanId: SPAN_ID }),
+}));
 
 const PROJECT_ID = "project-1";
 const RESULT_PREFIX = "event: result\ndata: ";
@@ -166,7 +176,12 @@ describe("given the evaluation module installed and a caller that asks for an ev
         const result = await resultEvent(await evaluateStreamed(door));
 
         expect(result.status).toBe(500);
-        expect(result.body.retryable).toBe(false);
+        expect(result.body).toMatchObject({
+          code: "internal_error",
+          retryable: false,
+          trace_id: TRACE_ID,
+          span_id: SPAN_ID,
+        });
         expect(JSON.stringify(result.body)).not.toContain("10.0.0.7");
       } finally {
         await runtime.stop();
@@ -188,7 +203,8 @@ describe("given the evaluation module installed and a caller that asks for an ev
         expect(result.body).toMatchObject({
           code: "upgrade_in_progress",
           retryable: true,
-          retry_after_seconds: 10,
+          meta: { retryAfterMs: 10_000 },
+          trace_id: TRACE_ID,
         });
       } finally {
         await runtime.stop();

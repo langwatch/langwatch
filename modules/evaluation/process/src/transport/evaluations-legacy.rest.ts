@@ -3,10 +3,12 @@
  * `/api/...` address it has always answered at, plus its `/api/v1` twin.
  * @see specs/monitors/guardrails-api-compatibility.feature
  */
-import { promoteStoreFailure, retryAfterOf } from "@langwatch/api";
+import { promoteStoreFailure } from "@langwatch/api";
 import { publicRoute } from "@langwatch/api/access";
 import {
+  canonicalErrorFor,
   defineRestRouter,
+  legacyErrorOf,
   MANAGEMENT_API_VERSION,
   resolver,
   type RestAnswer,
@@ -52,6 +54,7 @@ import {
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
+import { getOtelSpanContext } from "@langwatch/observability/context";
 import { nowInstant } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -340,37 +343,42 @@ async function answerEvaluation({
     return response.write(await run());
   }
 
-  return response.events(settledEvaluation(run));
+  return response.events(settledEvaluation({ run, traceIds: getOtelSpanContext() ?? {} }));
 }
 
-async function* settledEvaluation(run: () => Promise<LegacyAnswer>): AsyncGenerator<RestEvent> {
-  const settled = await run().catch(failedAnswer);
+async function* settledEvaluation({
+  run,
+  traceIds,
+}: {
+  run: () => Promise<LegacyAnswer>;
+  traceIds: { traceId?: string; spanId?: string };
+}): AsyncGenerator<RestEvent> {
+  const settled = await run().catch((raised: unknown) => failedAnswer({ raised, traceIds }));
 
   yield { event: "result", data: `{"status":${settled.status},"body":${settled.body}}` };
 }
 
-/** The stream is already open, so a failure is written into it rather than as a status. */
-function failedAnswer(raised: unknown): LegacyAnswer {
+/**
+ * The stream is already open, so a failure is written into it rather than as a status: the
+ * canonical envelope the JSON path answers, with its `code`, `retryable` and trace ids.
+ */
+function failedAnswer({
+  raised,
+  traceIds,
+}: {
+  raised: unknown;
+  traceIds: { traceId?: string; spanId?: string };
+}): LegacyAnswer {
+  const { status, body } = canonicalErrorFor(raised, traceIds);
   const error = promoteStoreFailure(raised);
 
-  if (HandledError.isHandled(error) && error.fault === "customer") {
-    return answer({ error: error.message, code: error.code }, error.httpStatus);
-  }
-
-  logger.error({ error }, "evaluation failed after its event stream opened");
-
-  if (!HandledError.isHandled(error)) {
-    return answer({ error: "The evaluation failed unexpectedly.", retryable: false }, 500);
+  if (!(HandledError.isHandled(error) && error.fault === "customer")) {
+    logger.error({ error }, "evaluation failed after its event stream opened");
   }
 
   return answer(
-    {
-      error: "The evaluation failed unexpectedly.",
-      retryable: error.retryable,
-      code: error.code,
-      retry_after_seconds: Number(retryAfterOf(error)) || undefined,
-    },
-    error.httpStatus,
+    { error: legacyErrorOf({ failure: error, code: body.code, status }), ...body },
+    status,
   );
 }
 
