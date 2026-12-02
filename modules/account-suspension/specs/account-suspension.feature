@@ -263,6 +263,13 @@ Feature: Suspending an abusive account
     Then his basis reads that suspension open, then lifted with the lift unfinished, then lifted
 
   @unit
+  Scenario: An Ops signature over an unfinished lift never suspends anew
+    Given a lift of Sam's suspension is under way
+    And Olivia signs a suspension of Sam in Ops
+    When the lift finishes before she submits it
+    Then her signature is refused and no new suspension is written
+
+  @unit
   Scenario: The Ops passkey signs the whole list of people
     Given the challenge Olivia signed to suspend Sam and Tom
     Then adding or removing a person changes the challenge

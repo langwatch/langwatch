@@ -114,7 +114,7 @@
     organization is still listed under `needsHuman`. Unsuspend gives back no virtual key.
 12. **Several people per decision.** A decision names 1 to 25 different people and one reason.
     The Ops challenge hashes the sorted list, each person's newest suspension id and its status,
-    the reason, the operator and the moment, so a signature over a re-run cannot open a new
+    whether a lift of it is under way (amended 2026-12-02), the reason, the operator and the moment, so a signature over a re-run cannot open a new
     suspension after a lift. An `account:suspend` request names `subjectUserIds`; the approval hash
     covers the sorted list and each person's basis, with whether a lift of it is still under way
     (amended 2026-12-02); the approver types every account's email (any order, one per line);
@@ -281,7 +281,8 @@ it, and opened a new suspension. The approval hash now covers each person's basi
 lift is under way (`AccountSuspensionApi.findSuspensionBases`), and the run checks them against
 the stored signed hash, as the Ops decision checks its signature. An approval signed while a lift
 was under way never runs: once the lift finishes the basis reads the same, so it is refused
-outright. Trade-offs: a person changed before the check refuses the whole run, as one changed basis
+outright. The Ops challenge signs the unfinished lift too, so an Ops signature made during a lift
+no longer verifies once it finishes. Trade-offs: a person changed before the check refuses the whole run, as one changed basis
 fails an Ops signature, while a change after it refuses that person only; an approval signed before this
 change no longer matches and is refused, so its agent asks again; no column stores the bases, the
 signed hash pins them.

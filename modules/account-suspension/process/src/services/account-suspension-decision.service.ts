@@ -185,7 +185,7 @@ export class AccountSuspensionDecisionService {
   }): string {
     return decisionChallengeOf({
       action: decision.action,
-      bases: bases.map(({ userId, basis }) => ({ userId, basis })),
+      bases: bases.map(({ userId, basis, liftUnfinished }) => ({ userId, basis, liftUnfinished })),
       reason: decision.reason,
       operatorUserId,
       issuedAtMs,
