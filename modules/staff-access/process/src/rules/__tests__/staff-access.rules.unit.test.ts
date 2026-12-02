@@ -20,6 +20,7 @@ const fields = {
   counterpartOrganizationName: null,
   copyGrant: [] as string[],
   subjectUserIds: [] as string[],
+  subjectBases: [] as { userId: string; basis: string; liftUnfinished: boolean }[],
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -50,6 +51,27 @@ describe("approvalChallengeOf", () => {
     expect(approvalChallengeOf({ ...fields, subjectUserIds: [] })).toBe(
       approvalChallengeOf(fields),
     );
+  });
+
+  /** @scenario "The passkey signs each person's suspension as it is when they sign" */
+  it("signs each person's basis and an unfinished lift, in any order", () => {
+    const sam = { userId: "user_sam", basis: "suspension_a:open", liftUnfinished: false };
+    const tom = { userId: "user_tom", basis: "none", liftUnfinished: false };
+    const suspend = {
+      ...fields,
+      scopes: ["account:suspend"],
+      subjectUserIds: ["user_sam", "user_tom"],
+      subjectBases: [sam, tom],
+    };
+    const signed = approvalChallengeOf(suspend);
+    expect(approvalChallengeOf({ ...suspend, subjectBases: [tom, sam] })).toBe(signed);
+    for (const changed of [
+      { ...sam, basis: "suspension_a:lifted" },
+      { ...sam, basis: "suspension_b:open" },
+      { ...sam, liftUnfinished: true },
+    ]) {
+      expect(approvalChallengeOf({ ...suspend, subjectBases: [changed, tom] })).not.toBe(signed);
+    }
   });
 
   it("is the same for the same fields in any scope order", () => {
