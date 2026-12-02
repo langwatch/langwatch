@@ -179,7 +179,10 @@ import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
 } from "../services/langwatch-ql-placement-gate.service.ts";
-import { LangWatchQLPrivateAccessModelProbeService } from "../services/langwatch-ql-private-access-model-probe.service.ts";
+import {
+  LangWatchQLPrivateAccessModelProbeService,
+  type PrivateProbeDeps,
+} from "../services/langwatch-ql-private-access-model-probe.service.ts";
 import {
   LangWatchQLQueryScopeService,
   type LangWatchQLQueryScope,
@@ -358,11 +361,17 @@ function lwqlAccessModelProbe({
 }
 
 /** The private servers' provisioning read: the organisation's derived reader, never an admin. */
-function lwqlPrivateAccessModelProbe({ router }: { router: LangWatchQLRouter | null }): {
-  probe(input: { projectIds: readonly string[] }): Promise<LangWatchQLAccessModelAnswer>;
+function lwqlPrivateAccessModelProbe({
+  router,
+  ...deps
+}: { router: LangWatchQLRouter | null } & Omit<PrivateProbeDeps, "router">): {
+  probe(input: {
+    projectIds: readonly string[];
+    organizationId: string;
+  }): Promise<LangWatchQLAccessModelAnswer>;
 } {
   if (!router) return { probe: () => Promise.resolve("not_provisioned") };
-  return LangWatchQLPrivateAccessModelProbeService.create({ router });
+  return LangWatchQLPrivateAccessModelProbeService.create({ router, ...deps });
 }
 
 /** The server LangWatchQL queries, by origin, for the placement gate to compare (ADR-200). */
@@ -764,7 +773,11 @@ export class AnalyticsModule
         placement: setup.repositories.lwqlPlacement,
         target: lwqlTargetOf({ connection }),
         accessModel: lwqlAccessModelProbe({ admin, connection }),
-        privateAccessModel: lwqlPrivateAccessModelProbe({ router }),
+        privateAccessModel: lwqlPrivateAccessModelProbe({
+          router,
+          keyMapModeOf: keyMapModeOfOrganisation,
+          projects: setup.dependencies.projects,
+        }),
         answers: setup.repositories.lwqlAccessModelAnswer,
         conflicts: setup.repositories.lwqlKeyMapConflicts,
         keyMapModeOf: keyMapModeOfOrganisation,

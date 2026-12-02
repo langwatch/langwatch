@@ -5,6 +5,7 @@
  */
 
 import {
+  LangWatchQLDatasetNotOnServerError,
   LangWatchQLParameterMissingError,
   LangWatchQLUnavailableError,
   langWatchQLPassSchema,
@@ -32,6 +33,7 @@ import {
   type LangWatchQLRouter,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import { qualifyTableName } from "../rules/langwatch-ql-policy.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
@@ -245,8 +247,38 @@ export class LangWatchQLService {
   async validateForRun(
     input: Omit<Parameters<LangWatchQLService["validate"]>[0], "database">,
   ): Promise<ValidatedLangWatchQL> {
-    const { database } = await this.admittedRoute({ tenantIds: [input.projectId] });
-    return this.validate({ ...input, database });
+    const { database, capabilityDomain } = await this.admittedRoute({
+      tenantIds: [input.projectId],
+    });
+    const validation = this.validate({ ...input, database });
+    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
+    return validation;
+  }
+
+  /**
+   * A pushed organisation's own server has no PostgreSQL link, so a statement naming a dataset
+   * that lives in PostgreSQL is refused by name, before any SQL runs. Other placements are not.
+   */
+  private assertNoPostgresResidentDataset({
+    validation,
+    database,
+    capabilityDomain,
+  }: {
+    validation: ValidatedLangWatchQL;
+    database: string;
+    capabilityDomain: LangWatchQLCapabilityDomain;
+  }): void {
+    if (capabilityDomain.kind !== "organisation") return;
+    const resident = new Map(
+      this.views
+        .filter((view) => view.postgres !== undefined)
+        .map((view) => [qualifyTableName({ table: view.name, defaultDatabase: database }), view]),
+    );
+    const named = validation.tables.find((table) => resident.has(table));
+    if (named === undefined) return;
+    const dataset = resident.get(named)?.name ?? named;
+    logger.info({ dataset }, "LangWatchQL refused: dataset not on this organisation's server");
+    throw new LangWatchQLDatasetNotOnServerError({ dataset });
   }
 
   /** The result with what the run was bound to, and the notes on what limited or ignored it. */
@@ -368,6 +400,7 @@ export class LangWatchQLService {
       lists: { sources: resolveRunSources(undefined), projects: [project.id] },
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
+    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -432,6 +465,7 @@ export class LangWatchQLService {
       lists: { sources: boundSources, projects: projectIds },
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
+    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
     const granularity = timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),

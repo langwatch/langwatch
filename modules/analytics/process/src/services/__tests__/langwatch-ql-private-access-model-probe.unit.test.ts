@@ -8,6 +8,8 @@ import {
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
+import type { ProjectApi, ProjectLwqlKey } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,18 +18,24 @@ import {
   LangWatchQLExecutorRepository,
   type LangWatchQLRouter,
 } from "../../repositories/langwatch-ql-executor.repository.ts";
+import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
+import { LangWatchQLCapabilityService } from "../langwatch-ql-capability.service.ts";
 import { LangWatchQLPrivateAccessModelProbeService } from "../langwatch-ql-private-access-model-probe.service.ts";
 
 class StubExecutor extends LangWatchQLExecutorRepository {
   readonly requests: LangWatchQLExecutionRequest[] = [];
 
-  constructor(private readonly outcome: () => Promise<LangWatchQLExecutionResult>) {
+  constructor(
+    private readonly outcome: (
+      request: LangWatchQLExecutionRequest,
+    ) => Promise<LangWatchQLExecutionResult>,
+  ) {
     super();
   }
 
   execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
     this.requests.push(request);
-    return this.outcome();
+    return this.outcome(request);
   }
 }
 
@@ -37,13 +45,34 @@ const resultOf = (rows: Record<string, unknown>[]): LangWatchQLExecutionResult =
   statistics: { elapsedMs: 1, rowsRead: rows.length, bytesRead: 0, rowsReturned: rows.length },
 });
 
-function probeOver({ outcome }: { outcome: () => Promise<LangWatchQLExecutionResult> }) {
+const ORGANIZATION = "org-a";
+const POSTGRES_MODE: LwqlKeyMapModeResult = { kind: "mode", mode: "postgres" };
+const PUSHED_MODE: LwqlKeyMapModeResult = { kind: "mode", mode: "pushed" };
+
+function probeOver({
+  outcome,
+  mode = PUSHED_MODE,
+  keys = [],
+}: {
+  outcome: (request: LangWatchQLExecutionRequest) => Promise<LangWatchQLExecutionResult>;
+  mode?: LwqlKeyMapModeResult;
+  keys?: ProjectLwqlKey[];
+}) {
   const executor = new StubExecutor(outcome);
   const router: LangWatchQLRouter = {
     resolveRoute: () => Promise.resolve({ executor }),
     close: () => Promise.resolve(),
   };
-  return { executor, probe: LangWatchQLPrivateAccessModelProbeService.create({ router }) };
+  return {
+    executor,
+    probe: LangWatchQLPrivateAccessModelProbeService.create({
+      router,
+      keyMapModeOf: () => mode,
+      projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({
+        findLwqlKeysByOrganization: async () => keys,
+      }),
+    }),
+  };
 }
 
 describe("given a private server probed as the organisation's reader", () => {
@@ -51,7 +80,9 @@ describe("given a private server probed as the organisation's reader", () => {
   it("is provisioned when the empty capability shows no row, and sends exactly that capability", async () => {
     const { executor, probe } = probeOver({ outcome: async () => resultOf([]) });
 
-    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("provisioned");
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "provisioned",
+    );
     expect(executor.requests).toHaveLength(1);
     expect(executor.requests[0]).toMatchObject({ tenantCapability: "", projectIds: [] });
   });
@@ -60,7 +91,9 @@ describe("given a private server probed as the organisation's reader", () => {
   it("is not provisioned when the empty capability shows a row", async () => {
     const { probe } = probeOver({ outcome: async () => resultOf([{ visible: 1 }]) });
 
-    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("not_provisioned");
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "not_provisioned",
+    );
   });
 
   /** @scenario "An organisation routed to a private ClickHouse that is not provisioned is refused before any SQL runs" */
@@ -70,7 +103,9 @@ describe("given a private server probed as the organisation's reader", () => {
   ])("is not provisioned when %s", async (_name, failure) => {
     const { probe } = probeOver({ outcome: () => Promise.reject(failure()) });
 
-    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("not_provisioned");
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "not_provisioned",
+    );
   });
 
   /** @scenario "A private ClickHouse whose rendered reader is not loaded yet stays refused as not provisioned" */
@@ -80,14 +115,18 @@ describe("given a private server probed as the organisation's reader", () => {
     });
     const { probe } = probeOver({ outcome: () => Promise.reject(unknownReader) });
 
-    expect(await probe.probe({ projectIds: ["project-a"] })).toBe("not_provisioned");
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "not_provisioned",
+    );
   });
 
   /** @scenario "A private server that cannot be probed refuses rather than falling back" */
   it("rethrows any other failure, so the gate refuses as undecided", async () => {
     const { probe } = probeOver({ outcome: () => Promise.reject(new Error("socket hang up")) });
 
-    await expect(probe.probe({ projectIds: ["project-a"] })).rejects.toThrow("socket hang up");
+    await expect(
+      probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION }),
+    ).rejects.toThrow("socket hang up");
   });
 
   /** @scenario "A private server that cannot be probed refuses rather than falling back" */
@@ -96,8 +135,76 @@ describe("given a private server probed as the organisation's reader", () => {
       resolveRoute: () => Promise.reject(new Error("no route")),
       close: () => Promise.resolve(),
     };
-    const probe = LangWatchQLPrivateAccessModelProbeService.create({ router });
+    const probe = LangWatchQLPrivateAccessModelProbeService.create({
+      router,
+      keyMapModeOf: () => PUSHED_MODE,
+      projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({}),
+    });
 
-    await expect(probe.probe({ projectIds: ["project-a"] })).rejects.toThrow("no route");
+    await expect(
+      probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION }),
+    ).rejects.toThrow("no route");
+  });
+});
+
+describe("given a postgres-mode private organisation probed for its key row", () => {
+  const KEY = { id: "project-a", lwqlKey: "lwql-a" };
+  const plainHash = LangWatchQLCapabilityService.create().tenantCapability({ secret: KEY.lwqlKey });
+
+  it("when its reader sees exactly one row under a live project's plain hash, then it is provisioned", async () => {
+    const { executor, probe } = probeOver({
+      mode: POSTGRES_MODE,
+      keys: [{ id: "aggregate", lwqlKey: "" }, KEY],
+      outcome: async (request) =>
+        resultOf(request.sql.includes("lwql_project_keys") ? [{ KeyHash: plainHash }] : []),
+    });
+
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "provisioned",
+    );
+    expect(executor.requests[1]).toMatchObject({
+      tenantCapability: plainHash,
+      projectIds: [KEY.id],
+    });
+  });
+
+  it("when its reader sees no row, as on a customer-run server holding only pushed rows, then it is not provisioned", async () => {
+    const { probe } = probeOver({
+      mode: POSTGRES_MODE,
+      keys: [KEY],
+      outcome: async () => resultOf([]),
+    });
+
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "not_provisioned",
+    );
+  });
+
+  /** @scenario "A postgres-mode organisation with no live project is answered as today" */
+  it("when it has no live project with a key, then the key-row read is skipped and it is provisioned", async () => {
+    const { executor, probe } = probeOver({
+      mode: POSTGRES_MODE,
+      keys: [{ id: "aggregate", lwqlKey: "" }],
+      outcome: async () => resultOf([]),
+    });
+
+    expect(await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION })).toBe(
+      "provisioned",
+    );
+    expect(executor.requests.map((request) => request.sql)).toEqual([
+      "SELECT 1 AS visible FROM traces LIMIT 1",
+    ]);
+  });
+
+  it("when the organisation is pushed, then no key row is read at all", async () => {
+    const { executor, probe } = probeOver({
+      mode: PUSHED_MODE,
+      keys: [KEY],
+      outcome: async () => resultOf([]),
+    });
+
+    await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION });
+
+    expect(executor.requests).toHaveLength(1);
   });
 });

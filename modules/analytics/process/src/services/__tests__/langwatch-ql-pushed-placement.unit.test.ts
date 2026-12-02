@@ -238,3 +238,50 @@ describe("given a member's statement that calls throwIf on a pushed organisation
     });
   });
 });
+
+describe("given a statement that reads annotations, a PostgreSQL-resident dataset", () => {
+  describe.each([
+    { as: "in its FROM clause", sql: "SELECT count() AS n FROM annotations LIMIT 1" },
+    {
+      as: "as the right side of a JOIN",
+      sql: "SELECT count() AS n FROM trace_metrics AS t INNER JOIN annotations AS a ON a.TraceId = t.TraceId LIMIT 1",
+    },
+    {
+      as: "inside a CTE",
+      sql: "WITH a AS (SELECT TraceId FROM annotations) SELECT count() AS n FROM a LIMIT 1",
+    },
+    {
+      as: "inside a subquery in WHERE",
+      sql: "SELECT count() AS n FROM trace_metrics WHERE TraceId IN (SELECT TraceId FROM annotations) LIMIT 1",
+    },
+  ])("when a member of a pushed organisation reads it $as", ({ sql }) => {
+    /** @scenario "A pushed organisation's statement naming a PostgreSQL-resident dataset is refused by name" */
+    it("is refused lwql_dataset_not_on_server naming annotations, before any SQL runs", async () => {
+      const { service, requests } = serviceOn({ route: PRIVATE_ROUTE, keyMapModeOf: PUSHED });
+
+      await expect(
+        service.executeForProjects({ projects: PROJECTS, protections: PROTECTIONS, sql }),
+      ).rejects.toMatchObject({
+        code: "lwql_dataset_not_on_server",
+        httpStatus: 422,
+        message: expect.stringContaining("annotations"),
+      });
+      expect(requests()).toEqual([]);
+    });
+  });
+
+  describe("when a member of a postgres-mode private organisation reads it", () => {
+    /** @scenario "A postgres-mode organisation still reads PostgreSQL-resident datasets" */
+    it("answers as before", async () => {
+      const { service, requests } = serviceOn({ route: PRIVATE_ROUTE, keyMapModeOf: POSTGRES });
+
+      await service.executeForProjects({
+        projects: PROJECTS,
+        protections: PROTECTIONS,
+        sql: "SELECT count() AS n FROM annotations LIMIT 1",
+      });
+
+      expect(requests().length).toBeGreaterThan(0);
+    });
+  });
+});

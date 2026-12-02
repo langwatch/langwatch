@@ -678,6 +678,11 @@ const presentations = {
     title: "Too many queries just now",
     describe: () => "Wait a minute, then run the query again.",
   },
+  lwql_dataset_not_on_server: {
+    title: "That dataset isn't on this organisation's own server",
+    describe: () =>
+      "This organisation's analytics run on its own server, which does not hold that dataset. Remove it from the query and run it again.",
+  },
   lwql_table_modifier_unsupported: {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
