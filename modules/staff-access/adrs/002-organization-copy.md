@@ -75,8 +75,8 @@ The copy is an ops operation of the `staff-access` module:
   project's, an evaluator resolves the target project's models, and a monitor
   pinned to an evaluator label runs its copied evaluator's only version,
   since the source's labelled versions are not copied.
-  A copied monitor holds the check it runs (its evaluator's engine when that
-  evaluator names one), with a code evaluator's id moved to its copy in the
+  A copied monitor holds the check its copy runs (its copied evaluator's engine
+  when that names one), with a code evaluator's id moved to its copy in the
   same target project; a monitor whose code evaluator was not copied there is
   skipped `evaluator_not_copied`. Workflows are not copied, so a monitor whose
   check runs a workflow is skipped `workflow_not_copied`, and an evaluator

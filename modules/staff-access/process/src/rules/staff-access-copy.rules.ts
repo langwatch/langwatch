@@ -52,7 +52,7 @@ export function checkRuns(check: string): CheckRuns {
 }
 
 /** The check a monitor runs: its evaluator's engine when it names one, else its own check type. */
-export const monitorCheck = (monitor: MonitorWithEvaluator): string =>
+const monitorCheck = (monitor: MonitorWithEvaluator): string =>
   resolveEvaluatorEngine({ config: monitor.evaluator?.config, checkType: monitor.checkType });
 
 /** Whether an evaluator is copied: one that runs a workflow or another check names a source id. */

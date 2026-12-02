@@ -48,7 +48,7 @@ type RunDeps = Readonly<{
   ledger: StaffAccessCopyLedgerRepository;
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "listByOrganization" | "findById" | "createInOrganization">;
-  evaluators: Pick<EvaluatorApi, "getAll" | "create">;
+  evaluators: Pick<EvaluatorApi, "getAll" | "create" | "getById">;
   monitors: Pick<MonitorApi, "list" | "create">;
   prompts: Pick<PromptApi, "getAllPrompts" | "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "findDatasetSummaries" | "copyDataset">;

@@ -671,6 +671,38 @@ function scenarios(backend: Backend): void {
         ]);
       });
 
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("stores the engine of the evaluator copy a later monitor runs, not the source's new one", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const judge = w.copy.addEvaluator({ projectId: project.id, name: "Judge" });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        const changed = {
+          ...judge,
+          config: { evaluatorType: "langevals/llm_boolean", settings: {} },
+        };
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(judge)] = changed;
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Added after the judge changed",
+          evaluatorId: judge.id,
+          checkType: "langevals/llm_boolean",
+        });
+
+        await w.app.copyOrganization({ session: target.session, body });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        expect(made.evaluators.map((evaluator) => evaluator.config)).toEqual([
+          { evaluatorType: "langevals/exact_match", settings: {} },
+        ]);
+        expect(made.monitors.map((monitor) => monitor.checkType)).toEqual([
+          "langevals/exact_match",
+        ]);
+      });
+
       /** @scenario "A check that names something the copy cannot carry is skipped with a reason" */
       it("skips evaluators and monitors whose check names a workflow or another evaluator", async () => {
         const w = world();

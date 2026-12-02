@@ -3,6 +3,7 @@ import {
   type DatasetApi,
   type DatasetSummary,
 } from "@langwatch/dataset-contract";
+import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
   evaluatorConfigSchema,
@@ -23,12 +24,7 @@ import type {
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 
-import {
-  checkRuns,
-  copyKeyOf,
-  monitorCheck,
-  promptFields,
-} from "../rules/staff-access-copy.rules.ts";
+import { checkRuns, copyKeyOf, promptFields } from "../rules/staff-access-copy.rules.ts";
 
 const logger = createLogger("langwatch:staff-access:copy");
 
@@ -37,7 +33,7 @@ const TEAMS_PAGE = 100;
 type MakeDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "createInOrganization">;
-  evaluators: Pick<EvaluatorApi, "create">;
+  evaluators: Pick<EvaluatorApi, "create" | "getById">;
   monitors: Pick<MonitorApi, "create">;
   prompts: Pick<PromptApi, "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "copyDataset">;
@@ -186,7 +182,7 @@ export class StaffAccessCopyMakeService {
       ? placed.get(copyKeyOf("evaluator", monitor.evaluatorId))?.targetId
       : undefined;
     if (monitor.evaluatorId && !evaluatorId) return { skipped: "evaluator_not_copied" };
-    const checkType = this.copiedCheck({ monitor, projectId, placed });
+    const checkType = await this.copiedCheck({ monitor, evaluatorId, projectId, placed });
     if (checkType === null) return { skipped: "evaluator_not_copied" };
     const created = await this.deps.monitors.create(
       monitorCreateInputSchema.parse({
@@ -207,17 +203,25 @@ export class StaffAccessCopyMakeService {
     return { targetId: created.id, targetProjectId: projectId };
   }
 
-  /** The check the monitor runs, with a code evaluator's id moved to its copy in this project. */
-  private copiedCheck({
+  /** The check the copy runs: its evaluator copy's engine, or a code check moved to its copy. */
+  private async copiedCheck({
     monitor,
+    evaluatorId,
     projectId,
     placed,
   }: {
     monitor: MonitorWithEvaluator;
+    evaluatorId: string | undefined;
     projectId: string;
     placed: ReadonlyMap<string, CopyPlaced>;
-  }): string | null {
-    const check = monitorCheck(monitor);
+  }): Promise<string | null> {
+    const evaluator = evaluatorId
+      ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
+      : null;
+    const check = resolveEvaluatorEngine({
+      config: evaluator?.config,
+      checkType: monitor.checkType,
+    });
     const runs = checkRuns(check);
     if (runs.kind !== "evaluator") return check;
     const copy = placed.get(copyKeyOf("evaluator", runs.id));

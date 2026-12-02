@@ -277,6 +277,13 @@ export function copyCatalog() {
   const evaluators = createApiFixture<EvaluatorApi>({
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),
+    getById: async ({ id, projectId }) => {
+      const found = data.evaluators.find(
+        (evaluator) => evaluator.id === id && evaluator.projectId === projectId,
+      );
+      if (!found) throw new Error("no such evaluator");
+      return found;
+    },
     create: async (input) => {
       await hooks.beforeEvaluatorCreate();
       const evaluator: Evaluator = {
