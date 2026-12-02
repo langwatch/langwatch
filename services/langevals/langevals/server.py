@@ -122,7 +122,9 @@ def resolve_model_call_bounds(
     MODEL_TIMEOUT_FLOOR_SECONDS, or an override below one second, and a single
     attempt always fits because it waits for nothing. So a deadline too small
     for the full retry budget buys fewer tries rather than the wrong error,
-    and no configuration can make the budget overrun. A sub-second deadline
+    and no configuration can make the budget overrun. One exception, chosen:
+    a quick non-timeout failure earns one more call (`stop_retrying`), and if
+    that call then stalls the entry ends as an abandoned batch. A sub-second deadline
     keeps its fraction rather than the one-second floor, for the same reason:
     the floor would be the overrun.
 

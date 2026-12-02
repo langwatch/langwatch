@@ -504,3 +504,22 @@ def test_a_second_fast_failure_is_not_retried_again(monkeypatch):
 
     assert result.error_type == "RateLimitError"
     assert len(calls) == 2
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_slow_failure_is_not_retried_past_the_attempts_the_budget_bought(
+    monkeypatch,
+):
+    import litellm
+    from langevals_core import base_evaluator
+
+    monkeypatch.setattr(base_evaluator, "FAST_FAILURE_SECONDS", -1)
+    calls = _flaky_exact_match(
+        monkeypatch,
+        [litellm.RateLimitError("slow down", llm_provider="openai", model="m")],
+    )
+
+    result = _one_attempt_batch()
+
+    assert result.error_type == "RateLimitError"
+    assert len(calls) == 1
