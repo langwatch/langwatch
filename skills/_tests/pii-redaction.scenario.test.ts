@@ -11,7 +11,6 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
-import { openai } from "@ai-sdk/openai";
 import scenario, { assertSkillWasRead } from "@langwatch/scenario";
 import dotenv from "dotenv";
 import { describe, expect, it } from "vitest";
@@ -24,6 +23,7 @@ import {
   removeSkillTestWorkDir,
   SKILL_TESTS_SET_ID,
 } from "./helpers/claude-code-adapter.ts";
+import { createSkillJudgeModel } from "./helpers/judge-model.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,7 +31,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
 const isCI = !!process.env.CI;
-const judgeModel = openai("gpt-6-luna");
+const judgeModel = createSkillJudgeModel();
 const pythonSdkPath = path.resolve(__dirname, "../../sdks/python");
 
 /** A uv project on the SDK of this checkout, synced before the agent starts. */

@@ -80,3 +80,22 @@ def test_splits_large_input_into_calls_the_endpoint_accepts():
     server.requests.clear()
     session.redact_texts(long_texts)
     assert [len(request["texts"]) for request in server.requests] == [2, 1]
+
+
+def test_keeps_the_mapping_id_the_platform_issued():
+    server = FakePiiServer()
+    session = PiiSession(rest_api_client=FakeRestClient(server))
+    first = session.redact(["Alice Smith"])
+    session.redact(["Bob Jones"])
+
+    assert first.mapping_id == "pii_map_test1"
+    assert session.mapping_id == "pii_map_test1"
+    assert "mappingId" not in server.requests[0]
+    assert server.requests[1]["mappingId"] == "pii_map_test1"
+
+
+def test_a_typed_placeholder_never_restores_to_a_real_value():
+    session = PiiSession(rest_api_client=FakeRestClient(FakePiiServer()))
+    [redacted] = session.redact_texts(["Alice Smith asked: send it to [NAME_1]"])
+    assert redacted == "[NAME_1] asked: send it to [NAME_1_LITERAL]"
+    assert session.restore(redacted) == "Alice Smith asked: send it to [NAME_1]"

@@ -45,6 +45,22 @@ describe("restore", () => {
   });
 });
 
+describe("escaped placeholders", () => {
+  it("come back as typed, never as a mapped value", () => {
+    expect(restoreText("I typed [NAME_1_LITERAL], I am [NAME_1]", MAPPING)).toBe(
+      "I typed [NAME_1], I am Alice Smith",
+    );
+    expect(restoreText("[NAME_1_LITERAL_LITERAL]", MAPPING)).toBe("[NAME_1_LITERAL]");
+    expect(JSON.parse(restoreJsonText('{"to": "[EMAIL_1_LITERAL]"}', MAPPING))).toEqual({
+      to: "[EMAIL_1]",
+    });
+  });
+
+  it("never reads a placeholder from the object prototype", () => {
+    expect(restoreText("[CONSTRUCTOR_1]", {})).toBe("[CONSTRUCTOR_1]");
+  });
+});
+
 describe("StreamRestorer", () => {
   it("never splits a placeholder across chunks", () => {
     const restorer = new StreamRestorer(MAPPING);

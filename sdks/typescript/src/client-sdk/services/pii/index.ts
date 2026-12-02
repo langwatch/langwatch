@@ -44,11 +44,17 @@ export const redact = async (
     texts?: string[];
     messages?: PiiChatMessage[];
     mapping?: Record<string, string>;
+    mappingId?: string;
     level?: PiiLevel;
   },
   config?: PiiApiConfig,
 ): Promise<PiiRedactResponse> =>
-  new PiiSession({ ...config, level: input.level, mapping: input.mapping }).redact({
+  new PiiSession({
+    ...config,
+    level: input.level,
+    mapping: input.mapping,
+    mappingId: input.mappingId,
+  }).redact({
     texts: input.texts,
     messages: input.messages,
   });

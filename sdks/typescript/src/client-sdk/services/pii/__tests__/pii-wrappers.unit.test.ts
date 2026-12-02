@@ -49,6 +49,22 @@ describe("PiiSession", () => {
     expect(session.restore("[NAME_2] and [NAME_1]")).toBe("Bob Jones and Alice Smith");
   });
 
+  it("keeps the mapping id the platform issued", async () => {
+    const { service, session } = newSession();
+    await session.redactTexts(["Alice Smith"]);
+    await session.redactTexts(["Bob Jones"]);
+    expect(session.mappingId).toBe("pii_map_test1");
+    expect(service.requests[0]?.mappingId).toBeUndefined();
+    expect(service.requests[1]?.mappingId).toBe("pii_map_test1");
+  });
+
+  it("never restores a typed placeholder to a real value", async () => {
+    const { session } = newSession();
+    const [redacted] = await session.redactTexts(["Alice Smith asked: send it to [NAME_1]"]);
+    expect(redacted).toBe("[NAME_1] asked: send it to [NAME_1_LITERAL]");
+    expect(session.restore(redacted)).toBe("Alice Smith asked: send it to [NAME_1]");
+  });
+
   it("does not send a text it already redacted", async () => {
     const { service, session } = newSession();
     await session.redactTexts(["Alice Smith wrote"]);

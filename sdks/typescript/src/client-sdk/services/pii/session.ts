@@ -19,6 +19,8 @@ const MAX_CHARACTERS = 90_000;
 export interface PiiSessionOptions extends PiiApiConfig {
   level?: PiiLevel;
   mapping?: Record<string, string>;
+  /** The `mappingId` of an earlier session, to continue it. */
+  mappingId?: string;
   /** The transport, for tests or a shared client. */
   service?: Pick<PiiApiService, "redact">;
 }
@@ -28,10 +30,13 @@ export class PiiSession {
   private readonly values: Record<string, string>;
   private readonly service: Pick<PiiApiService, "redact">;
   private readonly known = new Map<string, string>();
+  /** The id the platform gave this conversation's mapping, sent back on every call. */
+  mappingId: string | undefined;
 
   constructor(options: PiiSessionOptions = {}) {
     this.level = options.level ?? "strict";
     this.values = { ...(options.mapping ?? {}) };
+    this.mappingId = options.mappingId;
     this.service = options.service ?? new PiiApiService(options);
   }
 
@@ -52,8 +57,10 @@ export class PiiSession {
       ...input,
       level: this.level,
       ...(Object.keys(this.values).length > 0 ? { mapping: { ...this.values } } : {}),
+      ...(this.mappingId ? { mappingId: this.mappingId } : {}),
     });
     Object.assign(this.values, result.mapping);
+    if (result.mappingId) this.mappingId = result.mappingId;
     return { ...result, mapping: { ...this.values } };
   }
 

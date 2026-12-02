@@ -7,6 +7,7 @@ depends on how values are found.
 """
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -24,6 +25,11 @@ class FakePiiServer:
         self.requests: list[dict[str, Any]] = []
 
     def _redact(self, text: str, mapping: dict[str, str]) -> str:
+        text = re.sub(
+            r"\[([A-Z][A-Z0-9_]*_[1-9][0-9]*(?:_LITERAL)*)\]",
+            lambda match: f"[{match.group(1)}_LITERAL]",
+            text,
+        )
         by_value = {value: placeholder for placeholder, value in mapping.items()}
         for value, kind in KNOWN_VALUES:
             if value not in text:
@@ -55,6 +61,7 @@ class FakePiiServer:
                 messages.append(message)
             answer["messages"] = messages
         answer["mapping"] = mapping
+        answer["mappingId"] = body.get("mappingId") or "pii_map_test1"
         answer["entities"] = []
         return httpx.Response(200, json=answer)
 

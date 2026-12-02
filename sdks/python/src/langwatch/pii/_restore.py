@@ -10,8 +10,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-PLACEHOLDER_PATTERN = re.compile(r"\[[A-Z][A-Z0-9_]*_\d+\]")
+PLACEHOLDER_PATTERN = re.compile(r"\[[A-Z][A-Z0-9_]*_[1-9][0-9]*\]")
 """A numbered placeholder such as ``[NAME_1]`` or ``[EMAIL_2]``."""
+
+_RESTORABLE = re.compile(r"\[([A-Z][A-Z0-9_]*_[1-9][0-9]*)((?:_LITERAL)*)\]")
+"""A placeholder, or one the platform escaped because the input already held
+it as text (``[NAME_1_LITERAL]``). Restoring takes one ``_LITERAL`` off, so
+the text comes back as it was typed and never turns into a mapped value."""
 
 _PARTIAL_PLACEHOLDER = re.compile(r"\[(?:[A-Z][A-Z_0-9]*)?\Z")
 _MAX_PLACEHOLDER_LENGTH = 64
@@ -19,11 +24,14 @@ _MAX_PLACEHOLDER_LENGTH = 64
 
 def restore_text(text: str, mapping: Mapping[str, str]) -> str:
     """Put the real values back into plain text."""
-    if not mapping or "[" not in text:
+    if "[" not in text:
         return text
-    return PLACEHOLDER_PATTERN.sub(
-        lambda match: mapping.get(match.group(0), match.group(0)), text
-    )
+    def replace(match: "re.Match[str]") -> str:
+        if match.group(2):
+            return f"[{match.group(1)}{match.group(2)[len('_LITERAL'):]}]"
+        return mapping.get(match.group(0), match.group(0))
+
+    return _RESTORABLE.sub(replace, text)
 
 
 def restore_json_text(text: str, mapping: Mapping[str, str]) -> str:
@@ -33,16 +41,18 @@ def restore_json_text(text: str, mapping: Mapping[str, str]) -> str:
     newline keeps the JSON valid. The rest of the text is untouched, which
     also makes this safe on a partial JSON chunk from a stream.
     """
-    if not mapping or "[" not in text:
+    if "[" not in text:
         return text
 
     def replace(match: "re.Match[str]") -> str:
+        if match.group(2):
+            return f"[{match.group(1)}{match.group(2)[len('_LITERAL'):]}]"
         value = mapping.get(match.group(0))
         if value is None:
             return match.group(0)
         return json.dumps(value, ensure_ascii=False)[1:-1]
 
-    return PLACEHOLDER_PATTERN.sub(replace, text)
+    return _RESTORABLE.sub(replace, text)
 
 
 def _looks_like_json(text: str) -> bool:

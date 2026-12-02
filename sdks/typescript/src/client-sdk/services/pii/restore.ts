@@ -9,7 +9,15 @@
 export type PiiMapping = Readonly<Record<string, string>>;
 
 /** A numbered placeholder such as `[NAME_1]` or `[EMAIL_2]`. */
-export const PLACEHOLDER_PATTERN = /\[[A-Z][A-Z0-9_]*_\d+\]/g;
+export const PLACEHOLDER_PATTERN = /\[[A-Z][A-Z0-9_]*_[1-9][0-9]*\]/g;
+
+/**
+ * A placeholder, or one the platform escaped because the input already held
+ * it as text (`[NAME_1_LITERAL]`). Restoring takes one `_LITERAL` off, so the
+ * text comes back as it was typed and never turns into a mapped value.
+ */
+const RESTORABLE = /\[([A-Z][A-Z0-9_]*_[1-9][0-9]*)((?:_LITERAL)*)\]/g;
+const LITERAL = "_LITERAL";
 
 const PARTIAL_PLACEHOLDER = /^\[(?:[A-Z][A-Z_0-9]*)?$/;
 const MAX_PLACEHOLDER_LENGTH = 64;
@@ -17,7 +25,12 @@ const MAX_PLACEHOLDER_LENGTH = 64;
 /** Put the real values back into plain text. */
 export const restoreText = (text: string, mapping: PiiMapping): string => {
   if (!text.includes("[")) return text;
-  return text.replace(PLACEHOLDER_PATTERN, (placeholder) => mapping[placeholder] ?? placeholder);
+  return text.replace(RESTORABLE, (placeholder: string, body: string, escaped: string) => {
+    if (escaped) return `[${body}${escaped.slice(LITERAL.length)}]`;
+    return Object.prototype.hasOwnProperty.call(mapping, placeholder)
+      ? mapping[placeholder]!
+      : placeholder;
+  });
 };
 
 /**
@@ -27,9 +40,10 @@ export const restoreText = (text: string, mapping: PiiMapping): string => {
  */
 export const restoreJsonText = (text: string, mapping: PiiMapping): string => {
   if (!text.includes("[")) return text;
-  return text.replace(PLACEHOLDER_PATTERN, (placeholder) => {
-    const value = mapping[placeholder];
-    return value === undefined ? placeholder : JSON.stringify(value).slice(1, -1);
+  return text.replace(RESTORABLE, (placeholder: string, body: string, escaped: string) => {
+    if (escaped) return `[${body}${escaped.slice(LITERAL.length)}]`;
+    if (!Object.prototype.hasOwnProperty.call(mapping, placeholder)) return placeholder;
+    return JSON.stringify(mapping[placeholder]).slice(1, -1);
   });
 };
 

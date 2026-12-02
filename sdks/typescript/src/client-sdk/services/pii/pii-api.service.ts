@@ -19,6 +19,8 @@ export interface PiiRedactRequest {
   messages?: PiiChatMessage[];
   level?: PiiLevel;
   mapping?: Record<string, string>;
+  /** The `mappingId` an earlier call answered; without it a new one is issued. */
+  mappingId?: string;
 }
 
 export interface PiiEntity {
@@ -37,6 +39,8 @@ export interface PiiRedactResponse {
   messages?: PiiChatMessage[];
   /** Every placeholder with its value, the ones passed in included. */
   mapping: Record<string, string>;
+  /** The conversation's mapping id: the one sent, or a new one. */
+  mappingId?: string;
   entities: PiiEntity[];
 }
 

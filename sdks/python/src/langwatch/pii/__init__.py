@@ -34,10 +34,16 @@ from .openai import PiiOpenAI, wrap_openai
 
 
 def session(
-    *, level: PiiLevel = "strict", mapping: Mapping[str, str] | None = None
+    *,
+    level: PiiLevel = "strict",
+    mapping: Mapping[str, str] | None = None,
+    mapping_id: str | None = None,
 ) -> PiiSession:
-    """Start a session that keeps one mapping across the turns of a conversation."""
-    return PiiSession(level=level, mapping=mapping)
+    """Start a session that keeps one mapping across the turns of a conversation.
+
+    Pass the ``mapping`` and ``mapping_id`` of an earlier session to continue it.
+    """
+    return PiiSession(level=level, mapping=mapping, mapping_id=mapping_id)
 
 
 def redact(
@@ -45,6 +51,7 @@ def redact(
     *,
     messages: list[Any] | None = None,
     mapping: Mapping[str, str] | None = None,
+    mapping_id: str | None = None,
     level: PiiLevel = "strict",
 ) -> RedactResult:
     """Redact texts or chat messages once.
@@ -52,7 +59,9 @@ def redact(
     Pass the ``mapping`` of an earlier call to keep its numbering. The result's
     ``mapping`` holds every placeholder, earlier ones included.
     """
-    return PiiSession(level=level, mapping=mapping).redact(texts, messages=messages)
+    return PiiSession(level=level, mapping=mapping, mapping_id=mapping_id).redact(
+        texts, messages=messages
+    )
 
 
 async def aredact(
@@ -60,10 +69,13 @@ async def aredact(
     *,
     messages: list[Any] | None = None,
     mapping: Mapping[str, str] | None = None,
+    mapping_id: str | None = None,
     level: PiiLevel = "strict",
 ) -> RedactResult:
     """Async :func:`redact`."""
-    return await PiiSession(level=level, mapping=mapping).aredact(
+    return await PiiSession(
+        level=level, mapping=mapping, mapping_id=mapping_id
+    ).aredact(
         texts, messages=messages
     )
 

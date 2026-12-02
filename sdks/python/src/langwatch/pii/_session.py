@@ -48,6 +48,8 @@ class RedactResult:
     messages: list[dict[str, Any]] | None = None
     mapping: dict[str, str] = field(default_factory=dict)
     entities: list[PiiEntity] = field(default_factory=list)
+    mapping_id: str | None = None
+    """The conversation's mapping id: the one sent, or a new one."""
 
 
 def _http_client() -> Any:
@@ -94,6 +96,7 @@ def _parse(body: Mapping[str, Any]) -> RedactResult:
         texts=body.get("texts"),
         messages=body.get("messages"),
         mapping=dict(body.get("mapping") or {}),
+        mapping_id=body.get("mappingId"),
         entities=[
             PiiEntity(
                 placeholder=entity.get("placeholder", ""),
@@ -163,10 +166,14 @@ class PiiSession:
         *,
         level: PiiLevel = "strict",
         mapping: Mapping[str, str] | None = None,
+        mapping_id: str | None = None,
         rest_api_client: Any = None,
     ) -> None:
         self.level: PiiLevel = level
         self._mapping: dict[str, str] = dict(mapping or {})
+        self.mapping_id: str | None = mapping_id
+        """The id the platform gave this conversation's mapping, sent back on
+        every call so the mapping keeps it."""
         self._known: dict[str, str] = {}
         self._rest_api_client = rest_api_client
 
@@ -194,12 +201,16 @@ class PiiSession:
             body["messages"] = [_message_to_dict(message) for message in messages]
         if self._mapping:
             body["mapping"] = dict(self._mapping)
+        if self.mapping_id:
+            body["mappingId"] = self.mapping_id
         return body
 
     def _absorb(self, response: httpx.Response) -> RedactResult:
         _raise_for_status(response)
         result = _parse(response.json())
         self._mapping.update(result.mapping)
+        if result.mapping_id:
+            self.mapping_id = result.mapping_id
         result.mapping = dict(self._mapping)
         return result
 

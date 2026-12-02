@@ -109,8 +109,8 @@ async def test_openai_agents_sdk():
 @pytest.mark.asyncio
 async def test_pydantic_ai():
     pydantic_ai = pytest.importorskip("pydantic_ai")
-    from pydantic_ai.models.openai import OpenAIChatModel
-    from pydantic_ai.providers.openai import OpenAIProvider
+    OpenAIChatModel = pytest.importorskip("pydantic_ai.models.openai").OpenAIChatModel
+    OpenAIProvider = pytest.importorskip("pydantic_ai.providers.openai").OpenAIProvider
 
     model = ScriptedChatCompletions()
     sent: list[dict[str, str]] = []

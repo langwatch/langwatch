@@ -71,3 +71,14 @@ def test_stream_restorer_in_json_mode_escapes_values():
     restorer = StreamRestorer(MAPPING, json_mode=True)
     text = restorer.push('{"to": "[NAM') + restorer.push('E_2]"}') + restorer.flush()
     assert json.loads(text) == {"to": 'Bob "B" Jones'}
+
+
+def test_escaped_placeholders_come_back_as_typed_never_as_a_value():
+    assert restore_text("I typed [NAME_1_LITERAL], I am [NAME_1]", MAPPING) == (
+        "I typed [NAME_1], I am Alice Smith"
+    )
+    assert restore_text("[NAME_1_LITERAL_LITERAL]", MAPPING) == "[NAME_1_LITERAL]"
+    assert json.loads(restore_json_text('{"to": "[EMAIL_1_LITERAL]"}', MAPPING)) == {
+        "to": "[EMAIL_1]"
+    }
+    assert restore_text("[NAME_1_LITERAL]", {}) == "[NAME_1]"

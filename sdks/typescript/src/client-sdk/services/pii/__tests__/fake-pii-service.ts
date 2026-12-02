@@ -17,6 +17,7 @@ export class FakePiiService {
   readonly requests: PiiRedactRequest[] = [];
 
   private redactText(text: string, mapping: Record<string, string>): string {
+    text = text.replace(/\[([A-Z][A-Z0-9_]*_[1-9][0-9]*(?:_LITERAL)*)\]/g, "[$1_LITERAL]");
     const byValue = new Map(Object.entries(mapping).map(([key, value]) => [value, key]));
     for (const [value, kind] of KNOWN_VALUES) {
       if (!text.includes(value)) continue;
@@ -43,6 +44,7 @@ export class FakePiiService {
           : message,
       ),
       mapping,
+      mappingId: request.mappingId ?? "pii_map_test1",
       entities: [],
     };
   }
