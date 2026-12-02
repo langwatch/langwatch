@@ -278,7 +278,12 @@ describe("given a member chose Run now, and the server answered request-1", () =
       const started = setting({
         runInFlight: { runId: "run-scheduled", conversationId: "conversation-6", startedAt: NOW },
       });
-      const run = lastRun({ at: NOW, runId: "run-scheduled", conversationId: "conversation-6" });
+      const run = lastRun({
+        at: NOW,
+        startedAt: NOW,
+        runId: "run-scheduled",
+        conversationId: "conversation-6",
+      });
 
       expect(awaited(started)).toEqual({ conversationId: "conversation-6" });
       expect(awaited(setting({ lastRun: run }))).toEqual({
@@ -328,16 +333,23 @@ describe("given a member chose Run now, and the server answered request-1", () =
     });
   });
 
-  describe("when a settled run names no start, as one settled before starts were kept", () => {
-    /** @scenario "Run now waits past a run that started before the click and settled after it" */
-    it("reads its settle time as its start", () => {
+  describe("when another run settles in Langy after the request and the read keeps no start", () => {
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("keeps waiting, as that run may have started before the request", () => {
       const settledBefore = lastRun({ at: BEFORE_REQUEST, conversationId: "conversation-5" });
-      const settledAfter = lastRun({ at: NOW, conversationId: "conversation-5" });
+      const settledAfter = lastRun({ at: NOW + 1_000, conversationId: "conversation-5" });
 
       expect(awaited(setting({ lastRun: settledBefore }))).toBeUndefined();
-      expect(awaited(setting({ lastRun: settledAfter }))).toEqual({
-        conversationId: "conversation-5",
-        settled: settledAfter,
+      expect(awaited(setting({ lastRun: settledAfter }))).toBeUndefined();
+    });
+
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("still follows a settled run with the request's own id", () => {
+      const own = lastRun({ at: NOW + 1_000, runId: REQUEST, conversationId: "conversation-8" });
+
+      expect(awaited(setting({ lastRun: own }))).toEqual({
+        conversationId: "conversation-8",
+        settled: own,
       });
     });
   });
@@ -440,7 +452,8 @@ describe("given a member chose Run now, and the server answered request-1", () =
       });
       const settled = setting({
         lastRun: lastRun({
-          at: OWED_SINCE + 1_000,
+          at: OWED_SINCE + 2_000,
+          startedAt: OWED_SINCE + 1_000,
           runId: "run-scheduled",
           conversationId: "conversation-6",
         }),
@@ -452,6 +465,19 @@ describe("given a member chose Run now, and the server answered request-1", () =
 
     it("says no run when the read shows none", () => {
       expect(atDeadline(setting({}))).toEqual({ kind: "none" });
+    });
+
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("says no run when the only settled run keeps no start", () => {
+      const settled = setting({
+        lastRun: lastRun({
+          at: REQUESTED_AT + 1_000,
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+        }),
+      });
+
+      expect(atDeadline(settled)).toEqual({ kind: "none" });
     });
   });
 });

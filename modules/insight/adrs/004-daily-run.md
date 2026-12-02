@@ -238,9 +238,11 @@ an outcome, and until then from the schedule row's `lastRun*`; that fallback cov
 from before the row existed. A retried attempt appends its own, later `run_started` under
 the run's key; the row keeps the first, as a replay does, so a run is judged by the same
 start in flight and settled. A last run with no start kept (one that never reached Langy,
-or settled before the run in flight table existed) names none, and the browser reads that
-settled run by its settle time, as before. A lost run is settled as `failed/timeout` with
-no conversation just before the run that replaces it starts, so a settled run without a
+settled before the run in flight table existed, or settled after a third run overlapped
+it) names none, and the browser takes it only when its `runId` is the request's: its turn
+may have started before the request, so its settle time proves nothing. A lost run is
+settled as `failed/timeout` with no conversation just before the run that replaces it
+starts, so a settled run without a
 conversation is never taken for the held one; a held run that never reached Langy leaves
 the wait to its deadline. Run now answers `requestedAt`, the time the server recorded the
 request on the clock that stamps a run's start, so the browser's clock never enters the
@@ -258,9 +260,9 @@ after the deadline: a read that answers later than that says nothing and opens n
 since a hint may only have outrun its row. Within that time, a run counts only if its
 `runId` is the request's, or it started before the deadline, which is `requestedAt` plus
 `INSIGHT_DAILY_RUN_EXPIRY_MS`, both on the server's clock, so a browser clock that is off
-moves nothing. A run that is neither is one that started after the deadline (a settled run
-that names no start is judged by its settle time), and says nothing of the request: it
-gives no verdict, not even "Couldn't confirm the run started". No run at all still says
+moves nothing. A run that is neither is one that started after the deadline, and says
+nothing of the request: it gives no verdict, not even "Couldn't confirm the run started".
+A settled run that names no start is neither, and counts as no run. No run at all still says
 the start could not be confirmed. An answer after the page is gone, the request is turned
 off or a newer request was made acts on nothing. While a run is in flight the dropdown
 offers to open it instead.

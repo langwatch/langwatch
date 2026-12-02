@@ -1398,7 +1398,14 @@ Feature: The daily insights run
       When that run settles in Langy, with its conversation, after the click
       Then the board compares the run's start, not its settle, with the time the request was recorded
       And it keeps waiting instead of taking that run for theirs
-      And a run whose outcome was stored before starts were kept reads its settle time as its start
+
+    @unit
+    Scenario: Run now does not take a run whose start is not known for the one it asked for
+      Given a board that is on, and the member chose Run now
+      When another run settles in Langy, with its conversation, after the click
+      And the board's read keeps no start for that run
+      Then the board keeps waiting instead of taking that run for theirs, as it may have started before the click
+      And a settled run with the request's own id is still followed, with or without a start
 
     @unit
     Scenario: Run now on a board whose run is already going follows that run
