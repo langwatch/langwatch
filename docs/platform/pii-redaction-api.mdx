@@ -1,0 +1,167 @@
+---
+title: "Redact and restore PII in your agent"
+description: "Send texts or chat messages to the LangWatch PII Redaction Model, get them back with numbered placeholders such as [NAME_1], and put the real values back after the model provider answers."
+sidebarTitle: PII Redaction API
+keywords: pii, redaction, redact, restore, placeholders, tool calls, privacy, api
+---
+
+The PII redaction API replaces personal data in your agent's messages before they reach a model provider. Each value becomes a numbered placeholder such as `[NAME_1]` or `[EMAIL_1]`, and the response carries the mapping that turns each placeholder back into its value. Your agent sends the redacted messages to the provider and restores the values in the answer, including in the arguments of the tool calls it is about to run.
+
+LangWatch stores nothing from these requests: no text, no finding and no mapping.
+
+## How it works
+
+1. Your agent sends its messages to `POST /api/v1/pii/redact`.
+2. The LangWatch PII Redaction Model finds the personal data. Each value gets a placeholder of its type, numbered from 1 per type: `[NAME_1]`, `[NAME_2]`, `[EMAIL_1]`.
+3. The same value gets the same placeholder everywhere in the request, so the model provider can still tell that two mentions are the same person.
+4. Your agent sends the redacted messages to the provider.
+5. Before it shows the answer or runs a tool call, your agent replaces each placeholder with its value from the mapping.
+
+Restoring happens in your code. There is no restore endpoint, so the mapping never travels back to LangWatch unless you pass it to the next redact call.
+
+## Redact texts
+
+```bash
+curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "texts": ["Hi, I am Alice Smith, write to alice@acme.com"]
+  }'
+```
+
+```json
+{
+  "texts": ["Hi, I am [NAME_1], write to [EMAIL_1]"],
+  "mapping": {
+    "[NAME_1]": "Alice Smith",
+    "[EMAIL_1]": "alice@acme.com"
+  },
+  "entities": [
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "start": 9, "end": 20 },
+    { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 0, "start": 31, "end": 45 }
+  ]
+}
+```
+
+## Redact chat messages
+
+Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the `arguments` string of each tool call. Roles, tool call ids, function names and every other field come back as you sent them.
+
+```bash
+curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      { "role": "user", "content": "Book a table for Alice, call me on +31 6 1234 5678" },
+      { "role": "assistant", "content": null, "tool_calls": [
+        { "id": "call_1", "type": "function",
+          "function": { "name": "find_customer", "arguments": "{\"name\":\"Alice\"}" } }
+      ] },
+      { "role": "tool", "tool_call_id": "call_1", "content": "{\"email\":\"alice@acme.com\"}" }
+    ]
+  }'
+```
+
+```json
+{
+  "messages": [
+    { "role": "user", "content": "Book a table for [NAME_1], call me on [PHONE_1]" },
+    { "role": "assistant", "content": null, "tool_calls": [
+      { "id": "call_1", "type": "function",
+        "function": { "name": "find_customer", "arguments": "{\"name\":\"[NAME_1]\"}" } }
+    ] },
+    { "role": "tool", "tool_call_id": "call_1", "content": "{\"email\":\"[EMAIL_1]\"}" }
+  ],
+  "mapping": {
+    "[NAME_1]": "Alice",
+    "[PHONE_1]": "+31 6 1234 5678",
+    "[EMAIL_1]": "alice@acme.com"
+  },
+  "entities": [
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "path": "content", "start": 17, "end": 22 },
+    { "placeholder": "[PHONE_1]", "type": "PHONE", "index": 0, "path": "content", "start": 35, "end": 50 },
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 1, "path": "tool_calls.0.function.arguments", "start": 9, "end": 14 },
+    { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 2, "path": "content", "start": 10, "end": 24 }
+  ]
+}
+```
+
+## Keep numbers across turns
+
+A conversation grows one turn at a time. Pass the `mapping` from the previous call, and values that already have a placeholder keep it. New values continue after the highest number of their type.
+
+```json
+{
+  "messages": [{ "role": "user", "content": "Also invite Bob and Alice" }],
+  "mapping": { "[NAME_1]": "Alice" }
+}
+```
+
+The answer reads `Also invite [NAME_2] and [NAME_1]`, and the mapping holds both names.
+
+## Restore the answer and tool calls
+
+Replace each placeholder with its value. Do it in the provider's answer before you show it, and in each tool call's arguments before you run the tool, so the tool gets the real email address and not `[EMAIL_1]`.
+
+```typescript
+function restore(text: string, mapping: Record<string, string>): string {
+  return text.replace(/\[[A-Z][A-Z0-9_]*_[1-9][0-9]*\]/g, (placeholder) =>
+    mapping[placeholder] ?? placeholder,
+  );
+}
+
+const reply = await openai.chat.completions.create({ model, messages: redacted.messages });
+const message = reply.choices[0].message;
+
+for (const call of message.tool_calls ?? []) {
+  const args = JSON.parse(restore(call.function.arguments, redacted.mapping));
+  await runTool(call.function.name, args);
+}
+const answer = restore(message.content ?? "", redacted.mapping);
+```
+
+Keep the tool result redacted when you send it back to the provider: send it through the redact API again with the same mapping.
+
+## Request
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `texts` | `string[]` | Texts to redact. Send this or `messages`. |
+| `messages` | `object[]` | Chat messages to redact. Each needs a `role`. Send this or `texts`. |
+| `level` | `"essential"` or `"strict"` | `strict` (default) redacts names and street addresses too. `essential` redacts identifiers only: emails, phone numbers, card numbers, IBANs, IP addresses and national ids. |
+| `mapping` | `object` | The mapping of an earlier call, to keep its numbers. |
+
+One request takes up to 1,000 texts or messages and up to 100,000 characters to redact.
+
+## Response
+
+| Field | Description |
+|-------|-------------|
+| `texts` or `messages` | The redacted input, in the same order and shape. |
+| `mapping` | Every placeholder and its value, the ones you sent included. |
+| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments`. |
+
+Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, and national id types such as `US_SSN` or `UK_NHS`.
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
+| 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
+| 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |
+| 503 | `pii_redaction_model_unavailable` | The model did not answer in time. Nothing is billed; retry |
+
+The API runs only on the LangWatch PII Redaction Model. It never answers from a rule-based detector, so an error means nothing was redacted and your agent should not send the messages on.
+
+## Pricing and access
+
+The API key needs `traces:create`, which every key that sends traces holds. A request is billed like Strict trace redaction: $0.50 per 1M characters sent, on the same `pii_redaction` line. On a self-hosted deployment it is part of the Enterprise license. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
+
+## SDKs
+
+{/* Per-framework guides (Python, TypeScript, and agent frameworks) are added in this section. */}
+
+The LangWatch SDKs call this API and restore for you. Framework guides are listed here as they ship.

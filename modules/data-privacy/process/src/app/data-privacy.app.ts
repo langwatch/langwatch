@@ -14,6 +14,8 @@ import {
   type DataPrivacyScopeTarget,
   type DataPrivacyServerConfig,
   type DataPrivacySnapshot,
+  type PiiRedactInput,
+  type PiiRedactOutput,
   isGoogleDlpDisabled,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
@@ -32,6 +34,7 @@ import {
   type ScopedSecrets,
   sessionSecret,
 } from "@langwatch/secrets";
+import { nowInstant } from "@langwatch/time";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
 import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
@@ -53,7 +56,9 @@ import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.s
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
+import { PiiRedactService } from "../services/pii-redact.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
+import { PiiRedactionModelRoutingService } from "../services/pii-redaction-model-routing.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
@@ -158,6 +163,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
   #acceptance: PiiRedactionModelAcceptanceService;
+  #redact: PiiRedactService;
   #googleCredentials: GoogleCredentialsUse;
   readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
 
@@ -170,6 +176,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
     acceptance: PiiRedactionModelAcceptanceService;
+    redact: PiiRedactService;
     googleCredentials: GoogleCredentialsUse;
     spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
   }) {
@@ -181,6 +188,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
     this.#acceptance = services.acceptance;
+    this.#redact = services.redact;
     this.#googleCredentials = services.googleCredentials;
     this.#spendCommands = services.spendCommands;
   }
@@ -221,17 +229,32 @@ export class DataPrivacyModule implements DataPrivacyApi {
         await spendCommands.current.recordSpendPriced.send(fact);
       },
     });
+    const model = PresidioRedactionService.create({
+      presidio: channels.piiRedactionModel,
+      // Its calls, durations and outcomes carry its own method and evaluator labels, so
+      // Presidio's series stay Presidio's.
+      metrics,
+      timeoutMs: MODEL_CALL_RULES.single.budgetMs,
+      method: "pii_redaction_model",
+    });
+    const redact = PiiRedactService.create({
+      model,
+      routing: PiiRedactionModelRoutingService.create({
+        model,
+        featureFlags: dependencies.featureFlags,
+        organizations: dependencies.organizations,
+        scopes: projectScopes,
+        selfHosted: !config.isSaas,
+        entitlements: dependencies.entitlements,
+        metrics,
+        now: () => nowInstant().epochMilliseconds,
+      }),
+      spend,
+    });
     const analysis = PiiAnalysisService.create({
       presidio,
       model: PiiRedactionModelService.create({
-        model: PresidioRedactionService.create({
-          presidio: channels.piiRedactionModel,
-          // Its calls, durations and outcomes carry its own method and evaluator labels, so
-          // Presidio's series stay Presidio's.
-          metrics,
-          timeoutMs: MODEL_CALL_RULES.single.budgetMs,
-          method: "pii_redaction_model",
-        }),
+        model,
         featureFlags: dependencies.featureFlags,
         organizations: dependencies.organizations,
         scopes: projectScopes,
@@ -287,6 +310,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         nativePolicyEnforced: config.enforcement !== "off",
       }),
       acceptance,
+      redact,
       googleCredentials,
       spendCommands,
     });
@@ -428,6 +452,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
       piiRedactionLevel: input.piiRedactionLevel,
       tenantId: createTenantId(input.tenantId),
     });
+  }
+
+  redactPii(input: PiiRedactInput & { projectId: string }): Promise<PiiRedactOutput> {
+    return this.#redact.redact(input);
   }
 
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {

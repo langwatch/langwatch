@@ -1,4 +1,5 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
+import { Link } from "@langwatch/browser-host/link";
 import { PeriodSelector, usePeriodSelector } from "@langwatch/browser-host/period-selector";
 import { toaster } from "@langwatch/browser-host/toaster";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
@@ -266,6 +267,14 @@ export function TryItOut({
               Heads up! Since LangWatch already redacts PII, you won{"'"}t see any bad examples
               here. You can still try it though.
             </Text>
+            <Link
+              href="https://docs.langwatch.ai/platform/pii-redaction-api"
+              target="_blank"
+              fontSize="sm"
+              color="blue.fg"
+            >
+              Learn how to redact and restore PII in your agent
+            </Link>
           </Alert.Content>
         </Alert.Root>
       )}

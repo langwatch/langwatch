@@ -1,6 +1,7 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type { PiiRedactInput, PiiRedactOutput } from "./data-privacy.pii-redact.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
@@ -143,6 +144,11 @@ export interface DataPrivacyApi {
     piiRedactionLevel: DataPrivacyPiiRedactionLevel;
     tenantId: string;
   }): Promise<void>;
+  /**
+   * Texts or chat messages with their PII replaced by numbered placeholders, on the PII redaction
+   * model only, billed as trace redaction is. Nothing is stored.
+   */
+  redactPii(input: PiiRedactInput & { projectId: string }): Promise<PiiRedactOutput>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

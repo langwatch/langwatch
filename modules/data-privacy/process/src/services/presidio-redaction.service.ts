@@ -108,6 +108,37 @@ export class PresidioRedactionService {
   }
 
   /**
+   * The service's findings and own masked text per text, for a caller that places them itself.
+   * Texts must fit the analysis budget; a skipped text has no findings, a failed one throws.
+   */
+  async detections(input: {
+    texts: readonly string[];
+    piiRedactionLevel: PIIRedactionLevel;
+    projectId: string;
+  }): Promise<{ findings: unknown; masked: unknown }[]> {
+    if (input.texts.length === 0) return [];
+    this.deps.metrics.analysisCalled(this.deps.method);
+    const startedAt = performance.now();
+    const outcome = await this.#detect(input);
+    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    if (outcome.kind === "not_configured") throw new Error("the PII analysis is not configured");
+    return input.texts.map((_, i) => {
+      const result = outcome.results[i];
+      if (!result) throw new Error(`the PII analysis returned no result for text ${i}`);
+      this.deps.metrics.analysisFinished(result.status, this.deps.method);
+      if (result.status === "error") throw new Error(result.details);
+      const response =
+        result.status === "processed" && typeof result.raw_response === "object"
+          ? (result.raw_response ?? {})
+          : {};
+      return {
+        findings: "results" in response ? response.results : [],
+        masked: "anonymized" in response ? response.anonymized : null,
+      };
+    });
+  }
+
+  /**
    * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
    * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.

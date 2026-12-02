@@ -59417,6 +59417,198 @@ langwatch.setup(
 
 ---
 
+# FILE: ./integration/python/tutorials/pii-redaction.mdx
+
+---
+title: Redacting PII Before the Model
+sidebarTitle: Python
+description: Replace personal data with numbered placeholders before a Python agent calls the model, and restore the real values in tool calls and answers.
+icon: python
+keywords: pii, redaction, pseudonymization, python, openai, langchain, langgraph, openai agents sdk, pydantic ai, claude agent sdk
+---
+
+Install the SDK and set `LANGWATCH_API_KEY`. The model only sees placeholders such as `[NAME_1]`; your tools and your users see real values. See the [overview](/integration/tutorials/pii-redaction) for how it works.
+
+```bash
+pip install langwatch
+```
+
+## OpenAI SDK
+
+`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not.
+
+```python
+import json
+import langwatch
+from openai import OpenAI
+
+client = langwatch.pii.wrap_openai(OpenAI())  # one wrapped client per conversation
+
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "send_email",
+        "parameters": {
+            "type": "object",
+            "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+            "required": ["to", "body"],
+        },
+    },
+}]
+messages = [{"role": "user", "content": "Email Alice at alice@acme.com that her order shipped"}]
+
+response = client.chat.completions.create(model="gpt-5-mini", messages=messages, tools=tools)
+message = response.choices[0].message
+messages.append(message)
+
+for call in message.tool_calls or []:
+    args = json.loads(call.function.arguments)  # {"to": "alice@acme.com", ...}
+    result = send_email(**args)
+    messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+
+final = client.chat.completions.create(model="gpt-5-mini", messages=messages, tools=tools)
+print(final.choices[0].message.content)  # real values, restored
+```
+
+The session is on `client.pii_session`. Pass `session=` to share one between clients, and `level="essential"` to keep names and addresses.
+
+## LangChain and LangGraph
+
+`PIIPseudonymizeMiddleware` works with LangChain v1 agents, which run on LangGraph. The agent's state keeps the real values: only the request to the model is redacted, and the model's answer is restored before it reaches the state.
+
+```python
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langwatch.pii.langchain import PIIPseudonymizeMiddleware
+
+@tool
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+agent = create_agent(
+    "openai:gpt-5-mini",
+    tools=[send_email],
+    middleware=[PIIPseudonymizeMiddleware()],
+)
+result = agent.invoke({"messages": [{"role": "user", "content": "Email Alice at alice@acme.com"}]})
+print(result["messages"][-1].content)
+```
+
+One middleware keeps one mapping. Build the agent per conversation, or pass `PIIPseudonymizeMiddleware(session=langwatch.pii.session())` per conversation. Tokens streamed with `stream_mode="messages"` still carry placeholders; the messages in the state are restored.
+
+In a hand-built LangGraph graph, redact inside the node that calls the model. This covers text messages; for tool calls, use `create_agent` with the middleware as a node or subgraph:
+
+```python
+import langwatch
+
+session = langwatch.pii.session()
+
+def call_model(state):
+    texts = session.redact_texts([m.content for m in state["messages"]])
+    redacted = [m.model_copy(update={"content": t}) for m, t in zip(state["messages"], texts)]
+    answer = model.invoke(redacted)
+    return {"messages": [answer.model_copy(update={"content": session.restore(answer.content)})]}
+```
+
+## OpenAI Agents SDK
+
+Give the agent a wrapped `AsyncOpenAI` client through `OpenAIChatCompletionsModel`:
+
+```python
+import langwatch
+from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool
+from openai import AsyncOpenAI
+
+@function_tool
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+agent = Agent(
+    name="mailer",
+    tools=[send_email],
+    model=OpenAIChatCompletionsModel(
+        model="gpt-5-mini",
+        openai_client=langwatch.pii.wrap_openai(AsyncOpenAI()),
+    ),
+)
+result = await Runner.run(agent, "Email Alice at alice@acme.com that her order shipped")
+print(result.final_output)
+```
+
+## Pydantic AI
+
+Give the provider a wrapped `AsyncOpenAI` client:
+
+```python
+import langwatch
+from openai import AsyncOpenAI
+from pydantic_ai import Agent
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+
+client = langwatch.pii.wrap_openai(AsyncOpenAI())
+agent = Agent(OpenAIChatModel("gpt-5-mini", provider=OpenAIProvider(openai_client=client)))
+
+@agent.tool_plain
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+result = await agent.run("Email Alice at alice@acme.com that her order shipped")
+print(result.output)
+```
+
+## Claude Agent SDK
+
+The Claude Agent SDK calls the model from its own process, so there is no client to wrap. Redact the prompt, restore the arguments inside your tools, redact what the tools return, and restore the result:
+
+```python
+import langwatch
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, create_sdk_mcp_server, query, tool
+
+session = langwatch.pii.session()
+
+@tool("send_email", "Send an email", {"to": str, "body": str})
+async def send_email(args):
+    args = session.restore(args)  # real values
+    result = f"Sent to {args['to']}"
+    [redacted] = await session.aredact_texts([result])
+    return {"content": [{"type": "text", "text": redacted}]}
+
+options = ClaudeAgentOptions(
+    mcp_servers={"mail": create_sdk_mcp_server(name="mail", tools=[send_email])},
+    allowed_tools=["mcp__mail__send_email"],
+)
+[prompt] = await session.aredact_texts(["Email Alice at alice@acme.com that her order shipped"])
+async for message in query(prompt=prompt, options=options):
+    if isinstance(message, ResultMessage):
+        print(session.restore(message.result))
+```
+
+Built-in tools such as `Read` or `Bash` see what the model wrote, placeholders included. Keep personal data flowing through your own tools.
+
+## Any other framework
+
+Redact before the model call and restore after it:
+
+```python
+import langwatch
+
+session = langwatch.pii.session()
+[prompt] = session.redact_texts(["Book a table for Alice, call her on +31 6 1234 5678"])
+# "Book a table for [NAME_1], call her on [PHONE_1]"
+
+answer = my_model(prompt)                 # "Booked, [NAME_1] gets a text on [PHONE_1]"
+print(session.restore(answer))            # real values back
+args = session.restore({"phone": "[PHONE_1]"})  # works on dicts, lists and JSON strings
+```
+
+`langwatch.pii.redact(texts, mapping=..., level=...)` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `langwatch.pii.restore(text, result.mapping)`. For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
+
+---
+
 # FILE: ./integration/python/tutorials/tracking-conversations.mdx
 
 ---
@@ -61247,6 +61439,76 @@ When using OpenTelemetry with LangWatch, consider these performance implications
 3. **Error Handling:** Ensure spans are always ended, even when exceptions occur
 4. **Batch Processing:** Use batch processors for high-volume applications
 5. **Sampling:** Implement sampling to reduce overhead in production
+
+---
+
+# FILE: ./integration/tutorials/pii-redaction.mdx
+
+---
+title: Redacting PII Before the Model
+sidebarTitle: Overview
+description: Replace personal data with numbered placeholders before your agent calls the model, then put the real values back in tool calls and in the final answer.
+keywords: pii, redaction, pseudonymization, placeholders, privacy, agents, tools, langwatch
+---
+
+Your agent can send `Email [NAME_1] at [EMAIL_1]` to the model instead of the real name and address. The model reasons and calls tools with the placeholders, the SDK puts the real values back before your tool runs, and the user reads an answer with real values.
+
+## How it works
+
+1. **Redact.** The LangWatch SDK sends the text to `POST /api/v1/pii/redact`. Each value it finds becomes a numbered placeholder such as `[NAME_1]`, `[ADDRESS_2]` or `[EMAIL_1]`, and the answer carries a mapping from placeholder to value.
+2. **Call the model.** The model only sees placeholders.
+3. **Restore.** The SDK swaps each placeholder in the model's tool call arguments and final text for its value. Restoring runs on your side, with no API call.
+
+The same value gets the same placeholder for the whole conversation. A session object keeps the mapping and sends it with every redact call, so `Alice` is `[NAME_1]` on turn 1 and on turn 10. Tool results going back to the model on the next turn are redacted with the same numbers.
+
+LangWatch stores none of it: no texts and no mapping. The mapping only lives in your process.
+
+## Pick your stack
+
+| Stack | How | Guide |
+|-------|-----|-------|
+| OpenAI SDK (Python, TypeScript) | Wrap the client | [Python](/integration/python/tutorials/pii-redaction#openai-sdk), [TypeScript](/integration/typescript/tutorials/pii-redaction#openai-sdk) |
+| Vercel AI SDK | Middleware for `wrapLanguageModel` | [TypeScript](/integration/typescript/tutorials/pii-redaction#vercel-ai-sdk) |
+| Mastra | The Vercel AI SDK middleware on the agent's model | [TypeScript](/integration/typescript/tutorials/pii-redaction#mastra) |
+| LangChain and LangGraph | Agent middleware | [Python](/integration/python/tutorials/pii-redaction#langchain-and-langgraph) |
+| OpenAI Agents SDK | Wrapped client in `OpenAIChatCompletionsModel` | [Python](/integration/python/tutorials/pii-redaction#openai-agents-sdk) |
+| Pydantic AI | Wrapped client in `OpenAIProvider` | [Python](/integration/python/tutorials/pii-redaction#pydantic-ai) |
+| Claude Agent SDK | Redact the prompt, restore in your tools | [Python](/integration/python/tutorials/pii-redaction#claude-agent-sdk), [TypeScript](/integration/typescript/tutorials/pii-redaction#claude-agent-sdk) |
+| Anything else | `redact` and `restore` around your model call | [Python](/integration/python/tutorials/pii-redaction#any-other-framework), [TypeScript](/integration/typescript/tutorials/pii-redaction#any-other-framework) |
+
+## Levels
+
+| Level | What becomes a placeholder |
+|-------|----------------------------|
+| `strict` (default) | Identifiers plus names and street addresses |
+| `essential` | Identifiers: emails, phone numbers, card numbers, IBANs, IP addresses, national ids |
+
+## From the command line
+
+The [LangWatch CLI](/integration/cli) redacts and restores files and pipes:
+
+```bash
+echo "Send the contract to Alice at alice@acme.com" \
+  | langwatch pii redact --mapping-out mapping.json
+# Send the contract to [NAME_1] at [EMAIL_1]
+
+echo "Done, [NAME_1] has it" | langwatch pii restore --mapping mapping.json
+# Done, Alice has it
+```
+
+Pass `--mapping mapping.json` to `pii redact` to keep the numbering of an earlier call. `pii restore` runs locally and keeps JSON input valid.
+
+## Streaming
+
+A placeholder can arrive split across stream chunks, such as `[NA` and `ME_1]`. The wrappers hold back text from an unclosed `[` until the `]` arrives, so a placeholder is never shown half restored.
+
+## Limits and errors
+
+- One call takes up to 1,000 texts and 100,000 characters. The SDK splits larger input into several calls and only sends a text it has not redacted before in the session.
+- `403 pii_redaction_model_not_available`: the PII redaction model is not on for the organization (`not_enabled`), an organization admin has not accepted its price yet (`not_accepted`, **Settings > Data Privacy**, pick **Strict**), or a self-hosted deployment has no Enterprise license (`not_licensed`).
+- `503 pii_redaction_model_unavailable`: the model timed out or was throttled. Safe to retry.
+
+Redaction calls are billed at the same rate as Strict trace redaction. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
 
 ---
 
@@ -66586,6 +66848,173 @@ const handle = setupObservability({
 
 ---
 
+# FILE: ./integration/typescript/tutorials/pii-redaction.mdx
+
+---
+title: Redacting PII Before the Model
+sidebarTitle: TypeScript
+description: Replace personal data with numbered placeholders before a TypeScript agent calls the model, and restore the real values in tool calls and answers.
+icon: js
+keywords: pii, redaction, pseudonymization, typescript, openai, vercel ai sdk, mastra, claude agent sdk
+---
+
+Install the SDK and set `LANGWATCH_API_KEY`. The model only sees placeholders such as `[NAME_1]`; your tools and your users see real values. See the [overview](/integration/tutorials/pii-redaction) for how it works.
+
+```bash
+npm install langwatch
+```
+
+## OpenAI SDK
+
+`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. Streams are restored chunk by chunk.
+
+```typescript
+import OpenAI from "openai";
+import { pii } from "langwatch";
+
+const client = pii.wrapOpenAI(new OpenAI()); // one wrapped client per conversation
+
+const tools: OpenAI.ChatCompletionTool[] = [{
+  type: "function",
+  function: {
+    name: "send_email",
+    parameters: {
+      type: "object",
+      properties: { to: { type: "string" }, body: { type: "string" } },
+      required: ["to", "body"],
+    },
+  },
+}];
+const messages: OpenAI.ChatCompletionMessageParam[] = [
+  { role: "user", content: "Email Alice at alice@acme.com that her order shipped" },
+];
+
+const response = await client.chat.completions.create({ model: "gpt-5-mini", messages, tools });
+const message = response.choices[0]!.message;
+messages.push(message);
+
+for (const call of message.tool_calls ?? []) {
+  if (call.type !== "function") continue;
+  const args = JSON.parse(call.function.arguments); // { to: "alice@acme.com", ... }
+  messages.push({ role: "tool", tool_call_id: call.id, content: await sendEmail(args) });
+}
+
+const final = await client.chat.completions.create({ model: "gpt-5-mini", messages, tools });
+console.log(final.choices[0]!.message.content); // real values, restored
+```
+
+The session is on `client.piiSession`. Pass `{ session }` to share one between clients, and `{ level: "essential" }` to keep names and addresses.
+
+## Vercel AI SDK
+
+`pii.piiMiddleware()` plugs into `wrapLanguageModel`. The prompt is redacted, tool call inputs are restored before `execute` runs, and text is restored in `generateText` and `streamText`.
+
+```typescript
+import { openai } from "@ai-sdk/openai";
+import { generateText, stepCountIs, tool, wrapLanguageModel } from "ai";
+import { pii } from "langwatch";
+import { z } from "zod";
+
+const model = wrapLanguageModel({
+  model: openai("gpt-5-mini"),
+  middleware: pii.piiMiddleware(), // one middleware per conversation
+});
+
+const { text } = await generateText({
+  model,
+  stopWhen: stepCountIs(5),
+  tools: {
+    sendEmail: tool({
+      description: "Send an email",
+      inputSchema: z.object({ to: z.string(), body: z.string() }),
+      execute: async ({ to }) => `Sent to ${to}`, // real values
+    }),
+  },
+  prompt: "Email Alice at alice@acme.com that her order shipped",
+});
+```
+
+Pass `pii.piiMiddleware({ session })` to keep one mapping across several models or requests of the same conversation.
+
+## Mastra
+
+Mastra agents take an AI SDK model, so the same middleware applies. Tool calls are restored before your Mastra tools run:
+
+```typescript
+import { openai } from "@ai-sdk/openai";
+import { Agent } from "@mastra/core/agent";
+import { wrapLanguageModel } from "ai";
+import { pii } from "langwatch";
+
+const agent = new Agent({
+  name: "mailer",
+  instructions: "You send emails for the user.",
+  model: wrapLanguageModel({ model: openai("gpt-5-mini"), middleware: pii.piiMiddleware() }),
+  tools: { sendEmail },
+});
+
+const result = await agent.generate("Email Alice at alice@acme.com that her order shipped");
+console.log(result.text);
+```
+
+## Claude Agent SDK
+
+The Claude Agent SDK calls the model from its own process, so there is no client to wrap. Redact the prompt, restore the arguments inside your tools, redact what the tools return, and restore the result:
+
+```typescript
+import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { pii } from "langwatch";
+import { z } from "zod";
+
+const session = new pii.PiiSession();
+
+const sendEmail = tool(
+  "send_email",
+  "Send an email",
+  { to: z.string(), body: z.string() },
+  async (input) => {
+    const args = session.restore(input); // real values
+    const [text] = await session.redactTexts([`Sent to ${args.to}`]);
+    return { content: [{ type: "text", text: text! }] };
+  },
+);
+
+const [prompt] = await session.redactTexts(["Email Alice at alice@acme.com that her order shipped"]);
+for await (const message of query({
+  prompt: prompt!,
+  options: {
+    mcpServers: { mail: createSdkMcpServer({ name: "mail", tools: [sendEmail] }) },
+    allowedTools: ["mcp__mail__send_email"],
+  },
+})) {
+  if (message.type === "result" && message.subtype === "success") {
+    console.log(session.restore(message.result));
+  }
+}
+```
+
+Built-in tools such as `Read` or `Bash` see what the model wrote, placeholders included. Keep personal data flowing through your own tools.
+
+## Any other framework
+
+Redact before the model call and restore after it:
+
+```typescript
+import { pii } from "langwatch";
+
+const session = new pii.PiiSession();
+const [prompt] = await session.redactTexts(["Book a table for Alice, call her on +31 6 1234 5678"]);
+// "Book a table for [NAME_1], call her on [PHONE_1]"
+
+const answer = await myModel(prompt!); // "Booked, [NAME_1] gets a text on [PHONE_1]"
+console.log(session.restore(answer)); // real values back
+session.restore({ phone: "[PHONE_1]" }); // works on objects, arrays and JSON strings
+```
+
+`pii.redact({ texts, mapping, level })` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `pii.restore(text, result.mapping)`. For your own streaming loop, `session.streamRestorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.
+
+---
+
 # FILE: ./integration/typescript/tutorials/semantic-conventions.mdx
 
 ---
@@ -69780,6 +70209,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
+To redact personal data before your agent sends it to a model provider, and restore it in the answer, use the [PII redaction API](/platform/pii-redaction-api).
+
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
 
 ## Secrets redaction
@@ -70151,6 +70582,178 @@ LangWatch Judge (preview) is billed with Instant Evals: each turn decision that 
 Set vendor keys as environment variables to get **System** configurations available to every project. See [self-hosting](/self-hosting/overview) for the variable names. Configurations added in the settings page work alongside them.
 
 **Also check:** [Access Control (RBAC)](/platform/rbac) for the permissions above, [Custom Models](/integration/custom-models) for OpenAI-compatible endpoints, and [LangWatch AI Gateway providers](/ai-gateway/providers/overview) for routing traffic through a saved configuration.
+
+---
+
+# FILE: ./platform/pii-redaction-api.mdx
+
+---
+title: "Redact and restore PII in your agent"
+description: "Send texts or chat messages to the LangWatch PII Redaction Model, get them back with numbered placeholders such as [NAME_1], and put the real values back after the model provider answers."
+sidebarTitle: PII Redaction API
+keywords: pii, redaction, redact, restore, placeholders, tool calls, privacy, api
+---
+
+The PII redaction API replaces personal data in your agent's messages before they reach a model provider. Each value becomes a numbered placeholder such as `[NAME_1]` or `[EMAIL_1]`, and the response carries the mapping that turns each placeholder back into its value. Your agent sends the redacted messages to the provider and restores the values in the answer, including in the arguments of the tool calls it is about to run.
+
+LangWatch stores nothing from these requests: no text, no finding and no mapping.
+
+## How it works
+
+1. Your agent sends its messages to `POST /api/v1/pii/redact`.
+2. The LangWatch PII Redaction Model finds the personal data. Each value gets a placeholder of its type, numbered from 1 per type: `[NAME_1]`, `[NAME_2]`, `[EMAIL_1]`.
+3. The same value gets the same placeholder everywhere in the request, so the model provider can still tell that two mentions are the same person.
+4. Your agent sends the redacted messages to the provider.
+5. Before it shows the answer or runs a tool call, your agent replaces each placeholder with its value from the mapping.
+
+Restoring happens in your code. There is no restore endpoint, so the mapping never travels back to LangWatch unless you pass it to the next redact call.
+
+## Redact texts
+
+```bash
+curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "texts": ["Hi, I am Alice Smith, write to alice@acme.com"]
+  }'
+```
+
+```json
+{
+  "texts": ["Hi, I am [NAME_1], write to [EMAIL_1]"],
+  "mapping": {
+    "[NAME_1]": "Alice Smith",
+    "[EMAIL_1]": "alice@acme.com"
+  },
+  "entities": [
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "start": 9, "end": 20 },
+    { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 0, "start": 31, "end": 45 }
+  ]
+}
+```
+
+## Redact chat messages
+
+Send `messages` instead of `texts`. LangWatch redacts the message text, text parts of multi-part content and the `arguments` string of each tool call. Roles, tool call ids, function names and every other field come back as you sent them.
+
+```bash
+curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      { "role": "user", "content": "Book a table for Alice, call me on +31 6 1234 5678" },
+      { "role": "assistant", "content": null, "tool_calls": [
+        { "id": "call_1", "type": "function",
+          "function": { "name": "find_customer", "arguments": "{\"name\":\"Alice\"}" } }
+      ] },
+      { "role": "tool", "tool_call_id": "call_1", "content": "{\"email\":\"alice@acme.com\"}" }
+    ]
+  }'
+```
+
+```json
+{
+  "messages": [
+    { "role": "user", "content": "Book a table for [NAME_1], call me on [PHONE_1]" },
+    { "role": "assistant", "content": null, "tool_calls": [
+      { "id": "call_1", "type": "function",
+        "function": { "name": "find_customer", "arguments": "{\"name\":\"[NAME_1]\"}" } }
+    ] },
+    { "role": "tool", "tool_call_id": "call_1", "content": "{\"email\":\"[EMAIL_1]\"}" }
+  ],
+  "mapping": {
+    "[NAME_1]": "Alice",
+    "[PHONE_1]": "+31 6 1234 5678",
+    "[EMAIL_1]": "alice@acme.com"
+  },
+  "entities": [
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "path": "content", "start": 17, "end": 22 },
+    { "placeholder": "[PHONE_1]", "type": "PHONE", "index": 0, "path": "content", "start": 35, "end": 50 },
+    { "placeholder": "[NAME_1]", "type": "NAME", "index": 1, "path": "tool_calls.0.function.arguments", "start": 9, "end": 14 },
+    { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 2, "path": "content", "start": 10, "end": 24 }
+  ]
+}
+```
+
+## Keep numbers across turns
+
+A conversation grows one turn at a time. Pass the `mapping` from the previous call, and values that already have a placeholder keep it. New values continue after the highest number of their type.
+
+```json
+{
+  "messages": [{ "role": "user", "content": "Also invite Bob and Alice" }],
+  "mapping": { "[NAME_1]": "Alice" }
+}
+```
+
+The answer reads `Also invite [NAME_2] and [NAME_1]`, and the mapping holds both names.
+
+## Restore the answer and tool calls
+
+Replace each placeholder with its value. Do it in the provider's answer before you show it, and in each tool call's arguments before you run the tool, so the tool gets the real email address and not `[EMAIL_1]`.
+
+```typescript
+function restore(text: string, mapping: Record<string, string>): string {
+  return text.replace(/\[[A-Z][A-Z0-9_]*_[1-9][0-9]*\]/g, (placeholder) =>
+    mapping[placeholder] ?? placeholder,
+  );
+}
+
+const reply = await openai.chat.completions.create({ model, messages: redacted.messages });
+const message = reply.choices[0].message;
+
+for (const call of message.tool_calls ?? []) {
+  const args = JSON.parse(restore(call.function.arguments, redacted.mapping));
+  await runTool(call.function.name, args);
+}
+const answer = restore(message.content ?? "", redacted.mapping);
+```
+
+Keep the tool result redacted when you send it back to the provider: send it through the redact API again with the same mapping.
+
+## Request
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `texts` | `string[]` | Texts to redact. Send this or `messages`. |
+| `messages` | `object[]` | Chat messages to redact. Each needs a `role`. Send this or `texts`. |
+| `level` | `"essential"` or `"strict"` | `strict` (default) redacts names and street addresses too. `essential` redacts identifiers only: emails, phone numbers, card numbers, IBANs, IP addresses and national ids. |
+| `mapping` | `object` | The mapping of an earlier call, to keep its numbers. |
+
+One request takes up to 1,000 texts or messages and up to 100,000 characters to redact.
+
+## Response
+
+| Field | Description |
+|-------|-------------|
+| `texts` or `messages` | The redacted input, in the same order and shape. |
+| `mapping` | Every placeholder and its value, the ones you sent included. |
+| `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments`. |
+
+Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, and national id types such as `US_SSN` or `UK_NHS`.
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
+| 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
+| 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |
+| 503 | `pii_redaction_model_unavailable` | The model did not answer in time. Nothing is billed; retry |
+
+The API runs only on the LangWatch PII Redaction Model. It never answers from a rule-based detector, so an error means nothing was redacted and your agent should not send the messages on.
+
+## Pricing and access
+
+The API key needs `traces:create`, which every key that sends traces holds. A request is billed like Strict trace redaction: $0.50 per 1M characters sent, on the same `pii_redaction` line. On a self-hosted deployment it is part of the Enterprise license. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).
+
+## SDKs
+
+{/* Per-framework guides (Python, TypeScript, and agent frameworks) are added in this section. */}
+
+The LangWatch SDKs call this API and restore for you. Framework guides are listed here as they ship.
 
 ---
 

@@ -310,6 +310,7 @@
                   "platform/api-keys",
                   "platform/audit-log",
                   "platform/data-privacy",
+                  "platform/pii-redaction-api",
                   "platform/data-retention",
                   "platform/secrets",
                   "platform/scim",
@@ -483,6 +484,14 @@
                     "group": "Evaluations & Guardrails",
                     "pages": [
                       "integration/python/tutorials/capturing-evaluations-guardrails"
+                    ]
+                  },
+                  {
+                    "group": "Redacting PII Before the Model",
+                    "pages": [
+                      "integration/tutorials/pii-redaction",
+                      "integration/python/tutorials/pii-redaction",
+                      "integration/typescript/tutorials/pii-redaction"
                     ]
                   },
                   "integration/tutorials/open-telemetry"

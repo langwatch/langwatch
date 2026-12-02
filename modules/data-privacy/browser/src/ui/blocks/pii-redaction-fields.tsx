@@ -26,6 +26,7 @@ import {
 } from "../../model/pii-redaction-level-offer.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
+import { PiiRedactionApiLink } from "../elements/pii-redaction-api-link.tsx";
 import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
@@ -108,6 +109,7 @@ export function PiiRedactionFields({
           <Text fontSize="xs" color="fg.muted">
             Masks personal data like emails, phones, cards, and IDs in stored content.
           </Text>
+          <PiiRedactionApiLink />
         </VStack>
         <Select.Root
           collection={piiChoiceCollection}

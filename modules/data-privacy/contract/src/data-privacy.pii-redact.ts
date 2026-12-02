@@ -1,0 +1,69 @@
+/**
+ * `POST /api/v1/pii/redact`: texts or chat messages in, numbered placeholders and the mapping that
+ * restores them out. Nothing is stored. Spec: modules/data-privacy/specs/pii-redact-api.feature
+ */
+import { z } from "zod";
+
+/** At most this many texts, or messages, in one request. */
+export const PII_REDACT_MAX_ITEMS = 1_000;
+
+/** At most this many characters (UTF-16 code units) to redact across one request. */
+export const PII_REDACT_MAX_CHARACTERS = 100_000;
+
+/** A numbered placeholder: `[NAME_1]`, `[EMAIL_12]`. */
+export const PII_PLACEHOLDER_PATTERN = /^\[([A-Z][A-Z0-9_]*)_([1-9][0-9]*)\]$/;
+
+export const piiRedactLevelSchema = z.enum(["essential", "strict"]);
+export type PiiRedactLevel = z.infer<typeof piiRedactLevelSchema>;
+
+const placeholderSchema = z
+  .string()
+  .regex(
+    PII_PLACEHOLDER_PATTERN,
+    "A placeholder looks like [NAME_1]: a type in capitals, _, a number from 1",
+  );
+
+export const piiRedactMappingSchema = z.record(placeholderSchema, z.string());
+export type PiiRedactMapping = z.infer<typeof piiRedactMappingSchema>;
+
+/** A chat message: only its strings are read, every other field is passed back as sent. */
+export const piiRedactMessageSchema = z.looseObject({
+  role: z.string(),
+  content: z.unknown().optional(),
+  tool_calls: z.unknown().optional(),
+});
+export type PiiRedactMessage = z.infer<typeof piiRedactMessageSchema>;
+
+export const piiRedactInputSchema = z
+  .object({
+    texts: z.array(z.string()).optional(),
+    messages: z.array(piiRedactMessageSchema).optional(),
+    level: piiRedactLevelSchema.default("strict"),
+    mapping: piiRedactMappingSchema.optional(),
+  })
+  .refine((input) => (input.texts === void 0) !== (input.messages === void 0), {
+    message: "Send exactly one of texts or messages",
+  });
+export type PiiRedactInput = z.infer<typeof piiRedactInputSchema>;
+
+export const piiRedactEntitySchema = z.object({
+  placeholder: z.string(),
+  type: z.string(),
+  /** The text's, or the message's, position in the request. */
+  index: z.number().int().nonnegative(),
+  /** UTF-16 offsets in the string as it was sent. */
+  start: z.number().int().nonnegative(),
+  end: z.number().int().nonnegative(),
+  /** Messages only: which string of the message, such as `content` or `tool_calls.0.function.arguments`. */
+  path: z.string().optional(),
+});
+export type PiiRedactEntity = z.infer<typeof piiRedactEntitySchema>;
+
+export const piiRedactOutputSchema = z.object({
+  texts: z.array(z.string()).optional(),
+  messages: z.array(piiRedactMessageSchema).optional(),
+  /** Every placeholder that may appear: the one sent plus the new ones. */
+  mapping: piiRedactMappingSchema,
+  entities: z.array(piiRedactEntitySchema),
+});
+export type PiiRedactOutput = z.infer<typeof piiRedactOutputSchema>;

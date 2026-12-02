@@ -1,0 +1,148 @@
+Feature: A public API redacts PII into numbered placeholders that the caller can restore
+
+  As a developer building an agent
+  I want to send texts or chat messages to LangWatch and get them back with every PII value
+  replaced by a numbered placeholder, plus the mapping that restores them
+  So that my agent never sends a customer's name or email to a model provider, and I can put the
+  real values back in its answer and its tool calls
+
+  `POST /api/v1/pii/redact`, project API key with `traces:create`. The PII redaction model finds
+  the values; this module places them on the text as sent, numbers them and bills the call as
+  Strict trace redaction is billed (ADR-201). Traces stay unnumbered: trace redaction does not
+  change. Nothing the request carries is stored or logged. Restoring is client side only.
+
+  Rule: Placeholders are numbered per type, the same value keeps its number
+
+    @unit
+    Scenario: Two names and an email are numbered by type in reading order
+      Given the text "Alice met Bob, write to alice@acme.com"
+      When it is redacted at strict
+      Then the text reads "[NAME_1] met [NAME_2], write to [EMAIL_1]"
+      And the mapping holds "[NAME_1]" as "Alice", "[NAME_2]" as "Bob" and "[EMAIL_1]" as "alice@acme.com"
+
+    @unit
+    Scenario: The same value gets the same placeholder across texts
+      Given the texts "Alice called" and "Call Alice back"
+      When they are redacted in one request
+      Then both texts carry "[NAME_1]" and the mapping holds one name
+
+    @unit
+    Scenario: A value is matched after trimming the whitespace around it
+      Given a finding that covers " Alice " with spaces around it
+      When it is numbered
+      Then the placeholder replaces "Alice" and the spaces stay in the text
+
+    @unit
+    Scenario: A prior mapping keeps its numbers and new values continue after it
+      Given a prior mapping with "[NAME_1]" as "Alice" and "[NAME_3]" as "Carol"
+      When "Alice and Dave" is redacted with it
+      Then the text reads "[NAME_1] and [NAME_4]"
+      And the mapping returned holds the prior entries and "[NAME_4]" as "Dave"
+
+    @unit
+    Scenario Outline: Model entities are renamed to short placeholder types
+      When the model reports <entity>
+      Then the placeholder type is <type>
+
+      Examples:
+        | entity         | type    |
+        | PERSON         | NAME    |
+        | LOCATION       | ADDRESS |
+        | STREET_ADDRESS | ADDRESS |
+        | EMAIL_ADDRESS  | EMAIL   |
+        | PHONE_NUMBER   | PHONE   |
+        | CREDIT_CARD    | CARD    |
+        | IBAN_CODE      | IBAN    |
+        | IP_ADDRESS     | IP      |
+        | US_SSN         | US_SSN  |
+
+    @unit
+    Scenario: Overlapping findings become one placeholder typed by the higher score
+      Given two findings over the same characters with different types
+      When they are numbered
+      Then one placeholder replaces them, of the higher scoring type
+
+  Rule: Findings are placed on the text exactly as it was sent
+
+    @unit
+    Scenario: Offsets in code points are placed on a text with emoji
+      Given the text "👋 Alice" and a finding at code points 2 to 7
+      When it is placed
+      Then the finding covers UTF-16 offsets 3 to 8
+
+    @unit
+    Scenario: Whitespace the model trimmed is added back to the offsets
+      Given a text that starts with spaces and a newline
+      When its findings are placed
+      Then each finding covers the value in the text as sent
+
+    @unit
+    Scenario: A JSON text whose escapes the model unfolded is placed on the escaped text
+      Given a tool call argument "{\"note\":\"line\\nAlice\"}" holding an escaped line break
+      When its findings are placed
+      Then the finding covers "Alice" in the escaped text
+
+    @unit
+    Scenario: Findings that do not rebuild the model's own masked text are refused
+      Given findings whose masked text does not match the model's
+      When they are placed
+      Then the request fails rather than answer with a value left in
+
+  Rule: Texts or chat messages, never both
+
+    @unit
+    Scenario: Chat messages keep their shape and only their strings change
+      Given a user message, an assistant tool call with JSON arguments and a tool result
+      When they are redacted
+      Then roles, ids and tool names come back as sent
+      And the message text, the tool call arguments and the tool result are redacted
+      And each entity names its message index and the path of the string it was found in
+
+    @unit
+    Scenario: Sending both texts and messages is refused
+      When a request carries texts and messages
+      Then it is refused as invalid input
+
+    @unit
+    Scenario: A request over 100,000 characters is refused before anything is sent
+      When a request carries more than 100,000 characters to redact
+      Then it is refused with pii_redaction_request_too_large and nothing is billed
+
+    @unit
+    Scenario: A long text is cut into pieces and its findings keep their place
+      Given a text longer than one model batch with a name past the first piece
+      When it is redacted
+      Then the name's entity points at its place in the whole text
+
+  Rule: Only the PII redaction model answers, billed as trace redaction
+
+    @unit
+    Scenario: A redacted request is billed once on the PII meter
+      Given an organization that accepted the model's price
+      When a request is redacted
+      Then one priced fact is recorded for the characters sent, at the trace redaction rate
+
+    @unit
+    Scenario Outline: A project without the model is refused, never sent to Presidio
+      Given a project whose routing is <routing>
+      When a request is redacted
+      Then it is refused with pii_redaction_model_not_available and reason <reason>
+      And no detector is called and nothing is billed
+
+      Examples:
+        | routing      | reason       |
+        | presidio     | not_enabled  |
+        | not_accepted | not_accepted |
+        | not_licensed | not_licensed |
+
+    @unit
+    Scenario: A model failure is a retryable error and nothing is billed
+      Given the model times out
+      When a request is redacted
+      Then it fails with pii_redaction_model_unavailable and nothing is billed
+
+    @integration
+    Scenario: The route answers through the REST door with a project key
+      Given a project API key with traces:create
+      When it posts texts to /api/v1/pii/redact
+      Then the answer carries the redacted texts, the mapping and the entities
