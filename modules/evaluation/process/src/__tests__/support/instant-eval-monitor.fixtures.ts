@@ -4,11 +4,11 @@
  */
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import {
-  INSTANT_EVAL_JUDGE_MODEL_ID,
-  type InstantEvalJudgeApi,
-  type InstantEvalJudgeCall,
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
+import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { vi } from "vitest";
@@ -83,7 +83,7 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
   const deps = buildExecutionDeps({
     monitor: buildMonitor({
       checkType: "langevals/llm_boolean",
-      parameters: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is the reply polite?" },
+      parameters: { model: LANGWATCH_EVALS_MODEL_ID, prompt: "is the reply polite?" },
     }),
   });
   const handler = EvaluationExecutionIntentService.create({

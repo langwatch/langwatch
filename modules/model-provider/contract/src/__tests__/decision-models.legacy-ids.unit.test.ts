@@ -1,5 +1,5 @@
 /**
- * LangWatch's model ids share a -preview suffix: every id is read, writes keep the earlier one.
+ * LangWatch's model ids share a -preview suffix: every id is read, writes store the -preview ids.
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 import { describe, expect, it } from "vitest";
@@ -18,9 +18,8 @@ import {
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_EVALS_MODEL_ID,
-  LANGWATCH_WRITTEN_MODEL_ID,
+  LEGACY_LANGWATCH_MODEL_ID,
   LEGACY_LANGWATCH_MODEL_IDS,
-  writtenModelId,
 } from "../catalog/decision-models.ts";
 
 describe("LangWatch model ids", () => {
@@ -68,35 +67,31 @@ describe("LangWatch model ids", () => {
     },
   );
 
-  /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
-  it("writes every LangWatch hosted id as langwatch/instant-evals, any other id as it is", () => {
-    expect(LANGWATCH_WRITTEN_MODEL_ID).toBe("langwatch/instant-evals");
-    for (const id of [
-      "langwatch/instant-preview",
-      "langwatch/evals-preview",
-      "langwatch/instant-evals",
-    ]) {
-      expect(writtenModelId(id)).toBe("langwatch/instant-evals");
+  /** @scenario "Saving a config stores LangWatch's model under its -preview id" */
+  it("writes the earlier id as langwatch/instant-preview, any other id as it is", () => {
+    expect(LEGACY_LANGWATCH_MODEL_ID).toBe("langwatch/instant-evals");
+    for (const id of ["langwatch/instant-preview", "langwatch/instant-evals"]) {
+      expect(canonicalModelId(id)).toBe("langwatch/instant-preview");
     }
-    expect(writtenModelId("openai/decisions:gpt-6-luna")).toBe("openai/decisions:gpt-6-luna");
-    expect(writtenModelId("openai/gpt-5.4-mini")).toBe("openai/gpt-5.4-mini");
+    expect(canonicalModelId("langwatch/evals-preview")).toBe("langwatch/evals-preview");
+    expect(canonicalModelId("openai/decisions:gpt-6-luna")).toBe("openai/decisions:gpt-6-luna");
   });
 
   /** @scenario "A judge saved on the old id shows LangWatch Evals (preview) where routing is on" */
-  it("shows a routed judge on either routed id as the written id the picker names LangWatch Evals (preview)", () => {
+  it("shows a judge on either routed id as LangWatch Evals (preview) where routing is on", () => {
     for (const id of ["langwatch/instant-evals", "langwatch/evals-preview"]) {
-      expect(judgeShownModelIdOf({ id, isJudgeRouted: true })).toBe("langwatch/instant-evals");
+      expect(judgeShownModelIdOf({ id, isJudgeRouted: true })).toBe("langwatch/evals-preview");
     }
   });
 
   /** @scenario "A judge on the LangWatch Evals (preview) id shows as LangWatch Instant (preview) where routing is off" */
-  it("shows every hosted id as the written id where routing is off", () => {
+  it("shows every hosted id as LangWatch Instant (preview) where routing is off", () => {
     for (const id of [
       "langwatch/instant-evals",
       "langwatch/evals-preview",
       "langwatch/instant-preview",
     ]) {
-      expect(judgeShownModelIdOf({ id, isJudgeRouted: false })).toBe("langwatch/instant-evals");
+      expect(judgeShownModelIdOf({ id, isJudgeRouted: false })).toBe("langwatch/instant-preview");
     }
   });
 

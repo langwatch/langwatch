@@ -154,12 +154,6 @@ export interface InstantEvalJudgeCostCeiling {
   settle(input: { heldNanoUsd: number; costNanoUsd: number }): void;
 }
 
-/**
- * The model a judge's settings are saved with to be answered by Instant Evals (ADR-174 decision
- * 11): the id the previous release reads. The -preview ids read the same (ADR-182).
- */
-export const INSTANT_EVAL_JUDGE_MODEL_ID = "langwatch/instant-evals";
-
 /** The evaluators Instant Evals answers; no other evaluator is offered a LangWatch model. */
 export const INSTANT_EVAL_JUDGE_EVALUATOR_TYPES = [
   "langevals/llm_boolean",

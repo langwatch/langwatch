@@ -2,11 +2,7 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { NoModelsConfiguredCallout } from "@langwatch/design-system/no-models-configured-callout";
 import { Popover } from "@langwatch/design-system/popover";
 import { Box, HStack, Skeleton } from "@langwatch/design-system/primitives";
-import {
-  allModelOptions,
-  judgeShownModelIdOf,
-  LANGWATCH_DECISION_MODEL_ID,
-} from "@langwatch/model-provider-contract";
+import { allModelOptions, judgeShownModelIdOf } from "@langwatch/model-provider-contract";
 import type { LLMConfig } from "@langwatch/workflow-contract";
 import { useCallback, useMemo } from "react";
 import { ChevronDown } from "react-feather";
@@ -81,13 +77,10 @@ export const EvaluatorLLMConfigField = ({
     organizationId: organization?.id,
     evaluatorType,
   });
-  const { builtInModels, shownModels, isJudgeRouted } = instantEvals;
-  // Any hosted id shows as the one the picker offers; the stored value changes only on a pick.
+  const { builtInModels, isJudgeRouted } = instantEvals;
+  // A hosted id shows as the row of the model that runs; the stored value changes only on a pick.
   const judgeModel = judgeShownModelIdOf({ id: llmConfig.model, isJudgeRouted });
   const shownConfig: LLMConfig = { ...llmConfig, model: judgeModel };
-  // A judge that holds the LangWatch Instant (preview) id where the flag is on finds its row in the
-  // picker.
-  const popoverModels = judgeModel === LANGWATCH_DECISION_MODEL_ID ? shownModels : builtInModels;
   // Handle changes from LLMConfigPopover — write all keys back to form.
   // We iterate over LLM_CONFIG_KEYS (not just newConfig entries) so that
   // cleared fields (e.g. reasoning removed on model switch) are set to
@@ -98,7 +91,8 @@ export const EvaluatorLLMConfigField = ({
       for (const [key, value] of Object.entries(newConfig)) {
         incoming.set(toInternalKey(key), value as string | number | undefined);
       }
-      // The popover holds the shown id; a model the user did not change keeps its stored id.
+      // The popover holds the shown id; an untouched model, or a re-pick of the row it shows, keeps
+      // its stored id, so a judge on an earlier id is never rewritten without a change of model.
       if (incoming.get("model") === judgeModel) incoming.set("model", llmConfig.model);
       for (const key of LLM_CONFIG_KEYS) {
         setValue(`${prefix}.${key}`, incoming.get(key), { shouldDirty: true });
@@ -135,7 +129,7 @@ export const EvaluatorLLMConfigField = ({
           transition="background 0.15s"
           justify="space-between"
         >
-          <LLMModelDisplay model={judgeModel} builtInModels={shownModels} />
+          <LLMModelDisplay model={judgeModel} builtInModels={builtInModels} />
           <Box color="fg.muted">
             <ChevronDown size={16} />
           </Box>
@@ -144,7 +138,7 @@ export const EvaluatorLLMConfigField = ({
       <LLMConfigPopover
         values={shownConfig}
         onChange={handleChange}
-        builtInModels={popoverModels}
+        builtInModels={builtInModels}
       />
     </Popover.Root>
   );
