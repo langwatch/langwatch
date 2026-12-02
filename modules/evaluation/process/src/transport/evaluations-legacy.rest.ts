@@ -3,6 +3,7 @@
  * `/api/...` address it has always answered at, plus its `/api/v1` twin.
  * @see specs/monitors/guardrails-api-compatibility.feature
  */
+import { promoteStoreFailure, retryAfterOf } from "@langwatch/api";
 import { publicRoute } from "@langwatch/api/access";
 import {
   defineRestRouter,
@@ -57,6 +58,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z, ZodError as ZodErrorClass } from "zod";
 import { fromZodError } from "zod-validation-error";
 
+import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
@@ -118,7 +120,16 @@ const EVALUATE_RESPONSES = {
   200: {
     description:
       "The evaluator ran, declined, or failed. Branch on `status`; in guardrail mode `passed` is set on all three.",
-    content: { [PRODUCES_JSON]: { schema: resolver(evaluateResponseSchema) } },
+    content: {
+      [PRODUCES_JSON]: { schema: resolver(evaluateResponseSchema) },
+      [PRODUCES_EVENTS]: {
+        schema: {
+          type: "string",
+          description:
+            'For `Accept: text/event-stream`: one `result` event whose data is `{"status": <HTTP status>, "body": <the JSON answer>}`',
+        },
+      },
+    },
   },
   400: {
     description:
@@ -325,7 +336,7 @@ async function answerEvaluation({
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
   run: () => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
-  if (!(request.headers.get("accept") ?? "").includes(PRODUCES_EVENTS)) {
+  if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
     return response.write(await run());
   }
 
@@ -339,17 +350,28 @@ async function* settledEvaluation(run: () => Promise<LegacyAnswer>): AsyncGenera
 }
 
 /** The stream is already open, so a failure is written into it rather than as a status. */
-function failedAnswer(error: unknown): LegacyAnswer {
+function failedAnswer(raised: unknown): LegacyAnswer {
+  const error = promoteStoreFailure(raised);
+
   if (HandledError.isHandled(error) && error.fault === "customer") {
     return answer({ error: error.message, code: error.code }, error.httpStatus);
   }
 
   logger.error({ error }, "evaluation failed after its event stream opened");
 
-  const retryable = HandledError.isHandled(error) && error.retryable;
-  const status = HandledError.isHandled(error) ? error.httpStatus : 500;
+  if (!HandledError.isHandled(error)) {
+    return answer({ error: "The evaluation failed unexpectedly.", retryable: false }, 500);
+  }
 
-  return answer({ error: "The evaluation failed unexpectedly.", retryable }, status);
+  return answer(
+    {
+      error: "The evaluation failed unexpectedly.",
+      retryable: error.retryable,
+      code: error.code,
+      retry_after_seconds: Number(retryAfterOf(error)) || undefined,
+    },
+    error.httpStatus,
+  );
 }
 
 /** The evaluator a request settled on: built-in, custom, or a saved workflow. */

@@ -51511,6 +51511,12 @@
                     }
                   ]
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
+                }
               }
             }
           },
@@ -51856,6 +51862,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }
@@ -52211,6 +52223,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }

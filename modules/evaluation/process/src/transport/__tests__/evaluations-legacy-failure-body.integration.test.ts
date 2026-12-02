@@ -198,7 +198,10 @@ describe("given an evaluate call whose evaluator ran", () => {
 });
 
 describe("given an evaluate call from a caller that asks for an event stream", () => {
-  const streamedApp = (reportEvaluation: EvaluationApi["reportEvaluation"]) =>
+  const streamedApp = (
+    reportEvaluation: EvaluationApi["reportEvaluation"],
+    overrides: Partial<EvaluationApi> = {},
+  ) =>
     createRestRuntime({
       authorization: restTestAuthorization(),
       identity: {
@@ -216,6 +219,7 @@ describe("given an evaluate call from a caller that asks for an event stream", (
           runEvaluator: () =>
             Promise.resolve({ status: "processed", score: 1, passed: true } as never),
           reportEvaluation,
+          ...overrides,
         }),
       onError: (error, context) => context.json({ error: String(error) }, 500),
     });
@@ -266,6 +270,29 @@ describe("given an evaluate call from a caller that asks for an event stream", (
       expect(result.status).toBe(503);
       expect(result.body.retryable).toBe(true);
       expect(result.body.error).not.toContain("10.0.0.7");
+    });
+  });
+
+  describe("when the store is behind the schema after the stream opened", () => {
+    it("writes upgrade_in_progress with its retry wait into the result event", async () => {
+      const behind = Object.assign(new Error("relation does not exist"), { code: "42P01" });
+      const response = await evaluateStreamed(
+        streamedApp(() => Promise.resolve(undefined as never), {
+          findMonitorBySlug: () => Promise.reject(behind),
+        }),
+      );
+
+      const text = await response.text();
+      const result = JSON.parse(text.slice("event: result\ndata: ".length)) as {
+        status: number;
+        body: { code: string; retryable: boolean; retry_after_seconds: number };
+      };
+      expect(result.status).toBe(503);
+      expect(result.body).toMatchObject({
+        code: "upgrade_in_progress",
+        retryable: true,
+        retry_after_seconds: 10,
+      });
     });
   });
 });
