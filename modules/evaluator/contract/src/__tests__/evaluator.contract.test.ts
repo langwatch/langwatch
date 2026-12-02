@@ -54,8 +54,8 @@ describe("evaluator contract", () => {
           envVars: [],
           result: {},
           settings: {
-            model: { default: "wrong" },
-            embeddings_model: { default: "wrong" },
+            model: { default: "openai/wrong" },
+            embeddings_model: { default: "openai/wrong" },
           },
         },
         { defaultModel: "provider/chat", embeddingsModel: "provider/embed" },
@@ -64,6 +64,14 @@ describe("evaluator contract", () => {
       model: "provider/chat",
       embeddings_model: "provider/embed",
     });
+  });
+
+  it("keeps a fixed model default, such as moderation's, instead of the project chat model", () => {
+    const defaults = getEvaluatorDefaultSettings(AVAILABLE_EVALUATORS["openai/moderation"], {
+      defaultModel: "openai/gpt-5",
+    });
+
+    expect(defaults.model).toBe("text-moderation-stable");
   });
 
   it.each(["lingua/language_detection", "langevals/exact_match"])(
