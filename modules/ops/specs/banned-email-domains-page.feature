@@ -22,6 +22,12 @@ Feature: The Ops page for banned sign-up email domains
     Then the form shows the refusal inline and keeps what was typed
 
   @integration
+  Scenario: Editing the form clears the last refusal
+    Given the server refused a ban of "com"
+    When the operator edits the domain
+    Then the refusal is cleared and what was typed is kept
+
+  @integration
   Scenario: An operator unbans a domain after confirming
     Given "spam-one.example" is banned
     When an operator chooses Unban on its row

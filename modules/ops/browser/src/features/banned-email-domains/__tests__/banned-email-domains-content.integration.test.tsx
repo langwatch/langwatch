@@ -60,6 +60,9 @@ function fakeMutation<I, O>(run: (input: I) => Promise<O>) {
     return {
       isPending: false,
       error: backend.state.errors.get(run) ?? null,
+      reset: () => {
+        if (backend.state.errors.delete(run)) backend.changed();
+      },
       mutate: (input: I) => {
         backend.state.errors.delete(run);
         return run(input).then(
@@ -193,6 +196,22 @@ describe("Banned email domains", () => {
       const alert = await screen.findByTestId("banned-email-domains-refusal");
       expect(alert).toHaveTextContent(title);
       expect(screen.getByLabelText("Domain to ban")).toHaveValue("com");
+    });
+  });
+
+  describe("when the operator edits the form after a refusal", () => {
+    /** @scenario "Editing the form clears the last refusal" */
+    it("clears the refusal and keeps what was typed", async () => {
+      backend.state.refuseBanWith = "banned_email_domain_bare_suffix";
+      renderWithOpsHost(<BannedEmailDomainsContent />);
+      await userEvent.type(screen.getByLabelText("Domain to ban"), "com");
+      await userEvent.click(screen.getByRole("button", { name: "Ban domain" }));
+      await screen.findByTestId("banned-email-domains-refusal");
+
+      await userEvent.type(screen.getByLabelText("Domain to ban"), "pany.example");
+
+      expect(screen.queryByTestId("banned-email-domains-refusal")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Domain to ban")).toHaveValue("company.example");
     });
   });
 

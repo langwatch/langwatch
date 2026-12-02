@@ -45,8 +45,14 @@ export function BannedEmailDomainsContent() {
       <BanDomainForm
         domain={domain}
         reason={reason}
-        onDomainChange={setDomain}
-        onReasonChange={setReason}
+        onDomainChange={(value) => {
+          setDomain(value);
+          ban.reset();
+        }}
+        onReasonChange={(value) => {
+          setReason(value);
+          ban.reset();
+        }}
         onBan={(input) => ban.mutate(input)}
         pending={ban.isPending}
         error={ban.error}
