@@ -1,19 +1,23 @@
 import type { OrganizationIdPage, OrganizationIdPageInput } from "@langwatch/organization-contract";
 
+/** A collation unlike JavaScript's string order: `org_4` sorts before `org_10` here. */
+const collation = new Intl.Collator("en", { numeric: true });
+
 /**
- * Organization ids in the store's own order, which is not JavaScript's (`org_2` after `org_10`
- * here, as a collation can put it), paged the way `listAllIds` pages them.
+ * Organization ids sorted and paged by the store's collation, as `listAllIds` pages them:
+ * `id > after` in that collation, so a cursor whose organization is gone still reads on.
  */
 export function organizationStore({ count }: { count: number }) {
-  const ids = Array.from({ length: count }, (_, index) => `org_${index}`);
+  const ids = Array.from({ length: count }, (_, index) => `org_${index}`).toSorted((a, b) =>
+    collation.compare(a, b),
+  );
   const listAllIds = async ({
     after,
     limit,
   }: OrganizationIdPageInput = {}): Promise<OrganizationIdPage> => {
-    const start = after === undefined ? 0 : ids.indexOf(after) + 1;
-    const page = ids.slice(start, limit === undefined ? undefined : start + limit);
-    const more = start + page.length < ids.length;
-    return { ids: page, next: more ? (page.at(-1) ?? null) : null };
+    const rest = ids.filter((id) => after === undefined || collation.compare(id, after) > 0);
+    const page = limit === undefined ? rest : rest.slice(0, limit);
+    return { ids: page, next: page.length < rest.length ? (page.at(-1) ?? null) : null };
   };
   return { ids, listAllIds };
 }
