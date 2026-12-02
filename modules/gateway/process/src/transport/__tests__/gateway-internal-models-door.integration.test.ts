@@ -10,7 +10,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../../services/langwatch-models-door.service.ts";
-import { mountGatewayInternalRest } from "./support/gateway-internal-rest.harness.ts";
+import {
+  mountGatewayInternalRest,
+  signedGatewayRequest,
+} from "./support/gateway-internal-rest.harness.ts";
 
 const PATH = "/api/internal/gateway/models/systemone";
 
@@ -54,6 +57,51 @@ describe("the LangWatch models door", () => {
         meta: { reason: "invalid_signature" },
       });
       expect(judge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the judge router charged an Evals call it could not answer", () => {
+    // supports: "A System One call the judge could not answer still names what it was charged"
+    it("answers 503 with the charged usage kept through the declared answer", async () => {
+      const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [],
+          inputTokens: 900,
+          outputTokens: 0,
+          isTextTruncated: false,
+          skippedReason: "classifier_failed",
+        },
+        priceUsd: 0.0009,
+      }));
+      const modelsDoor = LangwatchModelsDoorService.create({
+        judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
+        pii: createApiFixture<DataPrivacyApi>({}),
+      });
+      const app = mountGatewayInternalRest({}, { modelsDoor });
+
+      const response = await app.request(
+        signedGatewayRequest({
+          method: "POST",
+          path: PATH,
+          body: {
+            virtual_key_id: "vk-models-1",
+            organization_id: "org-1",
+            project_id: "project-1",
+            payload: {
+              model: "langwatch/evals-preview",
+              text: "hi",
+              questions: [{ id: "q1", kind: "yes_no", question: "Is it polite?" }],
+            },
+          },
+        }),
+      );
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        error: { code: "classifier_failed" },
+        usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 },
+      });
     });
   });
 });

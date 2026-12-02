@@ -77,7 +77,7 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 	defer func() { _ = resp.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
 
-	if resp.StatusCode >= http.StatusInternalServerError {
+	if resp.StatusCode >= http.StatusInternalServerError && !isChargedModelsRefusal(call.Operation, answer) {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil,
 			fmt.Errorf("control plane returned %d for hosted service %s", resp.StatusCode, call.Operation))
 	}
@@ -86,4 +86,18 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		Body:       answer,
 		Route:      resp.Header.Get(hostedRouteHeader),
 	}, nil
+}
+
+// isChargedModelsRefusal reports a models door 5xx that names what the call
+// was charged: a refusal the caller must read, usage included, not an outage.
+func isChargedModelsRefusal(op domain.HostedServiceOperation, answer []byte) bool {
+	if !op.LangWatchModels() {
+		return false
+	}
+	var refusal struct {
+		Usage *struct {
+			CostUSD float64 `json:"cost_usd"`
+		} `json:"usage"`
+	}
+	return json.Unmarshal(answer, &refusal) == nil && refusal.Usage != nil && refusal.Usage.CostUSD > 0
 }

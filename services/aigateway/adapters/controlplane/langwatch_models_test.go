@@ -135,3 +135,39 @@ func TestCallHostedService_ModelsOperation_CarriesTheRouteHeaderBack(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, "decision", answer.Route)
 }
+
+// A models door 503 that names a charge is a refusal the caller must read,
+// usage included, not an outage; a 503 that names none stays an outage.
+//
+// supports: "A System One call the judge could not answer still names what it was charged"
+func TestCallHostedService_ChargedModels503_IsRelayedWithItsUsage(t *testing.T) {
+	charged := `{"error":{"type":"classifier_failed","code":"classifier_failed","message":"x"},"usage":{"input_tokens":900,"output_tokens":0,"cost_usd":0.0009}}`
+	cp, _ := hostedClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(charged))
+	})
+
+	answer, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/evals-preview"}`),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusServiceUnavailable, answer.StatusCode)
+	assert.JSONEq(t, charged, string(answer.Body))
+}
+
+// supports: "The gateway names the failure when the LangWatch models door is down"
+func TestCallHostedService_Uncharged503_IsAnOutage(t *testing.T) {
+	cp, _ := hostedClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"type":"classifier_failed","code":"classifier_failed","message":"x"}}`))
+	})
+
+	_, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/evals-preview"}`),
+	})
+
+	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable)
+}
