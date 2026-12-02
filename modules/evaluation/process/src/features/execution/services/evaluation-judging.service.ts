@@ -48,6 +48,11 @@ type EvaluationJudgingDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
+type RecallCall = Parameters<EvaluationJudgingDeps["monitorJudgments"]["recall"]>[0];
+type DecisionResolution = Awaited<
+  ReturnType<EvaluationJudgingDeps["decisionModels"]["resolveDecisionModel"]>
+>;
+
 /** The project and its organization, which every organization-ruled flag is read for. */
 type EvaluationFlagTarget = { projectId: string; organizationId: string | undefined };
 
@@ -154,16 +159,7 @@ export class EvaluationJudgingService {
     ) {
       return instantEvalSkipResultOf("classifier_not_configured");
     }
-    // Only LangWatch Evals (preview) is routed: never LangWatch Instant (preview), never an own
-    // decision model. Decided before recall, so a verdict is recalled only from the judge used.
-    const isRouted =
-      isRoutable &&
-      resolved.kind === "langwatch" &&
-      (await this.deps.judgeRouting.isRouted({
-        projectId,
-        organizationId: await organizationOf(),
-      }));
-    const recall = await this.deps.monitorJudgments.recall({
+    const { isRouted, recall } = await this.recalled({
       projectId,
       organizationOf,
       monitor,
@@ -171,10 +167,8 @@ export class EvaluationJudgingService {
       occurredAt: trace?.timestamps.started_at,
       question: request.question,
       inputs,
-      judgeModel: instantEvalJudgeModelOf({
-        resolution: resolved,
-        ...(isRouted ? { route: LLM_JUDGE_ROUTE } : {}),
-      }),
+      resolved,
+      isRoutable,
     });
     if (recall.kind === "recalled") {
       return instantEvalRecalledResultOf({ judge, verdict: recall.verdict });
@@ -204,5 +198,30 @@ export class EvaluationJudgingService {
       judgement: answer.judgement,
       priceUsd: answer.priceUsd,
     });
+  }
+
+  /** Decides routing first, then recalls, so a verdict is recalled only from the judge used. */
+  private async recalled({
+    resolved,
+    isRoutable,
+    ...call
+  }: Omit<RecallCall, "judgeModel"> & { resolved: DecisionResolution; isRoutable: boolean }) {
+    // Only LangWatch Evals (preview) is routed: never LangWatch Instant (preview), never an own
+    // decision model.
+    const isRouted =
+      isRoutable &&
+      resolved.kind === "langwatch" &&
+      (await this.deps.judgeRouting.isRouted({
+        projectId: call.projectId,
+        organizationId: await call.organizationOf(),
+      }));
+    const recall = await this.deps.monitorJudgments.recall({
+      ...call,
+      judgeModel: instantEvalJudgeModelOf({
+        resolution: resolved,
+        ...(isRouted ? { route: LLM_JUDGE_ROUTE } : {}),
+      }),
+    });
+    return { isRouted, recall };
   }
 }
