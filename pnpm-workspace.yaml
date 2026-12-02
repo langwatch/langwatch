@@ -155,7 +155,7 @@ catalog:
   oxc-transform-react: ~0.145.0
   oxlint: 1.85.0
   oxlint-tsgolint: 7.0.2002
-  papaparse: ^5.5.4
+  papaparse: ^5.7.1
   pg: ^8.22.0
   pino: ^10.3.1
   pino-opentelemetry-transport: ^4.0.2
