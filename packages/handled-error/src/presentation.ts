@@ -6240,6 +6240,10 @@ const presentations = {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
   },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
+  },
   no_provider_configured: {
     title: "No model provider configured",
     describe: () => "Add a provider in settings to continue.",
