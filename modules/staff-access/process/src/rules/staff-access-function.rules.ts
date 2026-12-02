@@ -1,12 +1,16 @@
 /**
  * The ops functions' pure decisions (ADR-202, amendment 2026-11-25): which functions fit which
- * scopes, the range limit, and keyset pages over a sort key with an opaque cursor.
+ * scopes, the range limit, keyset pages over a sort key with an opaque cursor, and the evaluator
+ * words and ids an answer may carry.
  */
+import { createHash } from "node:crypto";
+
 import {
   reachesOrganization,
   STAFF_ACCESS_LEASE_SCOPE,
   type StaffAccessScope,
 } from "@langwatch/authz-contract";
+import { AVAILABLE_EVALUATORS, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
@@ -38,6 +42,32 @@ export type StaffAccessFunctionCall = Readonly<{
 
 /** The most projects one function reads at once (a few reads each), so no call floods a store. */
 export const PROJECT_READS_IN_FLIGHT = 8;
+
+const WORKFLOW_CHECK_PREFIX = "custom/";
+
+/** A stored evaluator type as one of the product's own words, else "other". */
+export function plainEvaluatorType(stored: string): string {
+  if (Object.hasOwn(AVAILABLE_EVALUATORS, stored)) return stored;
+  if (stored === "custom" || stored === "workflow") return stored;
+  if (isCodeEvaluatorCheckType(stored)) return "code";
+  return stored.startsWith(WORKFLOW_CHECK_PREFIX) ? "workflow" : "other";
+}
+
+/** An evaluator id as it may leave: a monitor of the project as stored, else a stable digest. */
+export function maskedEvaluatorId({
+  evaluatorId,
+  isMonitor,
+}: {
+  evaluatorId: string;
+  isMonitor: boolean;
+}): string {
+  return isMonitor ? evaluatorId : otherKeyOf(evaluatorId);
+}
+
+/** A stable key for a value that may not leave as written: `other:` and 16 hex of its digest. */
+export function otherKeyOf(value: string): string {
+  return `other:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`;
+}
 
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
 type RunInput<Name extends StaffAccessFunctionName> = Readonly<{
