@@ -144,21 +144,21 @@
 
 ## Constants
 
-| Name                        | Value                                  | Purpose                                                                                                                  |
-| --------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Score range default         | min 0, max 1                           | Matches the default score prompt                                                                                         |
-| Most levels asked directly  | 10 (`maxScoreLevels`)                  | Wider or fractional ranges are asked as 1 to 10 and mapped                                                               |
-| Judge model id              | `langwatch/instant-preview`, `langwatch/evals-preview` | What the picker stores as the judge's model; `langwatch/instant-evals` is still read       |
-| Boolean threshold           | 0.5 (`INSTANT_EVAL_DEFAULT_THRESHOLD`) | `passed` on `llm_boolean`                                                                                                |
-| Free budget                 | $1 (`INSTANT_EVAL_FREE_BUDGET_USD`)    | Per organization without a line on the Instant Evals price: free, paid tiered and unlined Growth plans (decision 19)     |
-| Flag                        | `release_instant_evals`                | Shows the picker entry, as does the organization's opt-in                                                                |
-| Unknown project code        | `instant_eval_project_unknown`         | Refusal before the leaf knows a project (decision 15)                                                                    |
-| Skipped guardrail direction | `stream_chunk`                         | The guardrail check never judges it (decision 16)                                                                        |
-| Free-list flag              | `release_instant_evals_free`           | Prices a call at zero, cost kept (decision 21)                                                                           |
-| Late-spend request types    | `instant_eval`, `pii_redaction`        | Spend events that dispatch the month report (decision 20)                                                                |
-| Price                       | cost x 1.3, before VAT                 | Every call, routed or not (decision 25)                                                                                  |
-| Pricing unavailable code    | `instant_eval_pricing_unavailable`     | A synchronous call whose free-list read failed (decision 21)                                                             |
-| Price unit                  | 100 cents per reported dollar          | `GROWTH_INSTANT_EVAL_USD`, monthly, metered (decision 22); `GROWTH_INSTANT_EVAL_EUR` at 85 euro cents (decision 19, v23) |
+| Name                        | Value                                                  | Purpose                                                                                                                  |
+| --------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Score range default         | min 0, max 1                                           | Matches the default score prompt                                                                                         |
+| Most levels asked directly  | 10 (`maxScoreLevels`)                                  | Wider or fractional ranges are asked as 1 to 10 and mapped                                                               |
+| Judge model id              | `langwatch/instant-preview`, `langwatch/evals-preview` | What the picker stores as the judge's model; `langwatch/instant-evals` is still read                                     |
+| Boolean threshold           | 0.5 (`INSTANT_EVAL_DEFAULT_THRESHOLD`)                 | `passed` on `llm_boolean`                                                                                                |
+| Free budget                 | $1 (`INSTANT_EVAL_FREE_BUDGET_USD`)                    | Per organization without a line on the Instant Evals price: free, paid tiered and unlined Growth plans (decision 19)     |
+| Flag                        | `release_instant_evals`                                | Shows the picker entry, as does the organization's opt-in                                                                |
+| Unknown project code        | `instant_eval_project_unknown`                         | Refusal before the leaf knows a project (decision 15)                                                                    |
+| Skipped guardrail direction | `stream_chunk`                                         | The guardrail check never judges it (decision 16)                                                                        |
+| Free-list flag              | `release_instant_evals_free`                           | Prices a call at zero, cost kept (decision 21)                                                                           |
+| Late-spend request types    | `instant_eval`, `pii_redaction`                        | Spend events that dispatch the month report (decision 20)                                                                |
+| Price                       | cost x 1.3, before VAT                                 | Every call, routed or not (decision 25)                                                                                  |
+| Pricing unavailable code    | `instant_eval_pricing_unavailable`                     | A synchronous call whose free-list read failed (decision 21)                                                             |
+| Price unit                  | 100 cents per reported dollar                          | `GROWTH_INSTANT_EVAL_USD`, monthly, metered (decision 22); `GROWTH_INSTANT_EVAL_EUR` at 85 euro cents (decision 19, v23) |
 
 ## Invariants
 

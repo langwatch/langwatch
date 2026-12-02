@@ -78,7 +78,7 @@ export const EvaluatorLLMConfigField = ({
     evaluatorType,
   });
   const { builtInModels, isJudgeRouted } = instantEvals;
-  // A hosted id shows as the row of the model that runs; the stored value changes only on a pick.
+  // A hosted id shows as the hosted row it picks; the stored value changes only on a pick.
   const judgeModel = judgeShownModelIdOf({ id: llmConfig.model, isJudgeRouted });
   const shownConfig: LLMConfig = { ...llmConfig, model: judgeModel };
   // Handle changes from LLMConfigPopover — write all keys back to form.
