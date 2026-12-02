@@ -4,6 +4,7 @@
  */
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
   type InstantEvalJudgeApi,
@@ -18,7 +19,8 @@ import { EvaluationExecutionIntentService } from "../../features/execution/servi
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationJudgeRouting } from "../../features/execution/services/evaluation-judging.service.ts";
-import type { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import {
   buildExecutionDeps,
   buildMonitor,
@@ -29,11 +31,16 @@ export const INSTANT_EVAL_MONITOR_PROJECT_ID = "project-evaluation-test";
 
 type Judge = InstantEvalJudgeApi["judge"];
 
-/** Every judge call judged as without kept results: no monitor verdict is recalled or kept. */
-const NOT_KEPT: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep"> = {
-  recall: async () => ({ kind: "not_kept" }),
-  keep: async () => undefined,
-};
+/**
+ * The real service over in-memory results with `release_instant_eval_results` off:
+ * nothing is recalled or kept.
+ */
+export function notKeptMonitorJudgments(): EvaluationMonitorJudgmentsService {
+  return EvaluationMonitorJudgmentsService.create({
+    results: MemoryEvaluationInstantEvalResultsChannel.create(),
+    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+  });
+}
 
 function traceOf({
   projectId,
@@ -58,7 +65,7 @@ function traceOf({
 /** The monitor's command handler, the judge calls it made, and the cost rows it wrote. */
 export function buildInstantEvalMonitor({
   judge,
-  monitorJudgments = NOT_KEPT,
+  monitorJudgments = notKeptMonitorJudgments(),
   judgeRouting = { isRouted: async () => false, isHostedOff: async () => false },
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
   traceId = "trace-evaluation-test",

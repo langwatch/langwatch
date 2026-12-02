@@ -6,99 +6,24 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { InstantEvalTraceResultWire } from "@langwatch/instant-eval-contract";
 import type { SpanTreeNode, TraceHeader } from "@langwatch/trace-contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, within } from "@testing-library/react";
-import type { TRPCLink } from "@trpc/client";
-import { observable } from "@trpc/server/observable";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { InstantEvalResultEntry } from "../../../../../../model/instant-eval-trace-results.ts";
-
-const instantEvals = vi.hoisted(() => ({ results: [] as InstantEvalResultEntry[] }));
-
-vi.mock("../../../../../../behavior/trace-host.ts", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useTraceHost: () => ({ hasPermission: () => true }),
-}));
 vi.mock("react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../../../../../__tests__/window-location-router.ts")).windowLocationRouter,
 }));
 
-vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
-  useOrganizationTeamProject: () => ({
-    project: { id: "proj-1", slug: "acme" },
-  }),
-}));
-
-vi.mock("../../../../use-field-redaction.ts", () => ({
-  useFieldRedaction: () => ({ isRedacted: false, isLoading: false }),
-}));
-
-vi.mock("../../../../../../behavior/explorer/use-trace-edit-overlay.ts", () => ({
-  useAppliedTraceEditPatch: () => null,
-}));
-
-// The trace's comments are read once per surface. This suite is about the
-// Instant Evals section, so the surface reads none.
-vi.mock("../../../../../../features/annotation/behavior/use-anchored-annotations.ts", () => ({
-  useAnchoredAnnotations: () => ({
-    commentsAt: () => [],
-    all: [],
-    isLoading: false,
-  }),
-}));
-
-vi.mock("../../anchored-comments/anchor-comment-button.tsx", () => ({
-  AnchorCommentButton: () => null,
-}));
-
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-header.ts", () => ({
-  useTraceHeaderCanonical: () => ({ data: undefined }),
-}));
-
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-events.ts", () => ({
-  useTraceEvents: () => ({ events: [], isLoading: false }),
-}));
-
-// One pending evaluation gives the Evals section content, so it renders as its own section.
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-evaluations.ts", () => ({
-  useTraceEvaluations: () => ({
-    rich: [],
-    pendingCount: 1,
-    retrying: [],
-    isLoading: false,
-  }),
-}));
-
-vi.mock(
-  "../../../../../../features/trace-drawer/behavior/use-trace-instant-eval-results.ts",
-  () => ({
-    useTraceInstantEvalResults: () => ({
-      isShown: true,
-      results: instantEvals.results,
-    }),
-  }),
-);
-
-vi.mock("../../../hooks/use-trace-resources.ts", () => ({
-  useTraceResources: () => ({
-    rootSpanId: null,
-    resourceAttributes: {},
-    scope: null,
-    spans: [],
-    bySpanId: {},
-    isLoading: false,
-  }),
-}));
-
+import {
+  FixtureTraceHost,
+  traceTestProviders,
+  type TrpcAnswers,
+} from "../../../../../../__tests__/trace-test-providers.tsx";
 import {
   openTraceDrawerAt,
   setWindowAddress,
 } from "../../../../../../__tests__/window-location-router.ts";
-import { traceApi } from "../../../../../../behavior/trace-api.ts";
-import { toInstantEvalResultEntry } from "../../../../../../model/instant-eval-trace-results.ts";
 import { TraceSummaryAccordions } from "../trace-summary-accordions.tsx";
 
 const TRACE_ID = "trace-1";
@@ -170,24 +95,47 @@ function result(overrides: Partial<InstantEvalTraceResultWire>): InstantEvalTrac
   };
 }
 
-// The summary's input and output panels read and write annotations over tRPC.
-// This suite is about the Instant Evals section, so every such call stays pending.
-function pendingLink(): TRPCLink<never> {
-  return () => () =>
-    observable((_observer) => {
-      return () => void 0;
-    });
-}
+const HOST = new FixtureTraceHost({
+  project: { id: "proj-1", slug: "acme", name: "Acme" },
+  organization: { id: "org-1" },
+});
+
+// One pending evaluation gives the Evals section content, so it renders as its own section.
+const PENDING_EVALUATION = {
+  evaluation_id: "evaluation-1",
+  evaluator_id: "evaluator-1",
+  name: "Toxicity",
+  status: "scheduled",
+  attempts: 0,
+  timestamps: {},
+};
+
+// The drawer's own reads, answered. The canonical header and the input and output panels'
+// annotation reads stay pending: this suite is about the Instant Evals section.
+const ANSWERS: TrpcAnswers = {
+  "featureFlag.isEnabled": { enabled: true },
+  "traces.instantEvalResults": [
+    result({}),
+    result({
+      spanId: SPAN_ID,
+      judgedColumn: "llm_messages_span",
+      question: "Did the model answer the question?",
+      source: "run",
+    }),
+  ],
+  "traces.getEvaluations": [PENDING_EVALUATION],
+  "traces.traceEvents": [],
+  "traces.resourceInfo": { rootSpanId: null, resourceAttributes: {}, scope: null, spans: [] },
+  "traceEditOverlay.getByTraceId": null,
+  "annotation.getByTraceIds": [],
+};
 
 function renderSummary({ onSelectSpan }: { onSelectSpan?: (spanId: string) => void } = {}) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const client = traceApi.createClient({ links: [pendingLink()] });
+  const Providers = traceTestProviders({ host: HOST, answers: ANSWERS });
   return renderWithDesignSystem(
-    <traceApi.Provider client={client} queryClient={queryClient}>
-      <QueryClientProvider client={queryClient}>
-        <TraceSummaryAccordions trace={header()} spans={SPANS} onSelectSpan={onSelectSpan} />
-      </QueryClientProvider>
-    </traceApi.Provider>,
+    <Providers>
+      <TraceSummaryAccordions trace={header()} spans={SPANS} onSelectSpan={onSelectSpan} />
+    </Providers>,
   );
 }
 
@@ -197,25 +145,17 @@ function sectionOrder(container: HTMLElement): (string | null)[] {
   );
 }
 
-function instantEvalsSection(container: HTMLElement): HTMLElement {
-  const section = container.querySelector<HTMLElement>('[data-section="instantEvals"]');
-  if (!section) throw new Error("The summary rendered no Instant Evals section.");
-  return section;
+/** The section, once the flag and the results read have both answered. */
+function instantEvalsSection(container: HTMLElement): Promise<HTMLElement> {
+  return waitFor(() => {
+    const section = container.querySelector<HTMLElement>('[data-section="instantEvals"]');
+    if (!section) throw new Error("The summary rendered no Instant Evals section.");
+    return section;
+  });
 }
 
 describe("the Instant Evals section of the trace summary", () => {
   beforeEach(() => {
-    instantEvals.results = [
-      toInstantEvalResultEntry(result({})),
-      toInstantEvalResultEntry(
-        result({
-          spanId: SPAN_ID,
-          judgedColumn: "llm_messages_span",
-          question: "Did the model answer the question?",
-          source: "run",
-        }),
-      ),
-    ];
     openTraceDrawerAt({ traceId: TRACE_ID });
   });
 
@@ -226,29 +166,31 @@ describe("the Instant Evals section of the trace summary", () => {
 
   describe("given release_instant_eval_results is on and the trace holds kept results", () => {
     describe("when the summary renders", () => {
-      it("shows the Instant Evals section with each result", () => {
+      it("shows the Instant Evals section with each result", async () => {
         const { container } = renderSummary();
 
-        const section = instantEvalsSection(container);
+        const section = await instantEvalsSection(container);
         expect(within(section).getByText("Instant Evals")).toBeInTheDocument();
         expect(within(section).getByText("Is the customer annoyed?")).toBeInTheDocument();
         expect(within(section).getByText("Did the model answer the question?")).toBeInTheDocument();
       });
 
       /** @scenario "The Instant Evals section comes straight after Evals" */
-      it("orders the section straight after Evals", () => {
+      it("orders the section straight after Evals", async () => {
         const { container } = renderSummary();
 
+        await instantEvalsSection(container);
+        await waitFor(() => expect(sectionOrder(container)).toContain("evals"));
         const order = sectionOrder(container);
         expect(order).toContain("evals");
         expect(order.indexOf("instantEvals")).toBe(order.indexOf("evals") + 1);
       });
 
       /** @scenario "A result read from a span opens that span" */
-      it("names the span a result was read from, and opens it when clicked", () => {
+      it("names the span a result was read from, and opens it when clicked", async () => {
         const onSelectSpan = vi.fn();
         const { container } = renderSummary({ onSelectSpan });
-        const section = instantEvalsSection(container);
+        const section = await instantEvalsSection(container);
 
         const spanLink = within(section).getByRole("button", { name: SPAN_NAME });
         expect(

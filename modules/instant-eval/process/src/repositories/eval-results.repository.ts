@@ -1,7 +1,7 @@
 /**
  * Where every trace-linked Instant Evals result is kept (ADR-189): append-only, and recalled by
  * trace, question, judge model and judged text before anything is judged again.
- * @see packages/clickhouse-migrations/migrations/00132_create_eval_results.sql
+ * @see packages/clickhouse-migrations/migrations/00138_create_eval_results.sql
  */
 
 import type {

@@ -9,6 +9,7 @@ import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 
 import type {
+  InstantEvalJudgeModel,
   InstantEvalQueryJudging,
   InstantEvalQueryJudgingInput,
 } from "./instant-eval-judging.ts";
@@ -102,11 +103,6 @@ export interface InstantEvalUsageCount {
   readonly judgedResults?: number;
 }
 
-/** The decision model judging a monitor's texts: LangWatch's judge, or an own model by its id. */
-export type InstantEvalMonitorJudgeModel =
-  | Readonly<{ kind: "langwatch" }>
-  | Readonly<{ kind: "own"; model: string }>;
-
 /**
  * One monitor's Instant Evals judgment of one trace, as it is recalled and kept (ADR-189 section
  * 5). The mapped texts are hashed into the key and never stored.
@@ -119,7 +115,7 @@ export interface InstantEvalMonitorJudgment {
   readonly occurredAt: number;
   readonly question: InstantEvalQuestion;
   readonly inputs: Readonly<{ input?: string; output?: string; contexts?: readonly string[] }>;
-  readonly judgeModel: InstantEvalMonitorJudgeModel;
+  readonly judgeModel: InstantEvalJudgeModel;
 }
 
 /** What the judge answered a monitor's judgment, as it is kept. */

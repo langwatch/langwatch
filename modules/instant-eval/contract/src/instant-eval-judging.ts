@@ -10,6 +10,7 @@ import {
   instantEvalTextBudget,
   instantEvalTranscriptRenderTokens,
   type InstantEvalClassifierLimits,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalQuestion,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -37,6 +38,39 @@ export interface InstantEvalQueryJudging {
   readonly skipped: Readonly<Partial<Record<InstantEvalSkipReason, number>>>;
   /** Present when the caller's signal stopped the judging, naming the rows left unjudged. */
   readonly cancellation?: { readonly unjudgedRows: readonly number[] };
+}
+
+/**
+ * The judge that answers a text, as recall keys and rows record it (ADR-189): LangWatch's
+ * classifier, LangWatch's judge sent through the router on a route, or an own model by its id.
+ * Two judges never recall each other's verdicts.
+ */
+export type InstantEvalJudgeModel =
+  | Readonly<{ kind: "langwatch" }>
+  | Readonly<{ kind: "langwatch_routed"; route: InstantEvalJudgeRouteKey }>
+  | Readonly<{ kind: "own"; model: string }>;
+
+/** What of a route picks the backend that answers; a text's own views and tokens do not. */
+export type InstantEvalJudgeRouteKey = Pick<
+  InstantEvalJudgeRouteRequest,
+  "job" | "mode" | "arithmetic" | "inputView" | "questionCategory"
+>;
+
+/**
+ * The judge a call is answered by, decided before recall: an own model (usable or not) by its
+ * id, else LangWatch's judge, routed when the call sends a route.
+ */
+export function instantEvalJudgeModelOf({
+  resolution,
+  route,
+}: {
+  resolution:
+    | Readonly<{ kind: "langwatch" }>
+    | Readonly<{ kind: "own" | "own_unavailable"; model: string }>;
+  route?: InstantEvalJudgeRouteKey | undefined;
+}): InstantEvalJudgeModel {
+  if (resolution.kind !== "langwatch") return { kind: "own", model: resolution.model };
+  return route ? { kind: "langwatch_routed", route } : { kind: "langwatch" };
 }
 
 /** One judged column's question, addressed to the judge by the column it comes back in. */

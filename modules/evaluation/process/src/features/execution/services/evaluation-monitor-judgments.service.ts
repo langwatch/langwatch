@@ -8,7 +8,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   EVAL_RESULTS_MONITOR_TIMEOUT_MS,
   INSTANT_EVAL_RESULTS_FLAG,
-  type InstantEvalMonitorJudgeModel,
+  type InstantEvalJudgeModel,
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
 } from "@langwatch/instant-eval-contract";
@@ -41,7 +41,7 @@ type EvaluationMonitorJudgmentCall = Readonly<{
   occurredAt?: number | undefined;
   question: InstantEvalQuestion;
   inputs: InstantEvalJudgeInputs;
-  judgeModel: InstantEvalMonitorJudgeModel;
+  judgeModel: InstantEvalJudgeModel;
 }>;
 
 /** Not kept: judge as today. Recalled: serve it. Missed: judge, then keep under `judgment`. */

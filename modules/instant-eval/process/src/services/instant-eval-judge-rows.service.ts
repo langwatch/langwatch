@@ -113,7 +113,7 @@ export class InstantEvalJudgeRowsService {
     const asked = instantEvalJudgementUnits({ rows, questions, limits });
     const recall =
       this.results && source
-        ? await this.results.recall({ projectId, rows, units: asked })
+        ? await this.results.recall({ projectId, rows, units: asked, route })
         : undefined;
     const units = recall?.units ?? asked;
     assertInstantEvalPageBudget({

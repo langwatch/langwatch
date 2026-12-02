@@ -7,7 +7,11 @@
 
 import { createHash } from "node:crypto";
 
-import type { InstantEvalMonitorJudgment } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalJudgeModel,
+  InstantEvalJudgeRouteKey,
+  InstantEvalMonitorJudgment,
+} from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
   type InstantEvalQuestion,
@@ -137,16 +141,29 @@ export function evalResultsMonitorCellKey(
   };
 }
 
+/** The route fields a routed row's judge model names, in a fixed order so one route keys once. */
+const EVAL_RESULTS_ROUTE_KEY_FIELDS = [
+  "job",
+  "mode",
+  "arithmetic",
+  "inputView",
+  "questionCategory",
+] as const satisfies readonly (keyof InstantEvalJudgeRouteKey)[];
+
 /**
- * The model a row records and recall keys on: the own decision model's id, or LangWatch's judge.
+ * The model a row records and recall keys on: the own model's id, LangWatch's judge, or LangWatch's
+ * judge on its route. Unrouted LangWatch keeps the id it always had, so its rows still recall.
  * A judge that changes its weights must change this id, or recall serves its old verdicts.
  */
-export function evalResultsJudgeModelOf(
-  resolution:
-    | Readonly<{ kind: "langwatch" }>
-    | Readonly<{ kind: "own" | "own_unavailable"; model: string }>,
-): string {
-  return resolution.kind === "langwatch" ? INSTANT_EVAL_JUDGE_MODEL_ID : resolution.model;
+export function evalResultsJudgeModelOf(judgeModel: InstantEvalJudgeModel): string {
+  if (judgeModel.kind === "own") return judgeModel.model;
+  if (judgeModel.kind === "langwatch") return INSTANT_EVAL_JUDGE_MODEL_ID;
+  const route = new URLSearchParams();
+  for (const field of EVAL_RESULTS_ROUTE_KEY_FIELDS) {
+    const value = judgeModel.route[field];
+    if (value !== undefined) route.set(field, String(value));
+  }
+  return `${INSTANT_EVAL_JUDGE_MODEL_ID}/routed?${route.toString()}`;
 }
 
 /** One key as a single map key. JSON, so no id holding a separator can collide. */

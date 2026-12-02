@@ -72,6 +72,13 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When the judge model is read
     Then the first records LangWatch's judge and the second its own model id
 
+  @unit
+  Scenario: A routed LangWatch judge records its route, an unrouted one the id it always had
+    Given LangWatch's judge unrouted, and sent through the router on the search and llm_judge routes
+    When the judge model is read
+    Then the unrouted judge records LangWatch's judge id, so its kept rows still recall
+    And each route records an id of its own
+
   # ============================================================================
   # Recall
   # ============================================================================
@@ -121,6 +128,19 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Given a judged row written by another judge model
     When the question is asked with the project's current judge
     Then the text is judged again
+
+  @unit
+  Scenario: A query's routed and unrouted LangWatch judges never recall each other's verdicts
+    Given a row a query kept on LangWatch's judge with the search router off
+    When the router is turned on and the same question is asked of the same text
+    Then the text is judged again on the search route and kept under the routed judge
+    And with the router off again the unrouted row is recalled, not the routed one
+
+  @unit
+  Scenario: A query's route is decided before recall and keys it
+    Given a project whose judged queries are routed
+    When a query recalls its kept results
+    Then the router is read first, and recall reads under the routed judge model
 
   @unit
   Scenario: A failed recall read judges every text instead
@@ -259,6 +279,20 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When it evaluates the trace
     Then the judge is asked once
     And the answer is kept under the monitor's id
+
+  @unit
+  Scenario: A monitor's routed and unrouted LangWatch judges never recall each other's verdicts
+    Given a monitor on LangWatch Evals (preview) that judged a trace with the judge router off
+    When the router is turned on and it evaluates the same trace
+    Then the trace is judged again on the llm_judge route and kept under the routed judge
+    And with the router off again the unrouted verdict is recalled without a judge call
+
+  @unit
+  Scenario: A monitor's routing is decided before recall and keys it
+    Given a monitor on LangWatch Evals (preview) with the judge router on
+    When it evaluates a trace
+    Then the router flag is read before the kept-results flag
+    And recall reads under the routed judge model
 
   @unit
   Scenario: A monitor's recall that times out is judged as today

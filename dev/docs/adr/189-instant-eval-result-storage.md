@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS ${CLICKHOUSE_DATABASE}.eval_results
     SpanId String DEFAULT '' CODEC(ZSTD(1)),
 
     -- What was asked. QuestionHash: sha256 of the normalised kind, text, criteria, range and categories (not the column alias).
-    -- JudgeModel: the resolved decision model (ADR-182): the own model id, or the hosted classifier id and version.
+    -- JudgeModel: the resolved decision model (ADR-182): the own model id, the hosted classifier id, or for a routed LangWatch call `langwatch/instant-evals/routed?job=...` (plus route fields).
     -- InputHash: sha256 of the judged column name and its text; for a monitor, of {input, output, contexts} as canonical JSON.
     QuestionHash String CODEC(ZSTD(1)),
     Question String CODEC(ZSTD(3)),
@@ -179,7 +179,7 @@ The rule: every Instant Evals judgment is a row in `eval_results`, whoever asked
 No row of `instant_eval_judgments` is copied into `eval_results`. Two recall key columns cannot be rebuilt from what an old row and its run store:
 
 - **`InputHash`** is sha256 of the judged column name and its text (`eval-results-key.rules.ts:75-83`). Neither table stores the text or a hash of it: 00097 keeps no judged text (lines 29-34), and `instant_eval_runs` keeps the statement and its questions (00098 lines 55-63). Reading the trace's text again does not count: the text can change after it was judged (open question 2) and retention can drop it, so the hash would name text that was never judged.
-- **`JudgeModel`** is the project's decision model at judge time (`instant-eval.app.ts:504-505`). No run or judgment column records it, and the project may have changed its decision model since.
+- **`JudgeModel`** is the project's decision model at judge time (built at `instant-eval.app.ts:513-514`, serialised by `evalResultsJudgeModelOf` in `eval-results-key.rules.ts`). It takes one of three forms: the own model id, `langwatch/instant-evals` when unrouted, or `langwatch/instant-evals/routed?job=<job>` plus any other route fields when routed. Routing is decided before recall, so a verdict is only recalled for the judge that produced it. No run or judgment column records it, and the project may have changed its decision model since.
 
 A guessed key would let recall serve a verdict on text, or from a judge, that never produced it, which is what the key exists to prevent. A run whose `Questions` carry no `judgedText` (`instant-eval-run-questions.rules.ts:38-39`) has no `JudgedColumn` either.
 
@@ -231,7 +231,7 @@ Two more were asked as pictures in a review deck. On 2026-11-10, their recommend
 ## Risks
 
 - **Concurrent misses.** Two viewers who open a new widget at the same moment can both miss and both judge. Both rows are kept and readers take the latest. A single-flight lock per key is a later fix if the cost shows.
-- **The hosted judge changes under one id.** Recall keys on `JudgeModel`. If `langwatch/instant-evals` (`instant-eval-judge.api.ts:127`) changes its weights without a new id, recall serves old verdicts. A new judge version must change the id the row records.
+- **The hosted judge changes under one id.** Recall keys on `JudgeModel`. If `langwatch/instant-evals` (`instant-eval-judge.api.ts:127`) changes its weights without a new id, recall serves old verdicts. A new judge version must change the id the row records. The same holds if the router's table moves a job to another backend without changing the route.
 - **Dashboard reads are not prefix reads.** A widget reads by question over a time window, and the key leads with the trace. Partitions prune by `OccurredAt` and the `QuestionHash` bloom filter skips granules. This is unmeasured. If it is slow, add a time-leading rollup as ADR-034 did for evaluations.
 - **The key cap.** A quick `eval()` refuses above 1,000 trace keys (`langwatch-ql-app-function-shapes.rules.ts:96-103`). A recalled key still counts toward the cap: the cap is checked on the statement's keys before anything is recalled, so it does not change.
 - **The chip and the view see runs only.** Results from asks, dashboards and monitors show in the trace drawer, not in the `eval:"q"` chip or `analytics.judgments`, unless they move, which section 3 leaves open.

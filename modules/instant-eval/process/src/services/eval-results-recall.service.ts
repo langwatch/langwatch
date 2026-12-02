@@ -5,7 +5,10 @@
  * @see modules/instant-eval/specs/instant-eval-results.feature
  */
 
-import type { InstantEvalTraceResultSource } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalJudgeRouteKey,
+  InstantEvalTraceResultSource,
+} from "@langwatch/instant-eval-contract";
 import type {
   InstantEvalJudgement,
   InstantEvalVerdict,
@@ -43,8 +46,11 @@ export interface EvalResultsSourceReference {
 export interface EvalResultsRecallPeers {
   /** Whether the project keeps and recalls its results: `release_instant_eval_results`. */
   isReleased(input: { projectId: string }): Promise<boolean>;
-  /** The model the project's texts are judged with, as the rows record it. */
-  judgeModelOf(input: { projectId: string }): Promise<string>;
+  /** The judge answering the project's texts on this route (absent: unrouted), as rows name it. */
+  judgeModelOf(input: {
+    projectId: string;
+    route?: InstantEvalJudgeRouteKey | undefined;
+  }): Promise<string>;
   /** The project's trace retention in days, stamped on every row it writes. */
   retentionDaysOf(input: { projectId: string }): Promise<number>;
 }
@@ -100,20 +106,23 @@ export class EvalResultsRecallService {
   /**
    * The units with every recalled question taken out, and a unit with none left dropped. Nothing
    * is read where no cell can be kept or the project is not released; a failed read is a miss.
+   * `route` is the one the batch is sent on, decided before recall, so it keys the judge model.
    */
   async recall({
     projectId,
     rows,
     units,
+    route,
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
     units: readonly InstantEvalJudgementUnit[];
+    route?: InstantEvalJudgeRouteKey | undefined;
   }): Promise<EvalResultsRecall> {
     const keyed = keyedCellsOf({ rows, units });
     const untouched = { units, recalled: [], pending: [], judgeModel: "" };
     if (keyed.length === 0) return untouched;
-    const judgeModel = await this.#releasedJudgeModelOf({ projectId });
+    const judgeModel = await this.#releasedJudgeModelOf({ projectId, route });
     if (judgeModel === null) return untouched;
 
     const hits = await this.#latestByKey({ projectId, judgeModel, keyed });
@@ -190,10 +199,16 @@ export class EvalResultsRecallService {
    * The judge model a released project's rows key on, or null to recall nothing. A flag or model
    * read that throws is null too: recall is a saving, so it never fails the ask or the run.
    */
-  async #releasedJudgeModelOf({ projectId }: { projectId: string }): Promise<string | null> {
+  async #releasedJudgeModelOf({
+    projectId,
+    route,
+  }: {
+    projectId: string;
+    route: InstantEvalJudgeRouteKey | undefined;
+  }): Promise<string | null> {
     try {
       if (!(await this.peers.isReleased({ projectId }))) return null;
-      return await this.peers.judgeModelOf({ projectId });
+      return await this.peers.judgeModelOf({ projectId, route });
     } catch (error) {
       logger.warn(
         { projectId, error },

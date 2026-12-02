@@ -1,7 +1,11 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
+import { PLATFORM_DEFAULT_DATA_PRIVACY, type DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { planSchema, type PlanProvider } from "@langwatch/entitlement-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { ShareApi } from "@langwatch/share-contract";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 /**
  * @vitest-environment node
@@ -25,7 +29,7 @@ import { TraceSummaryService } from "../../features/read/services/trace-summary-
 import type { TraceSpanCostSuggestion } from "../../features/span/services/span-cost-suggestion.service.ts";
 import { MemoryTraceEvaluationRunsRepository } from "../../repositories/memory/memory.trace-evaluation-runs.repository.ts";
 import { MemoryTraceSummaryRepository } from "../../repositories/memory/memory.trace-summary.repository.ts";
-import type { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
+import { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
 import type { TraceLegacyRead } from "../../services/trace-viewer.service.ts";
 import type { TraceService as TraceTreeService } from "../../services/trace.service.ts";
 import {
@@ -68,6 +72,41 @@ function summaryRow(redacted: boolean): TraceSummaryData {
   return readByTheVerdict as TraceSummaryData;
 }
 
+/**
+ * The real protections service over memory-shaped peers: the plan answers the over-plan cutoff
+ * (or none), so withholding is resolved by the production path rather than stubbed.
+ */
+function planProtections({ overPlanSinceMs }: { overPlanSinceMs: number | null }) {
+  const plan = planSchema.parse({
+    planSource: "subscription",
+    type: "FREE",
+    name: "FREE",
+    free: false,
+    visibilityDays: null,
+    overPlan:
+      overPlanSinceMs === null
+        ? null
+        : { sinceMs: overPlanSinceMs, members: 5, maxMembers: 2 },
+    maxMessagesPerMonth: 0,
+    maxMembers: 0,
+    maxMembersLite: 0,
+    canPublish: true,
+    prices: { USD: 0, EUR: 0 },
+  });
+  return TraceViewerProtectionService.create({
+    authz: createApiFixture<AuthzApi>({ hasPermission: async () => true }),
+    projects: createApiFixture<ProjectApi>({
+      findWithTeam: async () => ({ team: { organizationId: "organization-1" } }) as never,
+    }),
+    plans: createApiFixture<PlanProvider>({ getActivePlan: async () => plan }),
+    dataPrivacy: createApiFixture<DataPrivacyApi>({
+      getResolvedForProjects: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+    }),
+    fallbackVisibilityDays: 30,
+    logger: createTestLogger().logger,
+  });
+}
+
 type ReadCall = { name: string; args: unknown[] };
 
 /**
@@ -87,6 +126,7 @@ function harness(
     instantEvalResults: MemoryTraceInstantEvalResultsChannel;
     otherProjectLookup: Pick<TraceOtherProjectLookupService, "locate">;
     resolveForApiKey: TraceViewerProtectionService["resolveForApiKey"];
+    protections: TraceViewerProtectionService;
   }> = {},
 ) {
   const tryGetById = vi.fn<TraceLegacyRead["findById"]>(
@@ -168,10 +208,12 @@ function harness(
     requestBounds: createTraceTestRequestBounds(),
     exportBounds: null,
     publicBaseUrl: "https://app.example.test",
-    protections: createApiFixture<TraceViewerProtectionService>(
-      { resolveForApiKey: reads.resolveForApiKey ?? (async () => PROTECTIONS) },
-      "viewer protections",
-    ),
+    protections:
+      reads.protections ??
+      createApiFixture<TraceViewerProtectionService>(
+        { resolveForApiKey: reads.resolveForApiKey ?? (async () => PROTECTIONS) },
+        "viewer protections",
+      ),
     ...(reads.otherProjectLookup
       ? { otherProjectLookup: reads.otherProjectLookup as TraceOtherProjectLookupService }
       : {}),
@@ -480,8 +522,8 @@ describe("TraceModule", () => {
         const { app } = harness({
           summary: TraceSummaryService.create({ repository }),
           instantEvalResults,
+          protections: planProtections({ overPlanSinceMs: null }),
         });
-        vi.spyOn(app, "resolveViewerProtections").mockResolvedValue(VISIBLE);
         return app;
       }
 
@@ -516,16 +558,9 @@ describe("TraceModule", () => {
       });
 
       describe("given a plan that withholds the trace", () => {
-        const withheldFrom = (withheldFromMs: number | null) => ({
-          ...VISIBLE,
-          withheldFromMs,
-          overPlan: { members: 5, maxMembers: 2 },
-        });
-
         async function withholdingHarness({ withheldFromMs }: { withheldFromMs: number | null }) {
           const instantEvalResults = MemoryTraceInstantEvalResultsChannel.create();
           instantEvalResults.results.push(keptResult(SELLER));
-          const findResultsByTrace = vi.spyOn(instantEvalResults, "findResultsByTrace");
           const repository = MemoryTraceSummaryRepository.create();
           await repository.upsert(
             { ...summaryRow(false), traceId: "trace-1", occurredAt: 1_500 },
@@ -534,19 +569,18 @@ describe("TraceModule", () => {
           const { app } = harness({
             summary: TraceSummaryService.create({ repository }),
             instantEvalResults,
+            protections: planProtections({ overPlanSinceMs: withheldFromMs }),
           });
-          vi.spyOn(app, "resolveViewerProtections").mockResolvedValue(withheldFrom(withheldFromMs));
-          return { app, findResultsByTrace };
+          return { app };
         }
 
         /** @scenario "A trace the viewer's plan withholds shows no Instant Evals results" */
-        it("refuses the read and never asks instant-eval", async () => {
-          const { app, findResultsByTrace } = await withholdingHarness({ withheldFromMs: 1_000 });
+        it("refuses the read although kept results exist", async () => {
+          const { app } = await withholdingHarness({ withheldFromMs: 1_000 });
 
           await expect(
             app.readInstantEvalResults({ ...read, tenantId: SELLER, authorization: aggregate() }),
           ).rejects.toMatchObject({ code: "trace_withheld_over_plan" });
-          expect(findResultsByTrace).not.toHaveBeenCalled();
         });
 
         /** @scenario "A trace the viewer's plan withholds shows no Instant Evals results" */

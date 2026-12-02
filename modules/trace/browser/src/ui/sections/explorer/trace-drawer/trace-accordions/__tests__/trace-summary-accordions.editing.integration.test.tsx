@@ -9,80 +9,16 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../../../../behavior/trace-host.ts", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useTraceHost: () => ({ hasPermission: () => true }),
-}));
 vi.mock("react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../../../../../__tests__/window-location-router.ts")).windowLocationRouter,
 }));
 
-vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
-  useOrganizationTeamProject: () => ({
-    project: { id: "proj-1", slug: "acme" },
-  }),
-}));
-
-vi.mock("../../../../use-field-redaction.ts", () => ({
-  useFieldRedaction: () => ({ isRedacted: false, isLoading: false }),
-}));
-
-vi.mock("../../../../../../behavior/explorer/use-trace-edit-overlay.ts", () => ({
-  useAppliedTraceEditPatch: () => null,
-}));
-
-// The trace's comments are read once per surface. This suite is about the
-// correction, so the surface reads none.
-vi.mock("../../../../../../features/annotation/behavior/use-anchored-annotations.ts", () => ({
-  useAnchoredAnnotations: () => ({
-    commentsAt: () => [],
-    all: [],
-    isLoading: false,
-  }),
-}));
-
-// The comment action on each row carries its own composer, which reads over
-// tRPC. It has its own tests; this suite is about the correction.
-vi.mock("../../anchored-comments/anchor-comment-button.tsx", () => ({
-  AnchorCommentButton: () => null,
-}));
-
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-header.ts", () => ({
-  useTraceHeaderCanonical: () => ({ data: undefined }),
-}));
-
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-events.ts", () => ({
-  useTraceEvents: () => ({ events: [], isLoading: false }),
-}));
-
-vi.mock("../../../../../../features/trace-drawer/behavior/use-trace-evaluations.ts", () => ({
-  useTraceEvaluations: () => ({
-    rich: [],
-    pendingCount: 0,
-    retrying: [],
-    isLoading: false,
-  }),
-}));
-
-vi.mock(
-  "../../../../../../features/trace-drawer/behavior/use-trace-instant-eval-results.ts",
-  () => ({
-    useTraceInstantEvalResults: () => ({ isShown: false, results: [] }),
-  }),
-);
-
-vi.mock("../../../hooks/use-trace-resources.ts", () => ({
-  useTraceResources: () => ({
-    rootSpanId: null,
-    resourceAttributes: {},
-    scope: null,
-    spans: [],
-    bySpanId: {},
-    isLoading: false,
-  }),
-}));
-
+import {
+  FixtureTraceHost,
+  traceTestProviders,
+  type TrpcAnswers,
+} from "../../../../../../__tests__/trace-test-providers.tsx";
 import {
   openTraceDrawerAt,
   setWindowAddress,
@@ -136,8 +72,29 @@ const header = (overrides: Partial<TraceHeader> = {}): TraceHeader => ({
   ...overrides,
 });
 
+const HOST = new FixtureTraceHost({
+  project: { id: "proj-1", slug: "acme", name: "Acme" },
+  organization: { id: "org-1" },
+});
+
+// The drawer's own reads settle empty, with no correction stored and Instant Evals off. The
+// canonical header stays pending: the summary edits the header it is handed.
+const ANSWERS: TrpcAnswers = {
+  "featureFlag.isEnabled": { enabled: false },
+  "traces.getEvaluations": [],
+  "traces.traceEvents": [],
+  "traces.resourceInfo": { rootSpanId: null, resourceAttributes: {}, scope: null, spans: [] },
+  "traceEditOverlay.getByTraceId": null,
+  "annotation.getByTraceIds": [],
+};
+
 function renderSummary(trace: TraceHeader = header()) {
-  return renderWithDesignSystem(<TraceSummaryAccordions trace={trace} spans={[]} />);
+  const Providers = traceTestProviders({ host: HOST, answers: ANSWERS });
+  return renderWithDesignSystem(
+    <Providers>
+      <TraceSummaryAccordions trace={trace} spans={[]} />
+    </Providers>,
+  );
 }
 
 function draftPatch() {

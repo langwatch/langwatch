@@ -155,8 +155,8 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
         expect(lookups).toEqual(["project-evaluation-test"]);
         expect(flagReads).toEqual([
           "instant_evals_hosted_disabled",
-          INSTANT_EVAL_RESULTS_FLAG,
           "release_instant_evals_judge_router",
+          INSTANT_EVAL_RESULTS_FLAG,
         ]);
         expect(calls).toHaveLength(1);
         expect(results.calls.map((call) => call.operation)).toEqual(["find", "keep"]);

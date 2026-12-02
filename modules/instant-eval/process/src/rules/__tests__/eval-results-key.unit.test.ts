@@ -134,10 +134,7 @@ describe("evalResultsJudgeModelOf", () => {
     it("records LangWatch's judge for the first and the own model id for the second", () => {
       expect(evalResultsJudgeModelOf({ kind: "langwatch" })).toBe(INSTANT_EVAL_JUDGE_MODEL_ID);
       expect(
-        evalResultsJudgeModelOf({
-          kind: "own_unavailable",
-          model: "azure/decisions:gpt-6-luna",
-        }),
+        evalResultsJudgeModelOf({ kind: "own", model: "azure/decisions:gpt-6-luna" }),
       ).toBe("azure/decisions:gpt-6-luna");
     });
   });

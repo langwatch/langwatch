@@ -6,6 +6,7 @@
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   instantEvalOwnDecisionModelOf,
   instantEvalUnavailableDecisionModelSkipOf,
@@ -153,6 +154,15 @@ export class EvaluationJudgingService {
     ) {
       return instantEvalSkipResultOf("classifier_not_configured");
     }
+    // Only LangWatch Evals (preview) is routed: never LangWatch Instant (preview), never an own
+    // decision model. Decided before recall, so a verdict is recalled only from the judge used.
+    const isRouted =
+      isRoutable &&
+      resolved.kind === "langwatch" &&
+      (await this.deps.judgeRouting.isRouted({
+        projectId,
+        organizationId: await organizationOf(),
+      }));
     const recall = await this.deps.monitorJudgments.recall({
       projectId,
       organizationOf,
@@ -161,21 +171,14 @@ export class EvaluationJudgingService {
       occurredAt: trace?.timestamps.started_at,
       question: request.question,
       inputs,
-      judgeModel:
-        resolved.kind === "own" ? { kind: "own", model: resolved.model } : { kind: "langwatch" },
+      judgeModel: instantEvalJudgeModelOf({
+        resolution: resolved,
+        ...(isRouted ? { route: LLM_JUDGE_ROUTE } : {}),
+      }),
     });
     if (recall.kind === "recalled") {
       return instantEvalRecalledResultOf({ judge, verdict: recall.verdict });
     }
-    // Only LangWatch Evals (preview) is routed: never LangWatch Instant (preview), never an own
-    // decision model.
-    const isRouted =
-      isRoutable &&
-      resolved.kind === "langwatch" &&
-      (await this.deps.judgeRouting.isRouted({
-        projectId,
-        organizationId: await organizationOf(),
-      }));
     const answer = await this.deps.judges.judge({
       projectId,
       text: request.text,

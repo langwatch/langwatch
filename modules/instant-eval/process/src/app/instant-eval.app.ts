@@ -32,6 +32,7 @@ import {
   type InstantEvalServerConfig,
   INSTANT_EVAL_RESULTS_FLAG,
   instantEvalConfig,
+  instantEvalJudgeModelOf,
   isInstantEvalBounded,
 } from "@langwatch/instant-eval-contract";
 import {
@@ -508,8 +509,13 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       results: setup.repositories.evalResults,
       peers: {
         isReleased: InstantEvalModule.isResultsReleasedOf(setup),
-        judgeModelOf: async ({ projectId }) =>
-          evalResultsJudgeModelOf(await modelProviders.resolveDecisionModel({ projectId })),
+        judgeModelOf: async ({ projectId, route }) =>
+          evalResultsJudgeModelOf(
+            instantEvalJudgeModelOf({
+              resolution: await modelProviders.resolveDecisionModel({ projectId }),
+              route,
+            }),
+          ),
         retentionDaysOf: InstantEvalModule.retentionDaysOf(setup),
       },
     });
