@@ -4110,7 +4110,7 @@ Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/eva
 
 ## 6. Set Up and Clean Up Test Data
 
-When your scenarios need data to exist first, such as a test customer or organization, create it in a pytest fixture. Everything after `yield` runs when the test ends, so the cleanup runs whether the test passes or fails.
+When your scenarios need data to exist first, such as a test customer, create it in a pytest fixture. Put the cleanup in a `finally` block around `yield`. It runs when the test ends, whether the test passes or fails.
 
 ```python
 import pytest
@@ -4119,31 +4119,16 @@ import pytest
 def seeded_customer():
     # Set up: create the data the scenario needs
     customer = create_test_customer(name="Test Customer", plan="pro")
-    created_order_ids = []
-    customer["created_order_ids"] = created_order_ids
-
-    # your test appends ids the agent creates to created_order_ids
-    yield customer
-
-    # Clean up: delete only what this run created, even if the test failed.
-    # Try every delete, orders before the customer, then report every failure.
-    errors = []
-    for order_id in created_order_ids:
-        try:
-            delete_order(order_id)
-        except Exception as error:
-            errors.append(error)
     try:
+        yield customer
+    finally:
+        # Clean up: delete what this run created
         delete_test_customer(customer["id"])
-    except Exception as error:
-        errors.append(error)
-    if errors:
-        raise RuntimeError("cleanup failed: " + "; ".join(repr(e) for e in errors)) from errors[0]
 ```
 
-`create_test_customer`, `delete_order` and `delete_test_customer` are your own helpers, for example calls to your API or database.
+`create_test_customer` and `delete_test_customer` are your own helpers, for example calls to your API or database.
 
-Pass the seeded ids to your agent, and tell the judge about the seeded state with `additional_context` on the `scenario.judge()` script step. The judge reads it under `<additional_context>`, so your criteria can name the real facts.
+Pass the customer id to your agent. Then tell the judge about the seeded data with `additional_context` on the `scenario.judge()` script step. The judge reads it as extra context, so your criteria can name the real facts.
 
 ```python
 import pytest
@@ -4154,7 +4139,8 @@ import scenario
 async def test_support_agent_knows_the_customer(seeded_customer):
     class SupportAgent(scenario.AgentAdapter):
         async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            # On strict providers, support_agent drops each message's trace_id as in the quickstart
+            # support_agent is your own agent code. If your model provider rejects
+            # the trace_id key on messages, remove it as in step 3 above.
             return support_agent(
                 input.messages,
                 customer_id=seeded_customer["id"],
@@ -4187,28 +4173,35 @@ async def test_support_agent_knows_the_customer(seeded_customer):
 
 ### One test per region
 
-To run the same scenario in several regions, seed once with a session-scoped fixture and use `pytest.mark.parametrize` for one test per region. The fixture deletes only what the run created, and only once, after the last test.
+To run the same scenario in several regions, seed once for the whole test run with a session-scoped fixture. Use `pytest.mark.parametrize` to get one test per region. The cleanup runs once, after the last test.
 
 ```python
 REGIONS = ["eu", "us"]
 
 @pytest.fixture(scope="session")
-def seeded_regions(request):
+def seeded_regions():
     customers = {}
-    for region in REGIONS:
-        customer = create_test_customer(name="Test Customer", region=region)
-        # Register cleanup right after each create, so a later failure still cleans up
-        request.addfinalizer(lambda customer_id=customer["id"]: delete_test_customer(customer_id))
-        customers[region] = customer
-
-    return customers
+    try:
+        for region in REGIONS:
+            customers[region] = create_test_customer(name="Test Customer", region=region)
+        yield customers
+    finally:
+        # Try every delete, even if one fails, then report the failures
+        errors = []
+        for customer in customers.values():
+            try:
+                delete_test_customer(customer["id"])
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("cleanup failed", errors)
 
 @pytest.mark.agent_test
 @pytest.mark.asyncio
 @pytest.mark.parametrize("region", REGIONS)
 async def test_support_agent_per_region(seeded_regions, region):
     customer = seeded_regions[region]
-    ...  # build the adapter and run the scenario as above
+    ...  # build the adapter and run the scenario as above, using customer["id"]
 ```
 
 If your agent is connected to LangWatch and you run scenarios from the platform, use [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) instead.
