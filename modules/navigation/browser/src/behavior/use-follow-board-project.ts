@@ -1,6 +1,7 @@
 /**
  * An organization-level board that only its project lists (Project scope, or Only me) makes that
- * project the one in view, so the sidebar's project-scoped list shows the board it is on.
+ * project the one in view, so the sidebar's project-scoped list shows the board it is on. A personal
+ * project is never remembered as the one in view, so a board stored in one leaves it as it is.
  */
 
 import { useEffect } from "react";
@@ -21,7 +22,7 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
   const team = owner
     ? host.openableTeams().find(({ projects }) => projects.some(({ id }) => id === owner.id))
     : void 0;
-  const teamId = team?.id;
+  const teamId = team?.isPersonal ? void 0 : team?.id;
   const ownerId = owner?.id;
   const ownerSlug = owner?.slug;
   useEffect(() => {
