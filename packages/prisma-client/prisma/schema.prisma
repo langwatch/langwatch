@@ -5568,6 +5568,8 @@ model BillingMeterCheckpoint {
   meter                String   @default("langwatch_billable_events")
   lastReportedTotal    Int      @default(0)
   pendingReportedTotal Int? // non-null = in-flight Stripe call
+  // When the in-flight total was written; an older replay is checked against Stripe first.
+  pendingSince         DateTime?
   consecutiveFailures  Int      @default(0)
   // The newest usage month_counted event id applied (k-sortable); an older one is stale.
   lastCountedEventId   String?

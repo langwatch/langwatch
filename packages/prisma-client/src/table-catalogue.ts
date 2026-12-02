@@ -2699,6 +2699,7 @@ export const prismaModelFieldCatalogue = {
     "meter",
     "lastReportedTotal",
     "pendingReportedTotal",
+    "pendingSince",
     "consecutiveFailures",
     "lastCountedEventId",
     "updatedAt"

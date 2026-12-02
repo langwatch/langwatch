@@ -22709,6 +22709,15 @@
           "documentation": ""
         },
         {
+          "name": "pendingSince",
+          "columnName": "pendingSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "consecutiveFailures",
           "columnName": "consecutiveFailures",
           "type": "Int",
