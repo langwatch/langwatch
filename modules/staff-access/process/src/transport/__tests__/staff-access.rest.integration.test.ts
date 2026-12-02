@@ -235,7 +235,7 @@ describe("given the staff access REST family", () => {
 
       // The route is hidden from every bearer but an approved suspend session's ops token.
       expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404]);
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
     });
 
     /** @scenario "An approved agent suspends the person the passkey signed" */
@@ -277,7 +277,7 @@ describe("given the staff access REST family", () => {
           ],
         },
       });
-      expect(w.state.suspensions).toHaveLength(1);
+      await expect(w.suspensions()).resolves.toHaveLength(1);
     });
   });
 
