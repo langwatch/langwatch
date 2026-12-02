@@ -1,6 +1,7 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi, CliTokenRecordEntry } from "@langwatch/auth-contract";
+import { CliSessionRevokeIncompleteError } from "@langwatch/enterprise-governance-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
@@ -207,14 +208,16 @@ describe("the governance CLI session inventory", () => {
     });
   });
 
-  it("still ends the session when its login key cannot be retired", async () => {
-    const { service } = inventory(async () => {
+  /** @scenario "A failed revoke from devices keeps the device listed to try again" */
+  it("keeps the session's tokens when its login key cannot be retired, so a retry can finish", async () => {
+    const { service, revokeCliTokens } = inventory(async () => {
       throw new Error("api-key unavailable");
     });
 
     await expect(
       service.revokeSession({ userId: "user", sessionStartedAtMs: 100 }),
-    ).resolves.toEqual({ revokedTokens: 2, revokedKeys: 0 });
+    ).rejects.toBeInstanceOf(CliSessionRevokeIncompleteError);
+    expect(revokeCliTokens).not.toHaveBeenCalled();
   });
 
   it("revokes every session: each login key, then all of the person's tokens", async () => {

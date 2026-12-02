@@ -168,7 +168,9 @@ function organizationsReached({
   organizations: ReachOrganization[];
 }): string[] {
   if (reach.kind === "all") return organizations.map((organization) => organization.id);
-  if (reach.kind === "organizations") return reach.organizationIds;
+  if (reach.kind === "organizations") {
+    return reach.organizationIds.filter((id) => organizations.some((each) => each.id === id));
+  }
   return [
     ...new Set(
       pickedProjects({ projectIds: reach.projectIds, organizations }).map(

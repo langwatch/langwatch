@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { askDefaultProjectAfterLogin, type PickProject } from "../defaultProject";
+import type { LoginOrganization } from "../governance/config";
 import {
   type LoginTarget,
   LoginTargetError,
@@ -332,6 +333,137 @@ describe("resolveLoginTarget()", () => {
 
       expect(target.project?.id).toBe(PROJECTS.langy.id);
       expect(lister.calls).toContain(LANGWATCH.id);
+    });
+  });
+
+  describe("given ACME's project listing fails", () => {
+    /** A lister that refuses ACME and answers the rest from the fixture. */
+    const failingAcme = () => {
+      const lister = fixtureLister();
+      const failing = (async (org: LoginOrganization) => {
+        if (org.id === ACME.id) {
+          lister.calls.push(org.id);
+          throw new Error("offline");
+        }
+        return lister(org);
+      }) as typeof lister;
+      failing.calls = lister.calls;
+      return failing;
+    };
+    const unlistedAcme = () =>
+      multiOrgConfig({ organizations: [LANGWATCH, PERSONAL, { ...ACME, projects: undefined }] });
+
+    /** @scenario "A project list that could not be loaded is never read as empty" */
+    it("refuses a bare slug instead of reading ACME as empty", async () => {
+      const cfg = unlistedAcme();
+
+      const error = await refusal({
+        cfg,
+        project: "support-agent",
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(error.code).toBe("project_index_unknown");
+      expect(error.message).toContain("the projects in ACME could not be listed");
+      expect(error.lines).toContain("  --project <org>/<project>");
+      expect(cfg.organizations?.find((org) => org.id === ACME.id)?.projects).toBeUndefined();
+    });
+
+    it("refuses a slug found elsewhere, as ACME may hold it too", async () => {
+      const error = await refusal({
+        cfg: unlistedAcme(),
+        project: "langy",
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(error.code).toBe("project_index_unknown");
+    });
+
+    it("refuses to pick the only listed project on its own", async () => {
+      const error = await refusal({
+        cfg: multiOrgConfig({ organizations: [PERSONAL, { ...ACME, projects: undefined }] }),
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(error.code).toBe("project_index_unknown");
+    });
+
+    it("still runs org/project in an organization that listed", async () => {
+      const target = await resolveLoginTarget({
+        cfg: unlistedAcme(),
+        project: "langwatch/langy",
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(target.project?.id).toBe(PROJECTS.langy.id);
+    });
+
+    it("still runs an exact project id", async () => {
+      const target = await resolveLoginTarget({
+        cfg: unlistedAcme(),
+        project: PROJECTS.langy.id,
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(target.project?.id).toBe(PROJECTS.langy.id);
+    });
+  });
+
+  describe("when a cached slug gained a twin in another organization", () => {
+    it("lists the other organizations once and refuses the now ambiguous slug", async () => {
+      const lister = fixtureLister({
+        [LANGWATCH.id]: LANGWATCH.projects!,
+        [PERSONAL.id]: PERSONAL.projects!,
+        [ACME.id]: [...ACME.projects!, { id: "proj_ac_langy", slug: "langy", name: "langy" }],
+      });
+
+      const error = await refusal({
+        cfg: multiOrgConfig(),
+        project: "langy",
+        scope: "project",
+        listProjects: lister,
+      });
+
+      expect(error.code).toBe("project_ambiguous");
+      expect(error.message).toContain("langwatch/langy, acme/langy");
+      expect([...lister.calls].sort()).toEqual([ACME.id, PERSONAL.id].sort());
+    });
+
+    it("answers an exact project id from the index without listing", async () => {
+      const lister = fixtureLister();
+
+      const target = await resolveLoginTarget({
+        cfg: multiOrgConfig(),
+        project: PROJECTS.langy.id,
+        scope: "project",
+        listProjects: lister,
+      });
+
+      expect(target.project?.id).toBe(PROJECTS.langy.id);
+      expect(lister.calls).toEqual([]);
+    });
+  });
+
+  describe("given the default project's organization was removed", () => {
+    it("runs --org in another organization without looking at the default", async () => {
+      const target = await resolveLoginTarget({
+        cfg: multiOrgConfig({
+          organizations: [LANGWATCH, PERSONAL],
+          removed_organizations: [{ id: ACME.id, name: "ACME", slug: "acme", reason: "revoked" }],
+          default_project: { id: PROJECTS.supportAgent.id, organization_id: ACME.id },
+        }),
+        organization: "sam-personal",
+        scope: "project",
+        listProjects: fixtureLister(),
+      });
+
+      expect(target.organization.id).toBe(PERSONAL.id);
+      expect(target.project?.id).toBe(PROJECTS.codingAgents.id);
     });
   });
 });

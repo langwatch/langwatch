@@ -4,49 +4,46 @@
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 
-import {
-  ProjectsApiService,
-  type Project,
-} from "@/client-sdk/services/projects/projects-api.service";
-
-import type {
-  GovernanceConfig,
-  IndexedProject,
-  LoginOrganization,
-  RemovedOrganization,
-} from "./governance/config";
+import type { GovernanceConfig, IndexedProject, LoginOrganization } from "./governance/config";
 import { homeOrganization, organizationLabel } from "./governance/login-organizations";
+import {
+  ensureIndexed,
+  findEverywhere,
+  findInOrganization,
+  indexedProjects,
+  type ListOrganizationProjects,
+  type LocatedProject,
+  refreshProjectIndex,
+  sameText,
+  unindexedOrganizations,
+} from "./loginProjectIndex";
+import {
+  ambiguousProjectError,
+  notAccessibleError,
+  organizationMismatchError,
+  organizationNeededError,
+  outsideLoginError,
+  projectIndexUnknownError,
+  projectNeededError,
+  removedOrganizationError,
+} from "./loginTargetRefusals";
 
-export type LoginTargetErrorCode =
-  | "project_needed"
-  | "project_ambiguous"
-  | "project_not_accessible"
-  | "organization_needed"
-  | "organization_mismatch"
-  | "outside_login"
-  | "organization_removed";
-
-/** A target the login cannot answer; `lines` are the way out, printed under the headline. */
-export class LoginTargetError extends Error {
-  constructor(
-    public readonly code: LoginTargetErrorCode,
-    message: string,
-    public readonly lines: string[] = [],
-    public readonly meta: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = "LoginTargetError";
-  }
-}
-
-/** Lists the projects one organization's key reaches, filtered server side by the live role. */
-export type ListOrganizationProjects = (org: LoginOrganization) => Promise<IndexedProject[]>;
-
-/** A project the login reaches, with the organization that owns it. */
-export interface LocatedProject {
-  organization: LoginOrganization;
-  project: IndexedProject;
-}
+export {
+  indexedProjects,
+  listProjectsWithKey,
+  type ListOrganizationProjects,
+  type LocatedProject,
+  projectLabel,
+  projectReference,
+  refreshProjectIndex,
+} from "./loginProjectIndex";
+export {
+  joinNames,
+  LoginTargetError,
+  type LoginTargetErrorCode,
+  outsideLoginError,
+  removedOrganizationError,
+} from "./loginTargetRefusals";
 
 export interface LoginTarget {
   organization: LoginOrganization;
@@ -71,203 +68,77 @@ export interface LoginTargetRequest {
   commandLine?: string;
 }
 
-const PAGE_SIZE = 100;
-const MAX_PAGES = 50;
-
-/** The real listing: `GET /api/v1/projects` with the organization's own key. */
-export const listProjectsWithKey =
-  (endpoint: string): ListOrganizationProjects =>
-  async (org) => {
-    if (!org.cli_api_key) return [];
-    const service = new ProjectsApiService({ endpoint, apiKey: org.cli_api_key });
-    const collected: Project[] = [];
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const result = await service.list({ page, limit: PAGE_SIZE });
-      collected.push(...result.data);
-      if (page >= (result.pagination.totalPages || 1) || result.data.length === 0) break;
-    }
-    return collected.map(({ id, slug, name }) => ({ id, slug, name }));
-  };
-
-const sameText = (a: string | undefined, b: string): boolean =>
-  a?.toLowerCase() === b.toLowerCase();
-
 const matchesOrg = (org: { id: string; slug?: string; name?: string }, wanted: string): boolean =>
   org.id === wanted || sameText(org.slug, wanted);
 
-/** "LangWatch / langy", the way every screen names a project. */
-export const projectLabel = ({ organization, project }: LocatedProject): string =>
-  `${organizationLabel(organization)} / ${project.slug}`;
-
-/** "langwatch/langy", the way `--project` and `switch` take it. */
-export const projectReference = ({ organization, project }: LocatedProject): string =>
-  `${organization.slug ?? organization.id}/${project.slug}`;
-
-/** Every project the login reaches, from the index. */
-export const indexedProjects = (cfg: GovernanceConfig): LocatedProject[] =>
-  (cfg.organizations ?? []).flatMap((organization) =>
-    (organization.projects ?? []).map((project) => ({ organization, project })),
-  );
-
-/** Re-list every organization (or the named ones) and store the index on `cfg`. */
-export const refreshProjectIndex = async ({
-  cfg,
-  listProjects,
-  only,
-}: {
-  cfg: GovernanceConfig;
-  listProjects: ListOrganizationProjects;
-  only?: (org: LoginOrganization) => boolean;
-}): Promise<void> => {
-  for (const org of cfg.organizations ?? []) {
-    if (only && !only(org)) continue;
-    try {
-      org.projects = await listProjects(org);
-    } catch {
-      // A refused or offline listing keeps what was known; resolution then says what it can.
-      org.projects ??= [];
-    }
-  }
-};
-
-const ensureIndexed = async (
+/** The organization a selector names among those the login reaches, if any. */
+export const matchOrganization = (
   cfg: GovernanceConfig,
-  listProjects: ListOrganizationProjects,
-): Promise<boolean> => {
-  const missing = (cfg.organizations ?? []).some((org) => org.projects === undefined);
-  if (!missing) return false;
-  await refreshProjectIndex({ cfg, listProjects, only: (org) => org.projects === undefined });
-  return true;
-};
-
-/** The organizations a login reaches, as a sentence: "LangWatch and Sam Rivera Personal". */
-export const joinNames = (names: string[]): string => {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-};
-
-const otherOrganizations = (cfg: GovernanceConfig, exceptId?: string): string[] =>
-  (cfg.organizations ?? []).filter((org) => org.id !== exceptId).map(organizationLabel);
-
-const approvedOn = (cfg: GovernanceConfig): string | undefined => {
-  if (!cfg.login_approved_at) return undefined;
-  return new Date(cfg.login_approved_at * 1000).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-};
-
-/** "box, 2 Dec 2026": which login this is, for the error that says what it reaches. */
-const loginName = (cfg: GovernanceConfig): string | undefined => {
-  const parts = [cfg.login_device, approvedOn(cfg)].filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : undefined;
-};
-
-/** What the login reaches, as the scope error says it. */
-const reachPhrase = (cfg: GovernanceConfig): string => {
-  if (cfg.login_reach?.kind === "projects") {
-    const names = indexedProjects(cfg).map(projectReference);
-    return names.length > 0 ? joinNames(names) : `${cfg.login_reach.project_ids.length} projects`;
-  }
-  return joinNames(otherOrganizations(cfg));
-};
-
-/** The refusal for an organization or project outside the login: one command fixes it. */
-export const outsideLoginError = ({
-  cfg,
-  target,
-}: {
-  cfg: GovernanceConfig;
-  target: string;
-}): LoginTargetError => {
-  const which = loginName(cfg);
-  return new LoginTargetError(
-    "outside_login",
-    `this login does not reach ${target}.`,
-    [
-      `You approved it for ${reachPhrase(cfg)} only${which ? ` (${which})` : ""}.`,
-      "",
-      `To reach ${target} too, log in again. This replaces the login on this machine:`,
-      "  langwatch login",
-    ],
-    { target, reach: cfg.login_reach?.kind },
-  );
-};
-
-/** The refusal for an organization the login lost: an admin, not a new login, fixes most. */
-export const removedOrganizationError = ({
-  cfg,
-  removed,
-}: {
-  cfg: GovernanceConfig;
-  removed: RemovedOrganization;
-}): LoginTargetError => {
-  const name = organizationLabel(removed);
-  const others = joinNames(otherOrganizations(cfg, removed.id));
-  const meta = { organization: removed.id, reason: removed.reason };
-  if (removed.reason === "revoked") {
-    return new LoginTargetError(
-      "organization_removed",
-      `an ${name} admin removed this login's access to ${name}.`,
-      others ? [`It still works in ${others}.`] : [],
-      meta,
-    );
-  }
-  if (removed.reason === "offboarded") {
-    return new LoginTargetError(
-      "organization_removed",
-      `you are no longer a member of ${name}.`,
-      [
-        ...(others ? [`Your login still works in ${others}.`] : []),
-        `Ask an ${name} admin to add you back. Logging in again won't help.`,
-      ],
-      meta,
-    );
-  }
-  const lasted = removed.session_limit_days
-    ? ` after ${daysText(removed.session_limit_days)}, its session limit`
-    : "";
-  return new LoginTargetError(
-    "organization_removed",
-    `${name} ended this login's session there${lasted}.`,
-    [
-      ...(others ? [`It still works in ${others}.`] : []),
-      `Run \`langwatch login\` to reach ${name} again.`,
-    ],
-    meta,
-  );
-};
-
-const daysText = (days: number): string => (days === 1 ? "1 day" : `${days} days`);
+  wanted: string,
+): LoginOrganization | undefined =>
+  (cfg.organizations ?? []).find((candidate) => matchesOrg(candidate, wanted));
 
 /** The organization a selector names among those the login reaches, or the refusal. */
 export const findOrganization = (cfg: GovernanceConfig, wanted: string): LoginOrganization => {
-  const org = (cfg.organizations ?? []).find((candidate) => matchesOrg(candidate, wanted));
+  const org = matchOrganization(cfg, wanted);
   if (org) return org;
   const removed = (cfg.removed_organizations ?? []).find((gone) => matchesOrg(gone, wanted));
   if (removed) throw removedOrganizationError({ cfg, removed });
   throw outsideLoginError({ cfg, target: wanted });
 };
 
-const findInOrganization = (org: LoginOrganization, wanted: string): IndexedProject | undefined =>
-  org.projects?.find((project) => project.id === wanted) ??
-  org.projects?.find((project) => sameText(project.slug, wanted));
+interface LocateArgs {
+  cfg: GovernanceConfig;
+  wanted: string;
+  listProjects: ListOrganizationProjects;
+}
 
-const findEverywhere = (cfg: GovernanceConfig, wanted: string): LocatedProject[] => {
-  const all = indexedProjects(cfg);
-  const byId = all.filter(({ project }) => project.id === wanted);
-  return byId.length > 0 ? byId : all.filter(({ project }) => sameText(project.slug, wanted));
+/** "org/project": only that organization is listed, and only when its index misses the project. */
+const locateQualified = async ({
+  cfg,
+  wanted,
+  listProjects,
+}: LocateArgs): Promise<LocatedProject> => {
+  const slash = wanted.indexOf("/");
+  const organization = findOrganization(cfg, wanted.slice(0, slash));
+  const projectPart = wanted.slice(slash + 1);
+  let project = findInOrganization(organization, projectPart);
+  if (!project) {
+    await refreshProjectIndex({ cfg, listProjects, only: (org) => org.id === organization.id });
+    project = findInOrganization(organization, projectPart);
+  }
+  if (project) return { organization, project };
+  if (organization.projects === undefined) {
+    throw projectIndexUnknownError({ organizations: [organization], wanted });
+  }
+  if (cfg.login_reach?.kind === "projects") throw outsideLoginError({ cfg, target: wanted });
+  throw notAccessibleError(wanted);
 };
 
-const notAccessible = (wanted: string): LoginTargetError =>
-  new LoginTargetError(
-    "project_not_accessible",
-    `no project this login reaches matches "${wanted}".`,
-    ["List the projects your login reaches:", "  langwatch whoami"],
-    { project: wanted },
-  );
+/**
+ * An id or a bare slug. A cached id is unique and answers at once; a slug is unique only once
+ * every other organization is listed again (one listing each), as one may have gained the slug.
+ */
+const locateUnqualified = async ({
+  cfg,
+  wanted,
+  listProjects,
+}: LocateArgs): Promise<LocatedProject> => {
+  const byId = indexedProjects(cfg).filter(({ project }) => project.id === wanted);
+  if (byId.length === 1) return byId[0]!;
+  const cached = findEverywhere(cfg, wanted);
+  if (cached.length > 1) throw ambiguousProjectError({ wanted, matches: cached });
+  const holder = cached[0]?.organization.id;
+  await refreshProjectIndex({ cfg, listProjects, only: (org) => org.id !== holder });
+
+  const matches = findEverywhere(cfg, wanted);
+  if (matches.length > 1) throw ambiguousProjectError({ wanted, matches });
+  const unknown = unindexedOrganizations(cfg);
+  const match = matches[0];
+  if (match && (match.project.id === wanted || unknown.length === 0)) return match;
+  if (unknown.length > 0) throw projectIndexUnknownError({ organizations: unknown, wanted });
+  throw notAccessibleError(wanted);
+};
 
 /** Resolve a project selector (id, unique slug, or org/project) to the project and its owner. */
 export const locateProject = async ({
@@ -280,76 +151,9 @@ export const locateProject = async ({
   listProjects: ListOrganizationProjects;
 }): Promise<LocatedProject> => {
   const wanted = selector.trim();
-  const slash = wanted.indexOf("/");
-  await ensureIndexed(cfg, listProjects);
-
-  if (slash > 0) {
-    const organization = findOrganization(cfg, wanted.slice(0, slash));
-    const projectPart = wanted.slice(slash + 1);
-    let project = findInOrganization(organization, projectPart);
-    if (!project) {
-      await refreshProjectIndex({ cfg, listProjects, only: (org) => org === organization });
-      project = findInOrganization(organization, projectPart);
-    }
-    if (project) return { organization, project };
-    if (cfg.login_reach?.kind === "projects") throw outsideLoginError({ cfg, target: wanted });
-    throw notAccessible(wanted);
-  }
-
-  let matches = findEverywhere(cfg, wanted);
-  if (matches.length === 0) {
-    await refreshProjectIndex({ cfg, listProjects });
-    matches = findEverywhere(cfg, wanted);
-  }
-  if (matches.length === 1) return matches[0]!;
-  if (matches.length === 0) throw notAccessible(wanted);
-  const references = matches.map(projectReference);
-  throw new LoginTargetError(
-    "project_ambiguous",
-    `"${wanted}" matches ${matches.length} projects: ${references.join(", ")}.`,
-    [`Name it with its organization: --project ${references[0]}`],
-    { project: wanted, matches: references },
-  );
-};
-
-/** The refusal for a project command with nothing to say which project: lists the choices. */
-const projectNeededError = ({
-  candidates,
-  commandLine,
-}: {
-  candidates: LocatedProject[];
-  commandLine?: string;
-}): LoginTargetError => {
-  const command = commandLine ?? "langwatch <command>";
-  const shown = candidates.slice(0, 2);
-  const more = candidates.length - shown.length;
-  return new LoginTargetError(
-    "project_needed",
-    "this command needs a project, and you have no default.",
-    [
-      `Your login reaches ${candidates.length} project${candidates.length === 1 ? "" : "s"}. Pick one for this command:`,
-      ...shown.map((located) => `  ${command} --project ${projectReference(located)}`),
-      ...(more > 0 ? [`  ... ${more} more: langwatch projects list`] : []),
-      "Or set a default once:",
-      "  langwatch switch",
-    ],
-    { projects: candidates.map(projectReference) },
-  );
-};
-
-const organizationNeededError = (cfg: GovernanceConfig): LoginTargetError => {
-  const orgs = cfg.organizations ?? [];
-  return new LoginTargetError(
-    "organization_needed",
-    `this command needs an organization, and your login reaches ${orgs.length}.`,
-    [
-      "Pick one for this command:",
-      ...orgs.map((org) => `  --org ${org.slug ?? org.id}   (${organizationLabel(org)})`),
-      "Or set a default once:",
-      "  langwatch switch --org <slug>",
-    ],
-    { organizations: orgs.map((org) => org.slug ?? org.id) },
-  );
+  return wanted.indexOf("/") > 0
+    ? locateQualified({ cfg, wanted, listProjects })
+    : locateUnqualified({ cfg, wanted, listProjects });
 };
 
 const keyOf = (organization: LoginOrganization, cfg: GovernanceConfig): string => {
@@ -395,12 +199,7 @@ export const resolveLoginTarget = async (request: LoginTargetRequest): Promise<L
   if (selector) {
     const found = await locateProject({ cfg, selector, listProjects });
     if (flagOrg && found.organization.id !== flagOrg.id) {
-      throw new LoginTargetError(
-        "organization_mismatch",
-        `${found.project.slug} is in ${organizationLabel(found.organization)}, not ${organizationLabel(flagOrg)}.`,
-        [`Drop --org, or name a project in ${organizationLabel(flagOrg)}.`],
-        { project: found.project.id, organization: flagOrg.id },
-      );
+      throw organizationMismatchError({ found, flagOrg });
     }
     return located(cfg, found);
   }
@@ -417,8 +216,12 @@ const resolveWithoutSelector = async ({
   flagOrg: LoginOrganization | undefined;
 }): Promise<LoginTarget> => {
   const { cfg, listProjects, scope } = request;
-  const pinned = defaultProject(cfg);
-  if (pinned && (!flagOrg || pinned.organization.id === flagOrg.id)) return located(cfg, pinned);
+  // `--org` elsewhere never looks at the default, which may sit in an organization the login lost.
+  const pinned =
+    !flagOrg || flagOrg.id === cfg.default_project?.organization_id
+      ? defaultProject(cfg)
+      : undefined;
+  if (pinned) return located(cfg, pinned);
 
   const envOrg = request.envOrganization?.trim()
     ? findOrganization(cfg, request.envOrganization.trim())
@@ -427,10 +230,12 @@ const resolveWithoutSelector = async ({
   const narrowedTo = flagOrg ?? envOrg ?? defaultOrg;
 
   await ensureIndexed(cfg, listProjects);
-  const candidates = indexedProjects(cfg).filter(
-    ({ organization }) => !narrowedTo || organization.id === narrowedTo.id,
-  );
+  const inScope = (organization: LoginOrganization): boolean =>
+    !narrowedTo || organization.id === narrowedTo.id;
+  const candidates = indexedProjects(cfg).filter(({ organization }) => inScope(organization));
   if (scope === "project") {
+    const unknown = unindexedOrganizations(cfg).filter(inScope);
+    if (unknown.length > 0) throw projectIndexUnknownError({ organizations: unknown });
     if (candidates.length === 1) return located(cfg, candidates[0]!);
     throw projectNeededError({ candidates, commandLine: request.commandLine });
   }

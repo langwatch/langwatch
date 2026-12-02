@@ -265,6 +265,19 @@ function isWellFormedCliKeyScope(scope: GovernanceConfig["cli_api_key_scope"]): 
   return true;
 }
 
+/** A project index lookups can read: every entry an object with a string id. Else it is re-listed. */
+function isWellFormedProjectIndex(projects: unknown): boolean {
+  return (
+    Array.isArray(projects) &&
+    projects.every(
+      (project: unknown) =>
+        typeof project === "object" &&
+        project !== null &&
+        typeof (project as { id?: unknown }).id === "string",
+    )
+  );
+}
+
 /** Drops hand-edited organization entries the resolver could not use, and blank keys. */
 function sanitizeLoginOrganizations(cfg: GovernanceConfig): void {
   if (cfg.organizations === undefined) return;
@@ -282,7 +295,7 @@ function sanitizeLoginOrganizations(cfg: GovernanceConfig): void {
       } else if (!isWellFormedCliKeyScope(clean.cli_api_key_scope)) {
         delete clean.cli_api_key_scope;
       }
-      if (!Array.isArray(clean.projects)) delete clean.projects;
+      if (!isWellFormedProjectIndex(clean.projects)) delete clean.projects;
       return clean;
     });
   if (!Array.isArray(cfg.removed_organizations)) delete cfg.removed_organizations;

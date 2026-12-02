@@ -11,9 +11,11 @@ import { stripAnsi } from "@/cli/utils/formatting";
 import { loadConfig, saveConfig } from "@/cli/utils/governance/config";
 
 import {
+  ACME,
   fixtureLister,
   LANGWATCH,
   multiOrgConfig,
+  PERSONAL,
   PROJECTS,
   useTempConfig,
 } from "../../utils/__tests__/multiOrgLoginFixture";
@@ -123,6 +125,54 @@ describe("langwatch switch", () => {
     });
   });
 
+  describe("when given a bare organization slug", () => {
+    /** @scenario "switch with an organization slug sets the default organization" */
+    it("sets the default organization when no project has that name", async () => {
+      saveConfig(multiOrgConfig());
+
+      const result = await switchCommand(
+        { project: "acme" },
+        { listProjects: fixtureLister(), isInteractive: false },
+      );
+      result?.table();
+
+      expect(loadConfig().default_organization).toEqual({ id: "org_ac" });
+      expect(printed(logSpy)).toContain("✓ Default organization: ACME");
+    });
+
+    it("picks a project of that name over the organization", async () => {
+      const lister = fixtureLister({
+        [LANGWATCH.id]: [
+          ...LANGWATCH.projects!,
+          { id: "proj_lw_acme", slug: "acme", name: "acme" },
+        ],
+        [PERSONAL.id]: PERSONAL.projects!,
+        [ACME.id]: ACME.projects!,
+      });
+      saveConfig(multiOrgConfig());
+
+      await switchCommand({ project: "acme" }, { listProjects: lister, isInteractive: false });
+
+      expect(loadConfig().default_project).toEqual({
+        id: "proj_lw_acme",
+        organization_id: LANGWATCH.id,
+      });
+    });
+
+    it("still refuses a name that is neither a project nor an organization", async () => {
+      saveConfig(multiOrgConfig());
+
+      await expect(
+        switchCommand(
+          { project: "globex" },
+          { listProjects: fixtureLister(), isInteractive: false },
+        ),
+      ).rejects.toThrow("exit 1");
+
+      expect(printed(errorSpy)).toContain('no project this login reaches matches "globex"');
+    });
+  });
+
   describe("when given --clear", () => {
     it("removes the default", async () => {
       saveConfig(
@@ -176,5 +226,15 @@ describe("langwatch whoami", () => {
       ["acme", "MEMBER"],
     ]);
     expect(JSON.stringify(result.data)).not.toContain("sk-lw-");
+  });
+
+  /** @scenario "whoami names the default organization when no project is picked" */
+  it("names the default organization when no project is picked", async () => {
+    saveConfig(multiOrgConfig({ default_organization: { id: ACME.id } }));
+
+    const result = await whoamiCommand({ listProjects: fixtureLister() });
+    result.table();
+
+    expect(printed(logSpy)).toContain("Default:   ACME  (langwatch switch)");
   });
 });

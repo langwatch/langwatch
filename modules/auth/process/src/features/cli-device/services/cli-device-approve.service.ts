@@ -7,12 +7,10 @@ import { AggregateProjectHasNoCredentialError } from "@langwatch/api-key-contrac
 import {
   CliDeviceFlowRefusedError,
   approveRequestSchema,
-  logoutRequestSchema,
   type CliLoginReach,
 } from "@langwatch/auth-contract";
 import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization";
 import type { FeatureFlagKey, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
-import { createLogger } from "@langwatch/observability";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 
 import {
@@ -26,9 +24,8 @@ import { loginOrganizationOf } from "../rules/cli-login.rules.ts";
 import type { CliBrowserSession, CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
+import { logout } from "./cli-device-logout.service.ts";
 import { type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
-
-const logger = createLogger("langwatch:auth-cli");
 
 /** The flag that gates the device-session journey. */
 const GOVERNANCE_RELEASE_FLAG: FeatureFlagKey = "release_ui_ai_governance_enabled";
@@ -67,6 +64,16 @@ async function pendingRecordFor({
   return record;
 }
 
+/** The refusal for an organization without governance, pointing at project login instead. */
+function governanceRequired(): CliDeviceFlowRefusedError {
+  return refused(
+    "governance_required",
+    "AI-tools (device) login needs governance enabled for your organization. " +
+      "Re-run `langwatch login` and choose project login. It writes a project API key to your .env.",
+    403,
+  );
+}
+
 /** Refuses where the organization lacks governance, pointing it at project login instead. */
 async function assertGovernanceEnabled({
   flow,
@@ -77,6 +84,19 @@ async function assertGovernanceEnabled({
   person: CliBrowserSession;
   organizationId: string;
 }): Promise<void> {
+  if (!(await isGovernanceEnabled({ flow, person, organizationId }))) throw governanceRequired();
+}
+
+/** The governance release flag for one organization; a flag lookup failure counts as on. */
+async function isGovernanceEnabled({
+  flow,
+  person,
+  organizationId,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  person: CliBrowserSession;
+  organizationId: string;
+}): Promise<boolean> {
   // Governance gate: provisioning a personal workspace/virtual key is a
   // governance-plane capability. Flag defaults ON, so this only fires for
   // organizations without it, pointing them at project login instead.
@@ -86,19 +106,10 @@ async function assertGovernanceEnabled({
     userEmail: person.email ?? undefined,
     organizationId,
   };
-  const governanceEnabled = await flow
+  return flow
     .featureFlags()
     .isEnabled(GOVERNANCE_RELEASE_FLAG, governanceTarget)
     .catch(() => true);
-
-  if (!governanceEnabled) {
-    throw refused(
-      "governance_required",
-      "AI-tools (device) login needs governance enabled for your organization. " +
-        "Re-run `langwatch login` and choose project login. It writes a project API key to your .env.",
-      403,
-    );
-  }
 }
 
 /**
@@ -223,14 +234,18 @@ async function approveLogin({
     );
   }
 
-  const plan = await logins.planLogin({
+  const plan = await governedPlan({
+    flow,
     person,
     reach,
-    managementRequested: record.management === true,
+    plan: await logins.planLogin({
+      person,
+      reach,
+      managementRequested: record.management === true,
+    }),
   });
   const homeOrganizationId =
     plan.find((part) => part.organization_id === home)?.organization_id ?? plan[0]!.organization_id;
-  await assertGovernanceEnabled({ flow, person, organizationId: homeOrganizationId });
 
   await flow.sessions().approveDeviceCode({
     deviceCode: record.device_code,
@@ -251,6 +266,35 @@ async function approveLogin({
     organization_id: homeOrganizationId,
     organizations: plan.map(loginOrganizationOf),
   });
+}
+
+/**
+ * Every planned organization must have governance. A login for all organizations leaves out the
+ * ones without it; a picked organization or project without it refuses the approval.
+ */
+async function governedPlan<Part extends Readonly<{ organization_id: string }>>({
+  flow,
+  person,
+  reach,
+  plan,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  person: CliBrowserSession;
+  reach: CliLoginReach;
+  plan: readonly Part[];
+}): Promise<Part[]> {
+  const governed: Part[] = [];
+  for (const part of plan) {
+    const enabled = await isGovernanceEnabled({
+      flow,
+      person,
+      organizationId: part.organization_id,
+    });
+    if (enabled) governed.push(part);
+    else if (reach.kind !== "all") throw governanceRequired();
+  }
+  if (governed.length === 0) throw governanceRequired();
+  return governed;
 }
 
 /**
@@ -343,63 +387,6 @@ async function approveProject({
     project: { id: project.id, slug: project.slug, name: project.name },
     organization_id: organizationId,
   });
-}
-
-/**
- * Ends a device session. Best-effort and idempotent: logout stays a 200
- * whatever state the key is in, and a failed revoke is logged rather than
- * surfaced — the key still dies with the owner's next re-login.
- */
-async function logout({
-  flow,
-  logins,
-  raw,
-}: {
-  flow: CliDeviceFlowCollaborators;
-  logins: CliDeviceLoginService;
-  raw: string;
-}): Promise<CliDeviceFlowAnswer> {
-  const parsed = logoutRequestSchema.safeParse(posted(raw));
-
-  // 200 either way — logout is idempotent, and a client that sent garbage must
-  // not be told its sign-out failed. There is simply nothing to revoke.
-  if (!parsed.success) return answer({ ok: true });
-
-  const records = await flow.sessions().endSession({
-    refreshToken: parsed.data.refresh_token,
-    accessToken: parsed.data.access_token,
-  });
-  const seen = new Set<string>();
-
-  for (const record of records) {
-    if (record.login) {
-      const ended = record.login.parts.map((part) => part.api_key_id);
-      if (ended.every((id) => seen.has(id))) continue;
-      for (const id of ended) seen.add(id);
-      await logins.endLogin({ userId: record.user_id, login: record.login });
-      continue;
-    }
-    const apiKeyId = record.cli_api_key_id;
-
-    if (!apiKeyId || seen.has(apiKeyId)) continue;
-
-    seen.add(apiKeyId);
-
-    try {
-      await flow.apiKeys().revokeCliLoginKeyForLogout({
-        apiKeyId,
-        userId: record.user_id,
-        organizationId: record.organization_id,
-      });
-    } catch (err) {
-      logger.warn(
-        { err, apiKeyId, userId: record.user_id },
-        "[auth-cli] failed to revoke the CLI key on logout",
-      );
-    }
-  }
-
-  return answer({ ok: true });
 }
 
 /** The browser side of the device grant: approving a code, and ending a session at logout. */

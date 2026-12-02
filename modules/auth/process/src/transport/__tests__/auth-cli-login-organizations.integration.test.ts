@@ -86,6 +86,8 @@ function loginWorld() {
       [ACME.id, "MEMBER"],
     ]),
     deactivated: false,
+    ungoverned: new Set<string>(),
+    stuckKeyOrganizations: new Set<string>(),
     /** Projects he can open; SECRET is in ACME but on a team he is not in. */
     visible: new Set([SUPPORT_AGENT.id, CHECKOUT.id, BILLING.id]),
     /** Organizations where he holds management permissions. */
@@ -112,7 +114,14 @@ function loginWorld() {
     findActiveMemberRole: ({ organizationId }) =>
       Promise.resolve(isMember(organizationId) ? (world.roles.get(organizationId) ?? null) : null),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
-    getLiveProjectByRef: () => Promise.reject(new ProjectNotFoundError()),
+    getLiveProjectByRef: ({ projectRef, organizationId }) => {
+      const found = projects.find(
+        (candidate) =>
+          candidate.organizationId === organizationId &&
+          (candidate.id === projectRef || candidate.slug === projectRef),
+      );
+      return found ? Promise.resolve(found) : Promise.reject(new ProjectNotFoundError());
+    },
     listActiveOrganizationIds: () =>
       Promise.resolve(world.deactivated ? [] : [...world.roles.keys()]),
     findLiveProjectAnywhere: (id) =>
@@ -173,7 +182,16 @@ function loginWorld() {
     findDefaultCliSelection: () => Promise.resolve({ bindings: [], permissions: [] }),
     findById: ({ id }: { id: string }) => Promise.resolve(world.keys.get(id) ?? null),
     extendCliLoginKeyExpiry: () => Promise.resolve(),
-    revokeCliLoginKeyForLogout: ({ apiKeyId }: { apiKeyId: string }) => {
+    revokeCliLoginKeyForLogout: ({
+      apiKeyId,
+      organizationId,
+    }: {
+      apiKeyId: string;
+      organizationId: string;
+    }) => {
+      if (world.stuckKeyOrganizations.has(organizationId)) {
+        return Promise.reject(new Error("api-key unavailable"));
+      }
       revoke(apiKeyId, "session");
       return Promise.resolve();
     },
@@ -217,7 +235,11 @@ function loginWorld() {
         },
       }),
     canViewProject: ({ projectId }) => Promise.resolve(world.visible.has(projectId)),
-    featureFlags: () => ({ isEnabled: () => Promise.resolve(true) }) as never,
+    featureFlags: () =>
+      ({
+        isEnabled: (_flag: string, target: { organizationId?: string }) =>
+          Promise.resolve(!world.ungoverned.has(target.organizationId ?? "")),
+      }) as never,
     publicBaseUrl: () => "https://app.test",
     audit: (entry) => {
       world.audits.push(entry);
@@ -481,6 +503,48 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
   });
 
+  describe("when a login narrowed to one project refreshes for another project", () => {
+    /** @scenario "A refresh for another project can't widen a login narrowed to projects" */
+    it("refuses the other project and keeps the picked one", async () => {
+      const world = loginWorld();
+      const session = await logIn(world, {
+        reach: { kind: "projects", project_ids: [SUPPORT_AGENT.id] },
+      });
+
+      const widened = await world.api.post("/api/auth/cli/refresh", {
+        refresh_token: session.refresh_token,
+        project_id: CHECKOUT.id,
+      });
+      expect(widened.status).toBe(403);
+
+      const picked = await world.api.post("/api/auth/cli/refresh", {
+        refresh_token: session.refresh_token,
+        project_id: SUPPORT_AGENT.id,
+      });
+      expect(picked.status).toBe(200);
+    });
+  });
+
+  describe("when ACME has governance turned off", () => {
+    /** @scenario "A login reaches only organizations with governance" */
+    it("leaves ACME out of a login for all, and refuses a login that picks it", async () => {
+      const world = loginWorld();
+      world.ungoverned.add(ACME.id);
+
+      const session = await logIn(world);
+      expect(reached(session.login)).not.toContain(ACME.id);
+      expect(reached(session.login).length).toBeGreaterThan(0);
+
+      const grant = await startGrant(world);
+      const picked = await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        reach: { kind: "organizations", organization_ids: [ACME.id] },
+      });
+      expect(picked.status).toBe(403);
+      await expect(picked.json()).resolves.toMatchObject({ error: "governance_required" });
+    });
+  });
+
   describe("when he approves an organization he is not a member of", () => {
     /** @scenario "Approving an organization he is not a member of is refused" */
     it("is refused and mints nothing", async () => {
@@ -510,6 +574,22 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       const later = refreshed.body.login?.organizations.find(({ id }) => id === LATER.id);
       expect(later?.cli_api_key).toBeDefined();
       expect(world.liveKeys().map(({ organizationId }) => organizationId)).toContain(LATER.id);
+    });
+
+    /** @scenario "A login older than a joined organization's session limit gets no key there" */
+    it("mints nothing in an organization whose session limit the login has passed", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const world = loginWorld();
+      world.maxSessionDays.set(LATER.id, 1);
+      const session = await logIn(world);
+      vi.setSystemTime(Date.now() + 2 * DAY_MS);
+      world.roles.set(LATER.id, "MEMBER");
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(200);
+      expect(reached(refreshed.body.login)).not.toContain(LATER.id);
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).not.toContain(LATER.id);
     });
 
     /** @scenario "An organization joined later is not reached by a narrowed login" */
@@ -613,6 +693,23 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       const ended = world.audits.filter(({ action }) => action === "auth.cli_login.ended");
       expect(ended).toHaveLength(3);
       expect((await refresh(world, session.refresh_token)).status).toBe(401);
+    });
+
+    /** @scenario "A logout that cannot retire every key keeps the session to try again" */
+    it("keeps the session when the ACME key cannot be retired, and a retry finishes", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.stuckKeyOrganizations.add(ACME.id);
+      const tokens = { refresh_token: session.refresh_token, access_token: session.access_token };
+
+      const stuck = await world.api.post("/api/auth/cli/logout", tokens);
+      expect(stuck.status).toBe(503);
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).toEqual([ACME.id]);
+
+      world.stuckKeyOrganizations.clear();
+      const retried = await world.api.post("/api/auth/cli/logout", tokens);
+      expect(retried.status).toBe(200);
+      expect(world.liveKeys()).toEqual([]);
     });
   });
 

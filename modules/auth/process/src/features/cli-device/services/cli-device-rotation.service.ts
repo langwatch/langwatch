@@ -14,6 +14,7 @@ import {
   answer,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
+import { loginReachesProject } from "../rules/cli-login.rules.ts";
 import type { AuthDirectoryProject } from "./cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import { rotateLogin, type CliRotatedSession } from "./cli-device-login-rotation.service.ts";
@@ -360,6 +361,12 @@ async function reScopedProjectOf({
   const reaches =
     project !== null &&
     (!record.project_locked || project.id === record.project_id) &&
+    (!record.login ||
+      loginReachesProject({
+        login: record.login,
+        organizationId: record.organization_id,
+        projectId: project.id,
+      })) &&
     (await personReachesProject({ flow, userId: record.user_id, project }));
 
   // One answer for a missing project, a locked session and one the person cannot reach.

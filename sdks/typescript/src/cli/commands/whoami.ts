@@ -67,6 +67,13 @@ const approvedOn = (cfg: GovernanceConfig): string | undefined =>
 const defaultLocated = (cfg: GovernanceConfig) =>
   indexedProjects(cfg).find(({ project }) => project.id === cfg.default_project?.id);
 
+/** The default as `whoami` shows it: the project when one is picked, else the organization. */
+const defaultWords = (cfg: GovernanceConfig, pinned: ReturnType<typeof defaultLocated>): string => {
+  if (pinned) return chalk.bold(projectLabel(pinned));
+  const org = cfg.organizations?.find((candidate) => candidate.id === cfg.default_organization?.id);
+  return org ? chalk.bold(organizationLabel(org)) : "none";
+};
+
 /** The human lines of a multi-organization login, as `langwatch whoami` prints them. */
 export const organizationLoginLines = (cfg: GovernanceConfig): string[] => {
   const pinned = defaultLocated(cfg);
@@ -92,7 +99,7 @@ export const organizationLoginLines = (cfg: GovernanceConfig): string[] => {
   return [
     ...(cfg.user?.email ? [`User:      ${cfg.user.email}`] : []),
     `Login:     ${loginLine}`,
-    `Default:   ${pinned ? chalk.bold(projectLabel(pinned)) : "none"}  ${chalk.gray("(langwatch switch)")}`,
+    `Default:   ${defaultWords(cfg, pinned)}  ${chalk.gray("(langwatch switch)")}`,
     "",
     chalk.gray(`${"ORGANIZATION".padEnd(nameWidth)}${"ROLE".padEnd(roleWidth)}PROJECTS`),
     ...orgs.map(

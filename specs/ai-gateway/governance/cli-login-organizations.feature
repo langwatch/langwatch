@@ -46,6 +46,13 @@ Feature: One CLI login reaches every organization you can access
     Then the exchange answers keys for those two organizations only
     And no key is minted in "ACME"
 
+  @unit @ui
+  Scenario: The approval page never anchors a login in an organization it no longer lists
+    Given he picked "Globex" and "ACME" under "Only some organizations"
+    And "Globex" is no longer in the list of organizations he belongs to
+    When the page picks the organization the login is anchored in
+    Then it picks "ACME"
+
   @integration @cli
   Scenario: A login narrowed to projects reaches only those projects
     When he approves with "Only some projects" set to "langwatch/langy" and "acme/support-agent"
@@ -69,6 +76,13 @@ Feature: One CLI login reaches every organization you can access
     When he joins organization "Globex" as Member
     Then the next token refresh answers a new key for "Globex"
     And he did not log in again
+
+  @integration @cli
+  Scenario: A login older than a joined organization's session limit gets no key there
+    Given his login for all organizations started two days ago
+    And "Globex" limits sessions to one day
+    When he joins "Globex" and the CLI refreshes its token
+    Then no key for "Globex" is minted
 
   @integration @cli
   Scenario: An organization joined later is not reached by a narrowed login
@@ -126,6 +140,13 @@ Feature: One CLI login reaches every organization you can access
     And it suggests "--project langwatch/sam"
 
   @unit @cli
+  Scenario: A project list that could not be loaded is never read as empty
+    Given the projects in "ACME" could not be listed
+    When he runs a command with --project "support-agent"
+    Then it fails, saying the projects in ACME could not be listed
+    And it suggests "--project <org>/<project>"
+
+  @unit @cli
   Scenario: A login from before this change keeps its personal project as the default
     Given a login made before this change for "LangWatch" only
     When he runs a project command with no --project
@@ -154,6 +175,12 @@ Feature: One CLI login reaches every organization you can access
     And the default is unchanged
 
   @unit @cli
+  Scenario: switch with an organization slug sets the default organization
+    Given no project the login reaches is named "acme"
+    When he runs "langwatch switch acme"
+    Then the default organization is "ACME"
+
+  @unit @cli
   Scenario: --org runs an organization command in that organization
     When he runs "langwatch dashboards list --org sam-personal"
     Then the request is made with the login's key for "Sam Rivera Personal"
@@ -168,6 +195,12 @@ Feature: One CLI login reaches every organization you can access
     When he runs "langwatch whoami"
     Then it lists each organization the login reaches with his role there
     And it names the default project and how to change it
+
+  @unit @cli
+  Scenario: whoami names the default organization when no project is picked
+    Given the default organization is "ACME" and there is no default project
+    When he runs "langwatch whoami"
+    Then the default it shows is "ACME"
 
   # ---------------------------------------------------------------------------
   # Role and membership changes
@@ -232,6 +265,20 @@ Feature: One CLI login reaches every organization you can access
     When the CLI refreshes its token
     Then no key for "ACME" is minted
 
+  @integration @cli @security
+  Scenario: A login reaches only organizations with governance
+    Given "ACME" has governance turned off
+    When he approves a login for all his organizations
+    Then the login leaves "ACME" out
+    And approving a login that picks "ACME" is refused as needing governance
+
+  @integration @cli @security
+  Scenario: A refresh for another project can't widen a login narrowed to projects
+    Given his login reaches only "acme/support-agent"
+    When the CLI refreshes its token for "acme/checkout"
+    Then the refresh is refused
+    And a refresh for "acme/support-agent" still works
+
   @unit @cli @security
   Scenario: A key made through a narrowed login is no wider than the login
     Given his login reaches only "langwatch/langy"
@@ -266,6 +313,13 @@ Feature: One CLI login reaches every organization you can access
   Scenario: Logging out ends the login in every organization
     When he runs "langwatch logout"
     Then the login's keys in "LangWatch", "Sam Rivera Personal" and "ACME" are revoked
+
+  @integration @cli @security
+  Scenario: A logout that cannot retire every key keeps the session to try again
+    Given his login's key in "ACME" cannot be retired right now
+    When he logs out
+    Then the logout is refused as unfinished
+    And logging out again once "ACME" answers ends the login everywhere
 
   @unit @cli
   Scenario: Revoking from devices ends the login in every organization
@@ -309,6 +363,13 @@ Feature: One CLI login reaches every organization you can access
     When he approves a login for all his organizations
     Then the audit log of each of the three organizations has the CLI login approval at once
     And when the CLI on device "box" exchanges the code, each has the login started with device "box"
+
+  @unit @security
+  Scenario: A failed revoke from devices keeps the device listed to try again
+    Given his login's key in "ACME" cannot be retired right now
+    When he revokes the login from the devices page
+    Then the revoke reports that it did not finish
+    And the device stays listed so he can revoke it again
 
   @unit @audit
   Scenario: Revoking from devices is in each organization's audit log

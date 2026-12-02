@@ -86,6 +86,20 @@ export function reachGrowsWithMemberships(reach: CliLoginReach): boolean {
   return reach.kind === "all";
 }
 
+/** Whether a login reaches a project: its organization is a part, a narrowed reach names it. */
+export function loginReachesProject({
+  login,
+  organizationId,
+  projectId,
+}: {
+  login: CliLogin;
+  organizationId: string;
+  projectId: string;
+}): boolean {
+  if (!login.parts.some((part) => part.organization_id === organizationId)) return false;
+  return login.reach.kind !== "projects" || login.reach.project_ids.includes(projectId);
+}
+
 /** The organization part of a login entry, for the CLI's answer and the devices page. */
 export function loginOrganizationOf(entry: CliLoginOrganization): Readonly<{
   id: string;

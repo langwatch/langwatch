@@ -205,28 +205,42 @@ export class CliDeviceLoginService {
     };
   }
 
-  /** Revokes every key of a login at logout, best effort, and notes the end in each audit log. */
-  async endLogin({ userId, login }: { userId: string; login: CliLogin }): Promise<void> {
+  /** Revokes every key of a login, each end in its audit log; returns organizations left live. */
+  async endLogin({ userId, login }: { userId: string; login: CliLogin }): Promise<string[]> {
+    const failed: string[] = [];
     for (const part of login.parts) {
+      if (!(await this.revokePartKey({ userId, part }))) {
+        failed.push(part.organization_id);
+        continue;
+      }
+      await this.audits.keyRow({
+        userId,
+        part,
+        action: "auth.cli_login.ended",
+        deviceLabel: login.device_label,
+      });
+    }
+    return failed;
+  }
+
+  /** Retires one part's key, trying twice; false when it is still live. */
+  private async revokePartKey({ userId, part }: { userId: string; part: CliLoginPart }) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await this.flow.apiKeys().revokeCliLoginKeyForLogout({
           apiKeyId: part.api_key_id,
           userId,
           organizationId: part.organization_id,
         });
-        await this.audits.keyRow({
-          userId,
-          part,
-          action: "auth.cli_login.ended",
-          deviceLabel: login.device_label,
-        });
+        return true;
       } catch (error) {
         logger.warn(
-          { error, apiKeyId: part.api_key_id, userId },
+          { error, apiKeyId: part.api_key_id, userId, attempt },
           "[auth-cli] failed to revoke a login's key on logout",
         );
       }
     }
+    return false;
   }
 
   /** The `login` field of an answer: live parts with their roles, and what was lost. */
@@ -406,6 +420,11 @@ export class CliDeviceLoginService {
     organizationId: string;
     sessionAnchorMs: number;
   }): Promise<{ part: CliLoginPart; minted: CliLoginMintedKey } | null> {
+    // A login older than the organization's session limit never gets a key there.
+    const maxDays = await this.flow.directory().maxSessionDurationDays(organizationId);
+    if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
+      return null;
+    }
     const management = login.management
       ? await this.plans.managementHeld({ userId: record.user_id, organizationId })
       : [];
@@ -462,12 +481,7 @@ export class CliDeviceLoginService {
   }
 
   /** The approval, in each organization it reaches, the moment the person approves it. */
-  auditApproval(input: {
-    userId: string;
-    plan: readonly CliLoginPlannedPart[];
-    reach: CliLoginReach;
-    management: boolean;
-  }): Promise<void> {
+  auditApproval(input: Parameters<CliDeviceLoginAuditService["approval"]>[0]): Promise<void> {
     return this.audits.approval(input);
   }
 }

@@ -2,6 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi, CliTokenRecordEntry } from "@langwatch/auth-contract";
 import {
+  CliSessionRevokeIncompleteError,
   type CliSession,
   type CliUserInput,
   type RevokeCliSessionInput,
@@ -105,8 +106,17 @@ export class DefaultGovernanceCliSessionInventoryService {
   async revokeAllSessions(input: CliUserInput): Promise<SessionRevocation> {
     const parsed = cliUserInputSchema.parse(input);
     let revokedKeys = 0;
+    const failedOrganizationIds: string[] = [];
     for (const session of await this.listForUser({ userId: parsed.userId })) {
-      revokedKeys += await this.revokeLoginKey({ userId: parsed.userId, session });
+      try {
+        revokedKeys += await this.revokeLoginKey({ userId: parsed.userId, session });
+      } catch (error) {
+        if (!(error instanceof CliSessionRevokeIncompleteError)) throw error;
+        failedOrganizationIds.push(...error.meta.failedOrganizationIds);
+      }
+    }
+    if (failedOrganizationIds.length > 0) {
+      throw new CliSessionRevokeIncompleteError({ failedOrganizationIds });
     }
     const { revokedCount } = await this.auth.revokeCliTokens({ userId: parsed.userId });
     return { revokedTokens: revokedCount, revokedKeys };
@@ -126,10 +136,17 @@ export class DefaultGovernanceCliSessionInventoryService {
         ? [{ organizationId: session.organizationId, apiKeyId: session.cliApiKeyId }]
         : []);
     let revoked = 0;
+    const failedOrganizationIds: string[] = [];
     for (const key of keys) {
       const count = await this.revokeOneKey({ userId, ...key });
-      if (count > 0) await this.auditRevoke({ userId, deviceLabel: session.deviceLabel, ...key });
-      revoked += count;
+      if (count === null) failedOrganizationIds.push(key.organizationId);
+      else if (count > 0) {
+        await this.auditRevoke({ userId, deviceLabel: session.deviceLabel, ...key });
+      }
+      revoked += count ?? 0;
+    }
+    if (failedOrganizationIds.length > 0) {
+      throw new CliSessionRevokeIncompleteError({ failedOrganizationIds });
     }
     return revoked;
   }
@@ -160,7 +177,7 @@ export class DefaultGovernanceCliSessionInventoryService {
     }
   }
 
-  /** A login key that cannot be retired never fails the session's revoke, as on main. */
+  /** Keys retired for one organization, or null when the revoke failed and must be retried. */
   private async revokeOneKey({
     userId,
     organizationId,
@@ -169,7 +186,7 @@ export class DefaultGovernanceCliSessionInventoryService {
     userId: string;
     organizationId: string;
     apiKeyId: string;
-  }): Promise<number> {
+  }): Promise<number | null> {
     try {
       const result = await this.loginKeys.revokeCliSessionKey({ apiKeyId, userId, organizationId });
       return (result.loginKeyRevoked ? 1 : 0) + result.ingestKeysRevoked;
@@ -178,7 +195,7 @@ export class DefaultGovernanceCliSessionInventoryService {
         { error, userId, apiKeyId },
         "could not revoke the login key of a revoked CLI session",
       );
-      return 0;
+      return null;
     }
   }
 

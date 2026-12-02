@@ -34,6 +34,7 @@ const revokeAndClearSession = async (): Promise<void> => {
   } catch (err) {
     const msg = err instanceof DeviceFlowError ? err.message : String(err);
     console.error(chalk.yellow(`warning: server-side revoke failed: ${msg}`));
+    console.error(chalk.yellow("Revoke this device on the devices page in LangWatch to finish."));
   }
   clearConfig();
 };

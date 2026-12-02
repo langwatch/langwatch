@@ -30,6 +30,7 @@ import {
   listProjectsWithKey,
   locateProject,
   LoginTargetError,
+  matchOrganization,
   projectLabel,
   projectReference,
   refreshProjectIndex,
@@ -122,6 +123,28 @@ const switchProject = async ({
   });
 };
 
+/** A bare name is a project first; when no project matches, an organization, as `--org` takes it. */
+const switchProjectOrOrganization = async ({
+  cfg,
+  selector,
+  listProjects,
+}: {
+  cfg: GovernanceConfig;
+  selector: string;
+  listProjects: ListOrganizationProjects;
+}): Promise<CommandResult> => {
+  try {
+    return await switchProject({ cfg, selector, listProjects });
+  } catch (err) {
+    const isBare = !selector.includes("/");
+    const noProject = err instanceof LoginTargetError && err.code === "project_not_accessible";
+    if (isBare && noProject && matchOrganization(cfg, selector)) {
+      return switchOrganization({ cfg, wanted: selector, listProjects });
+    }
+    throw err;
+  }
+};
+
 const pickInteractively = async ({
   cfg,
   listProjects,
@@ -170,7 +193,11 @@ export const switchCommand = async (
       });
     }
     if (options.project?.trim()) {
-      return await switchProject({ cfg, selector: options.project, listProjects });
+      return await switchProjectOrOrganization({
+        cfg,
+        selector: options.project.trim(),
+        listProjects,
+      });
     }
     if (options.org?.trim()) {
       return await switchOrganization({ cfg, wanted: options.org.trim(), listProjects });

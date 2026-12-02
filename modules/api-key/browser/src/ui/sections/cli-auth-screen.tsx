@@ -23,7 +23,7 @@ import { ScopeChipPicker, type ScopeTriadEntry } from "@langwatch/design-system/
 import { CreateProjectDrawerToken } from "@langwatch/organization-client";
 import { nowInstant } from "@langwatch/time";
 import { CheckCircle2, CircleAlert, Clock3, Info, Plus, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { apiKeyApi } from "../../behavior/api-key-api.ts";
 import { useCliKeyPermissions, useCliKeyScopes } from "../../behavior/use-cli-key-access.ts";
@@ -433,6 +433,21 @@ function primaryActionLabelFor({
   return requiresProject ? "Send API key" : "Approve";
 }
 
+/** Settles an approval only while the page still shows the code it was sent for. */
+function useSettleForCode({
+  userCode,
+  setAction,
+}: {
+  userCode: string;
+  setAction: (next: ActionState) => void;
+}) {
+  const currentUserCode = useRef(userCode);
+  currentUserCode.current = userCode;
+  return (startedFor: string) => (result: ActionState) => {
+    if (currentUserCode.current === startedFor) setAction(result);
+  };
+}
+
 export default function CliAuthScreen() {
   const host = useApiKeyHost();
   const reading = host.route();
@@ -457,6 +472,7 @@ export default function CliAuthScreen() {
     setConfirmedUserCode(null);
     setAction({ kind: "idle" });
   }, [userCode]);
+  const settleFor = useSettleForCode({ userCode, setAction });
 
   const target = useCliLoginTarget({
     organizations,
@@ -526,7 +542,7 @@ export default function CliAuthScreen() {
     if (!selectedOrgId || !userCode || isSelectionIncomplete) return;
     if (!isLookupCurrent || confirmedUserCode !== userCode) return;
     setAction({ kind: "submitting" });
-    setAction(
+    settleFor(userCode)(
       await approveDeviceLogin({
         host,
         approval: {
@@ -553,7 +569,7 @@ export default function CliAuthScreen() {
     // The approval may only go out for the code the user confirmed.
     if (!isConfirmedCode({ userCode, isLookupCurrent, confirmedUserCode })) return;
     setAction({ kind: "submitting" });
-    setAction(await approveMultiOrganizationLogin({ host, userCode, approval }));
+    settleFor(userCode)(await approveMultiOrganizationLogin({ host, userCode, approval }));
   };
 
   const handleDeny = () => denyDeviceLogin({ host, userCode, client, setAction });

@@ -199,6 +199,7 @@ export const APP_ERROR_CODES = [
   "cli_device_flow_refused",
   "cli_key_selection_invalid",
   "cli_session_record_not_found",
+  "cli_session_revoke_incomplete",
   "clickhouse_overloaded",
   "clickhouse_unavailable",
   "client_outdated",

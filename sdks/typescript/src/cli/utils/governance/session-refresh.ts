@@ -93,6 +93,12 @@ function applyRefreshResult(
   }
 }
 
+/** Take the persisted organization parts, so a save of `cfg` keeps what the other process stored. */
+function adoptPersistedOrganizations(cfg: GovernanceConfig, onDisk: GovernanceConfig): void {
+  if (onDisk.organizations) cfg.organizations = onDisk.organizations;
+  if (onDisk.removed_organizations) cfg.removed_organizations = onDisk.removed_organizations;
+}
+
 async function recoverRejectedRefresh({
   cfg,
   err,
@@ -122,12 +128,15 @@ async function recoverRejectedRefresh({
     onDisk = null;
   }
   const rotated = onDisk?.refresh_token;
-  if (!rotated || rotated === attempted) {
+  if (!onDisk || !rotated || rotated === attempted) {
     return { status: "rejected", message: messageOf(err) };
   }
 
   try {
-    applyRefreshResult(cfg, await refreshImpl(opts, rotated), saveImpl);
+    const result = await refreshImpl(opts, rotated);
+    // The other process may have saved keys this one never saw: merge over what it persisted.
+    adoptPersistedOrganizations(cfg, onDisk);
+    applyRefreshResult(cfg, result, saveImpl);
     return { status: "refreshed" };
   } catch (retryError) {
     const retryRejected =

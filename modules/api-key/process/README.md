@@ -293,7 +293,7 @@ findDefaultCliSelection(input: { userId: string; organizationId: string; }): Pro
 #### `mintCliLoginKey`
 
 ```typescript
-mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
+mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; /** * The person's live grants cap the key on every request instead of at mint, so a * whole-organization login key follows their access as it changes (ADR-210). */ followsOwner?: boolean; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
 ```
 
 #### `revokeCliLoginKeysForDevice`
