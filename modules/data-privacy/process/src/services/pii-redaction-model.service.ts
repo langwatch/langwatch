@@ -1,4 +1,10 @@
-import type { PiiLevel } from "@langwatch/data-privacy-contract";
+import { randomUUID } from "node:crypto";
+
+import type {
+  PiiEvaluationOnModel,
+  PiiEvaluationOnModelInput,
+  PiiLevel,
+} from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -9,6 +15,11 @@ import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import {
+  piiEvaluationRecordKey,
+  piiModelAnonymizedOf,
+  piiModelFindingsOf,
+} from "../rules/pii-evaluation-on-model.rules.ts";
 import {
   batchCharactersOf,
   failureName,
@@ -72,6 +83,8 @@ export type PiiRedactionModelUsage = Readonly<{
 }>;
 
 const USAGE_MESSAGE = "PII redaction model call";
+
+const NOT_ROUTED: PiiEvaluationOnModel = { kind: "not_routed" };
 
 /** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
 type ModelMetrics = Pick<PiiAnalysisMetricsOtelService, "modelFellBack" | "modelRepeatsHeld">;
@@ -252,6 +265,91 @@ export class PiiRedactionModelService {
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
+  }
+
+  /**
+   * One evaluator or guardrail text (ADR-211): routed as a Strict batch, sent whole under the
+   * single-call breaker and priced when answered. Over the one-call cap, or on any failure, it is
+   * `not_routed` and priced for nobody, so the caller's Presidio answers it.
+   */
+  async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
+    const { projectId, text } = input;
+    const routing = await this.routing.routingOf({ projectId });
+    if (routing.kind === "presidio") return NOT_ROUTED;
+
+    const call = {
+      organizationId: routing.organizationId,
+      projectId,
+      texts: 1,
+      characters: batchCharactersOf([text]),
+    };
+    if (routing.kind === "not_licensed" || routing.kind === "not_accepted") {
+      this.metrics.modelFellBack(routing.kind);
+      if (routing.firstInAMinute) {
+        this.log.info(
+          { ...call, findings: 0, outcome: routing.kind, durationMs: 0 },
+          USAGE_MESSAGE,
+        );
+      }
+      return NOT_ROUTED;
+    }
+    if (call.characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
+      this.metrics.modelFellBack("too_long");
+      this.log.info({ ...call, findings: 0, outcome: "too_long", durationMs: 0 }, USAGE_MESSAGE);
+      return NOT_ROUTED;
+    }
+    const admission = this.#admit("single");
+    if (!admission) {
+      this.metrics.modelFellBack("breaker_open");
+      this.log.info(
+        { ...call, findings: 0, outcome: "breaker_open", durationMs: 0 },
+        USAGE_MESSAGE,
+      );
+      return NOT_ROUTED;
+    }
+
+    const startedAt = performance.now();
+    try {
+      const answer = await this.model.answerText({
+        text,
+        entities: input.entities,
+        minThreshold: input.minThreshold,
+        projectId,
+        signal: input.signal,
+      });
+      const findings = piiModelFindingsOf(answer.findings);
+      const durationMs = elapsedSince(startedAt);
+      this.#settle({ kind: "single", admission, unavailable: false });
+      this.log.info(
+        { ...call, findings: findings.length, outcome: "ok", durationMs },
+        USAGE_MESSAGE,
+      );
+      await this.spend.record({
+        organizationId: routing.organizationId,
+        projectId,
+        texts: [text],
+        recordKey: piiEvaluationRecordKey(input.requestKey ?? randomUUID()),
+        callDurationsMs: [durationMs],
+        priced: routing.priced,
+      });
+      return { kind: "answered", findings, anonymized: piiModelAnonymizedOf(answer.anonymized) };
+    } catch (error) {
+      // The caller's own deadline says nothing about the model, so it never opens the breaker.
+      const outcome = input.signal?.aborted ? "error" : failureOutcomeOf(error);
+      this.#settle({ kind: "single", admission, unavailable: outcome !== "error" });
+      this.metrics.modelFellBack(outcome);
+      this.log.warn(
+        {
+          ...call,
+          findings: 0,
+          outcome,
+          durationMs: elapsedSince(startedAt),
+          errorName: failureName(error),
+        },
+        USAGE_MESSAGE,
+      );
+      return NOT_ROUTED;
+    }
   }
 
   /** The batch less the texts the process holds, sized by the whole batch: one call or split. */

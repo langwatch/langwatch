@@ -108,6 +108,44 @@ export class PresidioRedactionService {
   }
 
   /**
+   * The service's raw answer for one evaluator text (ADR-211): its findings and its own masked
+   * text, looked for with exactly the entities and threshold given. A refusal throws.
+   */
+  async answerText(input: {
+    text: string;
+    entities: readonly string[];
+    minThreshold: number;
+    projectId: string;
+    signal?: AbortSignal | undefined;
+  }): Promise<{ findings: unknown; anonymized: unknown }> {
+    this.deps.metrics.analysisCalled(this.deps.method);
+    const startedAt = performance.now();
+    const outcome = await this.#detect({
+      texts: [input.text],
+      piiRedactionLevel: "STRICT",
+      entities: input.entities,
+      minThreshold: input.minThreshold,
+      projectId: input.projectId,
+      signal: input.signal,
+    });
+    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    if (outcome.kind === "not_configured") throw new Error("the model is not configured");
+    const result = outcome.results[0];
+    if (!result) throw new Error("the model returned no result for the evaluator text");
+    this.deps.metrics.analysisFinished(result.status, this.deps.method);
+    if (result.status === "error") throw new Error(result.details);
+    if (result.status !== "processed") throw new Error("the model skipped the evaluator text");
+    const response =
+      typeof result.raw_response === "object" && result.raw_response !== null
+        ? result.raw_response
+        : {};
+    return {
+      findings: "results" in response ? response.results : undefined,
+      anonymized: "anonymized" in response ? response.anonymized : undefined,
+    };
+  }
+
+  /**
    * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
    * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.
@@ -156,6 +194,7 @@ export class PresidioRedactionService {
     texts: readonly string[];
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
+    minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal?: AbortSignal | undefined;
     send?: PresidioChannel["detect"];
@@ -173,6 +212,7 @@ export class PresidioRedactionService {
         texts: input.texts,
         entities: presidioEntitiesFor(input.piiRedactionLevel, input.entities),
         signal: controller.signal,
+        ...(input.minThreshold === undefined ? {} : { minThreshold: input.minThreshold }),
         ...(input.projectId ? { projectId: input.projectId } : {}),
       });
     } catch (error) {
