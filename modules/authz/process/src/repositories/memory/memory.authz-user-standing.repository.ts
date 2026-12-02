@@ -42,13 +42,15 @@ export class MemoryAuthzUserStandingRepository extends AuthzUserStandingReposito
   async getStanding({ organizationId, userId }: AuthzStandingInput): Promise<AuthzStanding> {
     const membership = (memberUserId: string) =>
       this.memory.memberships.get(this.memory.membershipKey(organizationId, memberUserId));
-    const members = [...this.memory.memberships.keys()].filter((key) =>
-      key.startsWith(`${organizationId}:`),
-    );
-    const someoneStands = members.some((key) => {
-      const memberUserId = key.slice(organizationId.length + 1);
-      return !membership(memberUserId)?.disabled && !this.memory.isInactiveUser(memberUserId);
+    // User ids hold no colon, so the last one splits the key; equality, as the SQL twin compares.
+    const members = [...this.memory.memberships.keys()].flatMap((key) => {
+      const split = key.lastIndexOf(":");
+      return key.slice(0, split) === organizationId ? [key.slice(split + 1)] : [];
     });
+    const someoneStands = members.some(
+      (memberUserId) =>
+        !membership(memberUserId)?.disabled && !this.memory.isInactiveUser(memberUserId),
+    );
 
     return {
       person:

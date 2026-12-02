@@ -173,6 +173,17 @@ export class GatewayInternalKeyResolutionService {
       return refuse(statusRejection.status, { ...statusRejection });
     }
 
+    // A token minted for the old secret inside a rotation grace carries the grace
+    // end as its own claim; `vk_expires_at` stays the key's date, so an ended old
+    // secret reads as an invalid key, never as an expired one.
+    const now = nowInstant().epochMilliseconds;
+    const graceEnd =
+      vk.presentedPreviousSecret &&
+      vk.previousSecretValidUntil &&
+      vk.previousSecretValidUntil.epochMilliseconds > now
+        ? vk.previousSecretValidUntil
+        : null;
+
     if (!(await this.personStands(vk))) {
       const rejection = personOutOfStandingRejection();
       this.authDecisions.record({
@@ -184,16 +195,6 @@ export class GatewayInternalKeyResolutionService {
       return refuse(rejection.status, { ...rejection });
     }
 
-    // A token minted for the old secret inside a rotation grace carries the grace
-    // end as its own claim; `vk_expires_at` stays the key's date, so an ended old
-    // secret reads as an invalid key, never as an expired one.
-    const now = nowInstant().epochMilliseconds;
-    const graceEnd =
-      vk.presentedPreviousSecret &&
-      vk.previousSecretValidUntil &&
-      vk.previousSecretValidUntil.epochMilliseconds > now
-        ? vk.previousSecretValidUntil
-        : null;
     return answer(
       await this.keyResolution({ vk, notAfter: vk.expiresAt, secretNotAfter: graceEnd }),
     );

@@ -150,6 +150,7 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
 
   delete(input: { id: string }): Promise<void> {
     this.database.providers.delete(input.id);
+    this.database.lineages.delete(input.id);
 
     return Promise.resolve();
   }

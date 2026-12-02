@@ -12765,6 +12765,24 @@
           }
         },
         {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "organizationId",
           "columnName": "organizationId",
           "type": "String",
@@ -21642,6 +21660,24 @@
           "documentation": "The browser session that minted a docs session key (ADR-185), so signing\nout of that session revokes it. NULL for every other key. Unindexed:\nsign-out filters by the indexed `userId` first."
         },
         {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person this key descends from, written once at creation: its owner, else the person of\nthe key or session that created it. Resolution refuses the key while that person is out of\nstanding (ADR-210). NULL on keys written before it and on keys nobody asked for."
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The API key whose request created this one, else the CLI parent; never cascades (ADR-210)."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
@@ -23100,6 +23136,24 @@
         {
           "name": "licenseId",
           "columnName": "licenseId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
           "type": "String",
           "kind": "scalar",
           "isList": false,

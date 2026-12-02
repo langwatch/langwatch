@@ -45,7 +45,7 @@ const disabledEvent: Event = {
 };
 
 /** A cache holding one copy of the person's session that refuses every delete. */
-class RefusingCache implements AuthSessionCacheRepository {
+class UnavailableCache implements AuthSessionCacheRepository {
   async findValues(): Promise<string[]> {
     return [JSON.stringify([{ token: "token-sam", expiresAt: Date.parse("2030-01-01") }])];
   }
@@ -72,7 +72,7 @@ function lane(): { definition: EventSubscriberDefinition; memory: MemoryAuthData
   const sessions = BrowserSessionService.create({
     docsKeys: { revokeDocsSessionKeys: async () => ({ revoked: true as const }) },
     sessions: MemoryAuthSessionRepository.create({ memory }),
-    cache: new RefusingCache(),
+    cache: new UnavailableCache(),
     identityEmails: void 0,
     users: new TestUserApi({}),
     sessionBound: signInSecurityFixture({ now }).sessionBound,

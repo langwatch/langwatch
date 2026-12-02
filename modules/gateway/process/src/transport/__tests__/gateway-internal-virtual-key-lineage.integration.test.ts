@@ -115,17 +115,21 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
 
   afterAll(async () => {
     const organizationIds = [ORG_ID, SUSPENDED_ORG_ID];
-    await prisma.gatewayChangeEvent.deleteMany({
-      where: { organizationId: { in: organizationIds } },
-    });
-    await prisma.auditLog.deleteMany({ where: { organizationId: { in: organizationIds } } });
-    await prisma.virtualKeyScope.deleteMany({
-      where: { virtualKey: { organizationId: { in: organizationIds } } },
-    });
-    await prisma.virtualKey.deleteMany({ where: { organizationId: { in: organizationIds } } });
-    await prisma.project.deleteMany({ where: { id: PROJECT_ID } });
-    await prisma.team.deleteMany({ where: { id: TEAM_ID } });
-    await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+    try {
+      await prisma.gatewayChangeEvent.deleteMany({
+        where: { organizationId: { in: organizationIds } },
+      });
+      await prisma.auditLog.deleteMany({ where: { organizationId: { in: organizationIds } } });
+      await prisma.virtualKeyScope.deleteMany({
+        where: { virtualKey: { organizationId: { in: organizationIds } } },
+      });
+      await prisma.virtualKey.deleteMany({ where: { organizationId: { in: organizationIds } } });
+      await prisma.project.deleteMany({ where: { id: PROJECT_ID } });
+      await prisma.team.deleteMany({ where: { id: TEAM_ID } });
+      await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+    } finally {
+      await prisma.$disconnect();
+    }
   }, 60_000);
 
   /** @scenario A virtual key made through an API key records that key and its person */

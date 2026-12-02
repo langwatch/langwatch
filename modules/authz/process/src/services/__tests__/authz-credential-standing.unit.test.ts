@@ -19,8 +19,16 @@ function harness() {
     standings,
     platformOperators: { revokeErased: async () => void 0 },
   });
-  const join = ({ userId, disabled = false }: { userId: string; disabled?: boolean }) =>
-    memory.memberships.set(memory.membershipKey(ORGANIZATION_ID, userId), {
+  const join = ({
+    userId,
+    disabled = false,
+    organizationId = ORGANIZATION_ID,
+  }: {
+    userId: string;
+    disabled?: boolean;
+    organizationId?: string;
+  }) =>
+    memory.memberships.set(memory.membershipKey(organizationId, userId), {
       role: "ADMIN",
       disabled,
       membershipStamp: `stamp-${userId}`,
@@ -32,6 +40,19 @@ function harness() {
 }
 
 describe("the standing a credential is held to", () => {
+  describe("when another organisation's id starts with this one's", () => {
+    /** @scenario An organisation where nobody stands is suspended */
+    it("reads only this organisation's members", async () => {
+      const { service, join } = harness();
+      join({ userId: "bob", disabled: true });
+      join({ userId: "alice", organizationId: `${ORGANIZATION_ID}:child` });
+
+      await expect(
+        service.getStanding({ organizationId: ORGANIZATION_ID, userId: null }),
+      ).resolves.toEqual({ person: true, organization: false });
+    });
+  });
+
   describe("when the person is an enabled member with no standing record", () => {
     /** @scenario A person in standing keeps their credentials working */
     it("answers the person and the organisation in standing", async () => {
