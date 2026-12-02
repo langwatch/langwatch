@@ -3353,6 +3353,11 @@ model ModelProvider {
   updatedAt  DateTime             @default(now()) @updatedAt
   scopes     ModelProviderScope[]
 
+  // The person and the API key the provider was created through, written once at creation
+  // (ADR-210). Null on rows written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
+
   // Single-organization tenancy anchor (ADR-021). Every scope of a given
   // provider resolves to the same organization, so this column is that org.
   organizationId String
@@ -5299,6 +5304,13 @@ model ApiKey {
   /// sign-out filters by the indexed `userId` first.
   createdByBrowserSessionId String?
 
+  /// The person this key descends from, written once at creation: its owner, else the person of
+  /// the key or session that created it. Resolution refuses the key while that person is out of
+  /// standing (ADR-210). NULL on keys written before it and on keys nobody asked for.
+  lineageUserId   String?
+  /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
+  lineageApiKeyId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on
@@ -5865,6 +5877,12 @@ model VirtualKey {
   licenseExpiresAt  DateTime?
   // The licence a CONNECT key serves; gateway finds the key by it before minting one (C3b).
   licenseId         String?
+
+  // The person this key descends from (its principal, else the creating credential's person) and
+  // the API key whose request created it, written once at creation. Resolve-key refuses the key
+  // while that person is out of standing (ADR-210). Null on keys written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])

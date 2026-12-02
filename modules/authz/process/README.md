@@ -45,7 +45,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable authorization boundary. This is deliberately a structural interface: callers can use an installed AuthzModule without receiving its services, repositories, or transport adapters.
 
-Peers call these through the token, declared at `../contract/src/authz.api.ts:52`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/authz.api.ts:53`; nothing else in this package is public.
 
 #### `isDemoProject`
 
@@ -309,6 +309,14 @@ The caller's session version (ADR-170): 0 until first bumped; throws when unread
 
 ```typescript
 getSessionVersion(input: { userId: string }): Promise<number>;
+```
+
+#### `getStanding`
+
+A person and an organisation's standing, from the one standing record (ADR-210).
+
+```typescript
+getStanding(args: AuthzStandingInput): Promise<AuthzStanding>;
 ```
 
 #### `revoke`

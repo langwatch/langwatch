@@ -1,3 +1,4 @@
+import type { AuthzStanding, AuthzStandingInput } from "@langwatch/authz-contract";
 import type { Instant } from "@langwatch/time";
 
 import { AuthzUserStandingRepository } from "../authz-user-standing.repository.ts";
@@ -36,6 +37,25 @@ export class MemoryAuthzUserStandingRepository extends AuthzUserStandingReposito
 
   async findInactiveUserIds({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
     return [...new Set(userIds)].filter((userId) => this.memory.isInactiveUser(userId));
+  }
+
+  async getStanding({ organizationId, userId }: AuthzStandingInput): Promise<AuthzStanding> {
+    const membership = (memberUserId: string) =>
+      this.memory.memberships.get(this.memory.membershipKey(organizationId, memberUserId));
+    const members = [...this.memory.memberships.keys()].filter((key) =>
+      key.startsWith(`${organizationId}:`),
+    );
+    const someoneStands = members.some((key) => {
+      const memberUserId = key.slice(organizationId.length + 1);
+      return !membership(memberUserId)?.disabled && !this.memory.isInactiveUser(memberUserId);
+    });
+
+    return {
+      person:
+        userId === null ||
+        (!this.memory.isInactiveUser(userId) && membership(userId)?.disabled !== true),
+      organization: members.length === 0 || someoneStands,
+    };
   }
 
   private recordActivation({

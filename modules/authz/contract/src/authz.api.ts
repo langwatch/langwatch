@@ -30,6 +30,7 @@ import type {
 import type * as Commands from "./authz.commands.ts";
 import type * as Binding from "./authz.grant-management.ts";
 import type * as Queries from "./authz.queries.ts";
+import type { AuthzStanding, AuthzStandingInput } from "./authz.standing.ts";
 import type { Authorized, AuthzDecision, AuthzPrincipalRef, AuthzScopeRef } from "./authz.ts";
 
 export interface AuthzCaller {
@@ -169,6 +170,8 @@ export interface AuthzApi {
   ): Promise<Queries.AuthzActiveOrganizationAdministrators>;
   /** The caller's session version (ADR-170): 0 until first bumped; throws when unreadable. */
   getSessionVersion(input: { userId: string }): Promise<number>;
+  /** A person and an organisation's standing, from the one standing record (ADR-210). */
+  getStanding(args: AuthzStandingInput): Promise<AuthzStanding>;
   revoke(args: Commands.AuthzRevokeGrantInput): Promise<void>;
   offboard(args: Commands.AuthzOffboardInput): Promise<Commands.AuthzOffboardOutput>;
   invalidateOrganization(args: { organizationId: string }): Promise<void>;

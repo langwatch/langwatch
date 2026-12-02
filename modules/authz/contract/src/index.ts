@@ -10,6 +10,7 @@ export * from "./authz-platform-operators.commands.ts";
 export * from "./authz-billing-role.commands.ts";
 export * from "./authz-braids.commands.ts";
 export * from "./authz.errors.ts";
+export * from "./authz.standing.ts";
 export * from "./authz-grant.events.ts";
 export * from "./authz.events.ts";
 export * from "./authz-grants.service.ts";
