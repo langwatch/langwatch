@@ -1407,6 +1407,13 @@
             ]
           },
           {
+            "group": "PII Redaction",
+            "pages": [
+              "api-reference/pii/overview",
+              "api-reference/pii/redact-pii"
+            ]
+          },
+          {
             "group": "Run Plans",
             "pages": [
               "api-reference/run-plans/overview",

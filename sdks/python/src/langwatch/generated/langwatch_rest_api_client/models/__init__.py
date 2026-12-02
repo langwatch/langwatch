@@ -10584,6 +10584,14 @@ from .read_cli_project_key_response_410 import ReadCliProjectKeyResponse410
 from .read_cli_project_key_response_412 import ReadCliProjectKeyResponse412
 from .read_cli_project_key_response_500 import ReadCliProjectKeyResponse500
 from .receive_stripe_webhook_response_200 import ReceiveStripeWebhookResponse200
+from .redact_pii_body import RedactPiiBody
+from .redact_pii_body_level import RedactPiiBodyLevel
+from .redact_pii_body_mapping import RedactPiiBodyMapping
+from .redact_pii_body_messages_item import RedactPiiBodyMessagesItem
+from .redact_pii_response_200 import RedactPiiResponse200
+from .redact_pii_response_200_entities_item import RedactPiiResponse200EntitiesItem
+from .redact_pii_response_200_mapping import RedactPiiResponse200Mapping
+from .redact_pii_response_200_messages_item import RedactPiiResponse200MessagesItem
 from .redeem_staff_access_request_body import RedeemStaffAccessRequestBody
 from .redeem_staff_access_request_response_200 import RedeemStaffAccessRequestResponse200
 from .redeem_staff_access_request_response_200_projects_item import RedeemStaffAccessRequestResponse200ProjectsItem
@@ -16801,6 +16809,14 @@ __all__ = (
     "ReadCliProjectKeyResponse412",
     "ReadCliProjectKeyResponse500",
     "ReceiveStripeWebhookResponse200",
+    "RedactPiiBody",
+    "RedactPiiBodyLevel",
+    "RedactPiiBodyMapping",
+    "RedactPiiBodyMessagesItem",
+    "RedactPiiResponse200",
+    "RedactPiiResponse200EntitiesItem",
+    "RedactPiiResponse200Mapping",
+    "RedactPiiResponse200MessagesItem",
     "RedeemStaffAccessRequestBody",
     "RedeemStaffAccessRequestResponse200",
     "RedeemStaffAccessRequestResponse200ProjectsItem",

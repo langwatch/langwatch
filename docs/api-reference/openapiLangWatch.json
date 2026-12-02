@@ -48237,6 +48237,200 @@
         ]
       }
     },
+    "/api/v1/pii/redact": {
+      "post": {
+        "operationId": "redactPii",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "texts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "type": "string"
+                          },
+                          "content": {},
+                          "tool_calls": {}
+                        },
+                        "required": [
+                          "role"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "mapping": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^\\[([A-Z][A-Z0-9_]*)_([1-9][0-9]*)\\]$"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "mappingId": {
+                      "type": "string",
+                      "pattern": "^pii_map_[A-Za-z0-9_-]{16,64}$"
+                    },
+                    "entities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "placeholder": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "start": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "end": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "placeholder",
+                          "type",
+                          "index",
+                          "start",
+                          "end"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "mapping",
+                    "mappingId",
+                    "entities"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Over 1,000 texts or messages, or over 100,000 characters (pii_redaction_request_too_large), or a lone UTF-16 surrogate (pii_redaction_invalid_text)",
+            "content": {}
+          },
+          "402": {
+            "description": "The organization is on the Free plan; the API needs a paid plan (pii_redaction_paid_plan_required)",
+            "content": {}
+          },
+          "403": {
+            "description": "The PII redaction model is not available to this project (pii_redaction_model_not_available); error.meta.reason is not_enabled, not_accepted or not_licensed",
+            "content": {}
+          },
+          "503": {
+            "description": "The model could not be reached or did not answer in time; the request is not billed and a retry may pass (pii_redaction_model_unavailable)",
+            "content": {}
+          }
+        },
+        "description": "Replace the PII in texts, or in chat messages, with numbered placeholders such as [NAME_1] and [EMAIL_1], and get back the mapping that restores them. The same value gets the same placeholder everywhere in the request; send the mapping of an earlier call to keep its numbers. For messages, message text and tool call arguments are redacted, and roles, ids and every other field come back as sent. Runs on the LangWatch PII redaction model only, with no fallback to another detector. Needs a paid plan on Cloud, billed per character like Strict trace redaction. Texts over 8,000 characters are cut into pieces that run in parallel. LangWatch does not store the texts or the mapping. Restore by replacing each placeholder with its value from the mapping.",
+        "summary": "Redact PII",
+        "tags": [
+          "PII Redaction"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "traces:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "texts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string"
+                        },
+                        "content": {},
+                        "tool_calls": {}
+                      },
+                      "required": [
+                        "role"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "level": {
+                    "default": "strict",
+                    "type": "string",
+                    "enum": [
+                      "essential",
+                      "strict"
+                    ]
+                  },
+                  "mapping": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^\\[([A-Z][A-Z0-9_]*)_([1-9][0-9]*)\\]$"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "mappingId": {
+                    "type": "string",
+                    "pattern": "^pii_map_[A-Za-z0-9_-]{16,64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dataset": {
       "get": {
         "operationId": "getApiDataset",

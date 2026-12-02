@@ -24184,6 +24184,28 @@ The slug is optional and is derived from the name when you leave it out. It is a
 
 ---
 
+# FILE: ./api-reference/pii/overview.mdx
+
+---
+title: "Overview"
+description: "Replace the personal data in texts or chat messages with numbered placeholders such as [NAME_1], and get back the mapping that restores them. LangWatch does not store them."
+---
+
+## Intro
+
+Replace the personal data in texts or chat messages with numbered placeholders such as [NAME_1], and get back the mapping that restores them. LangWatch does not store them.
+
+---
+
+# FILE: ./api-reference/pii/redact-pii.mdx
+
+---
+title: "Redact PII"
+openapi: "POST /api/v1/pii/redact"
+---
+
+---
+
 # FILE: ./api-reference/projects/add-a-dashboard-widget-to-a-dashboard.mdx
 
 ---
