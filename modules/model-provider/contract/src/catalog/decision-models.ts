@@ -66,9 +66,9 @@ export function isJudgeRoutedModelId(id: string): boolean {
 }
 
 /**
- * The picker row an LLM judge's stored hosted id shows as: the hosted model it picks. A routed id reads
- * as LangWatch Evals (preview) where the router flag is on; every other hosted id, and any hosted
- * id where the flag is off, as LangWatch Instant (preview). Other ids show as they are.
+ * The picker row an LLM judge's stored hosted id shows as: the hosted model it picks. A routed
+ * id reads as LangWatch Evals (preview) where the router flag is on; every other hosted id, and
+ * any hosted id where the flag is off, as LangWatch Instant (preview). Other ids show as they are.
  */
 export function judgeShownModelIdOf({
   id,
