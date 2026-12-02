@@ -18,6 +18,8 @@ import { namedProviderServesOnlyLegacySso } from "@langwatch/identity-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import type { AuthApi } from "./auth.api.ts";
+
 /** Unset or blank reads as unset, so an empty line in an env file turns nothing on. */
 const optionalNonBlank = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
@@ -169,7 +171,7 @@ function federatedProvidersOf({
 /** The identifier-first screens are the only sign-in front door (ADR-117, bake end). */
 export const authBrowserConfig = defineBrowserConfig({
   schema: authWebConfigSchema,
-  project: (config: AuthServerConfig) => {
+  project: (config: AuthServerConfig, auth: Pick<AuthApi, "offersSignUpChallenge">) => {
     const authProvider =
       config.signInProviders.authProvider ?? config.signInProviders.legacyProvider;
     const publicUrl = config.sessionUrl?.trim();
@@ -189,7 +191,10 @@ export const authBrowserConfig = defineBrowserConfig({
       signUpMode: config.signUpMode,
       ...(authProvider ? { authProvider } : {}),
       ...(publicUrl ? { publicUrl } : {}),
-      ...(config.turnstileSiteKey ? { turnstileSiteKey: config.turnstileSiteKey } : {}),
+      // A site key without its secret checks nothing, so the page gets none (ADR-211).
+      ...(config.turnstileSiteKey && auth.offersSignUpChallenge()
+        ? { turnstileSiteKey: config.turnstileSiteKey }
+        : {}),
     };
   },
 });

@@ -32,6 +32,14 @@ Whether this deployment offers two-step verification (`MFA_ENROLLMENT_OPEN`, own
 offersTwoStepVerification(): boolean;
 ```
 
+#### `offersSignUpChallenge`
+
+Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is handed the site key only when it does, so the widget never shows with nothing checking it.
+
+```typescript
+offersSignUpChallenge(): boolean;
+```
+
 #### `getSignedInWith`
 
 How this person signed in on this session, read off the factors it recorded. `unknown` where the session recorded none or is not theirs: never a guess.
@@ -991,20 +999,20 @@ Run by the tasks process, before serve.
 | secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
 | secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:292`                            |
 | secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:294`                            |
-| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:46`                  |
-| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:48`                  |
-| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:49`                  |
-| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:51`                  |
-| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:53`                  |
-| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:54`                  |
-| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:56`                  |
-| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:58`                  |
-| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:59`                  |
-| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:61`                  |
-| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:63`                  |
-| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:65`                  |
-| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:66`                  |
-| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:71`                  |
-| config | `turnstileSiteKey`            | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:79`                  |
+| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
+| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
+| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |
+| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                  |
+| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                  |
+| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                  |
+| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                  |
+| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                  |
+| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                  |
+| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                  |
+| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                  |
+| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                  |
+| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                  |
+| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                  |
+| config | `turnstileSiteKey`            | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                  |
 
 <!-- readme:generated:end -->

@@ -366,6 +366,13 @@ export class AuthModule implements AuthApiContract {
     return this.#offersTwoStepVerification;
   }
 
+  /** This deployment's answer to {@link AuthModule.offersSignUpChallenge}. */
+  #offersSignUpChallenge = false;
+
+  offersSignUpChallenge(): boolean {
+    return this.#offersSignUpChallenge;
+  }
+
   getSignedInWith(input: { userId: string; sessionId: string }): Promise<SignedInWith> {
     return this.#sessions.getSignedInWith(input);
   }
@@ -743,9 +750,10 @@ export class AuthModule implements AuthApiContract {
     if (config.turnstileSiteKey && !channels.signUpChallenge) {
       logger.warn(
         { module: "auth" },
-        "TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY: the sign-up page shows the challenge but nothing checks it. Set both, or neither",
+        "TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY: sign-up asks for no challenge. Set both, or neither",
       );
     }
+    app.#offersSignUpChallenge = channels.signUpChallenge !== null;
     app.#offersPasskeys = config.passkeysEnabled;
     app.#passkeyAssertions = PasskeyAssertionService.create({
       passkeys: repositories.passkeys,

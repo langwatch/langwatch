@@ -2,23 +2,23 @@
  * The Turnstile keys through the installed auth module: config and the secrets chain decide
  * whether a new address must pass the challenge (ADR-211). Memory rows, a recording mailer.
  */
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuditLogApi } from "@langwatch/audit-log-contract";
+import { ApiKeyApi } from "@langwatch/api-key-contract";
+import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthApi } from "@langwatch/auth-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
-import type { SsoApi } from "@langwatch/enterprise-sso-contract";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { IdentityApi } from "@langwatch/identity-contract";
-import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
-import { createApp } from "@langwatch/process";
-import { memoryStores, resolvedSecrets } from "@langwatch/process-stores";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { AuthzApi } from "@langwatch/authz-contract";
+import { SsoApi } from "@langwatch/enterprise-sso-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { IdentityApi } from "@langwatch/identity-contract";
+import { NotificationService, type SendEmailCommand } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
+import { bootInstalledProcess } from "@langwatch/process";
+import { memoryStores } from "@langwatch/process-stores";
+import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
-import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { UserApi } from "@langwatch/user-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { authProcessModule } from "../../auth.module.ts";
@@ -40,12 +40,10 @@ async function bootAuth({
 }) {
   const environment = secretKey === undefined ? {} : { TURNSTILE_SECRET_KEY: secretKey };
   const resolver = SecretsResolver.over(SecretsChain.start({ environment }).withEnv());
-  return createApp({ role: "api", secrets: (owner, declared) => resolver.scopeTo(owner, declared) })
-    .withModules([authProcessModule])
-    .withStores(memoryStores())
-    .withEncryption({ encrypt: (value: string) => value, decrypt: (value: string) => value })
-    .withSecrets(resolvedSecrets({}))
-    .withConfig({
+  return bootInstalledProcess({
+    role: "api",
+    modules: [authProcessModule],
+    config: {
       auth: {
         sessionUrl: undefined,
         mfaEnrollmentOpen: false,
@@ -68,44 +66,57 @@ async function bootAuth({
         nodeEnvironment: "test",
         turnstileSiteKey: siteKey,
       },
-    })
-    .withObservability((observability) => observability.withLogging(createTestLogger().logger))
-    .provide({
-      user: createApiFixture<UserApi>({
-        findByEmail: async () => null,
-        hasAnyAccount: async () => true,
-      }),
-      "api-key": createApiFixture<ApiKeyApi>(),
-      "feature-flag": createApiFixture<FeatureFlagApi>(),
-      identity: createApiFixture<IdentityApi>({
-        createStorageAdapter: ({ legacyEngine }) => legacyEngine,
-        routeSignIn: async () => ({
-          outcome: "route_to_signup",
-          methodSet: [],
-          reasonCode: "identifier_unknown",
+    },
+    stores: memoryStores(),
+    secrets: (owner, declared) => resolver.scopeTo(owner, declared),
+    peers: [
+      testPeer({
+        token: UserApi,
+        instance: createApiFixture<UserApi>({
+          findByEmail: async () => null,
+          hasAnyAccount: async () => true,
         }),
       }),
-      organization: createApiFixture<OrganizationApi>({
-        checkSignUp: async () => ({ allowed: true, via: "open" }),
-      }),
-      "audit-log": createApiFixture<AuditLogApi>(),
-      entitlement: createApiFixture<EntitlementApi>(),
-      notification: createApiFixture<NotificationService>({
-        getMailDelivery: async () => ({
-          provider: "smtp",
-          smtpConfigured: true,
-          smtpSendsCredentials: false,
-          misconfigured: false,
+      testPeer({ token: ApiKeyApi, instance: createApiFixture<ApiKeyApi>() }),
+      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({
+        token: IdentityApi,
+        instance: createApiFixture<IdentityApi>({
+          createStorageAdapter: ({ legacyEngine }) => legacyEngine,
+          routeSignIn: async () => ({
+            outcome: "route_to_signup",
+            methodSet: [],
+            reasonCode: "identifier_unknown",
+          }),
         }),
-        sendEmail: async (message) => {
-          sent.push(message);
-        },
       }),
-      sso: createApiFixture<SsoApi>(),
-      authz: createApiFixture<AuthzApi>(),
-      project: createApiFixture<ProjectApi>(),
-    })
-    .boot();
+      testPeer({
+        token: OrganizationApi,
+        instance: createApiFixture<OrganizationApi>({
+          checkSignUp: async () => ({ allowed: true, via: "open" }),
+        }),
+      }),
+      testPeer({ token: AuditLogApi, instance: createApiFixture<AuditLogApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({
+        token: NotificationService,
+        instance: createApiFixture<NotificationService>({
+          getMailDelivery: async () => ({
+            provider: "smtp",
+            smtpConfigured: true,
+            smtpSendsCredentials: false,
+            misconfigured: false,
+          }),
+          sendEmail: async (message) => {
+            sent.push(message);
+          },
+        }),
+      }),
+      testPeer({ token: SsoApi, instance: createApiFixture<SsoApi>() }),
+      testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
+      testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+    ],
+  });
 }
 
 describe("the sign-up challenge in an installed auth module", () => {
@@ -141,6 +152,7 @@ describe("the sign-up challenge in an installed auth module", () => {
         secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
       });
       try {
+        expect(runtime.service(AuthApi).offersSignUpChallenge()).toBe(true);
         await expect(
           runtime.service(AuthApi).requestNewAccountVerification({ email: "new@acme.com" }),
         ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed" });
@@ -163,11 +175,12 @@ describe("the sign-up challenge in an installed auth module", () => {
       ["only the site key", ALWAYS_FAILS_SITE_KEY, undefined],
       ["only the secret key", undefined, TURNSTILE_TEST_SECRETS.alwaysFails],
     ] as const)(
-      "mails a new address its link without a token, with %s",
+      "offers no challenge and mails a new address its link without a token, with %s",
       async (_label, siteKey, secretKey) => {
         const sent: SendEmailCommand[] = [];
         const runtime = await bootAuth({ sent, siteKey, secretKey });
         try {
+          expect(runtime.service(AuthApi).offersSignUpChallenge()).toBe(false);
           await expect(
             runtime.service(AuthApi).requestNewAccountVerification({ email: "new@acme.com" }),
           ).resolves.toEqual({ sent: true });

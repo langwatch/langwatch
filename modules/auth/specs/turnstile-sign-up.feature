@@ -76,10 +76,11 @@ Feature: A human check on sign-up
 
   @unit
   Scenario: The page learns the site key, and never the secret key
-    Given a deployment that sets TURNSTILE_SITE_KEY
+    Given a deployment that sets TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY
     Then the browser config carries the site key
     And no browser config field holds the secret key
     And a deployment without the site key carries none
+    And a deployment with the site key alone carries none, so no widget shows that nothing checks
 
   @unit
   Scenario: The page's content security policy admits Cloudflare's challenge

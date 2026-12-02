@@ -116,6 +116,11 @@ export interface AuthApi {
    */
   offersTwoStepVerification(): boolean;
   /**
+   * Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is
+   * handed the site key only when it does, so the widget never shows with nothing checking it.
+   */
+  offersSignUpChallenge(): boolean;
+  /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
    */

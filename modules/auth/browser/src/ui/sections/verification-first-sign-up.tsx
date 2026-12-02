@@ -413,6 +413,7 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={{ error: "identity_verification_used" }}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
         challenge={challengeWidget}
@@ -476,6 +477,7 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={linkError}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
         challenge={challengeWidget}
@@ -651,12 +653,15 @@ function AccountIsReady({
  */
 function LinkNoLongerWorks({
   error,
+  requestError,
   isSending,
   callbackUrl,
   challenge,
   onResend,
 }: {
   error: unknown;
+  /** Why the new link's request was refused, such as a failed challenge; shown over the link's. */
+  requestError: unknown;
   isSending: boolean;
   callbackUrl?: string;
   /** Sign-up's human check: a new link is a new account's link. */
@@ -668,7 +673,11 @@ function LinkNoLongerWorks({
       title="Create your LangWatch account"
       intro="Enter your email and we will send a new confirmation link."
     >
-      <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      {requestError ? (
+        <HandledErrorAlert error={requestError} fallbackTitle="Couldn't send a new link" />
+      ) : (
+        <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      )}
       <IdentifierStepForm
         submitLabel="Send a new link"
         isSubmitting={isSending}

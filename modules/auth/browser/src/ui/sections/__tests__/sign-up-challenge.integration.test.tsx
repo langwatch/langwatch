@@ -213,6 +213,29 @@ describe("given the sign-up screen on a deployment with a Turnstile site key", (
         }),
       );
     });
+
+    /** @scenario "A refused challenge is explained and a fresh challenge starts" */
+    it("explains a refused challenge over the dead link's notice and starts a fresh one", async () => {
+      searchParamsRef.current = new URLSearchParams("verify=dead-token");
+      completeVerificationMock.mockRejectedValue({
+        data: {
+          error: { code: "identity_verification_expired", httpStatus: 410, fault: "customer" },
+        },
+      });
+      requestVerificationMock.mockRejectedValueOnce(challengeRefused);
+      renderWithDesignSystem(<VerificationFirstSignUp />);
+
+      await screen.findByRole("button", { name: /send a new link/i });
+      const shownBefore = turnstile.widgets.filter((widget) => !widget.removed).length;
+      await submitAddress({ email: "new@acme.com", button: /send a new link/i });
+
+      expect(await screen.findByText("We could not confirm you are a person")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /send a new link/i })).toBeTruthy();
+      await waitFor(() =>
+        expect(turnstile.widgets.filter((widget) => !widget.removed)).toHaveLength(shownBefore),
+      );
+      expect(turnstile.widgets.length).toBeGreaterThan(shownBefore);
+    });
   });
 });
 

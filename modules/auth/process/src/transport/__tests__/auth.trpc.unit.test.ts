@@ -50,6 +50,7 @@ const door: AuthApi = {
   countUsageForMembers: vi.fn(),
   offersPasskeys: () => false,
   offersTwoStepVerification: () => false,
+  offersSignUpChallenge: () => false,
   getSignedInWith: () => unreached("getSignedInWith"),
   findDialableIdentityProviderOrigins: () => unreached("findDialableIdentityProviderOrigins"),
   findMountedSocialMethodIds: () => unreached("findMountedSocialMethodIds"),
