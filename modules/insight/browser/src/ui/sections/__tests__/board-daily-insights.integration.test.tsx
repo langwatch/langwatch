@@ -164,6 +164,7 @@ function openBoard({
   witness?: boolean;
 } = {}) {
   const calls: UiProcedureCall[] = [];
+  const answered: Promise<unknown>[] = [];
   const { host, readHint, swapHost, unmount } = renderWithInsightHost({
     element: <Board widgets={widgets} {...board} />,
     host: new StubInsightHost(options),
@@ -173,7 +174,11 @@ function openBoard({
         return Promise.resolve(typeof setting === "function" ? setting() : setting);
       }
       if (call.path === "insights.getAll") return Promise.resolve(entries);
-      if ([CONFIGURE, TURN_OFF, RUN_NOW].includes(call.path)) return write(call);
+      if ([CONFIGURE, TURN_OFF, RUN_NOW].includes(call.path)) {
+        const answer = write(call);
+        answered.push(answer);
+        return answer;
+      }
       return Promise.reject(new Error(`No test answer for ${call.path}`));
     },
   });
@@ -184,6 +189,8 @@ function openBoard({
     swapHost,
     unmount,
     calls,
+    /** Every write's answer, so a test can wait until the server took one. */
+    answered,
     reads: () => sent(READ),
     writes: () => [...sent(CONFIGURE), ...sent(TURN_OFF), ...sent(RUN_NOW)],
     sent,
@@ -204,6 +211,18 @@ async function chooseRunNow(board: ReturnType<typeof openBoard>) {
   const dropdown = await openDropdown(board.user);
   await board.user.click(dropdown.getByRole("button", { name: "Run now" }));
   await waitFor(() => expect(board.sent(RUN_NOW)).toHaveLength(1));
+}
+
+/**
+ * Chooses Run now and waits until the server's answer landed, so the board waits on hints.
+ * Leaves the dropdown open, and returns it.
+ */
+async function chooseRunNowAndWaitForTheAnswer(board: ReturnType<typeof openBoard>) {
+  await chooseRunNow(board);
+  await Promise.allSettled(board.answered);
+  const waiting = await openDropdown(board.user);
+  expect(await waiting.findByText("Starting a run.")).toBeInTheDocument();
+  return waiting;
 }
 
 describe("given a board with widgets and a member who never answered for it", () => {
@@ -682,6 +701,31 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
     });
   });
 
+  describe("when the server took Run now a run's lifetime before the page's own deadline", () => {
+    /** @scenario "A hint's read does not follow a run that started after the request's expiry" */
+    it("opens nothing for a run that started after the request's expiry", async () => {
+      // The server's clock recorded the request long ago; the page's timer started only now.
+      const requestedAt = nowInstant().epochMilliseconds - INSIGHT_DAILY_RUN_EXPIRY_MS - 60_000;
+      let read = ON;
+      const board = openBoard({
+        setting: () => read,
+        host: ASKER,
+        write: () => runNowAnswer({ requestedAt }),
+      });
+      const dropdown = await chooseRunNowAndWaitForTheAnswer(board);
+
+      const startedAt = requestedAt + INSIGHT_DAILY_RUN_EXPIRY_MS + 1_000;
+      read = {
+        ...ON,
+        runInFlight: { runId: "run-scheduled", conversationId: "conversation-9", startedAt },
+      };
+      await board.readHint();
+
+      expect(await dropdown.findByText("A run is going.")).toBeInTheDocument();
+      expect(board.host.queries).toEqual([]);
+    });
+  });
+
   describe("when the board's run in flight was lost, and is settled before their run starts", () => {
     /** @scenario "Run now waits past a lost run settled before its own starts" */
     it("keeps waiting through the lost run's outcome, then opens Langy on its own run", async () => {
@@ -728,8 +772,7 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
 
   describe("when they turn the run off while waiting for the run they asked for", () => {
     async function turnedOffMidWait(board: ReturnType<typeof openBoard>) {
-      await chooseRunNow(board);
-      const dropdown = await openDropdown(board.user);
+      const dropdown = await chooseRunNowAndWaitForTheAnswer(board);
       await board.user.click(dropdown.getByLabelText("Turn off daily insights"));
       await waitFor(() => expect(board.sent(TURN_OFF)).toHaveLength(1));
       await waitFor(() => expect(quietControl()).toBeInTheDocument());
@@ -790,10 +833,10 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
               ? Promise.reject(new UiProcedureRefusal("forbidden", 403))
               : runNowAnswer(),
         });
-        await chooseRunNow(board);
-        const dropdown = await openDropdown(board.user);
+        const dropdown = await chooseRunNowAndWaitForTheAnswer(board);
         await board.user.click(dropdown.getByLabelText("Turn off daily insights"));
         await waitFor(() => expect(board.host.failures).toHaveLength(1));
+        expect(board.host.failures[0]?.error).toMatchObject({ data: { code: "forbidden" } });
 
         read = RUNNING;
         await board.readHint();
@@ -903,6 +946,32 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
       expect(board.host.queries).toEqual([{ langyConversation: "conversation-7" }]);
       expect(board.writes()).toEqual([]);
     });
+
+    /** @scenario "Opening the dropdown reads a run shown going again" */
+    it("reads the board again, and offers Run now once the server no longer shows the run", async () => {
+      let read = RUNNING;
+      const board = openBoard({ setting: () => read, host: ASKER });
+      await dropdownButton();
+      expect(board.reads()).toHaveLength(1);
+
+      // Past its expiry with no hint: the server's read leaves the lost run out.
+      read = ON;
+      const dropdown = await openDropdown(board.user);
+
+      expect(await dropdown.findByRole("button", { name: "Run now" })).toBeInTheDocument();
+      expect(dropdown.queryByText("A run is going.")).toBeNull();
+      expect(board.reads()).toHaveLength(2);
+    });
+
+    /** @scenario "Opening the dropdown reads a run shown going again" */
+    it("reads nothing when the dropdown of a board with no run going opens", async () => {
+      const board = openBoard({ setting: ON, host: ASKER });
+      await dropdownButton();
+
+      await openDropdown(board.user);
+
+      expect(board.reads()).toHaveLength(1);
+    });
   });
 
   describe("when the server refuses Run now", () => {
@@ -919,6 +988,9 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
 
       await waitFor(() => expect(board.host.failures).toHaveLength(1));
       expect(board.host.failures[0]?.fallbackTitle).toBe("Couldn't start the run");
+      expect(board.host.failures[0]?.error).toMatchObject({
+        data: { code: "insights_not_enabled" },
+      });
       const again = await openDropdown(board.user);
       expect(again.getByRole("button", { name: "Run now" })).toBeInTheDocument();
       expect(board.host.queries).toEqual([]);
@@ -1037,6 +1109,26 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
       },
     );
 
+    /** @scenario "A deadline that fires long after it was due gives no verdict" */
+    it("ends the spinner and says nothing when the page slept past the deadline", async () => {
+      let read = ON;
+      const board = openBoard({ setting: () => read, host: ASKER, write: () => runNowAnswer() });
+      await aMinuteBeforeTheDeadline(board);
+
+      read = RUNNING;
+      // The page slept: its clock moved on by hours while no timer ran.
+      vi.setSystemTime(Date.now() + 3 * INSIGHT_DAILY_RUN_EXPIRY_MS);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await waitFor(() => expect(board.reads()).toHaveLength(READS_BEFORE_DEADLINE + 1));
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(board.host.queries).toEqual([]);
+      expect(board.host.notices).toEqual([]);
+      expect(board.host.failures).toEqual([]);
+      const dropdown = await openDropdown(board.user);
+      expect(dropdown.queryByText("Starting a run.")).toBeNull();
+    });
+
     /** @scenario "The deadline read is replaced by a later hint's read" */
     it("ends the spinner at expiry and says nothing, and a later hint's read then gives the verdict", async () => {
       let read: InsightDailyRunSetting | Promise<InsightDailyRunSetting> = ON;
@@ -1059,7 +1151,16 @@ describe("given a member turned a board's daily run on, and may ask Langy", () =
       expect(board.host.notices).toEqual([]);
       expect(board.host.queries).toEqual([]);
 
-      read = RUNNING;
+      // Started just before the deadline, so the server still shows it at this hint.
+      const deadline = Date.now() - (INSIGHT_DAILY_RUN_EXPIRY_MS - 60_000);
+      read = {
+        ...RUNNING,
+        runInFlight: {
+          runId: "request-1",
+          conversationId: "conversation-7",
+          startedAt: deadline - 30_000,
+        },
+      };
       await board.readHint();
       expect(await waiting.findByText("A run is going.")).toBeInTheDocument();
       // The hint's read replaces the one that never answered, so the owed verdict follows it.

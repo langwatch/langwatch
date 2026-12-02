@@ -324,8 +324,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     });
     const acts = decideRunFindings({ findings, insights });
     // Taken over during the turn: its replacement files for the board, and its outcome is not
-    // recorded either (settle asks the same).
-    if (await this.isHandedOn(input)) return failed("timeout", conversationId);
+    // recorded either (settle asks the same). An unread owner files nothing, as one may have.
+    const owner = await this.ownerOf(input);
+    if (owner === "handed_on") return failed("timeout", conversationId);
+    if (owner === "unread") return failed("error", conversationId);
     const write = { input, ready, source: { conversationId, messageId: settlement.messageId } };
     for (const act of acts) {
       if (act.kind === "renew") await this.renew({ ...write, ...act });
@@ -402,24 +404,33 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    * records it as lost, or its outcome is on the record. Recording its start or outcome now
    * would name it the newest after a newer run; a replay keeps the first outcome and would not.
    */
-  private async isHandedOn({ projectId, scheduleId, runId }: RunInput): Promise<boolean> {
-    // No store lent, or no instance: nothing says the run was handed on.
-    if (!this.#instances) return false;
+  private async isHandedOn(input: RunInput): Promise<boolean> {
     // A failed read must not skip the outcome: it is recorded as if nothing handed it on.
+    return (await this.ownerOf(input)) === "handed_on";
+  }
+
+  /** Whether this run still holds its schedule, a newer run took it, or the store can't say. */
+  private async ownerOf({
+    projectId,
+    scheduleId,
+    runId,
+  }: RunInput): Promise<"held" | "handed_on" | "unread"> {
+    // No store lent, or no instance: nothing says the run was handed on.
+    if (!this.#instances) return "held";
     let pendingRunId: string | undefined;
     try {
       const instance = await this.#instances.findByRef({
         ref: { processName: INSIGHT_DAILY_RUN_PROCESS_NAME, projectId, processKey: scheduleId },
       });
-      if (instance === null) return false;
+      if (instance === null) return "held";
       pendingRunId = insightDailyRunStateSchema.parse(instance.state).pendingRun?.runId;
     } catch (error) {
       logger.warn({ error, projectId, scheduleId, runId }, "could not read the run's process");
-      return false;
+      return "unread";
     }
-    if (pendingRunId === runId) return false;
+    if (pendingRunId === runId) return "held";
     logger.warn({ projectId, scheduleId, runId }, "daily run was handed on; recording nothing");
-    return true;
+    return "handed_on";
   }
 
   /** Best effort: the run's outcome is recorded whether or not the turn could be stopped. */

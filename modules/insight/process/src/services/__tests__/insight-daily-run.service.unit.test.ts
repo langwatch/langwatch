@@ -306,6 +306,26 @@ describe("given a newer run took the run over before its answer was filed", () =
   });
 });
 
+describe("given the process store cannot be read before the run's answer is filed", () => {
+  /** @scenario "A run that cannot tell whether it was handed on files nothing" */
+  it("files nothing and records the run as failed with the reason error", async () => {
+    const store = InMemoryProcessStore.createForTesting();
+    await waitOn({ store, runId: "run-1" });
+    const { service, filed, settled } = harness({
+      awaitTurnSettlement: async (input) => {
+        await commitState({ store, state: { pendingRun: "not a run" } });
+        return answersOneFinding(input);
+      },
+    });
+    service.connect(store);
+
+    await service.run(RUN);
+
+    expect(filed).toEqual([]);
+    expect(settled).toEqual([expect.objectContaining({ runId: "run-1", reason: "error" })]);
+  });
+});
+
 describe("given a run that replaces a lost one", () => {
   const SUPERSEDING = { ...RUN, supersedes: { runId: "run-0", slot: RUN.slot - 86_400_000 } };
 

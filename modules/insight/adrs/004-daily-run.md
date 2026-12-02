@@ -194,7 +194,8 @@ attempt's lease is superseded: the new run is handed its id, and records it as `
 with `timeout` before its own outcome. Before it records its start, before it files and
 before it records its outcome, a run asks its schedule's process whether it still waits on
 it. An attempt of a superseded run that is still alive records neither and files nothing,
-so its replacement alone files for the board, and an older run never follows a newer
+and one whose process cannot be read before it files files nothing either and ends
+`failed/error`, so its replacement alone files for the board, and an older run never follows a newer
 one onto the schedule's row: live, the row would take it, and a replay, which keeps a
 run's first outcome, would not. A scheduled run is named by its slot. An
 operator's run is no scheduled run and takes no date from the schedule. A run that ends
@@ -256,8 +257,9 @@ started, and that a run already going still delivers its insights, since a run t
 held may have taken the request unseen; if it never answers, nothing is said and no panel
 opens until a later hint's read, which replaces the stalled one, answers it: a run it
 shows then opens as above. The verdict is owed for one more `INSIGHT_DAILY_RUN_EXPIRY_MS`
-after the deadline: a read that answers later than that says nothing and opens nothing,
-since a hint may only have outrun its row. Within that time, a run counts only if its
+after the deadline was due, counted from when the page set it: a read that answers later
+than that says nothing and opens nothing, since a hint may only have outrun its row or the
+page slept past it. Within that time, and for every read while the wait goes on, a run counts only if its
 `runId` is the request's, or it started before the deadline, which is `requestedAt` plus
 `INSIGHT_DAILY_RUN_EXPIRY_MS`, both on the server's clock, so a browser clock that is off
 moves nothing. A run that is neither is one that started after the deadline, and says
@@ -265,7 +267,8 @@ nothing of the request: it gives no verdict, not even "Couldn't confirm the run 
 A settled run that names no start is neither, and counts as no run. No run at all still says
 the start could not be confirmed. An answer after the page is gone, the request is turned
 off or a newer request was made acts on nothing. While a run is in flight the dropdown
-offers to open it instead.
+offers to open it instead, and opening the dropdown reads the board again, since a run lost
+with no hint leaves the board's last read showing it going.
 
 The deadline counts from the answer to the request, and nothing but the end of the wait
 moves it: the page's host is rebuilt on each change of the URL's query, and the notice

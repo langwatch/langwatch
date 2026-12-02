@@ -132,27 +132,25 @@ function useRequestedRunDeadline({
   const cancelVerdict = () => {
     verdictOwedTo.current = undefined;
   };
-  const deliverVerdict = useEffectEvent(
-    (owedTo: RunRequest, firedAt: number, read: DeadlineRead) => {
-      if (verdictOwedTo.current !== owedTo) return;
-      cancelVerdict();
-      // A read that lands a whole run's life after the deadline says nothing: a hint may only
-      // have outrun its row.
-      if (nowInstant().epochMilliseconds - firedAt > INSIGHT_DAILY_RUN_EXPIRY_MS) return;
-      // A run that started after the deadline is not the request's: it says nothing of it.
-      if (read.kind === "run") showRun(read.run);
-      else if (read.kind === "none") sayLost();
-    },
-  );
+  const deliverVerdict = useEffectEvent((owedTo: RunRequest, dueAt: number, read: DeadlineRead) => {
+    if (verdictOwedTo.current !== owedTo) return;
+    cancelVerdict();
+    // A read that lands a whole run's life after the deadline was due says nothing: a hint may
+    // only have outrun its row, or the page slept past it.
+    if (nowInstant().epochMilliseconds - dueAt > INSIGHT_DAILY_RUN_EXPIRY_MS) return;
+    // A run that started after the deadline is not the request's: it says nothing of it.
+    if (read.kind === "run") showRun(read.run);
+    else if (read.kind === "none") sayLost();
+  });
   useEffect(() => cancelVerdict, []);
   useEffect(() => {
     if (!isAwaitingRun || !request) return;
+    const dueAt = nowInstant().epochMilliseconds + INSIGHT_DAILY_RUN_EXPIRY_MS;
     const deadline = setTimeout(() => {
       verdictOwedTo.current = request;
-      const firedAt = nowInstant().epochMilliseconds;
       endWait();
       void readRequestedRun({ readOnce: readLastTime, request }).then((read) =>
-        deliverVerdict(request, firedAt, read),
+        deliverVerdict(request, dueAt, read),
       );
     }, INSIGHT_DAILY_RUN_EXPIRY_MS);
     return () => clearTimeout(deadline);
@@ -186,10 +184,14 @@ export function useBoardDailyInsights({ board }: { board: InsightRunBoard }) {
   const runNowRequest = insightApi.insights.runBoardDailyRunNow.useMutation();
   const { reset: endRunNow } = runNowRequest;
 
-  // The request's id, or a run that started or settled after the request (ADR-004).
+  // The request's id, or a run that started after the request and before its expiry (ADR-004).
   const requested =
     runNowRequest.data && query.data
-      ? requestedRunOf({ setting: query.data, ...runNowRequest.data })
+      ? requestedRunOf({
+          setting: query.data,
+          ...runNowRequest.data,
+          owedSince: runNowRequest.data.requestedAt + INSIGHT_DAILY_RUN_EXPIRY_MS,
+        })
       : undefined;
   const hasRequestedRunShown = requested !== undefined;
   const requestedConversationId = requested?.conversationId ?? null;
@@ -285,6 +287,10 @@ export function useBoardDailyInsights({ board }: { board: InsightRunBoard }) {
         done: "Daily insights off. What Langy filed stays in your inbox.",
         fallbackTitle: "Couldn't turn off daily insights",
       }),
+    /** A run shown going may have passed its expiry unseen: read again before it blocks Run now. */
+    recheckRunGoing: () => {
+      if (query.data?.runInFlight) void query.refetch();
+    },
     /** A run is a Langy turn, so Run now asks what turning the run on asks. */
     mayRunNow: host.hasPermission("langy:create"),
     /** True from Run now until its run shows, it is turned off, or a run's expiry passes. */

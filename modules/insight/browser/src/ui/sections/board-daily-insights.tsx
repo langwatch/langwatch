@@ -65,6 +65,7 @@ function DailyInsightsControl({
           onToggle={isOn ? daily.turnOff : () => daily.turnOn(settings)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenInLangy={daily.openInLangy}
+          onOpen={daily.recheckRunGoing}
         />
       ) : (
         <Switch
@@ -112,6 +113,7 @@ function DailyInsightsDropdown({
   onToggle,
   onOpenSettings,
   onOpenInLangy,
+  onOpen,
 }: {
   boardId: string;
   /** The board lost its last widget: the run stays on and waits for one. */
@@ -130,6 +132,7 @@ function DailyInsightsDropdown({
   onToggle: () => void;
   onOpenSettings: () => void;
   onOpenInLangy: (conversationId: string) => void;
+  onOpen: () => void;
 }) {
   const host = useInsightHost();
   const { inbox } = useInsightInbox();
@@ -151,7 +154,10 @@ function DailyInsightsDropdown({
     <Popover.Root
       open={open}
       onOpenChange={({ open: isOpen }) => {
-        if (isOpen) setNow(nowInstant().epochMilliseconds);
+        if (isOpen) {
+          setNow(nowInstant().epochMilliseconds);
+          onOpen();
+        }
         setOpen(isOpen);
       }}
       positioning={{ placement: "bottom-end" }}

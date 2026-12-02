@@ -1086,6 +1086,14 @@ Feature: The daily insights run
       And no outcome is recorded for the run
 
     @unit
+    Scenario: A run that cannot tell whether it was handed on files nothing
+      Given Langy answered the run with a finding
+      And the schedule's process cannot be read when the answer would be filed
+      When the run is carried out
+      Then nothing is filed for the board, as a newer run may have taken it over
+      And the run's outcome is recorded as failed with the reason error
+
+    @unit
     Scenario: A run handed on to a newer run before its outcome records no outcome
       Given a newer run took the run over while its turn ran
       When the run ends
@@ -1466,6 +1474,28 @@ Feature: The daily insights run
       And the deadline fired its read and that read never answered
       When a later hint's read, inside a run's lifetime, shows a scheduled run that started after the deadline
       Then no failure, no notice and no Langy panel is shown
+
+    @integration
+    Scenario: A hint's read does not follow a run that started after the request's expiry
+      Given a board that is on, and the member chose Run now
+      And the server recorded the request a run's lifetime before the page's own deadline fires
+      When a hint's read shows a scheduled run that started after the request's expiry
+      Then no Langy panel is opened for it
+
+    @integration
+    Scenario: A deadline that fires long after it was due gives no verdict
+      Given a board that is on, and the member chose Run now
+      And the page slept past the deadline by more than a run's lifetime
+      When the deadline fires and its read shows the requested run
+      Then the spinner ends, and no failure, no notice and no Langy panel is shown
+
+    @integration
+    Scenario: Opening the dropdown reads a run shown going again
+      Given a board whose read showed a run going
+      And the run passed its expiry with no hint, so the server's read leaves it out
+      When the member opens the dropdown
+      Then the board is read again and Run now is offered
+      And opening the dropdown of a board with no run going reads nothing
 
     @integration
     Scenario: The deadline says the start is unconfirmed when its last read finds none
