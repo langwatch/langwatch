@@ -203,8 +203,6 @@ function ImagePreview({
       <HoverCard.Trigger asChild>
         <Box
           tabIndex={0}
-          role="button"
-          aria-label={`Preview ${name}`}
           borderRadius="10px"
           outline="none"
           _focusVisible={{ outline: "2px solid", outlineColor: "orange.focusRing" }}
