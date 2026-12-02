@@ -1,3 +1,4 @@
+import { SignUpChallengeUnavailableError } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 import { captcha } from "better-auth/plugins/captcha";
 import { z } from "zod";
@@ -20,6 +21,9 @@ const BASE_PATH = "/api/auth";
 const CHALLENGED_URL = new URL(`${BASE_PATH}${SIGN_UP_CHALLENGE_PATH}`, "http://localhost");
 /** The plugin's own header for the token. */
 const CAPTCHA_HEADER = "x-captcha-response";
+/** Logged once per outage refusal; an alert keys on these exact words (ADR-211). */
+const UNAVAILABLE_LOG_MESSAGE =
+  "sign-up challenge unavailable: Turnstile siteverify did not answer";
 
 type CaptchaPlugin = ReturnType<typeof captcha>;
 type CaptchaContext = Parameters<CaptchaPlugin["onRequest"]>[1];
@@ -83,6 +87,14 @@ export class HttpSignUpChallengeChannel extends SignUpChallengeChannel {
     const { code } = refusalBody.parse(await refusal.response.json().catch(() => ({})));
     if (code === "MISSING_RESPONSE") return "missing";
     if (code === "VERIFICATION_FAILED") return "failed";
-    throw new Error(`The sign-up challenge could not be verified (${refusal.response.status}).`);
+    logger.error(
+      {
+        code: "auth_sign_up_challenge_unavailable",
+        pluginCode: code,
+        status: refusal.response.status,
+      },
+      UNAVAILABLE_LOG_MESSAGE,
+    );
+    throw new SignUpChallengeUnavailableError();
   }
 }

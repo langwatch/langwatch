@@ -1,11 +1,12 @@
 @auth
 Feature: A human check on sign-up
-  On a deployment that sets TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, a new address is
-  sent its confirmation link only after a Cloudflare Turnstile challenge was passed. That link
-  is the only way to the single-use proof a password or passkey sign-up spends, so one check
-  at the address step covers both (ADR-211). With either setting missing there is no challenge.
+  On a deployment that sets TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, a sign-up confirmation
+  link is sent only after a Cloudflare Turnstile challenge was passed, whatever the address already
+  holds. That link is the only way to the single-use proof a password or passkey sign-up spends,
+  so one check at the address step covers both (ADR-211). With either setting missing there is no
+  challenge.
 
-  # The service: the check stands before the sign-up policy, on a new address only.
+  # The service: the check comes before the address is looked up; the policy asks a new address only.
 
   @unit
   Scenario: A new address with a passed challenge is sent its confirmation link
@@ -18,7 +19,7 @@ Feature: A human check on sign-up
     Given a deployment with both Turnstile keys set
     When a new address asks for its confirmation link without a token
     Then the request is refused with "auth_sign_up_challenge_failed"
-    And no link is mailed, and neither the sign-up policy nor the address budget is asked
+    And no link is mailed, the address is not looked up, and neither the sign-up policy nor the address budget is asked
 
   @unit
   Scenario: A new address whose challenge token fails is refused before anything is sent
@@ -28,13 +29,22 @@ Feature: A human check on sign-up
     And no link is mailed
 
   @unit
-  Scenario: An address that already holds an account is answered as before, token or not
+  Scenario: An address that already has an account and no passed challenge is refused as a new address is
     Given a deployment with both Turnstile keys set
-    When an address with a confirmed account asks for a link without a token
-    Then it is told the address is registered, as before
-    When an address whose account awaits confirmation asks without a token
-    Then its link is mailed again, as before
-    And neither answer asks the challenge
+    When an address with a confirmed account asks for a link without a token, or with one the challenge rejects
+    And an address whose account awaits confirmation does the same
+    Then each is refused with "auth_sign_up_challenge_failed", the same answer a new address gets
+    And the answer does not reveal whether the address has an account
+    And no link is mailed
+
+  @unit
+  Scenario: An address that already has an account and passes the challenge is answered as before
+    Given a deployment with both Turnstile keys set
+    When an address with a confirmed account asks for a link with a token that passes the challenge
+    Then it is told the address is registered
+    When an address whose account awaits confirmation asks with a token that passes the challenge
+    Then its link is mailed again
+    And the sign-up policy is asked of neither
 
   # The verifier: better-auth's own Turnstile check, never a hand-rolled siteverify.
 
@@ -50,9 +60,15 @@ Feature: A human check on sign-up
 
   @integration
   Scenario: A challenge Cloudflare cannot answer fails the sign-up closed
-    Given a siteverify endpoint that is down
+    Given a siteverify endpoint that is down, or that cannot be reached at all
     When a token is verified
-    Then the verification throws rather than passing
+    Then it is refused with "auth_sign_up_challenge_unavailable" (503) rather than passing
+    And one error line is logged with a stable message an alert can key on
+
+  @unit
+  Scenario: A sign-up Cloudflare cannot check is answered 503 with its own code
+    When auth refuses a sign-up request with "auth_sign_up_challenge_unavailable"
+    Then the caller is answered 503 with that code, not a generic server error
 
   # The deployment: both keys turn the check on, through config and the secrets chain.
 
@@ -68,6 +84,12 @@ Feature: A human check on sign-up
     Given auth installed with no Turnstile keys, with only the site key, or with only the secret key
     When a new address asks for its confirmation link without a token
     Then the link is mailed
+
+  @integration
+  Scenario: A deployment with only one Turnstile key warns at boot
+    Given auth installed with only the site key, or with only the secret key
+    Then boot logs a warning that names the key that is missing
+    And a deployment with both keys, or with neither, logs no such warning
 
   @unit
   Scenario: The sign-up request carries the challenge token to auth
@@ -100,6 +122,13 @@ Feature: A human check on sign-up
     Given the page carries a Turnstile site key
     When the server refuses the request with "auth_sign_up_challenge_failed"
     Then the screen explains it from the shared error copy
+    And the challenge starts again, so the next try carries a fresh token
+
+  @integration
+  Scenario: A sign-up Cloudflare cannot check is told to try again shortly
+    Given the page carries a Turnstile site key
+    When the server refuses the request with "auth_sign_up_challenge_unavailable"
+    Then the screen says sign-up checking is briefly unavailable, from the shared error copy
     And the challenge starts again, so the next try carries a fresh token
 
   @integration

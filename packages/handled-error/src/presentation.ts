@@ -2884,6 +2884,10 @@ const presentations = {
     title: "We could not confirm you are a person",
     describe: () => "Complete the check on this page, then try again.",
   },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>

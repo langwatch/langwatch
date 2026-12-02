@@ -45,7 +45,7 @@ export interface SignUpVerificationDeps {
   buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
   isEmailUnconfigured(): Promise<boolean>;
-  /** The human check a new address passes first; null where no Turnstile keys are set. */
+  /** The human check every new-account link request passes first; null without Turnstile keys. */
   challenge: SignUpChallengeChannel | null;
   now?: () => Instant;
   mintToken?: () => string;
@@ -138,22 +138,23 @@ export class SignUpVerificationService {
   }: {
     email: string;
     callbackUrl?: string;
-    /** The Turnstile token a new address's request carries where a challenge is set up. */
+    /** The Turnstile token every request carries where a challenge is set up. */
     captchaToken?: string;
   }): Promise<SignUpVerificationRequest> {
+    // The route answers per domain, as the public sign-in router already does, so it leaks nothing.
     const decision = await this.deps.route({ identifier: email, breakGlass: false });
     if (isOrganizationManagedDecision(decision)) {
       throw new DirectRegistrationUnavailableError();
     }
+    // Before the address lookup, so without a solve every address gets the same answer (ADR-211).
+    await this.assertChallengePassed({ token: captchaToken });
     const withoutEmail = await this.deps.isEmailUnconfigured();
     const state = await this.addressState({ email });
     if (state === "confirmed" || (withoutEmail && state !== "unknown")) {
       throw new EmailAlreadyRegisteredError();
     }
-    // An address with an account is only finishing its confirmation, so the
-    // human check and the sign-up policy are asked of a new address alone.
+    // An address with an account is only finishing its confirmation: the policy asks a new one.
     if (state === "unknown") {
-      await this.assertChallengePassed({ token: captchaToken });
       const verdict = await this.deps.checkSignUp({ email });
       if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
     }
@@ -176,7 +177,7 @@ export class SignUpVerificationService {
     return { sent: true };
   }
 
-  /** Refuses a new address whose Turnstile token did not pass; no keys, no check (ADR-211). */
+  /** Refuses a request whose Turnstile token did not pass; no keys, no check (ADR-211). */
   private async assertChallengePassed({ token }: { token: string | undefined }): Promise<void> {
     if (!this.deps.challenge) return;
     const verdict = await this.deps.challenge.verify({ token });

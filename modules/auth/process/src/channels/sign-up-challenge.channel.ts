@@ -8,6 +8,6 @@ export type SignUpChallengeVerdict = "passed" | "missing" | "failed";
 
 /** The human check a new address passes before it is sent a confirmation link (ADR-211). */
 export abstract class SignUpChallengeChannel {
-  /** Throws where the provider could not answer at all, so an outage never reads as a pass. */
+  /** Throws `auth_sign_up_challenge_unavailable` where the provider could not answer at all. */
   abstract verify(input: Readonly<{ token: string | undefined }>): Promise<SignUpChallengeVerdict>;
 }

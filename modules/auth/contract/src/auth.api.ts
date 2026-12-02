@@ -299,7 +299,7 @@ export interface AuthApi {
   /**
    * Mails a sign-up confirmation link, refusing an address that already has an account. Where
    * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
-   * A new address must pass the Turnstile challenge where one is configured (ADR-211).
+   * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
    */
   requestNewAccountVerification(
     input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,

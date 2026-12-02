@@ -139,6 +139,7 @@ import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
 import { keyedIdentifierHasher } from "../rules/sign-in-identifier-hash.rules.ts";
+import { turnstileKeyCoverage } from "../rules/sign-up-challenge.rules.ts";
 import { buildSignUpVerificationUrl } from "../rules/signup-verification-link.rules.ts";
 import { resolveDialableIdentityProviderOrigins } from "../rules/trusted-origins.rules.ts";
 import { AccountLifecycleService } from "../services/account-lifecycle.service.ts";
@@ -747,10 +748,13 @@ export class AuthModule implements AuthApiContract {
       }),
     });
 
-    if (config.turnstileSiteKey && !channels.signUpChallenge) {
+    const turnstileKeys = await setup.secrets.into(turnstileSecretKey, (secretKey) =>
+      turnstileKeyCoverage({ siteKey: config.turnstileSiteKey, secretKey }),
+    );
+    if (turnstileKeys.coverage === "one") {
       logger.warn(
-        { module: "auth" },
-        "TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY: sign-up asks for no challenge. Set both, or neither",
+        { module: "auth", missingTurnstileKey: turnstileKeys.missing },
+        `Only one Turnstile key is set and ${turnstileKeys.missing} is missing: sign-up asks for no challenge. Set both, or neither`,
       );
     }
     app.#offersSignUpChallenge = channels.signUpChallenge !== null;

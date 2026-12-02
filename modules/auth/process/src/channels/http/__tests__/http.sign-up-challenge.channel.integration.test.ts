@@ -6,13 +6,45 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import type * as TestHarness from "@langwatch/test-harness";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { TURNSTILE_TEST_SECRETS } from "../../memory/memory.sign-up-challenge.channel.ts";
 import { HttpSignUpChallengeChannel } from "../http.sign-up-challenge.channel.ts";
 
+const challengeLog = vi.hoisted(() => ({
+  loggerName: "langwatch:auth:sign-up-challenge",
+  lines: [] as { level: number; msg?: string; [field: string]: unknown }[],
+}));
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const original = await importOriginal<typeof Observability>();
+  const harness = await vi.importActual<typeof TestHarness>("@langwatch/test-harness");
+  const captured = harness.createTestLogger();
+  challengeLog.lines = captured.lines;
+  return {
+    ...original,
+    createLogger: (name: string, options?: Parameters<typeof original.createLogger>[1]) =>
+      name === challengeLog.loggerName ? captured.logger : original.createLogger(name, options),
+  };
+});
+
 const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+/** The words an outage alert keys on: changing them silences the alert. */
+const UNAVAILABLE_LOG_MESSAGE =
+  "sign-up challenge unavailable: Turnstile siteverify did not answer";
+const ERROR_LEVEL = 50;
+
+/** A loopback address that refuses every connection: a port just bound and released. */
+async function unreachableSiteVerifyUrl(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return `http://127.0.0.1:${port}/turnstile/v0/siteverify`;
+}
 
 const siteVerifyBody = z.object({ secret: z.string(), response: z.string() });
 
@@ -62,6 +94,7 @@ afterAll(async () => {
 beforeEach(() => {
   siteVerify.received = [];
   siteVerify.down = false;
+  challengeLog.lines.splice(0);
 });
 
 const channelWith = (secretKey: string) =>
@@ -106,14 +139,45 @@ describe("the sign-up challenge's Turnstile verifier", () => {
     });
   });
 
-  describe("when siteverify cannot answer", () => {
+  describe("when siteverify is down", () => {
     /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
-    it("throws rather than passing the token", async () => {
+    it("refuses as briefly unavailable rather than passing, and logs the alert's line", async () => {
       siteVerify.down = true;
 
       await expect(
         channelWith(TURNSTILE_TEST_SECRETS.alwaysPasses).verify({ token: DUMMY_TOKEN }),
-      ).rejects.toThrow("The sign-up challenge could not be verified (500).");
+      ).rejects.toMatchObject({
+        code: "auth_sign_up_challenge_unavailable",
+        httpStatus: 503,
+        fault: "provider",
+      });
+
+      expect(
+        challengeLog.lines.filter(
+          (line) => line.level === ERROR_LEVEL && line.msg === UNAVAILABLE_LOG_MESSAGE,
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("when siteverify cannot be reached at all", () => {
+    /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
+    it("refuses as briefly unavailable and logs the alert's line", async () => {
+      const channel = HttpSignUpChallengeChannel.create({
+        secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
+        siteVerifyUrl: await unreachableSiteVerifyUrl(),
+      });
+
+      await expect(channel.verify({ token: DUMMY_TOKEN })).rejects.toMatchObject({
+        code: "auth_sign_up_challenge_unavailable",
+        httpStatus: 503,
+      });
+
+      expect(
+        challengeLog.lines.filter(
+          (line) => line.level === ERROR_LEVEL && line.msg === UNAVAILABLE_LOG_MESSAGE,
+        ),
+      ).toHaveLength(1);
     });
   });
 });

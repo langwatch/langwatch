@@ -332,7 +332,7 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof. A new address must pass the Turnstile challenge where one is configured (ADR-211).
+Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof. Where a Turnstile challenge is configured, every request passes it first (ADR-211).
 
 ```typescript
 requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>): Promise<SignUpVerificationRequest>;
@@ -987,7 +987,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                      | Declared at                                          |
 | ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:289`                            |
+| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:290`                            |
 | secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
 | secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
 | secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
@@ -997,8 +997,8 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
 | secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
 | secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:292`                            |
-| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:294`                            |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:293`                            |
+| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:295`                            |
 | config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
 | config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
 | config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |

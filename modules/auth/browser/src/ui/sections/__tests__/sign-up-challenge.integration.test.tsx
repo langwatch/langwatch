@@ -117,6 +117,12 @@ const challengeRefused = {
   data: { error: { code: "auth_sign_up_challenge_failed", httpStatus: 403, fault: "customer" } },
 };
 
+const challengeUnavailable = {
+  data: {
+    error: { code: "auth_sign_up_challenge_unavailable", httpStatus: 503, fault: "provider" },
+  },
+};
+
 const submitAddress = async ({ email, button }: { email: string; button: RegExp }) => {
   await userEvent.type(await screen.findByLabelText(/email/i), email);
   await userEvent.click(screen.getByRole("button", { name: button }));
@@ -172,6 +178,32 @@ describe("given the sign-up screen on a deployment with a Turnstile site key", (
       await submitAddress({ email: "new@acme.com", button: /^continue$/i });
 
       expect(await screen.findByText("We could not confirm you are a person")).toBeTruthy();
+      await waitFor(() =>
+        expect(turnstile.widgets).toEqual([
+          { siteKey: SITE_KEY, removed: true },
+          { siteKey: SITE_KEY, removed: false },
+        ]),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+      await waitFor(() =>
+        expect(requestVerificationMock).toHaveBeenLastCalledWith({
+          email: "new@acme.com",
+          captchaToken: "dummy-token-2",
+        }),
+      );
+    });
+  });
+
+  describe("when Cloudflare could not check the challenge", () => {
+    /** @scenario "A sign-up Cloudflare cannot check is told to try again shortly" */
+    it("says sign-up checking is briefly unavailable and sends the next try with a fresh token", async () => {
+      requestVerificationMock.mockRejectedValueOnce(challengeUnavailable);
+      renderWithDesignSystem(<VerificationFirstSignUp />);
+
+      await submitAddress({ email: "new@acme.com", button: /^continue$/i });
+
+      expect(await screen.findByText("Sign-up checking is briefly unavailable")).toBeTruthy();
       await waitFor(() =>
         expect(turnstile.widgets).toEqual([
           { siteKey: SITE_KEY, removed: true },

@@ -215,6 +215,25 @@ export class SignUpChallengeFailedError extends HandledError {
   }
 }
 
+/** Cloudflare could not check a sign-up's Turnstile token, so nothing is sent yet (ADR-211). */
+export class SignUpChallengeUnavailableError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_unavailable";
+
+  constructor() {
+    super(
+      "auth_sign_up_challenge_unavailable",
+      "Sign-up checking is briefly unavailable. Try again shortly.",
+      {
+        httpStatus: 503,
+        fault: "provider",
+        retryable: true,
+        ...remediation("auth_sign_up_challenge_unavailable"),
+      },
+    );
+    this.name = "SignUpChallengeUnavailableError";
+  }
+}
+
 /** A sign-up request arrived from a web address other than the installation's configured one. */
 export class InvalidAuthOriginError extends HandledError {
   declare readonly code: "auth_invalid_origin";

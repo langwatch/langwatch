@@ -14,6 +14,7 @@ import {
   type AuthApi,
   InvalidAuthOriginError,
   NoAddressToConfirmError,
+  SignUpChallengeUnavailableError,
 } from "@langwatch/auth-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
@@ -421,6 +422,21 @@ describe("the signed-out front door", () => {
       expect(requestNewAccountVerification).toHaveBeenCalledWith({
         email: "ana@acme.com",
         captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+      });
+    });
+
+    /** @scenario "A sign-up Cloudflare cannot check is answered 503 with its own code" */
+    it("answers a challenge Cloudflare could not check as unavailable, with its own code", async () => {
+      requestNewAccountVerification.mockRejectedValueOnce(new SignUpChallengeUnavailableError());
+
+      await expect(
+        visitor.requestSignUpVerification({
+          email: "ana@acme.com",
+          captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+        }),
+      ).rejects.toMatchObject({
+        code: "SERVICE_UNAVAILABLE",
+        cause: { code: "auth_sign_up_challenge_unavailable", httpStatus: 503 },
       });
     });
 

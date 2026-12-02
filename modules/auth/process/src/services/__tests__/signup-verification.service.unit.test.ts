@@ -734,6 +734,7 @@ describe("given a deployment with both Turnstile keys set", () => {
       ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed", httpStatus: 403 });
 
       expect(challenge.asked).toEqual([undefined]);
+      expect(harness.lookups).toEqual([]);
       expect(harness.policyAsked).toEqual([]);
       expect(harness.budgets).toEqual([]);
       expect(harness.mail.sent).toEqual([]);
@@ -757,30 +758,75 @@ describe("given a deployment with both Turnstile keys set", () => {
     });
   });
 
-  describe("when the address already holds an account", () => {
-    /** @scenario "An address that already holds an account is answered as before, token or not" */
-    it("tells a confirmed account it is registered without asking the challenge", async () => {
-      const challenge = failingChallenge();
+  describe("when an address asks without a passed challenge", () => {
+    const holders = [
+      ["a confirmed account", account({ emailVerified: true })],
+      ["an account awaiting confirmation", account({ emailVerified: false })],
+      ["no account", null],
+    ] as const;
+    const tokens = [
+      ["no token", passingChallenge, undefined],
+      ["a token the challenge rejects", failingChallenge, DUMMY_TOKEN],
+    ] as const;
+
+    /** @scenario "An address that already has an account and no passed challenge is refused as a new address is" */
+    it.each(
+      holders.flatMap(([holderLabel, holder]) =>
+        tokens.map(
+          ([tokenLabel, makeChallenge, token]) =>
+            [holderLabel, tokenLabel, holder, makeChallenge, token] as const,
+        ),
+      ),
+    )(
+      "refuses %s with %s by the challenge code, before the address is looked up",
+      async (_holderLabel, _tokenLabel, holder, makeChallenge, captchaToken) => {
+        const harness = makeService({ challenge: makeChallenge(), holder });
+
+        await expect(
+          harness.service.requestNewAccountVerification({
+            email: "sam@acme.com",
+            ...(captchaToken === undefined ? {} : { captchaToken }),
+          }),
+        ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed", httpStatus: 403 });
+
+        expect(harness.lookups).toEqual([]);
+        expect(harness.mail.sent).toEqual([]);
+      },
+    );
+  });
+
+  describe("when an address that already has an account passes the challenge", () => {
+    /** @scenario "An address that already has an account and passes the challenge is answered as before" */
+    it("tells a confirmed account it is registered, after the challenge passed", async () => {
+      const challenge = passingChallenge();
       const harness = makeService({ challenge, holder: account({ emailVerified: true }) });
 
       await expect(
-        harness.service.requestNewAccountVerification({ email: "sam@acme.com" }),
+        harness.service.requestNewAccountVerification({
+          email: "sam@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
       ).rejects.toMatchObject({ code: "email_already_registered" });
 
-      expect(challenge.asked).toEqual([]);
+      expect(challenge.asked).toEqual([DUMMY_TOKEN]);
+      expect(harness.policyAsked).toEqual([]);
       expect(harness.mail.sent).toEqual([]);
     });
 
-    /** @scenario "An address that already holds an account is answered as before, token or not" */
-    it("mails an account awaiting confirmation its link again without asking the challenge", async () => {
-      const challenge = failingChallenge();
+    /** @scenario "An address that already has an account and passes the challenge is answered as before" */
+    it("mails an account awaiting confirmation its link again, after the challenge passed", async () => {
+      const challenge = passingChallenge();
       const harness = makeService({ challenge, holder: account({ emailVerified: false }) });
 
       await expect(
-        harness.service.requestNewAccountVerification({ email: "sam@acme.com" }),
+        harness.service.requestNewAccountVerification({
+          email: "sam@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
       ).resolves.toEqual({ sent: true });
 
-      expect(challenge.asked).toEqual([]);
+      expect(challenge.asked).toEqual([DUMMY_TOKEN]);
+      expect(harness.policyAsked).toEqual([]);
       expect(harness.mail.sent).toHaveLength(1);
     });
   });

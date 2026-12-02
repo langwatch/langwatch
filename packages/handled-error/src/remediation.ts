@@ -98,6 +98,12 @@ const registry = {
       "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
     ],
   },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
