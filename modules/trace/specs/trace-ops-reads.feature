@@ -31,6 +31,13 @@ Feature: Trace answers a staff investigation with counts and times, never conten
     And the project with no traces gets zeros and no latest time
 
   @unit
+  Scenario: Ingestion of many projects is read in sets of at most 1,000, one after another
+    Given one organization's 2,500 projects, some holding traces
+    When ingestion is counted for all of them
+    Then each statement reads a set of at most 1,000 projects, and only one runs at a time
+    And every asked project gets its own row, in the order asked
+
+  @unit
   Scenario: Every asked project gets a row with its refusals, in the order asked
     Given traces and plan-limit refusals for some of the asked projects
     When ingestion is counted for the asked projects

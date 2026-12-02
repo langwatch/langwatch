@@ -99,6 +99,7 @@ describe("ClickHouseTraceExistenceRepository.countTracesByProject", () => {
   }
 
   describe("given 2,500 projects of one organisation, one in five holding traces", () => {
+    /** @scenario "Ingestion of many projects is read in sets of at most 1,000, one after another" */
     it("reads them in 3 set statements of at most 1,000, one after another, with each project's row", async () => {
       const { repository, execute, asked, mostInFlight } = countingOver();
 
