@@ -18,7 +18,9 @@ import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
+  maskedEvaluatorId,
   pageOf,
+  plainEvaluatorType,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
@@ -269,19 +271,25 @@ export class StaffAccessFunctionReadsService {
       until: range.until.epochMilliseconds,
     });
     const monitors = await this.monitorsOf({ outcomes });
-    const rows = outcomes.map((outcome) => ({
-      ...monitorStateOf(monitors.get(`${outcome.projectId}/${outcome.evaluatorId}`)),
-      projectId: outcome.projectId,
-      evaluatorId: outcome.evaluatorId,
-      evaluatorType: outcome.evaluatorType,
-      runs: outcome.runs,
-      errors: outcome.errors,
-      skipped: outcome.skipped,
-      errorsByCode: Object.fromEntries(
-        outcome.errorsByCode.map(({ code, count }) => [code, count]),
-      ),
-      lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
-    }));
+    const rows = outcomes.map((outcome) => {
+      const monitor = monitors.get(`${outcome.projectId}/${outcome.evaluatorId}`);
+      return {
+        ...monitorStateOf(monitor),
+        projectId: outcome.projectId,
+        evaluatorId: maskedEvaluatorId({
+          evaluatorId: outcome.evaluatorId,
+          isMonitor: monitor !== undefined,
+        }),
+        evaluatorType: plainEvaluatorType(outcome.evaluatorType),
+        runs: outcome.runs,
+        errors: outcome.errors,
+        skipped: outcome.skipped,
+        errorsByCode: Object.fromEntries(
+          outcome.errorsByCode.map(({ code, count }) => [code, count]),
+        ),
+        lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
+      };
+    });
     return pageOf({
       rows,
       keyOf: (row) => `${row.projectId}/${row.evaluatorId}`,
