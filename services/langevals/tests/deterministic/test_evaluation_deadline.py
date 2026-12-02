@@ -363,7 +363,7 @@ def test_every_model_call_attempt_fits_inside_the_batch_deadline(deadline, overr
 
 
 # @scenario "A slow judge call gets a minute before the deadline is split into retries"
-@pytest.mark.parametrize("deadline", [61, 110, 120, 150, 180, 300, 600])
+@pytest.mark.parametrize("deadline", [66, 110, 120, 150, 180, 300, 600])
 def test_a_derived_model_timeout_never_cuts_a_working_call_short(deadline):
     """Fewer attempts, not shorter ones, when the deadline cannot fit both.
 
@@ -376,18 +376,19 @@ def test_a_derived_model_timeout_never_cuts_a_working_call_short(deadline):
     )
 
     assert timeout >= server.MODEL_TIMEOUT_FLOOR_SECONDS
+    # Strictly under: a budget that ties the deadline is reported as the batch.
     assert (
         server.model_call_budget_seconds(attempts=attempts, model_timeout=timeout)
-        <= deadline
+        < deadline
     )
 
 
 def test_the_hosted_deadline_spends_itself_on_one_call():
-    assert server.resolve_model_call_bounds(batch_deadline=110.0) == (1, 110.0)
+    assert server.resolve_model_call_bounds(batch_deadline=110.0) == (1, 105.0)
 
 
 def test_the_default_deadline_keeps_its_three_attempts():
-    assert server.resolve_model_call_bounds(batch_deadline=300.0) == (3, 93.0)
+    assert server.resolve_model_call_bounds(batch_deadline=300.0) == (3, 91.0)
 
 
 # @scenario "A configured model timeout keeps its value whatever the batch allows"
