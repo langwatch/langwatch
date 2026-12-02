@@ -181,3 +181,26 @@ A route that can point a delivery at a URL the caller names declares `.sendsToUr
 the gate refuses a staff key whose request matches with `staff_webhook_not_allowed`, trailed like
 every refusal: trigger create and update to a webhook are refused, email and Slack stay allowed. A
 `.withConfirmation({ when })` route is refused only when its `when` holds for the request.
+
+## Amendment 2026-12-02: fleet scans read a bounded page
+
+**Status:** Accepted
+
+`orgs.seat_overage` and `scenarios.runs_by_org` checked every organization on every call, then
+cut the page: one call at 30,000 organizations held the request for three minutes, and every next
+page paid the walk again.
+
+- A fleet scan checks one page of 500 organization ids after its cursor, in the store's order of
+  ids, and answers the matches among them. A page can be short or empty. `truncated` means the
+  scan has not finished; `nextCursor` names the last organization counted, so a match later in
+  the same batch of eight is read on the next call.
+- On these functions `total` counts the page, not the install: an install-wide count is the walk
+  this removes.
+- A scan's cursor is tagged as one, so a cursor handed out before this change is refused with
+  `staff_function_bad_cursor` and the agent starts again, instead of resuming in another order.
+- An organization created during a walk can sort before the cursor and be missed: a walk is a
+  view of the organizations that existed when it began.
+
+Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
+of every match would need a query each owning module answers over every organization, which
+neither has.

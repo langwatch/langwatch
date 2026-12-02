@@ -87,10 +87,10 @@
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/eventing/tsconfig.build.json"
+      "path": "../../experiment/contract/tsconfig.build.json"
     },
     {
-      "path": "../../experiment/contract/tsconfig.build.json"
+      "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
       "path": "../../evaluator/contract/tsconfig.build.json"
@@ -117,9 +117,6 @@
       "path": "../../authz/contract/tsconfig.build.json"
     },
     {
-      "path": "../../account-suspension/contract/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/authorization/tsconfig.build.json"
     },
     {
@@ -135,6 +132,9 @@
       "path": "../../../packages/api/tsconfig.build.json"
     },
     {
+      "path": "../../account-suspension/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/vitest-config/tsconfig.build.json"
     },
     {
@@ -145,6 +145,9 @@
     },
     {
       "path": "../../../packages/process-stores/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/process/tsconfig.build.json"
     }
   ]
 }

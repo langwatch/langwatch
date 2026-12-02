@@ -1,7 +1,9 @@
+import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
+import { STAFF_ACCESS_FUNCTIONS } from "@langwatch/staff-access-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { functionFitsScopes, pageOf, rangeOf } from "../staff-access-function.rules.ts";
+import { functionFitsScopes, pageOf, rangeOf, scanPageOf } from "../staff-access-function.rules.ts";
 
 const at = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
@@ -67,4 +69,77 @@ describe("pageOf", () => {
       pageOf({ rows, keyOf: (row) => row.id, cursor: first.nextCursor ?? "", name: "other" }),
     ).toThrow(expect.objectContaining({ code: "staff_function_bad_cursor" }));
   });
+});
+
+describe("scanPageOf", () => {
+  const listed = (ids: string[]) => async () => ({ ids, next: null });
+
+  it("answers a finished scan on an install with no organization", async () => {
+    const page = await scanPageOf({
+      listIds: listed([]),
+      check: async () => "row",
+      name: "orgs.seat_overage",
+    });
+
+    expect(page).toEqual({ items: [], total: 0, truncated: false, nextCursor: null });
+  });
+
+  it("hands out no cursor when the page fills on the last organization there is", async () => {
+    const page = await scanPageOf({
+      listIds: listed(["a", "b"]),
+      check: async (id) => (id === "b" ? id : null),
+      limit: 1,
+      name: "orgs.seat_overage",
+    });
+
+    expect(page).toEqual({ items: ["b"], total: 1, truncated: false, nextCursor: null });
+  });
+
+  it("reads on from a full page's last row, so a match later in its batch is not skipped", async () => {
+    const read = (cursor?: string) =>
+      scanPageOf({
+        listIds: async ({ after }) => ({
+          ids: ["a", "b", "c"].filter((id) => after === undefined || id > after),
+          next: null,
+        }),
+        check: async (id) => (id === "c" ? null : id),
+        limit: 1,
+        name: "orgs.seat_overage",
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+
+    const first = await read();
+    const second = await read(first.nextCursor ?? undefined);
+
+    expect(first).toMatchObject({ items: ["a"], truncated: true });
+    expect(second).toMatchObject({ items: ["b"], truncated: true });
+  });
+});
+
+describe("scanPageOf with a crafted cursor", () => {
+  it("refuses a key the store cannot compare as a bad cursor", async () => {
+    const cursor = Buffer.from(
+      JSON.stringify({ f: "orgs.seat_overage:scan", k: "org\u0000" }),
+    ).toString("base64url");
+
+    await expect(
+      scanPageOf({
+        listIds: async () => ({ ids: [], next: null }),
+        check: async () => null,
+        cursor,
+        name: "orgs.seat_overage",
+      }),
+    ).rejects.toMatchObject({ code: "staff_function_bad_cursor" });
+  });
+});
+
+describe("the fleet scan's description", () => {
+  it.each(["orgs.seat_overage", "scenarios.runs_by_org"] as const)(
+    "names the number of organizations one call of %s checks",
+    (name) => {
+      expect(STAFF_ACCESS_FUNCTIONS[name].answers).toContain(
+        `up to ${ORGANIZATION_ID_PAGE_LIMIT} organizations`,
+      );
+    },
+  );
 });

@@ -3,6 +3,7 @@
  * scopes, the range limit, and keyset pages over a sort key with an opaque cursor.
  */
 import { reachesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
+import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTION_LIMITS,
@@ -165,4 +166,68 @@ export function pageInputOf(input: { limit?: number; cursor?: string }): {
     ...(input.limit === undefined ? {} : { limit: input.limit }),
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
   };
+}
+
+/** Organizations checked at once by a fleet scan, so a platform read stays gentle. */
+const SCAN_CONCURRENCY = 8;
+
+type OrganizationIdPages = (input: {
+  after?: string;
+  limit: number;
+}) => Promise<{ ids: string[]; next: string | null }>;
+
+/**
+ * One page of a fleet scan: one page of organization ids after the cursor, checked a few at a
+ * time, in the store's order. `truncated` means the scan has not finished; `total` counts this
+ * page (ADR-202, amendment 2026-12-02). Its cursor is tagged, so an older one is refused.
+ * @throws {StaffFunctionBadCursorError} for a cursor this scan did not hand out
+ */
+export async function scanPageOf<Row>({
+  listIds,
+  check,
+  limit,
+  cursor,
+  name,
+}: {
+  listIds: OrganizationIdPages;
+  check: (organizationId: string) => Promise<Row | null>;
+  limit?: number;
+  cursor?: string;
+  name: string;
+}): Promise<StaffAccessPage<Row>> {
+  const size = limit ?? STAFF_ACCESS_FUNCTION_LIMITS.defaultPageSize;
+  const tag = `${name}:scan`;
+  const after = cursor === undefined ? undefined : keyOfCursor({ cursor, name: tag });
+  if (after?.includes("\u0000")) throw new StaffFunctionBadCursorError();
+  const page = await listIds({
+    ...(after === undefined ? {} : { after }),
+    limit: ORGANIZATION_ID_PAGE_LIMIT,
+  });
+  const { items, lastChecked } = await checkUntilFull({ ids: page.ids, check, size });
+  const done = lastChecked === page.ids.at(-1) && page.next === null;
+  const nextCursor =
+    done || lastChecked === undefined ? null : cursorOf({ key: lastChecked, name: tag });
+  return { items, total: items.length, truncated: nextCursor !== null, nextCursor };
+}
+
+/** The rows of `ids` in order until `size` are found, and the id the last one counted came from. */
+async function checkUntilFull<Row>({
+  ids,
+  check,
+  size,
+}: {
+  ids: readonly string[];
+  check: (organizationId: string) => Promise<Row | null>;
+  size: number;
+}): Promise<{ items: Row[]; lastChecked: string | undefined }> {
+  const items: Row[] = [];
+  for (let at = 0; at < ids.length; at += SCAN_CONCURRENCY) {
+    const batch = ids.slice(at, at + SCAN_CONCURRENCY);
+    const rows = await Promise.all(batch.map(check));
+    for (const [index, row] of rows.entries()) {
+      if (row !== null) items.push(row);
+      if (items.length === size) return { items, lastChecked: batch[index] };
+    }
+  }
+  return { items, lastChecked: ids.at(-1) };
 }

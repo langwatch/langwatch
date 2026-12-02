@@ -95,6 +95,18 @@ Feature: Activity ops functions
     Then it is refused 422 with "staff_function_scope_mismatch"
 
   @integration
+  Scenario: scenarios.runs_by_org checks at most 500 organizations a call and pages through every one
+    Given 1,201 organizations, four of them with scenario runs in the range, two of those within eight of each other
+    When the agent calls "scenarios.runs_by_org" with limit 1 and reads on with each next cursor
+    Then no call checks more than 500 organizations
+    And the walk answers those four organizations once each, in the store's order of ids
+
+  @integration
+  Scenario: scenarios.runs_by_org refuses a cursor handed out before scans were bounded
+    When the agent reads on with a cursor naming "scenarios.runs_by_org" alone
+    Then it is refused with "staff_function_bad_cursor", and the agent starts the walk again
+
+  @integration
   Scenario: Coding agent sessions per day count a refolded session once
     Given a coding agent session folded twice and a session outside the window
     When the coding agent module counts sessions per day for the window
