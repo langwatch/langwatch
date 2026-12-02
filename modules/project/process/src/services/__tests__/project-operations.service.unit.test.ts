@@ -403,3 +403,106 @@ describe("ProjectOperationsService", () => {
     });
   });
 });
+
+describe("ProjectOperationsService.revokeLegacyApiKeysForSuspension", () => {
+  const OPERATOR = "user_operator";
+
+  function suspensionHarness(seeds: { id: string; apiKey: string; kind?: string }[]) {
+    const rows = new Map<string, ProjectWithTeam>(
+      seeds.map(({ id, apiKey, kind }) => [
+        id,
+        { ...characterizationProject(false), id, apiKey, kind: kind ?? "application" },
+      ]),
+    );
+    const audited: Parameters<AuditLogApi["record"]>[0][] = [];
+    const notices: unknown[] = [];
+    const operations = ProjectOperationsService.create({
+      projects: new CharacterizationProjectDirectory({
+        findWithTeam: async (id) => rows.get(id) ?? null,
+        rotateLegacyApiKey: async ({ projectId, token }) => {
+          const row = rows.get(projectId);
+          if (!row) return false;
+          rows.set(projectId, { ...row, apiKey: token });
+          return true;
+        },
+      }),
+      storageSettings: { update: async ({ settings }) => settings },
+      auditLog: createApiFixture<AuditLogApi>({
+        record: async (entry) => {
+          audited.push(entry);
+          return { id: "audit", occurredAt: 0 };
+        },
+      }),
+      lifecycle: {
+        legacyKeyRevoked: async (notice) => {
+          notices.push(notice);
+        },
+        presenceSettingChanged: async () => undefined,
+        traceSharingDisabled: async () => undefined,
+      },
+      logger: { error: () => undefined },
+    });
+
+    return { operations, rows, audited, notices };
+  }
+
+  describe("given P1 with a live legacy key and P2 with one revoked earlier", () => {
+    /** @scenario "A suspension rotates only the live legacy keys and answers them" */
+    it("rotates P1 only, answers its old key, audits the operator and sends no notice", async () => {
+      const { operations, rows, audited, notices } = suspensionHarness([
+        { id: "P1", apiKey: "sk-lw-p1" },
+        { id: "P2", apiKey: "lw-revoked-earlier" },
+      ]);
+
+      const answer = await operations.revokeLegacyApiKeysForSuspension({
+        projectIds: ["P1", "P2"],
+        revokedByUserId: OPERATOR,
+      });
+
+      expect(answer).toEqual({ retired: [{ projectId: "P1", token: "sk-lw-p1" }] });
+      expect(rows.get("P1")?.apiKey).toMatch(/^lw-revoked-/);
+      expect(rows.get("P2")?.apiKey).toBe("lw-revoked-earlier");
+      expect(audited).toEqual([
+        expect.objectContaining({
+          action: "project.apiKey.revoked",
+          userId: OPERATOR,
+          projectId: "P1",
+        }),
+      ]);
+      expect(notices).toEqual([]);
+    });
+  });
+
+  describe("given the organization's hidden governance project", () => {
+    /** @scenario "A suspension leaves the governance project's key alone" */
+    it("leaves its key and answers nothing", async () => {
+      const { operations, rows } = suspensionHarness([
+        { id: "G", apiKey: "sk-lw-governance", kind: "internal_governance" },
+      ]);
+
+      const answer = await operations.revokeLegacyApiKeysForSuspension({
+        projectIds: ["G"],
+        revokedByUserId: OPERATOR,
+      });
+
+      expect(answer).toEqual({ retired: [] });
+      expect(rows.get("G")?.apiKey).toBe("sk-lw-governance");
+    });
+  });
+
+  describe("given the suspension already retired P1's key", () => {
+    /** @scenario "Retiring the legacy keys of a project twice answers nothing more" */
+    it("rotates nothing more and answers no key", async () => {
+      const { operations, rows, audited } = suspensionHarness([{ id: "P1", apiKey: "sk-lw-p1" }]);
+      const input = { projectIds: ["P1"], revokedByUserId: OPERATOR };
+      await operations.revokeLegacyApiKeysForSuspension(input);
+      const rotated = rows.get("P1")?.apiKey;
+
+      const again = await operations.revokeLegacyApiKeysForSuspension(input);
+
+      expect(again).toEqual({ retired: [] });
+      expect(rows.get("P1")?.apiKey).toBe(rotated);
+      expect(audited).toHaveLength(1);
+    });
+  });
+});

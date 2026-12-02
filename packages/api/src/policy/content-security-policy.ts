@@ -106,6 +106,8 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            // The LinkedIn Insight Tag, loaded on a sign-up to count it as an ad conversion.
+            "https://snap.licdn.com",
           ],
         ],
         [
@@ -137,6 +139,7 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            "https://px.ads.linkedin.com",
           ],
         ],
         [
@@ -176,6 +179,7 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            "https://px.ads.linkedin.com",
           ],
         ],
         [

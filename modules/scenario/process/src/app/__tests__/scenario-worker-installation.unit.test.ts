@@ -10,6 +10,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -17,6 +18,7 @@ import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import { createApp } from "@langwatch/process";
@@ -64,6 +66,7 @@ function process(role: "api" | "worker", emitter: EventEmitter) {
       }),
       "audit-log": createApiFixture<AuditLogApi>(),
       trace: createApiFixture<TraceApi>(),
+      dataset: createApiFixture<DatasetApi>(),
       "data-retention": createApiFixture<DataRetentionApi>({
         getResolvedForProject: async () => RETAINED,
       }),
@@ -76,6 +79,7 @@ function process(role: "api" | "worker", emitter: EventEmitter) {
       authz: createApiFixture<AuthzApi>(),
       gateway: createApiFixture<GatewayApi>(),
       "api-key": createApiFixture<ApiKeyApi>(),
+      "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
     });
 }
 

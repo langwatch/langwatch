@@ -1,8 +1,8 @@
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  declaredScenarioParameters,
   mergeRunParameters,
-  parseScenarioParameterDefinitions,
   partitionParameterDefinitions,
   renderScenarioContent,
   type RunParameterValues,
@@ -49,6 +49,8 @@ export class ScenarioExecutionLookupService {
     parameters: RunParameterValues;
     simulatorModel: string | null;
     judgeModel: string | null;
+    traceQuietPeriodMs: number | null;
+    traceWaitTimeoutMs: number | null;
     callerVoice: CallerVoiceConfig;
   }> {
     const scenario = await this.options.scenarios.getById({
@@ -56,7 +58,10 @@ export class ScenarioExecutionLookupService {
       id: scenarioId,
     });
 
-    const definitions = parseScenarioParameterDefinitions(scenario.parameters);
+    const { definitions, situation } = declaredScenarioParameters({
+      parameters: scenario.parameters,
+      situation: scenario.situation,
+    });
     // The secret declarations are taken out before the merge, so no secret value
     // can reach `params` or the scenario's own text. They stay in
     // `declaredNames`, which is what makes a `params.SECRET` reference fail here
@@ -71,7 +76,7 @@ export class ScenarioExecutionLookupService {
     });
 
     const rendered = await renderScenarioContent({
-      situation: scenario.situation,
+      situation,
       criteria: scenario.criteria,
       parameters,
       declaredNames: definitions.map((definition) => definition.name),
@@ -100,6 +105,8 @@ export class ScenarioExecutionLookupService {
       parameters,
       simulatorModel: scenario.simulatorModel ?? null,
       judgeModel: scenario.judgeModel ?? null,
+      traceQuietPeriodMs: scenario.traceQuietPeriodMs ?? null,
+      traceWaitTimeoutMs: scenario.traceWaitTimeoutMs ?? null,
       callerVoice: parseCallerVoiceConfig(scenario.callerVoice),
     };
   }

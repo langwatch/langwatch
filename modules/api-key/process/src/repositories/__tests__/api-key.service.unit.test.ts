@@ -109,6 +109,9 @@ class MemoryApiKeys extends ApiKeyRepository {
   activate({ id }: { id: string }): Promise<ApiKeyRow> {
     return this.update({ id, revokedAt: null });
   }
+  revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
+    return Promise.resolve([]);
+  }
   revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
     const matched = this.rows.filter(
       (row) =>
@@ -157,6 +160,9 @@ class MemoryApiKeys extends ApiKeyRepository {
     return Promise.resolve(
       this.rows.filter((row) => row.organizationId === organizationId && row.revokedAt === null),
     );
+  }
+  findEveryKeyInOrganization({ organizationId }: { organizationId: string }): Promise<ApiKeyRow[]> {
+    return Promise.resolve(this.rows.filter((row) => row.organizationId === organizationId));
   }
   update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow> {
     const row = this.rows.find((candidate) => candidate.id === input.id);

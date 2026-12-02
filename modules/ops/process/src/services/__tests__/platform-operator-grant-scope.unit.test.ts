@@ -59,12 +59,16 @@ describe("a platform-operator grant", () => {
 
   describe("given the role every grant path writes", () => {
     /** @scenario "A grant names the account and nothing more" */
-    it("confers ops:view and ops:manage and nothing else", () => {
-      expect(PLATFORM_OPERATOR_PERMISSIONS.toSorted()).toEqual(["ops:manage", "ops:view"]);
-      expect([...builtinRolePermissions(PLATFORM_OPERATOR_ROLE_ID)].toSorted()).toEqual([
+    it("confers ops:view, ops:manage, opsRead:view, opsCopy:create and opsSuspend:create only", () => {
+      const operator = [
         "ops:manage",
         "ops:view",
-      ]);
+        "opsCopy:create",
+        "opsRead:view",
+        "opsSuspend:create",
+      ];
+      expect(PLATFORM_OPERATOR_PERMISSIONS.toSorted()).toEqual(operator);
+      expect([...builtinRolePermissions(PLATFORM_OPERATOR_ROLE_ID)].toSorted()).toEqual(operator);
     });
   });
 });

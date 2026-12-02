@@ -1688,7 +1688,7 @@ export interface operations {
                              * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                              * @enum {string}
                              */
-                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                             config: {
                                 [key: string]: unknown;
                             } | null;
@@ -1700,7 +1700,7 @@ export interface operations {
                             hostLabel: string | null;
                             /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                             lastSeenAt: string | null;
-                            /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                            /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                             parameters: {
                                 name: string;
                                 description?: string;
@@ -1841,6 +1841,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         configId?: string;
                         handle?: string | null;
                         versionMetadata?: {
@@ -1941,6 +1951,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         timeoutMs?: number;
                         scenarioMappings?: {
                             [key: string]: {
@@ -2011,6 +2031,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         workflow_id?: string;
                         publishedId?: string;
                         version_id?: string;
@@ -2116,6 +2146,16 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         url: string;
                         /**
                          * @default POST
@@ -2199,6 +2239,91 @@ export interface operations {
                          */
                         callDirection?: "inbound" | "outbound";
                     };
+                } | {
+                    name: string;
+                    /** @description What changed, kept on the version this write creates. */
+                    commitMessage?: string;
+                    workflowId?: string;
+                    copiedFromAgentId?: string;
+                    /** @constant */
+                    type: "connector";
+                    config: {
+                        _library_ref?: string;
+                        name?: string;
+                        description?: string;
+                        cls?: string;
+                        parameters?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        inputs?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        outputs?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        isCustom?: boolean;
+                        /** @constant */
+                        behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: string | number | boolean;
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
+                        call: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        setup?: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        teardown?: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        /** @default [] */
+                        secretNames?: string[];
+                        fixturesDatasetId?: string;
+                        timeoutMs?: number;
+                    };
                 };
             };
         };
@@ -2216,7 +2341,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2228,7 +2353,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2328,7 +2453,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2340,7 +2465,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2425,7 +2550,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     /** @enum {string} */
-                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                     config?: {
                         [key: string]: unknown;
                     };
@@ -2449,7 +2574,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2461,7 +2586,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2553,7 +2678,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         archivedAt: string | null;
                     };
                 };
@@ -2575,7 +2700,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     /** @enum {string} */
-                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                     config?: {
                         [key: string]: unknown;
                     };
@@ -2599,7 +2724,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2611,7 +2736,7 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
@@ -2707,7 +2832,7 @@ export interface operations {
                             version: number;
                             name: string;
                             /** @enum {string} */
-                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                             config: {
                                 [key: string]: unknown;
                             };
@@ -3705,7 +3830,7 @@ export interface operations {
                                 type: string;
                                 description: string;
                                 unit: string | null;
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided"))[];
+                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create"))[];
                                 available: boolean;
                             }[];
                             exampleSql: string;
@@ -3720,7 +3845,7 @@ export interface operations {
                             /** @enum {string} */
                             kind: "extraction" | "eval";
                             cap: number;
-                            readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided"))[];
+                            readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create"))[];
                             available: boolean;
                             exampleSql: string;
                         }[];
@@ -3883,7 +4008,7 @@ export interface operations {
                                         type: string;
                                         description: string;
                                         unit: string | null;
-                                        readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided"))[];
+                                        readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create"))[];
                                         available: boolean;
                                     }[];
                                     exampleSql: string;
@@ -3898,7 +4023,7 @@ export interface operations {
                                     /** @enum {string} */
                                     kind: "extraction" | "eval";
                                     cap: number;
-                                    readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided"))[];
+                                    readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create"))[];
                                     available: boolean;
                                     exampleSql: string;
                                 }[];
@@ -3956,7 +4081,7 @@ export interface operations {
                                 description: string;
                             }[];
                             requires: {
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided"))[];
+                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create"))[];
                                 readonly functions: string[];
                             };
                             available: boolean;
@@ -9880,6 +10005,7 @@ export interface operations {
                     };
                     row_indices?: number[];
                     concurrency?: number;
+                    repeat?: number;
                 };
             };
         };
@@ -9988,6 +10114,9 @@ export interface operations {
                                 name: string;
                                 passed: number;
                                 failed: number;
+                                /** @description Cells where the evaluator crashed and gave no verdict */
+                                errored?: number;
+                                /** @description Percentage of verdicts that passed; 0 when passed and failed are both 0 */
                                 passRate: number;
                                 avgScore?: number;
                             }[];
@@ -11536,7 +11665,6 @@ export interface operations {
                     /** @enum {string} */
                     schemaVersion?: "1.0";
                     tags?: string[];
-                    /** @default {} */
                     parameters?: {
                         [key: string]: components["schemas"]["JsonValue"];
                     };
@@ -12516,7 +12644,6 @@ export interface operations {
                     /** @enum {string} */
                     schemaVersion?: "1.0";
                     tags?: string[];
-                    /** @default {} */
                     parameters?: {
                         [key: string]: components["schemas"]["JsonValue"];
                     };
@@ -13180,6 +13307,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13228,6 +13359,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13287,6 +13422,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13341,6 +13480,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13400,6 +13543,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13440,6 +13587,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13535,6 +13686,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13575,6 +13730,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13821,6 +13980,41 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
+                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                            hooks?: {
+                                setup?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                                teardown?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                            };
                             /** Format: uri */
                             platformUrl: string;
                         }[];
@@ -13913,6 +14107,41 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
+                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                        hooks?: {
+                            setup?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                            teardown?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                        };
                         /** Format: uri */
                         platformUrl: string;
                     };
@@ -14055,7 +14284,7 @@ export interface operations {
                         /** @description What the plan runs against, in the order the results show. A target carrying runParameters runs with those values. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -14080,6 +14309,10 @@ export interface operations {
                         simulatorModel: string | null;
                         /** @description The model that judges the run, or null for the scenario or project default. */
                         judgeModel: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14154,7 +14387,7 @@ export interface operations {
                         /** @description The prompts, agents or workflows every scenario runs against. Every target runs every scenario, so naming more than one compares them in the same run. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -14179,6 +14412,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges every scenario in the run. Overrides each scenario's own choice. Leave it out for the scenario or project default. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The scenarios a test_suites or scenarios scope covers. Read by a scenarios scope alone; a scope that states a rule resolves its own list at run time. */
                         scenarioIds?: string[];
                         /** @description The plan's own evaluators, run beside the ones attached to the test suites its scenarios belong to. A plan evaluator reads the conversation and the trace, never a scenario field. Leave it out to keep what the plan already holds. */
@@ -14248,7 +14485,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -14332,7 +14569,7 @@ export interface operations {
                         /** @description What the plan runs against, in the order the results show. A target carrying runParameters runs with those values. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -14357,6 +14594,10 @@ export interface operations {
                         simulatorModel: string | null;
                         /** @description The model that judges the run, or null for the scenario or project default. */
                         judgeModel: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14509,7 +14750,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -15139,7 +15380,7 @@ export interface operations {
                     /** @description The prompts, agents or workflows the suite runs against. A test suite stores none of its own, so a run states them. Every target runs every scenario, so naming more than one compares them in the same run. */
                     targets: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15166,6 +15407,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description The model that judges every scenario in this run. Leave it out for the scenario or project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
@@ -15209,7 +15454,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -15306,7 +15551,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15374,7 +15619,7 @@ export interface operations {
                     };
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15435,7 +15680,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15510,7 +15755,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15622,7 +15867,7 @@ export interface operations {
                     scenarioIds?: string[];
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15681,7 +15926,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15768,7 +16013,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15828,7 +16073,7 @@ export interface operations {
                     /** @description The prompts, agents or workflows the run goes against. Read only when the id names a test suite, which stores no target of its own; a run plan already holds its own and refuses these. */
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15853,6 +16098,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description The model that judges every scenario in the run. Used only when the id names a test suite. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Used only when the id names a test suite. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Used only when the id names a test suite. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name. */
                     parameters?: {
                         [key: string]: string | number | boolean;
@@ -15883,7 +16132,7 @@ export interface operations {
                             scenarioId: string;
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {

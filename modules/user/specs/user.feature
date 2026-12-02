@@ -101,6 +101,37 @@ Feature: Canonical user lifecycle
     And an operator is deactivated while another active operator remains
 
   @unit
+  Scenario: A suspended account is reactivated only once its suspension hold is released
+    Given an account deactivated with a suspension hold (ADR-209)
+    When anyone reactivates it while the hold is set
+    Then it is refused with "user_suspended" and the account stays deactivated
+    When the hold is released
+    Then the account can be reactivated
+
+  @unit @integration
+  Scenario: A hold belongs to the suspension that set it
+    Given suspension "A" held an account and suspension "B" set the hold after it
+    When suspension "A" releases its hold
+    Then the account stays held by "B" and cannot be reactivated
+    When suspension "B" releases its hold
+    Then the account can be reactivated
+
+  @integration
+  Scenario: A hold changes hands only from the suspension holding it
+    Given suspension "C" holds an account
+    When suspension "A" hands its hold to suspension "B"
+    Then the account stays held by "C"
+    When suspension "C" hands its hold to suspension "B"
+    Then the account is held by "B"
+
+  @unit
+  Scenario: A hold set while a reactivation is under way still keeps the account deactivated
+    Given a reactivation found no suspension hold on the account
+    And a suspension holds the account before the reactivation writes
+    When the reactivation writes
+    Then it is refused with "user_suspended" and nothing is recorded
+
+  @unit
   Scenario: An impersonated session cannot reactivate any account
     Given a platform operator impersonating a customer
     When they reactivate a deactivated account
@@ -426,17 +457,17 @@ Feature: Canonical user lifecycle
       And the issue action is disabled with a "Setting up your workspace" hint
       And the personal workspace is read again
 
-    # /me renders before its organisation resolves; a placeholder id would be answered FORBIDDEN.
+    # /coding-agents renders before its organisation resolves; a placeholder id would be answered FORBIDDEN.
     @integration
     Scenario: The trace ingest section waits for the organisation before reading
-      Given /me has rendered and its organisation has not resolved yet
+      Given /coding-agents has rendered and its organisation has not resolved yet
       When the trace ingest section renders
       Then it sends no ingestion template or key read
       And no read names a placeholder organisation
 
     @integration
     Scenario: The trace ingest section reads for the organisation once it resolves
-      Given /me whose organisation has resolved
+      Given /coding-agents whose organisation has resolved
       When the trace ingest section renders
       Then it reads the ingestion templates and keys for that organisation
 
@@ -449,14 +480,14 @@ Feature: Canonical user lifecycle
   Rule: The personal workspace offers the Langy ask only to a reader who may start a Langy turn
 
     @integration
-    Scenario: A reader who may start a Langy turn is offered Explore via Langy on /me
+    Scenario: A reader who may start a Langy turn is offered Explore via Langy on /coding-agents
       Given a reader holding "langy:create" where Langy is rolled out
       When the personal workspace host is asked whether the assistant can be asked
       Then it answers yes
       And asking it hands the prompt to Langy's ask
 
     @integration
-    Scenario: A reader who may not start a Langy turn is not offered Explore via Langy on /me
+    Scenario: A reader who may not start a Langy turn is not offered Explore via Langy on /coding-agents
       Given a reader without "langy:create", or where Langy is not rolled out
       When the personal workspace host is asked whether the assistant can be asked
       Then it answers no

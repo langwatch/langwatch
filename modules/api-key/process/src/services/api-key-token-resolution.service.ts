@@ -12,6 +12,7 @@ import {
   API_KEY_PREFIX,
   LANGY_SESSION_API_KEY_NAME,
   WORKFLOW_RUN_API_KEY_NAME,
+  isStaffAccessApiKey,
 } from "@langwatch/api-key-contract";
 import type * as apiKeyContractModule from "@langwatch/api-key-contract";
 import { createLogger } from "@langwatch/observability";
@@ -26,6 +27,7 @@ import {
   type ApiKeyAnswerCacheRepository,
 } from "../repositories/api-key-answer-cache.repository.ts";
 import type { ApiKeyRepository, KeyLiveness } from "../repositories/api-key.repository.ts";
+import { legacyAnswerKey } from "../rules/api-key-answer-keys.rules.ts";
 import { bindingsReachProject, findGrantedProjectIds } from "../rules/api-key-grant-reach.rules.ts";
 import {
   isDocsSessionAllowed,
@@ -64,7 +66,6 @@ const REVOKED_LEGACY_KEY_PREFIX = "lw-revoked-";
 
 const verifiedKey = (lookupId: string) => `pat:${lookupId}`;
 const unknownKey = (hash: string) => `unknown:${hash}`;
-const legacyKey = (hash: string) => `legacy:${hash}`;
 
 export class ApiKeyTokenResolutionService {
   static create(
@@ -161,7 +162,7 @@ export class ApiKeyTokenResolutionService {
     const lookupId = this.findTokenParts(input.token)?.lookupId;
     if (!lookupId) return null;
 
-    const hash = tokenHash({ token: input.token });
+    const hash = this.tokenHash({ token: input.token });
     for (const raw of await this.findHeld(verifiedKey(lookupId))) {
       if (raw === REVOKED) return null;
       const held = heldVerificationSchema.safeParse(parseHeld({ raw }));
@@ -308,6 +309,7 @@ export class ApiKeyTokenResolutionService {
             userId: apiKey.userId,
             organizationId: apiKey.organizationId,
             ...(apiKey.name === LANGY_SESSION_API_KEY_NAME ? { isLangySessionKey: true } : {}),
+            ...(isStaffAccessApiKey(apiKey) ? { isStaffAccessKey: true } : {}),
           },
         });
       }
@@ -407,6 +409,7 @@ export class ApiKeyTokenResolutionService {
         apiKey.userId === null &&
         !apiKey.parentApiKeyId &&
         apiKey.name === WORKFLOW_RUN_API_KEY_NAME,
+      ...(isStaffAccessApiKey(apiKey) ? { isStaffAccessKey: true } : {}),
       project,
     });
   }
@@ -415,7 +418,7 @@ export class ApiKeyTokenResolutionService {
   private async findLegacyProject(token: string): Promise<ProjectIdentity | null> {
     if (token.startsWith(REVOKED_LEGACY_KEY_PREFIX)) return null;
 
-    const key = legacyKey(tokenHash({ token }));
+    const key = legacyAnswerKey({ tokenHash: this.tokenHash({ token }) });
     for (const raw of await this.findHeld(key)) {
       const held = heldLegacySchema.safeParse(parseHeld({ raw }));
       if (held.success) return held.data.project;
@@ -489,8 +492,8 @@ export class ApiKeyTokenResolutionService {
   private nowMs(): number {
     return this.now().epochMilliseconds;
   }
-}
 
-function tokenHash({ token }: { token: string }): string {
-  return createHash("sha256").update(token).digest("hex");
+  tokenHash({ token }: { token: string }): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
 }

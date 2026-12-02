@@ -14,12 +14,14 @@ import {
   type CodingAgentPullRequestUsage,
   type CodingAgentRecentSessionsInput,
   type CodingAgentSession,
+  type CodingAgentSessionLastTurn,
   type CodingAgentSessionEvent,
   type CodingAgentSessionEventsInput,
   type CodingAgentSessionListRow,
   type CodingAgentSessionsListInput,
   type CodingAgentSessionCursor,
   type CodingAgentUsageCount,
+  type CodingAgentDailySessionCount,
   type CodingAgentUsageTotals,
   type CodingAgentUsageTotalsInput,
   type CodingAgentTracePullRequestInput,
@@ -61,6 +63,7 @@ import {
   gatePullRequestSessionTitles,
   gateSessionListCost,
   gateSessionListTitles,
+  gateSessionTitle,
 } from "../rules/coding-agent-gates.rules.ts";
 import { repositoryKeyOfWith } from "../rules/coding-agent-repository-key.rules.ts";
 import {
@@ -189,6 +192,7 @@ export class CodingAgentModule implements CodingAgentApi {
       traceSessions: repositories.traceSessions,
       metricSeries: repositories.metricSeries,
       sessionEvents: repositories.sessionEvents,
+      storedTraces: dependencies.traces,
       github: dependencies.github,
       projects: dependencies.projects,
       billing: GovernanceCodingAgentBillingService.create({ governance: dependencies.governance }),
@@ -346,11 +350,35 @@ export class CodingAgentModule implements CodingAgentApi {
     return this.#codingAgents.findBySessionId(input);
   }
 
-  findSessionForTrace(input: {
+  /** The session one trace belongs to; its name follows content visibility, as on the list. */
+  async findSessionForTraceForViewer(
+    input: { projectId: string; traceId: string; authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSession | null> {
+    const [visibility, session] = await Promise.all([
+      this.#visibility.readVisibility({
+        userId: by.id,
+        projectId: input.projectId,
+        authorization: input.authorization,
+      }),
+      this.#codingAgents.findSessionForTrace({
+        projectId: input.projectId,
+        traceId: input.traceId,
+      }),
+    ]);
+
+    if (session === null) return null;
+    return gateSessionTitle({
+      session,
+      canReadCapturedContent: visibility.canReadCapturedContent,
+    });
+  }
+
+  findLastTurnOfSession(input: {
     projectId: string;
-    traceId: string;
-  }): Promise<CodingAgentSession | null> {
-    return this.#codingAgents.findSessionForTrace(input);
+    sessionId: string;
+  }): Promise<CodingAgentSessionLastTurn | null> {
+    return this.#codingAgents.findLastTurnOfSession(input);
   }
 
   /** Port of main's `traces.codingAgentTranscript`: trace redacts for the viewer, then builds. */
@@ -418,6 +446,14 @@ export class CodingAgentModule implements CodingAgentApi {
     since?: number;
   }): Promise<CodingAgentUsageCount> {
     return this.#codingAgents.countUsage(input);
+  }
+
+  findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]> {
+    return this.#codingAgents.findDailySessionCounts(input);
   }
 
   /** The project's recent sessions in a window, newest first. */

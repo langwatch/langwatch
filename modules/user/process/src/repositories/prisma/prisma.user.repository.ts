@@ -8,6 +8,7 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
+  UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
   userProfileSchema,
@@ -721,6 +722,62 @@ export class PrismaUserRepository
         select: userProfileSelect,
       }),
     );
+  }
+
+  /** Takes over an existing hold first, so a release racing it never finds the old owner. */
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void> {
+    if (input.from !== undefined) {
+      await this.prisma.user.updateMany({
+        where: { id: input.id, suspensionHeldAt: { not: null }, suspensionHeldBy: input.from },
+        data: { suspensionHeldBy: input.suspensionId },
+      });
+      return;
+    }
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: { not: null } },
+      data: { suspensionHeldBy: input.suspensionId },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { suspensionHeldAt: toDate(input.heldAt), suspensionHeldBy: input.suspensionId },
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ suspensionHeldBy: input.suspensionId }, { suspensionHeldBy: null }],
+      },
+      data: { suspensionHeldAt: null, suspensionHeldBy: null },
+    });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { deactivatedAt: null },
+    });
+    const row = await this.prisma.user.findUnique({
+      where: { id: input.id },
+      select: userProfileSelect,
+    });
+    if (!row) throw new UserNotFoundError(input.id);
+    if (count === 0) throw new UserSuspendedError(input.id);
+    return userProfileSchema.parse(row);
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { suspensionHeldAt: true },
+    });
+    return row?.suspensionHeldAt != null;
   }
 
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {

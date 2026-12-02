@@ -169,8 +169,14 @@ export class VirtualKeyService {
   }
 
   /** Used by internal Gateway transports after their format check succeeds. */
-  async findBySecretInternal(secret: string): Promise<VirtualKeyWithScopes | null> {
-    return this.findByHashedSecretInternal(this.crypto.hashSecret(secret));
+  async findBySecretInternal(
+    secret: string,
+  ): Promise<(VirtualKeyWithScopes & { presentedPreviousSecret: boolean }) | null> {
+    const hashedSecret = this.crypto.hashSecret(secret);
+    const found = await this.findByHashedSecretInternal(hashedSecret);
+    return found
+      ? { ...found, presentedPreviousSecret: found.hashedSecret !== hashedSecret }
+      : null;
   }
 
   /** Mints a key, its scopes and its optional cap in one transaction. */
@@ -191,6 +197,23 @@ export class VirtualKeyService {
   /** Terminal stop: the key dies and its own caps are archived. */
   async revoke(input: RevokeVirtualKeyInput): Promise<VirtualKeyWithScopes> {
     return this.status.revoke(input);
+  }
+
+  /** Suspension (ADR-209): every unrevoked key of the organization, counted. */
+  async revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    return this.status.revokeOrganization(input);
+  }
+
+  /** Suspension (ADR-209): the person's unrevoked keys in these organizations, counted. */
+  async revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    return this.status.revokeOfUser(input);
   }
 
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */

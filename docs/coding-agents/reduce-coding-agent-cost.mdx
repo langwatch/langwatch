@@ -1,7 +1,7 @@
 ---
 title: Reduce Coding Agent Cost
 sidebarTitle: Reduce Cost
-description: Seven Claude Code settings and habits that cut cost and context, how to check each one on your own sessions in LangWatch, and the saving to expect.
+description: Eight Claude Code settings, tools and habits that cut cost and context, how to check each one on your own sessions in LangWatch, and the saving to expect.
 keywords:
   - claude code cost
   - claude code settings
@@ -9,11 +9,13 @@ keywords:
   - claude code auto compact window
   - claude code subagent model
   - make claude code plan last longer
+  - claude code code mode
+  - rtk
 ---
 
-Most Claude Code spend is cache reads and cache writes: across 105 organisations on LangWatch over 30 days, cache reads were 49% of API-equivalent spend and cache writes 32%. The settings below change how much context each call carries, how often it is written again, and which model reads it.
+Most Claude Code spend is cache reads and cache writes: across 105 organisations on LangWatch over 30 days, cache reads were 49% of API-equivalent spend and cache writes 32%.
 
-The skill on this page reads your sessions, runs one check per recommendation, and writes a report with the ones your data supports. Each recommendation states its evidence, the `settings.json` change and the expected saving.
+The skill on this page reads your sessions and reports the recommendations your data supports, each with its evidence, the change to make and the expected saving.
 
 ## How you pay changes what a saving means
 
@@ -104,22 +106,22 @@ Ask the user, or check on their machine: run `claude -p "hello" --output-format 
 
 Every query below is LangWatchQL, run with `langwatch query run "<sql>" --projects <id,id> -o json`. Run `langwatch query schema` once to confirm the column names. Use one window everywhere, 30 days unless the user names another, and aggregate in SQL: a result is capped at 10,000 rows.
 
-`langwatch.coding_session_events` holds one row per event. Model calls have `EventKind = 'model_call'` with `Model`, `InputTokens`, `OutputTokens`, `CacheReadTokens`, `CacheCreationTokens`, `CostUsd`, `TimeUnixMs` and `QuerySource`. `QuerySource` tells threads apart: `repl_main_thread%` or `sdk` is the main conversation, `agent:builtin:<type>` and `agent:custom` are sub-agents, `agent_summary` is a sub-agent's final report, `compact` is a compaction. The context a call carried is `InputTokens + CacheReadTokens + CacheCreationTokens`.
+`coding_session_events` holds one row per event. Model calls have `EventKind = 'model_call'` with `Model`, `InputTokens`, `OutputTokens`, `CacheReadTokens`, `CacheCreationTokens`, `CostUsd`, `TimeUnixMs` and `QuerySource`. `QuerySource` tells threads apart: `repl_main_thread%` or `sdk` is the main conversation, `agent:builtin:<type>` and `agent:custom` are sub-agents, `agent_summary` is a sub-agent's final report, `compact` is a compaction. The context a call carried is `InputTokens + CacheReadTokens + CacheCreationTokens`.
 
 A query names the projects it reads: pass `--projects <id,id>` (ids from `langwatch projects list`; a project key needs none). To check the scope first, run this with every project the login can reach: page through `langwatch projects list` until it has no more, since it lists 50 at a time.
 
 ```sql
 SELECT TenantId, count() AS calls, round(sum(CostUsd), 2) AS cost_usd
-FROM langwatch.coding_session_events
+FROM coding_session_events
 WHERE EventKind = 'model_call' AND TimeUnixMs >= now() - INTERVAL 30 DAY
 GROUP BY TenantId ORDER BY cost_usd DESC
 ```
 
 If more than one project comes back, ask whether the report covers the user's own sessions or the whole team. For one project, add `AND TenantId = '<id>'` to every query below; the project id is `$LANGWATCH_PROJECT_ID` when set (never run `langwatch whoami` then: it reads only the device login and reports "Not logged in" next to a working key). Without it, the user's own id is `personal_project.id` in `langwatch whoami`; if whoami reports "Not logged in" or that field is missing, ask the user which project id to use.
 
-If the report window has no `model_call` rows, run `SELECT count() AS events, max(TimeUnixMs) AS newest FROM langwatch.coding_session_events WHERE EventKind = 'model_call'` inline (not a `sql` fence) for the newest event in any window, adding `AND TenantId = '<id>'` when the report covers one project. `events = 0` means no Claude Code model call is stored for the report's scope (one project, or the whole team), so there is no cost data; otherwise report the age (`the newest Claude Code event is from <time>, <age> ago`). Name what to check in the Claude Code telemetry setup: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at LangWatch, and the project API key in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <key>`). Report that gap instead of the cost checks.
+If the report window has no `model_call` rows, run `SELECT count() AS events, max(TimeUnixMs) AS newest FROM coding_session_events WHERE EventKind = 'model_call'` inline (not a `sql` fence) for the newest event in any window, adding `AND TenantId = '<id>'` when the report covers one project. `events = 0` means no Claude Code model call is stored for the report's scope (one project, or the whole team), so there is no cost data; otherwise report the age (`the newest Claude Code event is from <time>, <age> ago`). Name what to check in the Claude Code telemetry setup: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at LangWatch, and the project API key in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <key>`). Report that gap instead of the cost checks.
 
-`langwatch.coding_sessions` holds one row per session, with `Title`, `PeakContextTokens`, `Compactions`, `Models`, `SubAgentTypes`, `CostUsd`, `StartedAt` and `UserId`. Use it to name example sessions.
+`coding_sessions` holds one row per session, with `Title`, `PeakContextTokens`, `Compactions`, `Models`, `SubAgentTypes`, `CostUsd`, `StartedAt` and `UserId`. Use it to name example sessions.
 
 Start with the spend mix:
 
@@ -130,7 +132,7 @@ SELECT Model,
   count() AS calls, sum(InputTokens) AS input, sum(OutputTokens) AS output,
   sum(CacheReadTokens) AS cache_read, sum(CacheCreationTokens) AS cache_write,
   round(sum(CostUsd), 2) AS cost_usd
-FROM langwatch.coding_session_events
+FROM coding_session_events
 WHERE EventKind = 'model_call' AND TimeUnixMs >= now() - INTERVAL 30 DAY
 GROUP BY Model, thread ORDER BY cost_usd DESC
 ```
@@ -163,7 +165,7 @@ Measured in a controlled run: on 5 bug-fix tasks (15 runs per model, every hidde
 SELECT SessionId, max(InputTokens + CacheReadTokens + CacheCreationTokens) AS peak_context,
   countIf(InputTokens + CacheReadTokens + CacheCreationTokens > 400000) AS calls_over_400k,
   round(sum(CostUsd), 2) AS cost_usd
-FROM langwatch.coding_session_events
+FROM coding_session_events
 WHERE EventKind = 'model_call' AND (QuerySource LIKE 'repl_main_thread%' OR QuerySource = 'sdk')
   AND TimeUnixMs >= now() - INTERVAL 30 DAY
 GROUP BY SessionId HAVING calls_over_400k > 0 ORDER BY cost_usd DESC LIMIT 50
@@ -195,7 +197,7 @@ Also: `/compact` at the end of a task, `/clear` before an unrelated one.
 
 ```sql
 SELECT QuerySource, Model, count() AS calls, round(sum(CostUsd), 2) AS cost_usd
-FROM langwatch.coding_session_events
+FROM coding_session_events
 WHERE EventKind = 'model_call' AND TimeUnixMs >= now() - INTERVAL 30 DAY
   AND (QuerySource LIKE 'agent:builtin:%' OR QuerySource = 'agent_summary')
 GROUP BY QuerySource, Model ORDER BY cost_usd DESC
@@ -225,7 +227,7 @@ FROM (
     InputTokens + CacheReadTokens + CacheCreationTokens AS ctx,
     dateDiff('second', lagInFrame(TimeUnixMs) OVER w, TimeUnixMs) AS gap,
     row_number() OVER w AS rn
-  FROM langwatch.coding_session_events
+  FROM coding_session_events
   WHERE EventKind = 'model_call' AND (QuerySource LIKE 'repl_main_thread%' OR QuerySource = 'sdk')
     AND TimeUnixMs >= now() - INTERVAL 30 DAY
   WINDOW w AS (PARTITION BY SessionId ORDER BY TimeUnixMs
@@ -258,6 +260,24 @@ Applies to subscription users. Claude Code already gives their main conversation
 
 **Habit, not a setting:** `/compact` before a long break, `/clear` or a new session for unrelated work. Name the user's own sessions that did this.
 
+### 8. Code Mode, or rtk when Code Mode isn't available
+
+Code Mode lets Claude script several tool calls in one step. rtk shortens shell output, not `Read`, `Grep` or `Glob` results.
+
+**Fires when** `claude_code` sessions have `tool_result` rows and none with `ToolName = 'REPL'` (Code Mode), or another `Agent` has `tool_result` rows. They arrive with tracing on or off, and don't show rtk: run `rtk init --show` (`--codex` for Codex) or, for other agents, ask. If that agent has it, report it as in use.
+
+**Pick one:** Code Mode only when its [requirements](https://code.claude.com/docs/en/code-mode#requirements) hold: terminal `claude` session, supported model, no gateway (LangWatch's included), no `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`, and v2.1.333 with tracing on, as in LangWatch's setup. If one fails, recommend an update or rtk, not turning tracing off: that loses session cost, peak context and the tool call tree. Other agents get rtk.
+
+**Saving:** measured on [one task](https://langwatch.ai/benchmarks/claude-code-token-tools), 3 to 4 sessions each: 25% lower cost with Code Mode and 21% with rtk, same judged quality. In the report, quote this instead of USD or a share of spend, and for rtk give the command as the setting. rtk was not measured on other agents.
+
+**Setting:** in `~/.claude/settings.json` only:
+
+```json
+{ "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" } }
+```
+
+Or `brew install rtk` (`winget install rtk-ai.rtk`), then `rtk init -g`, with `--codex`, `--gemini`, `--opencode`, `--copilot` or `--agent cursor`.
+
 ## Step 5: Report
 
 Write a single self-contained `coding-agent-cost-report.html` in the project root (inline CSS, no external assets) with:
@@ -266,9 +286,9 @@ Write a single self-contained `coding-agent-cost-report.html` in the project roo
 - A table with one row per fired check: evidence (calls, tokens, example sessions by title), saving in USD and as a share of spend, the label, and the exact `settings.json` snippet.
 - For subscription users, every saving worded as usage before plan limits, with API-equivalent USD in brackets. For API-key users, cash.
 - The window used, the price list link with its fetch date, and the formula behind each estimate.
-- A note that savings overlap (checks 1 and 4 price the same Opus sub-agent calls; checks 2, 3 and 7 touch the same long threads), so the rows do not add up to a total.
+- A note that savings overlap (checks 1 and 4 price the same Opus sub-agent calls; checks 2, 3 and 7 touch the same long threads; check 8 cuts the same cache reads), so the rows do not add up to a total.
 
-State the top recommendation directly in the conversation too. To check the effect later, run the same queries on a window that starts after the change: the session list at `/me/sessions` shows peak context, compactions and cost per session.
+State the top recommendation directly in the conversation too. To check the effect later, run the same queries on a window that starts after the change: the session list at `/coding-agents/sessions` shows peak context, compactions and cost per session.
 
 ## Common Mistakes
 
@@ -298,11 +318,12 @@ State the top recommendation directly in the conversation too. To check the effe
 
 ## The recommendations
 
-Measured means a controlled A/B run on the same tasks, described in [Run your own cost experiments](/coding-agents/cost-experiments). Estimated means the same tokens repriced or re-simulated from 30 days of real sessions. Ranges are per organisation where the check fires, as a share of its Claude Code spend.
+Measured means a controlled A/B run on the same tasks, described in [Run your own cost experiments](/coding-agents/cost-experiments), or in the benchmark linked in the row. Estimated means the same tokens repriced or re-simulated from 30 days of real sessions. Ranges are per organisation where the check fires, as a share of its Claude Code spend.
 
 | Recommendation | Setting in `settings.json` | Who it applies to | Expected saving |
 |---|---|---|---|
 | Use the current model version | `"model": "opus"` (not a pinned older id) | 88% of organisations | Estimated median 24%, p90 42%. Measured 63% on our bug-fix runs |
+| [Code Mode](https://code.claude.com/docs/en/code-mode) in Claude Code, or [rtk](https://github.com/rtk-ai/rtk) when it isn't available | `"env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" }`, or `rtk init -g` | Terminal sessions without a gateway; rtk elsewhere | [Measured](https://langwatch.ai/benchmarks/claude-code-token-tools) 25% lower cost with Code Mode, 21% with rtk, same judged quality (one task) |
 | Compact the main conversation at 400k | `"autoCompactWindow": 400000` | 79% | Estimated median 7%, p90 23%; about 29% on threads past 800k. Measured 51% at 150k on a long reading session, with lost recall |
 | Compact sub-agents past 600k | same `autoCompactWindow`, and narrower sub-agent tasks | 18% of those with sub-agents | Estimated 35% of those sub-agents' cost, median 2% of the total |
 | Run built-in sub-agents on Sonnet | `"env": { "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet" }`, plus `"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"` to include Explore and Plan | 73% | Estimated median 4%, p90 19% |
@@ -310,34 +331,24 @@ Measured means a controlled A/B run on the same tasks, described in [Run your ow
 | Subscription: keep the one-hour main cache | do not set `promptCacheTtl` to `"5m"` | subscription users | Estimated: a five-minute main cache would cost more for 84 of 101 organisations |
 | Split long sessions | `/compact` before a break, `/clear` for a new task | 93% | Estimated median 5% |
 
-The savings overlap. An old Opus running your sub-agents counts in the first and fourth rows, and a long session counts in the compaction and split rows, so the rows do not add up.
+The savings overlap. An old Opus running your sub-agents counts in the model version and sub-agent rows, a long session in the compaction and split rows, and Code Mode and rtk cut the same cache reads, so the rows do not add up.
+
+With LangWatch's setup, Code Mode needs Claude Code v2.1.333, because tracing is on.
 
 ## The prompt cache lifetime
 
-Claude Code caches each request for five minutes or one hour. On a subscription within plan usage, the main conversation gets one hour and sub-agents five minutes. On an API key, a cloud provider or usage credits, everything gets five minutes. A one-hour write costs 2x the base input price and a five-minute write 1.25x.
+Claude Code caches each request for five minutes or one hour. On a subscription within plan usage, the main conversation gets one hour and sub-agents five minutes. On an API key, a cloud provider or usage credits, everything gets five minutes.
 
-With five minutes, a pause of 5 to 60 minutes expires the cache and the next call writes the whole context again. Applied to 101 organisations' real pause patterns, the one-hour main cache comes out cheaper for 84 of them. For sub-agents it came out cheaper for none of 95, because their calls run back to back. So pay-per-token users should set `"promptCacheTtl": "1h"` (Claude Code v2.1.242 or later) and leave `subagentPromptCacheTtl` alone.
+With five minutes, a pause of 5 to 60 minutes makes the next call rewrite the whole context. Pay-per-token users should set `"promptCacheTtl": "1h"` (Claude Code v2.1.242 or later), which was cheaper for 84 of 101 organisations, and leave `subagentPromptCacheTtl` alone.
 
-To see which lifetime your main conversation uses, run `claude -p "hello" --output-format json` and read `usage.cache_creation`: one-hour writes are under `ephemeral_1h_input_tokens`, five-minute writes under `ephemeral_5m_input_tokens`.
+To see yours, run `claude -p "hello" --output-format json` and read `usage.cache_creation`.
 
 ## Put settings in settings.json
 
-A value in the `env` block of any `settings.json` wins over a shell `export`, so the export can be silently ignored. Put each setting in `~/.claude/settings.json`, in the project's `.claude/settings.json`, or in managed settings for a team. Check every level for a conflicting value first, including `ANTHROPIC_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_PROMPT_CACHE_TTL` in an `env` block, because each environment variable overrides the setting of the same purpose. The sub-agent model has no setting of its own, so it goes in `env`.
-
-```json ~/.claude/settings.json
-{
-  "model": "opus",
-  "autoCompactWindow": 400000,
-  "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
-  }
-}
-```
-
-Pay-per-token users add `"promptCacheTtl": "1h"`.
+A value in the `env` block of any `settings.json` wins over a shell `export`. Put each setting in `~/.claude/settings.json`, the project's `.claude/settings.json` (not Code Mode), or a team's managed settings. Check every level for a conflicting value first, including `ANTHROPIC_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_PROMPT_CACHE_TTL` in an `env` block, because an environment variable overrides its setting.
 
 ## Check the effect
 
-Run the same check on a window that starts after the change. The [sessions list](/coding-agents/sessions) shows peak context, compactions and cost per session, and [usage analytics](/coding-agents/usage-analytics) shows the model mix and cache split over time.
+Compare a window after the change in the [sessions list](/coding-agents/sessions) and [usage analytics](/coding-agents/usage-analytics).
 
-**Also check:** [Run your own cost experiments](/coding-agents/cost-experiments) to measure a setting on your own work before rolling it out, and [Find your context sweet spot](/coding-agents/find-your-context-sweet-spot) to pick a compaction window from your own sessions.
+**Also check:** [Run your own cost experiments](/coding-agents/cost-experiments) to measure a setting on your own work, and [Find your context sweet spot](/coding-agents/find-your-context-sweet-spot) to pick a compaction window.
