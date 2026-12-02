@@ -16,21 +16,7 @@ import (
 func LangWatchModelsReachMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			bundle := BundleFromContext(r.Context())
-			if bundle == nil || !bundle.LangWatchModelsOnly {
-				next.ServeHTTP(w, r)
-				return
-			}
-			route := app.LangWatchModelsRoute{Method: r.Method, Path: r.URL.Path}
-			if app.LangWatchModelsRouteNamesModel(r.Method, r.URL.Path) {
-				model, ok := refusedCallModel(logger, w, r)
-				if !ok {
-					return
-				}
-				route.Model = model
-			}
-			if err := app.RefuseLangWatchModelsRoute(r.Context(), bundle, route); err != nil {
-				writeError(logger, w, r.Context(), err)
+			if answeredLangWatchModelsRefusal(logger, w, r) {
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -38,13 +24,27 @@ func LangWatchModelsReachMiddleware(logger *zap.Logger) func(http.Handler) http.
 	}
 }
 
-// refusedCallModel reads the model a refused call names, decoded as the routes
-// decode it; a body that cannot be read is answered as the routes answer it.
-// The call is refused whatever it names, so the body is not restored.
-func refusedCallModel(logger *zap.Logger, w http.ResponseWriter, r *http.Request) (string, bool) {
-	body, ok := readFullBody(logger, w, r, maxHostedServiceBodyBytes)
-	if !ok {
-		return "", false
+// answeredLangWatchModelsRefusal answers a LangWatch key's call off its own
+// routes and reports whether it did; any other key passes. On a chat or decisions call the model is
+// read first, decoded as the routes decode it, so the refusal can name it; a
+// body that cannot be read is answered as the routes answer it. The call is
+// refused whatever it names, so the body is not restored.
+func answeredLangWatchModelsRefusal(logger *zap.Logger, w http.ResponseWriter, r *http.Request) bool {
+	bundle := BundleFromContext(r.Context())
+	if bundle == nil || !bundle.LangWatchModelsOnly {
+		return false
 	}
-	return gjson.GetBytes(body, "model").String(), true
+	route := app.LangWatchModelsRoute{Method: r.Method, Path: r.URL.Path}
+	if app.LangWatchModelsRouteNamesModel(r.Method, r.URL.Path) {
+		body, ok := readFullBody(logger, w, r, maxHostedServiceBodyBytes)
+		if !ok {
+			return true
+		}
+		route.Model = gjson.GetBytes(body, "model").String()
+	}
+	if err := app.RefuseLangWatchModelsRoute(r.Context(), bundle, route); err != nil {
+		writeError(logger, w, r.Context(), err)
+		return true
+	}
+	return false
 }
