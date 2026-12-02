@@ -417,10 +417,47 @@ describe("topicClustering process (runtime-built definition)", () => {
             runId: "20260717",
             page: 2,
             searchAfter: [occurredAt - 5_000, "trace-x"],
+            topicsRecorded: true,
           },
         },
       ]);
       expect(evolution.state.currentRun?.page).toBe(2);
+    });
+
+    /** @scenario "A rebuild replaces the project's topics on the first page that records any" */
+    it.each([
+      ["records no topics and none came before", 0, undefined, false],
+      ["records topics", 8, undefined, true],
+      ["records none after an earlier page did", 0, true, true],
+    ] as const)("tells the next page whether a page %s", (_name, topicsCount, before, expected) => {
+      const occurredAt = Date.UTC(2026, 6, 17, 10, 0);
+      const evolution = evolveEvent(
+        {
+          ...bootstrappedState(),
+          currentRun: {
+            runId: "20260717",
+            page: 2,
+            updatedAtMs: occurredAt - 1,
+            ...(before === undefined ? {} : { topicsRecorded: before }),
+          },
+        },
+        makeEvent({
+          type: "lw.obs.topic_clustering.run_completed",
+          occurredAt,
+          data: {
+            runId: "20260717",
+            page: 2,
+            mode: "batch",
+            tracesProcessed: 2_000,
+            topicsCount,
+            subtopicsCount: 0,
+            nextSearchAfter: [occurredAt - 5_000, "trace-x"],
+          },
+        }),
+      );
+
+      expect(evolution.intents[0]?.payload).toMatchObject({ page: 3, topicsRecorded: expected });
+      expect(evolution.state.currentRun?.topicsRecorded).toBe(expected);
     });
   });
 
@@ -700,6 +737,7 @@ describe("topicClustering process (runtime-built definition)", () => {
         runId: "run-1",
         page: 2,
         searchAfter: [untilMs - 5_000, "trace-x"],
+        topicsRecorded: false,
         window: { sinceMs: untilMs - DAY_MS, untilMs },
       });
       expect(evolution.state.clusteredThroughMs).toBe(untilMs - DAY_MS);
