@@ -224,7 +224,7 @@ type Response = z.infer<typeof endpointWithSecretResponseSchema>; // ../contract
 
 List webhook endpoints
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:183`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:184`.
 
 Answers at `/api/webhooks/v1/endpoints`.
 
@@ -236,7 +236,7 @@ type Response = z.infer<typeof endpointListResponseSchema>; // ../contract/src/w
 
 Get a webhook endpoint
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:198`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:199`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -252,7 +252,7 @@ type Response = z.infer<typeof endpointResponseSchema>; // ../contract/src/webho
 
 Update a webhook endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:214`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:215`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -266,7 +266,7 @@ type Response = z.infer<typeof endpointResponseSchema>; // ../contract/src/webho
 
 Archive a webhook endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:246`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:248`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -284,7 +284,7 @@ interface Response {
 
 Roll an endpoint's signing secret
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:264`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:266`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/roll-secret`.
 
@@ -299,7 +299,7 @@ type Response = z.infer<typeof endpointWithSecretResponseSchema>; // ../contract
 
 Send a test event to an endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:287`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:289`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/test`.
 
@@ -322,7 +322,7 @@ interface Response {
 
 List an endpoint's delivery attempts
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:322`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:324`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/deliveries`.
 
@@ -340,7 +340,7 @@ type Response = z.infer<typeof deliveryListResponseSchema>; // ../contract/src/w
 
 Read an endpoint's delivery health
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:361`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:363`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/health`.
 
@@ -353,7 +353,7 @@ type Response = z.infer<typeof healthResponseSchema>; // ../contract/src/webhook
 
 List subscribable event types
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:391`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:393`.
 
 Answers at `/api/webhooks/v1/event-types`.
 
@@ -374,7 +374,7 @@ interface Response {
 
 List emitted events
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:414`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:416`.
 
 Answers at `/api/webhooks/v1/events`.
 
@@ -404,7 +404,7 @@ interface Response {
 
 Get one emitted event
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:442`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:444`.
 
 Answers at `/api/webhooks/v1/events/:id`.
 

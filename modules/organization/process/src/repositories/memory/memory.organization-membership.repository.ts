@@ -74,7 +74,7 @@ function toUser(row: MemoryUserRow): User {
     id: row.id,
     name: row.name,
     email: row.email,
-    emailVerified: true,
+    emailVerified: row.emailVerified === true,
     image: null,
     pendingSsoSetup: false,
     userHashKey: null,

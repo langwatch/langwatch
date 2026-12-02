@@ -1,0 +1,125 @@
+# ADR-210: An unconfirmed email is refused every costly or outbound door
+
+**Date:** 2026-12-02
+
+**Status:** Proposed
+
+> One line: the **door** asks `assertEmailConfirmed` for every declaration marked **`spends`,
+> `sendsToUrl` or `mintsCredential`** (and for creating a second organization or project), so an
+> account whose address is not confirmed can read but cannot cost us money, mint a credential or
+> reach outside, until a mailed link confirms it.
+
+## Context
+
+- Sign-up can leave `User.emailVerified = false`, and nothing that grants product access reads
+  it. One person can script unlimited throwaway accounts, and each reaches the image proxy,
+  custom provider URLs, evaluators and keys the moment it is created. Refusing known throwaway
+  domains (organization's rule, not touched here) does not stop a fresh address on a real provider.
+- The door (`packages/api/src/access`) is where access is decided for REST and tRPC. It already
+  runs a second-factor step after the permit and reads per-declaration marks (`.spends()`,
+  `.sendsToUrl()`, `.mintsCredential()`) for staff access and impersonation.
+- Features borrow generic permissions (`organization:manage`, `project:update`), so a list of
+  permissions would also block harmless writes. The marks already say what costs or reaches out.
+- Every project has a legacy project key that belongs to no user; it reaches spending routes.
+
+## Decision
+
+1. **One check in the door, driven by the marks.** After the decision and the second-factor
+   step, for every declaration kind (permission, no-permission, service-authorized), a
+   declaration carrying a gating mark asks `authorize.assertEmailConfirmed`. Rejected: a check
+   per route, and a permission list.
+2. **tRPC gets the marks REST has** (`spends`, `sendsToUrl`), so one rule covers both runtimes.
+3. **The check is the caller's owner.** A `user` actor, including an api key, project key or CLI
+   token that resolves to an owner, is checked on `emailVerified`. `system` and `internal`
+   actors are not people and pass. Rejected: exempting ownerless keys, because every project
+   key is ownerless (the first draft's hole).
+4. **An ownerless key is judged by its project's organization:** refused unless the organization
+   holds at least one confirmed member.
+5. **Creating a second organization or project is gated; onboarding's first organization and
+   project are not.** The first project's key stays unable to spend (decision 4).
+6. **Confirmed by construction:** a mailed invitation accepted, a password reset completed, an
+   SSO sign-in on an organization's verified domain, SCIM creation, a social provider's verified
+   flag, passkey sign-up. The mailbox or the directory is the proof.
+7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
+   not use `adoptUnconfirmed`, which refuses a signed-in account and deletes sign-in methods.
+   A signed-in person identity has not taken on yet is taken on by the request (that one
+   person's identifier backfill), since only identity completes the link; the backfill's hold
+   and an operator's pin still keep them out, and then nothing is mailed.
+8. **One exemption:** no email configured (self-hosted). No cutover date: it would leave
+   today's unconfirmed accounts ungated; they unlock through decision 7.
+9. **One refusal:** `email_confirmation_required` (403), declared in auth's contract with a
+   presentation, so the UI says what to do and offers the resend.
+
+## Constants
+
+| Name | Value | Purpose |
+| --- | --- | --- |
+| refusal code | `email_confirmation_required` | the one error, HTTP 403 |
+| gating marks | `spends`, `sendsToUrl`, `mintsCredential` | what the door reads |
+| confirm link lifetime | 15 minutes | identity's ceremony, reused (`IDENTITY_VERIFICATION_TTL_MS`) |
+
+## Invariants
+
+| Invariant | Meaning | Test anchor |
+| --- | --- | --- |
+| Gate is in the door only | no route calls the check itself | door unit test per declaration kind |
+| Confirmed passes, unconfirmed refused | same route, two callers | door + REST + tRPC integration |
+| Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key | integration with the legacy key |
+| System work is never refused | unattended runs keep running | door unit test |
+| Confirming unlocks at once | no restart, no cache | integration: confirm then retry |
+
+## Assumptions
+
+| Assumption | What breaks if false |
+| --- | --- |
+| Marks cover every costly or outbound declaration | a route without one stays open; the build lists unmarked outbound doors |
+| One `UserApi.findById` read per request is affordable | tRPC memoises per request; REST reads once per gated call |
+| Hosted always has mail configured | unconfigured hosted would be exempt |
+
+## Gates
+
+| Path | Reversible? | Blast radius | Required gate |
+| --- | --- | --- | --- |
+| the door check | yes (revert) | large: every gated route | unit + integration tests, red first |
+| refusing legacy unconfirmed users | yes | medium: legitimate users see a banner | confirm-in-place path ships in the same PR; shown on a real stack |
+| confirmed-by-construction writes | yes | medium: a wrong write unlocks an account | one scenario per path, including a negative one |
+
+## Schema
+
+None. `User.emailVerified` already exists.
+
+## Rejected alternatives
+
+- Sign-in refusal until confirmed: breaks reading, onboarding and recovery.
+- A permission list: blocks harmless writes, drifts as permissions are added.
+- Cutover-date exemption: leaves today's unconfirmed accounts ungated.
+- Rate-limiting sign-ups only: slows the attacker, does not stop the cost.
+
+## Consequences
+
+- Positive: a throwaway account reaches nothing that costs or goes outside; one rule, in one place.
+- Negative: legacy unconfirmed people see a refusal until they confirm; a confirmed mailbox the
+  attacker controls still unlocks (confirmation proves a mailbox, not a person).
+- Neutral: read-only product use stays open to an unconfirmed account.
+- Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
+  `spends`/`sendsToUrl` marks reach only the email check (no staff key uses tRPC; impersonation
+  still refuses only `mintsCredential`), so an operator impersonating an unconfirmed person is
+  refused marked procedures. On REST the marks also reach the staff gate, but no newly marked
+  route is reachable by a staff key (its bags hold no project create, API key, webhook or provider
+  permission) and the newly marked mints sit on key doors, whose callers never carry an
+  impersonator. The email check runs before the staff gate: an approved staff key (ownerless) is
+  refused every gated route in an organization with no confirmed member, and on an organization
+  door (no project) always; the refusal still leaves its trail row.
+
+## Open questions
+
+- Hosted counts of unconfirmed accounts by origin, to size the banner's reach (owner: auth).
+
+## Revisions
+
+- v3 (2026-12-02): decision 7 takes on, on request, a signed-in person identity has not taken on
+  yet, so their link works; staff and impersonation consequences recorded. Captain: Sergio Esteban.
+- v2 (2026-12-02): decisions 6 and 7 as built: invitation accept does not confirm (the inviter holds the invite link); confirm in place reuses `auth.sendMyAddressConfirmation`, creating the email record on request for a person identity has taken on; link lifetime 15 minutes; monitors and evaluators the worker runs skip for an organization with no confirmed member. Captain: Sergio Esteban.
+- v1 (2026-12-02): drafted from the map after three challenger lenses: bypass (ownerless
+  key, decisions 3 and 4), smaller cut (reuse the marks, no cutover, decisions 1, 2, 8) and
+  rollout (decisions 6 and 7). Captain: Sergio Esteban. Status stays Proposed until locked.

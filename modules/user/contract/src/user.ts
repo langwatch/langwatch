@@ -81,8 +81,9 @@ export interface UserEmailInputSchema extends Named<typeof userEmailInputSchemaD
 export const userEmailInputSchema: UserEmailInputSchema = userEmailInputSchemaDefinition;
 export type UserEmailInput = z.infer<typeof userEmailInputSchema>;
 
+/** `addressConfirmed`: the caller holds a proof of the address (a directory's verified domain). */
 const createUserInputSchemaDefinition = z
-  .object({ name: z.string(), email: userEmailSchema })
+  .object({ name: z.string(), email: userEmailSchema, addressConfirmed: z.boolean().optional() })
   .strict();
 export interface CreateUserInputSchema extends Named<typeof createUserInputSchemaDefinition> {}
 export const createUserInputSchema: CreateUserInputSchema = createUserInputSchemaDefinition;
@@ -207,6 +208,25 @@ export const adoptUnconfirmedAccountOutcomeSchema = z.enum([
   "signed_in",
 ]);
 export type AdoptUnconfirmedAccountOutcome = z.infer<typeof adoptUnconfirmedAccountOutcomeSchema>;
+
+/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-210). */
+const markEmailConfirmedInputSchemaDefinition = z
+  .object({ userId: z.string().min(1), email: userEmailSchema })
+  .strict();
+export interface MarkEmailConfirmedInputSchema extends Named<
+  typeof markEmailConfirmedInputSchemaDefinition
+> {}
+export const markEmailConfirmedInputSchema: MarkEmailConfirmedInputSchema =
+  markEmailConfirmedInputSchemaDefinition;
+export type MarkEmailConfirmedInput = z.infer<typeof markEmailConfirmedInputSchema>;
+
+/** What a proof did. `not_held`: no such account, or it holds another address now; no change. */
+export const emailConfirmationOutcomeSchema = z.enum([
+  "confirmed",
+  "already_confirmed",
+  "not_held",
+]);
+export type EmailConfirmationOutcome = z.infer<typeof emailConfirmationOutcomeSchema>;
 
 /** What an unlink did. `last_account` is a refusal, not a failure. */
 export const unlinkUserAccountOutcomeSchema = z.enum(["unlinked", "last_account", "not_found"]);

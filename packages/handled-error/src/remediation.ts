@@ -86,6 +86,12 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",

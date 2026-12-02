@@ -32,9 +32,12 @@ import {
   type IdentityApi,
   type OrganizationMfaStanding,
 } from "@langwatch/identity-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { ApiDoorAuditService } from "./api-door-audit.service.ts";
+import { ApiDoorEmailConfirmationService } from "./api-door-email-confirmation.service.ts";
 import {
   ApiRestCredentialsService,
   type ApiRestCredentialPeers,
@@ -66,8 +69,12 @@ export type ApiDoorPeers = Readonly<{
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
   organizations: Pick<
     OrganizationApi,
-    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners"
+    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners" | "holdsConfirmedMember"
   >;
+  /** Whose address is confirmed, for the door's email check (ADR-210). */
+  users: Pick<UserApi, "findById">;
+  /** Whether this installation sends email at all; with none, nobody is refused (ADR-210). */
+  mail: Pick<NotificationService, "getMailDelivery">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;
   featureFlags: ApiRestCredentialPeers["featureFlags"];
@@ -84,6 +91,7 @@ export class ApiDoorService {
   readonly #credentials: ApiRestCredentialsService;
   readonly #sessions: BrowserSessionVerificationService;
   readonly #audit: ApiDoorAuditService;
+  readonly #emailConfirmation: ApiDoorEmailConfirmationService;
   readonly #callerCredentials = new WeakMap<RestCaller, ApiOrganizationCredential["resolved"]>();
   readonly #projectCredentials = new WeakMap<RestCaller, ApiProjectCredential>();
   /** The route each project caller came in on, as `METHOD /path/:param`. */
@@ -102,6 +110,12 @@ export class ApiDoorService {
     });
     this.#sessions = BrowserSessionVerificationService.create({ sessions: peers.sessions });
     this.#audit = ApiDoorAuditService.create({ authz: peers.authz, auditLog: peers.auditLog });
+    this.#emailConfirmation = ApiDoorEmailConfirmationService.create({
+      users: peers.users,
+      organizations: peers.organizations,
+      mail: peers.mail,
+      audit: this.#audit,
+    });
   }
 
   door(): ApiDoor {
@@ -141,6 +155,7 @@ export class ApiDoorService {
       projectKindOf: (projectId) => this.#projectKindOf(projectId),
       authorization: (input) => this.#mintProof(input),
       assertSecondFactor: (input) => this.#assertSecondFactor(input),
+      assertEmailConfirmed: (input) => this.#emailConfirmation.assertEmailConfirmed(input),
     };
   }
 

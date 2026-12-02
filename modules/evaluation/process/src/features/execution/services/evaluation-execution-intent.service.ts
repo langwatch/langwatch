@@ -11,6 +11,7 @@ import type { EvaluationCommandDispatcherService } from "../../../services/evalu
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
+import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -108,6 +109,8 @@ export interface ExecuteEvaluationCommandDeps {
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  /** Unattended runs spend only for an organization holding a confirmed member (ADR-210). */
+  confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   inputsOffload: EvaluationInputsOffload;
   /** How long an evaluator service that is not up is retried (evaluatorRetryWindowMinutes). */
   retryWindowMs: number;

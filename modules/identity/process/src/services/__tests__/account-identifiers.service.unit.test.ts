@@ -21,6 +21,7 @@ import type { IdentityLedger } from "../../rules/identity-ledger.rules.ts";
 import { AccountIdentifiersService } from "../account-identifiers.service.ts";
 import { CryptoIdentifierIdentityService } from "../crypto-identifier-identity.service.ts";
 import { IdentityGuardsService } from "../identity-guards.service.ts";
+import type { IdentityRequestedAdoptionService } from "../identity-requested-adoption.service.ts";
 import { IdentityService } from "../identity.service.ts";
 import type { VerificationCeremonyService } from "../verification-ceremony.service.ts";
 
@@ -81,6 +82,8 @@ function harness({
     }),
     accountAddress: async () => accountAddress,
     hasMailDelivery: async () => mailDelivery,
+    isLatched: async () => true,
+    adoption: createApiFixture<Pick<IdentityRequestedAdoptionService, "adopt">>({}),
     now: () => T0 + 10,
   });
   return { service, heads, ledger, mail, mintEmailVerification };

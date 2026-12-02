@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:59`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:61`; nothing else in this package is public.
 
 #### `findById`
 
@@ -176,6 +176,14 @@ An address proof adopts the unfinished account on it: one transaction confirms t
 
 ```typescript
 adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
+```
+
+#### `markEmailConfirmed`
+
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-210 decisions 6 and 7).
+
+```typescript
+markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
 ```
 
 #### `registerCredentialAccount`
@@ -515,7 +523,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:409
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:429
 interface Output {
   url: string;
 }
@@ -523,7 +531,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:282
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:302
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -531,14 +539,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:282
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:302
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:307
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:327
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -550,7 +558,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:325
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:345
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -569,14 +577,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:269
+// Output: userSsoStatusSchema, ../contract/src/user.ts:289
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:264
+// Output: userAccountInfoSchema, ../contract/src/user.ts:284
 interface Output {
   createdAt: unknown;
 }
@@ -592,7 +600,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:537
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:557
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -637,7 +645,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:403
+// Output: userAvatarResultSchema, ../contract/src/user.ts:423
 interface Output {
   image: string;
 }

@@ -55,6 +55,12 @@ export class CachedIdentityLatchService {
     return ({ userId }) => this.isLatched({ userId });
   }
 
+  /** This process just changed the user's state: drop the held answers so the next read asks. */
+  forget({ userId }: { userId: string }): void {
+    this.users.delete(userId);
+    if (this.anyone?.value === false) this.anyone = undefined;
+  }
+
   private async isLatched({ userId }: { userId: string }): Promise<boolean> {
     if (!(await this.hasAnyoneFinalized())) return false;
     return this.isUserFinalized({ userId });

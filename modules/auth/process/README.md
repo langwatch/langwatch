@@ -875,7 +875,7 @@ interface Input {
   password: string;
   addressProof: string;
 }
-// Output: createdUserSchema, ../../user/contract/src/user.ts:115
+// Output: createdUserSchema, ../../user/contract/src/user.ts:116
 interface Output {
   id: string;
 }

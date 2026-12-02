@@ -8,6 +8,7 @@ import {
   ssoDomainStanding,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
+import type { UserApi } from "@langwatch/user-contract";
 
 import type { SsoConnectionReadRepository } from "../../sso-connection/repositories/sso-connection.repository.ts";
 import type {
@@ -29,6 +30,8 @@ interface SsoArrivalServiceDeps {
   memberships: SsoArrivalMemberships;
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
+  /** user's confirmation: a connection on a domain its organization proved vouches for it. */
+  addresses: Pick<UserApi, "markEmailConfirmed">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -65,6 +68,7 @@ export class SsoArrivalService {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
+      await this.confirmAddress(user);
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -232,6 +236,21 @@ export class SsoArrivalService {
     });
     if (!completed) return;
     this.announceAutoJoin({ user, org, inviteId: null });
+  }
+
+  /**
+   * ADR-210 decision 6: the directory is the proof, whatever the arrival policy. Only the address
+   * the account still holds is confirmed; a failure leaves it unconfirmed and admits as before.
+   */
+  private async confirmAddress(user: SsoArrivingUser): Promise<void> {
+    try {
+      await this.deps.addresses.markEmailConfirmed({ userId: user.id, email: user.email });
+    } catch (error) {
+      logger.warn(
+        { error, userId: user.id },
+        "a single sign-on arrival on a proved domain could not confirm the address; it stays unconfirmed",
+      );
+    }
   }
 
   private async adoptIdentity(userId: string): Promise<void> {

@@ -40,6 +40,7 @@ export const authorizeDefaults = {
     });
   },
   assertSecondFactor: async () => {},
+  assertEmailConfirmed: async () => {},
 } satisfies Omit<Authorize, "getDecision" | "getProjectAnyDecision" | "checkScopeLineage">;
 
 /** An authorization port that permits every decision on an ordinary project. */

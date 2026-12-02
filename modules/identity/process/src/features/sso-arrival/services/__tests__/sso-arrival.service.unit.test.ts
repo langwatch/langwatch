@@ -13,6 +13,7 @@ import {
  * @see specs/identity/join-requests.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }));
@@ -146,6 +147,14 @@ function serviceOver({
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
 
+  // user's confirmation over one account row: only the address the account holds is confirmed.
+  const account = { id: USER.id, email: USER.email, emailVerified: false };
+  const markEmailConfirmed = vi.fn<UserApi["markEmailConfirmed"]>(async ({ userId, email }) => {
+    if (userId !== account.id || email !== account.email) return "not_held";
+    if (account.emailVerified) return "already_confirmed";
+    account.emailVerified = true;
+    return "confirmed";
+  });
   const connections = new OneConnectionReads(getConnection);
   const authz = createApiFixture<AuthzApi>({
     attachBindings,
@@ -169,7 +178,10 @@ function serviceOver({
       notifications: { joinedAutomatically, startNurturing },
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
+      addresses: createApiFixture<Pick<UserApi, "markEmailConfirmed">>({ markEmailConfirmed }),
     }),
+    account,
+    markEmailConfirmed,
     isMember,
     getMemberSeat,
     getConnection,
@@ -891,6 +903,9 @@ describe("given a process that composed nowhere for a join request to be raised"
         findOrganization: vi.fn(),
       },
       adoption: { adopt },
+      addresses: createApiFixture<Pick<UserApi, "markEmailConfirmed">>({
+        markEmailConfirmed: async () => "confirmed",
+      }),
     });
 
     await service.admit({ user: USER, connectionId: CONNECTION_ID, domain: "acme.com" });
@@ -898,5 +913,64 @@ describe("given a process that composed nowhere for a join request to be raised"
     expect(createMembership).not.toHaveBeenCalled();
     expect(adopt).not.toHaveBeenCalled();
     expect(log.error).toHaveBeenCalledOnce();
+  });
+});
+
+describe("given a person signing in through a connection for the first time", () => {
+  describe("when the connection's organization has verified the domain of their address", () => {
+    /** @scenario "An SSO sign-in on an organization's verified domain confirms the address" */
+    it("confirms the address the account holds, and a second sign-in leaves it confirmed", async () => {
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+
+      await admit(parts);
+      await admit(parts);
+
+      expect(parts.account.emailVerified).toBe(true);
+      expect(parts.markEmailConfirmed).toHaveBeenNthCalledWith(1, {
+        userId: USER.id,
+        email: USER.email,
+      });
+      await expect(parts.markEmailConfirmed.mock.results[1]?.value).resolves.toBe(
+        "already_confirmed",
+      );
+    });
+
+    it("still admits the person when the confirmation itself fails", async () => {
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+      parts.markEmailConfirmed.mockRejectedValueOnce(new Error("store unavailable"));
+
+      await admit(parts);
+
+      expect(parts.account.emailVerified).toBe(false);
+      expect(parts.createMembership).toHaveBeenCalledOnce();
+      expect(log.warn).toHaveBeenCalled();
+    });
+  });
+
+  describe("when the address is on a domain the organization has not verified", () => {
+    /** @scenario "An SSO sign-in for an address outside the organization's verified domains leaves it unconfirmed" */
+    it("leaves the address unconfirmed and asks user nothing", async () => {
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+
+      await parts.service.admit({
+        user: { ...USER, email: "ana@elsewhere.test" },
+        connectionId: CONNECTION_ID,
+        domain: "elsewhere.test",
+      });
+
+      expect(parts.account.emailVerified).toBe(false);
+      expect(parts.markEmailConfirmed).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the domain's proof has lapsed", () => {
+    it("leaves the address unconfirmed", async () => {
+      const lapsed = { ...DOMAIN_PROOF, proofState: "LAPSED" as const, firstAbsentAtMs: 1 };
+      const parts = serviceOver({ row: connection({ domainVerifications: [lapsed] }) });
+
+      await admit(parts);
+
+      expect(parts.markEmailConfirmed).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,0 +1,58 @@
+import type { ApiDoor } from "@langwatch/api/hosting";
+import { EmailConfirmationRequiredError } from "@langwatch/auth-contract";
+import { isEmailUnconfigured, type NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { UserApi } from "@langwatch/user-contract";
+
+import type { ApiDoorAuditService } from "./api-door-audit.service.ts";
+
+type EmailCheckInput = Parameters<ApiDoor["authz"]["assertEmailConfirmed"]>[0];
+
+/**
+ * The door's email check (ADR-210): a person passes on their own confirmed address, an ownerless
+ * key on its project's organization holding a confirmed member. An installation that sends no
+ * email refuses nobody.
+ */
+export class ApiDoorEmailConfirmationService {
+  static create(peers: {
+    users: Pick<UserApi, "findById">;
+    organizations: Pick<OrganizationApi, "holdsConfirmedMember">;
+    mail: Pick<NotificationService, "getMailDelivery">;
+    audit: Pick<ApiDoorAuditService, "findOrganizationIds">;
+  }): ApiDoorEmailConfirmationService {
+    return new ApiDoorEmailConfirmationService(peers);
+  }
+
+  private constructor(
+    private readonly peers: {
+      users: Pick<UserApi, "findById">;
+      organizations: Pick<OrganizationApi, "holdsConfirmedMember">;
+      mail: Pick<NotificationService, "getMailDelivery">;
+      audit: Pick<ApiDoorAuditService, "findOrganizationIds">;
+    },
+  ) {}
+
+  async assertEmailConfirmed({ userId, projectId }: EmailCheckInput): Promise<void> {
+    if (await this.confirmedBehind({ userId, projectId })) return;
+    if (isEmailUnconfigured({ mail: await this.peers.mail.getMailDelivery() })) return;
+
+    throw new EmailConfirmationRequiredError();
+  }
+
+  private async confirmedBehind({ userId, projectId }: EmailCheckInput): Promise<boolean> {
+    if (userId !== null) {
+      return (await this.peers.users.findById({ id: userId }))?.emailVerified === true;
+    }
+    if (projectId === null) return false;
+
+    const [organizationId] = await this.peers.audit.findOrganizationIds({
+      tier: "project",
+      id: projectId,
+    });
+
+    return (
+      organizationId !== undefined &&
+      (await this.peers.organizations.holdsConfirmedMember({ organizationId }))
+    );
+  }
+}

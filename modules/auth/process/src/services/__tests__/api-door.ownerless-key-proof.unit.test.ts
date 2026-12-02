@@ -115,7 +115,10 @@ function world() {
       getSettings: refuseEverything,
       getOrganizationIdByTeamId: refuseEverything,
       findPersonalTeamOwners: refuseEverything,
+      holdsConfirmedMember: refuseEverything,
     },
+    users: { findById: refuseEverything },
+    mail: { getMailDelivery: refuseEverything },
     entitlements: { getActivePlan: refuseEverything },
     auditLog: { record: refuseEverything },
   };

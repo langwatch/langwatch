@@ -183,6 +183,7 @@ import {
   IDENTITY_NEWBORN_ABANDONED_AFTER_MS,
   IdentityNewbornReconciliationService,
 } from "../services/identity-newborn-reconciliation.service.ts";
+import { IdentityRequestedAdoptionService } from "../services/identity-requested-adoption.service.ts";
 import { IdentitySecretCarryService } from "../services/identity-secret-carry.service.ts";
 import { IdentityService } from "../services/identity.service.ts";
 import { LinkProposalGuardsService } from "../services/link-proposal-guards.service.ts";
@@ -572,14 +573,22 @@ export class IdentityModule
       eventing: identityEventing,
       convergence: null,
     });
-    const backfill = IdentityBackfillService.create({
-      reads: setup.repositories.backfill,
-      users: setup.repositories.users,
-      identity: IdentityService.create(identityGuards, backfillLedger),
-      secrets,
-      plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
-      userApi: setup.dependencies.users,
-      auditLog: setup.dependencies.auditLog,
+    const backfillOver = (writes: IdentityService) =>
+      IdentityBackfillService.create({
+        reads: setup.repositories.backfill,
+        users: setup.repositories.users,
+        identity: writes,
+        secrets,
+        plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
+        userApi: setup.dependencies.users,
+        auditLog: setup.dependencies.auditLog,
+      });
+    const backfill = backfillOver(IdentityService.create(identityGuards, backfillLedger));
+    // A person asking for a link waits for the fold, so the pass proves and latches at once.
+    const requestedAdoption = IdentityRequestedAdoptionService.create({
+      backfill: backfillOver(identity),
+      latch: setup.repositories.latch,
+      latchCache: latch,
     });
     const joinRequestGuards = JoinRequestGuardsService.create({
       requests: setup.repositories.joinRequests,
@@ -728,6 +737,7 @@ export class IdentityModule
         backfill,
         latch: setup.repositories.latch,
       }),
+      addresses: setup.dependencies.users,
       signups: signupAnnouncements,
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });
@@ -880,6 +890,8 @@ export class IdentityModule
       accountAddress,
       hasMailDelivery: async () =>
         (await setup.dependencies.notifications.getMailDelivery()).provider !== undefined,
+      isLatched,
+      adoption: requestedAdoption,
     });
 
     return new IdentityModule({

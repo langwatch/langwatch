@@ -39,6 +39,7 @@ const undecided: Authorize = {
   projectKindOf: refuse,
   authorization: refuse,
   assertSecondFactor: refuse,
+  assertEmailConfirmed: refuse,
 };
 
 type InstalledModule = Readonly<{

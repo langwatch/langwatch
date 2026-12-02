@@ -23,6 +23,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 
 import { toCanonicalCustomModelList } from "../rules/custom-model-list.rules.ts";
+import { namesProviderAddress } from "../rules/provider-address.rules.ts";
 
 const logger = createLogger("langwatch:api:model-providers");
 
@@ -48,6 +49,7 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
   // Write scope, mirroring the tRPC modelProvider update.
   .put("/:provider", "putApiModelProvidersByProvider")
   .keepsRecords()
+  .sendsToUrl({ when: namesProviderAddress })
   .withParams(modelProviderRestParamsSchema)
   .withInput(updateModelProviderInputSchema)
   .withPermission("project:update")

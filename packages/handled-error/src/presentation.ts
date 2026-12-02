@@ -1468,6 +1468,13 @@ const presentations = {
     describe: () =>
       "No email was sent. An administrator has to set up an email provider before LangWatch can send email.",
   },
+  email_confirmation_required: {
+    // Reading still works, so this is not a sign-in problem: only spending, keys and sending
+    // outside wait for the address. The screen offers to send the confirmation link again.
+    title: "Confirm your email address to continue",
+    describe: () =>
+      "This needs a confirmed email address. Open the link we emailed you, or send a new one from Settings > Security, then try again.",
+  },
   email_already_registered: {
     // Reached from the sign-up screen, and the reader there is usually looking
     // at their own account: either a previous sign-up created it and could not

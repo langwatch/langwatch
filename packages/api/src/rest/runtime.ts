@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertEmailConfirmed,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -1506,6 +1507,30 @@ async function assertRouteSecondFactor({
   await assertSecondFactor({ caller: { actor, ...browserSession }, scope, authorize });
 }
 
+/**
+ * ADR-210: a route that spends, mints a credential or sends to the caller's URL for this input asks
+ * whether its caller's owner confirmed their address, at the project access resolved.
+ */
+async function assertRouteEmailConfirmed({
+  route,
+  mints,
+  caller,
+  scope,
+  authorize,
+}: {
+  route: Readonly<{ spends: boolean; sendsToUrl: boolean }>;
+  mints: boolean;
+  caller: RestCaller;
+  scope: AuthzDeclaredScopeId | null;
+  authorize: Authorize;
+}): Promise<void> {
+  if (!route.spends && !route.sendsToUrl && !mints) return;
+
+  // The caller's own actor: the door's normalized one drops a system or internal actor to null.
+  const project = [scope, caller.scope].find((named) => named?.tier === "project");
+  await assertEmailConfirmed({ caller, authorize, projectId: project?.id ?? null });
+}
+
 /** Authenticate, decide, handle, check the answer, respond. */
 function decideRouteCaller<Api>({
   route,
@@ -1641,6 +1666,13 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      await assertRouteEmailConfirmed({
+        route: staffInput.route,
+        mints: route.mintsCredential === true,
+        caller,
+        scope: resolved,
+        authorize,
+      });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });

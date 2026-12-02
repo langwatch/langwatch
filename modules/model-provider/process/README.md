@@ -492,7 +492,7 @@ type Response = unknown;
 
 |             |                                                        |
 | ----------- | ------------------------------------------------------ |
-| Declared at | `src/transport/model-provider.rest.ts:29`              |
+| Declared at | `src/transport/model-provider.rest.ts:30`              |
 | Base URL    | `/api/model-providers`, twin `/api/v1/model-providers` |
 | Addressing  | dated                                                  |
 | Credential  | project                                                |
@@ -502,7 +502,7 @@ type Response = unknown;
 
 List all model providers for a project with masked API keys
 
-Permission `project:view`. Declared at `src/transport/model-provider.rest.ts:34`.
+Permission `project:view`. Declared at `src/transport/model-provider.rest.ts:35`.
 
 Answers at `/api/model-providers`, `/api/v1/model-providers`; also, undocumented, `/api/model-providers/2026-08-07`, `/api/v1/model-providers/2026-08-07`, `/api/model-providers/latest`, `/api/v1/model-providers/latest`.
 
@@ -514,7 +514,7 @@ type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/
 
 Create or update a model provider
 
-Permission `project:update`. Declared at `src/transport/model-provider.rest.ts:49`.
+Permission `project:update`. Declared at `src/transport/model-provider.rest.ts:50`.
 
 Answers at `/api/model-providers/:provider`, `/api/v1/model-providers/:provider`; also, undocumented, `/api/model-providers/2026-08-07/:provider`, `/api/v1/model-providers/2026-08-07/:provider`, `/api/model-providers/latest/:provider`, `/api/v1/model-providers/latest/:provider`.
 
@@ -615,7 +615,7 @@ type Output = z.infer<typeof costRuleMatchingSpansPreviewSchema>; // ../contract
 
 ### `modelProvider`
 
-Contract `../contract/src/model-provider.trpc.ts:47`, router `src/transport/model-provider.trpc.ts:46`.
+Contract `../contract/src/model-provider.trpc.ts:47`, router `src/transport/model-provider.trpc.ts:47`.
 
 | Procedure                                         | Kind     | Gate                                                                                                                                                                                                                                                                   | Input                                                  | Output                                    |
 | ------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------- |

@@ -13,6 +13,8 @@ import type {
   CreateUserInput,
   CreatedUser,
   CredentialAccountInput,
+  EmailConfirmationOutcome,
+  MarkEmailConfirmedInput,
   PasswordHolder,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
@@ -106,6 +108,11 @@ export interface UserApi {
    * and drops every sign-in method set before the proof; memberships stay (rulings 2026-10-06).
    */
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
+  /**
+   * Confirms the account's address in place, only while it still holds `email`, keeping every
+   * sign-in method. Called by the owner of a flow that proved it (ADR-210 decisions 6 and 7).
+   */
+  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */
   registerCredentialAccount(input: CredentialAccountInput): Promise<CreatedUser>;
   hasPassword(input: UserIdInput): Promise<boolean>;

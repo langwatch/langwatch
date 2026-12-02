@@ -10,6 +10,7 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
+import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { nowInstant } from "@langwatch/time";
@@ -39,7 +40,24 @@ const answered = (over: Partial<ExternalImageResponse>): ExternalImageResponse =
   ...over,
 });
 
-function proxy() {
+/** Auth's refusal as the door passes it on; this package does not import auth's contract. */
+class EmailConfirmationRequired extends HandledError {
+  constructor() {
+    super("email_confirmation_required", "confirm your email address first", { httpStatus: 403 });
+  }
+}
+
+/** A signed-in caller whose address the door finds unconfirmed (ADR-210). */
+const unconfirmedAuthorization = (): Readonly<{ forRequest(): Authorize }> => ({
+  forRequest: () => ({
+    ...restTestAuthorization().forRequest(),
+    assertEmailConfirmed: async () => {
+      throw new EmailConfirmationRequired();
+    },
+  }),
+});
+
+function proxy({ authorization = restTestAuthorization() } = {}) {
   const images = MemoryExternalImageChannel.create({
     "https://pics.test/cat.png": answered({}),
     "https://pics.test/evil.svg": answered({ contentType: "image/svg+xml" }),
@@ -66,7 +84,7 @@ function proxy() {
     publicBaseUrl: void 0,
   });
   const runtime = createRestRuntime({
-    authorization: restTestAuthorization(),
+    authorization,
     identity: door,
     doors: { browser: door },
   });
@@ -103,6 +121,19 @@ describe("GET /api/image-proxy", () => {
 
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ code: "unauthorized" });
+      expect(ask.images.requested).toEqual([]);
+    });
+  });
+
+  describe("given a signed-in person whose address is unconfirmed", () => {
+    /** @scenario "Organization create, project create and the image proxy refuse an unconfirmed person at their real declarations" */
+    it("answers 403 email_confirmation_required and fetches nothing", async () => {
+      const ask = proxy({ authorization: unconfirmedAuthorization() });
+
+      const response = await ask(at("https://pics.test/cat.png"));
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "email_confirmation_required" });
       expect(ask.images.requested).toEqual([]);
     });
   });

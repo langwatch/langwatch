@@ -53,6 +53,7 @@ export const webhookEndpointTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("create")
+  .sendsToUrl({ when: () => true })
   .withPermission("webhookEndpoints:manage")
   .handle(async ({ app, input }) => {
     await app.assertEndpointsEntitled(input.organizationId);
@@ -82,6 +83,7 @@ export const webhookEndpointTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("update")
+  .sendsToUrl({ when: (input) => input.url !== undefined })
   .withPermission("webhookEndpoints:manage")
   .handle(async ({ app, input }) => {
     await app.assertEndpointsEntitled(input.organizationId);

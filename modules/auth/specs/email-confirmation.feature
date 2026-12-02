@@ -1,0 +1,159 @@
+# Which sign-in paths confirm an address, and how a signed-in person confirms one: ADR-210
+# decisions 6 and 7. The door's refusal is packages/api/specs/email-confirmed-door.feature.
+# Scenario ids (EC-nn) are the handles spec/red.log and the build rows use.
+@auth
+Feature: An address is confirmed by a mailbox or a directory, and a signed-in person can confirm theirs
+  The door refuses costly and outbound work to a person whose address is unconfirmed. A path that
+  already proves the mailbox, or where an organization's directory vouches for the person, marks
+  the address confirmed as it creates or signs in the account, so nobody who arrived that way is
+  refused. Every other path leaves the address unconfirmed. A person who is signed in and
+  unconfirmed asks for a link and confirms in place, keeping every way they sign in.
+
+  Background:
+    Given an installation that sends email
+
+  Rule: A path that proves the mailbox or is vouched for by a directory confirms the address
+
+    # EC-01. Ruled (ADR-210 v2): the inviter holds the invitation link too, so opening it proves
+    # nothing about the mailbox. An unconfirmed invitee joins and stays unconfirmed.
+    @unit
+    Scenario: Accepting an invitation leaves an unconfirmed address unconfirmed
+      Given a person signed in to an account whose address is unconfirmed
+      And an invitation mailed to that address
+      When they accept the invitation
+      Then they join the organization
+      And the account's address is unconfirmed
+      And the organization still holds no confirmed member
+
+    # EC-02. The sign-up link, not the invitation, is the proof: the log-in door mails it carrying
+    # the invitation (invited-new-account.feature) and the account is made from the spent proof.
+    @unit
+    Scenario: A new account an invitation brought in is confirmed by the sign-up link mailed to its address
+      Given a person with no account who opened an invitation mailed to them
+      When they open the sign-up link mailed to that address and create their account
+      Then the account's address is confirmed
+
+    # EC-03
+    @integration
+    Scenario: Completing a mailed password reset confirms the address
+      Given an account whose address is unconfirmed
+      When the person completes a password reset from the link mailed to that address
+      Then the account's address is confirmed
+
+    # EC-04
+    @integration
+    Scenario: A password reset that is requested but never completed leaves the address unconfirmed
+      Given an account whose address is unconfirmed
+      When a password reset is requested for it and its link is never opened
+      Then the account's address is unconfirmed
+
+    # EC-05
+    @unit
+    Scenario: An SSO sign-in on an organization's verified domain confirms the address
+      Given an organization that has verified the domain of an address and signs it in through its SSO connection
+      When a person with that address signs in through the connection for the first time
+      Then the account's address is confirmed
+
+    # EC-06
+    @unit
+    Scenario: An SSO sign-in for an address outside the organization's verified domains leaves it unconfirmed
+      Given an organization's SSO connection that signs in an address on a domain the organization has not verified
+      When a person with that address signs in through the connection for the first time
+      Then the account's address is unconfirmed
+
+    # EC-07
+    @unit
+    Scenario: A person created by an organization's SCIM directory is confirmed
+      Given an organization whose SCIM directory provisions people on a domain it has verified
+      When the directory creates a person with an address on that domain that holds no account
+      Then the account's address is confirmed
+
+    # EC-08
+    @unit
+    Scenario: A SCIM change to a person the directory did not create leaves their confirmation as it was
+      Given an account created by signing up with a password, whose address is unconfirmed
+      When the organization's SCIM directory links to that account and changes its name
+      Then the account's address is unconfirmed
+
+    # EC-14
+    @unit
+    Scenario: A person the SCIM directory creates outside the organization's verified domains stays unconfirmed
+      Given an organization whose SCIM directory provisions people
+      When the directory creates a person with an address on a domain the organization has not verified
+      Then the account's address is unconfirmed
+
+  Rule: A signed-in unconfirmed person confirms in place
+    # Bound to identity's own-address ceremony (ruled: reuse, no second path); the link is its
+    # 15-minute PKCE ceremony, so ADR-210's one-hour constant awaits the same edit.
+
+    # EC-09
+    @unit
+    Scenario: A signed-in unconfirmed person can ask for a confirmation link
+      Given a person signed in to an account whose address is unconfirmed
+      When they ask for a confirmation link
+      Then a confirmation link that lasts fifteen minutes is mailed to their address
+
+    # EC-10
+    @unit
+    Scenario: Opening the link confirms the address in place and keeps every sign-in method
+      Given a person signed in to an unconfirmed account with a password, a social sign-in and a passkey
+      And a confirmation link mailed to them while they were signed in
+      When they open the link
+      Then the account's address is confirmed
+      And the password, the social sign-in and the passkey all still sign them in
+      And their current session stays signed in
+
+    # EC-11
+    @unit
+    Scenario: Opening the same confirmation link twice leaves the same confirmed account
+      Given a person signed in to an unconfirmed account with a password and a passkey
+      And a confirmation link mailed to them while they were signed in
+      When they open the link twice
+      Then the account's address is confirmed
+      And the account holds the same sign-in methods and passkeys as after the first opening
+
+    # EC-12
+    @unit
+    Scenario: An expired confirmation link is refused and confirms nothing
+      Given a person signed in to an account whose address is unconfirmed
+      And a confirmation link mailed to them more than one hour ago
+      When they open the link
+      Then the link is refused as expired
+      And the account's address is unconfirmed
+
+    # EC-13
+    @unit
+    Scenario: A confirmation link minted for another person's address is refused and confirms nothing
+      Given a person signed in to an account whose address is unconfirmed
+      And a live confirmation link mailed to a different person's address
+      When the signed-in person opens that link
+      Then the link is refused
+      And neither account's address changes
+
+    # EC-15. An account born without an address record (a social or SSO arrival) still gets a link.
+    @unit
+    Scenario: A signed-in unconfirmed person whose address carries no confirmation record is mailed a link all the same
+      Given a person signed in through a social sign-in to an account whose address is unconfirmed
+      And no confirmation record exists for that address
+      When they ask for a confirmation link and open it
+      Then the account's address is confirmed
+      And the social sign-in still signs them in
+
+    # EC-16. Identity takes a person's history on in passes; one who has signed in is past the
+    # pass's hold, so asking for a link takes that one person on first (ADR-210 v3).
+    @unit
+    Scenario: A signed-in unconfirmed person whose history identity has not taken on yet is mailed a link that works
+      Given a person signed in with a password to an account whose address is unconfirmed
+      And identity has not taken on that person's sign-in history yet
+      When they ask for a confirmation link and open it
+      Then the account's address is confirmed
+      And the password still signs them in
+
+    # EC-17
+    @unit
+    Scenario: Asking for a link does not take on a person an operator has held back from identity
+      Given a person signed in to an account whose address is unconfirmed
+      And an operator has held that person back from identity's sign-in
+      When they ask for a confirmation link
+      Then no link is mailed
+      And identity still has not taken that person on

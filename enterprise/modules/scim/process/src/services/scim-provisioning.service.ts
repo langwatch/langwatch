@@ -227,10 +227,25 @@ export class ScimProvisioningService {
     }
   }
 
-  /** A concurrent push that loses the mint answers as the sequential duplicate does. */
-  private async mintUser(input: { name: string; email: string }): Promise<UserProfile> {
+  /**
+   * A concurrent push that loses the mint answers as the sequential duplicate does. On a verified
+   * domain the directory is the proof, so the account is born confirmed (ADR-210 decision 6).
+   */
+  private async mintUser({
+    organizationId,
+    name,
+    email,
+  }: {
+    organizationId: string;
+    name: string;
+    email: string;
+  }): Promise<UserProfile> {
+    const addressConfirmed = await this.admission.isAddressOnProvenDomain({
+      organizationId,
+      email,
+    });
     try {
-      return await this.userService.create(input);
+      return await this.userService.create({ name, email, addressConfirmed });
     } catch (error) {
       if (!(error instanceof EmailAlreadyRegisteredError)) throw error;
 
@@ -292,7 +307,8 @@ export class ScimProvisioningService {
 
     const name = nameFromScimRequest(request);
     // Minting the account is the only global state a directory push writes.
-    const user = existingUser ?? (await this.mintUser({ name, email: request.userName }));
+    const user =
+      existingUser ?? (await this.mintUser({ organizationId, name, email: request.userName }));
     const active = request.active !== false;
     if (active && !returning) {
       await this.admission.admit({ userId: user.id, organizationId });

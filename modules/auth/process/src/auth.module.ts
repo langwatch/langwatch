@@ -54,6 +54,8 @@ export const authProcessModule: PublishedProcessModule<"auth", AuthApi, AuthServ
           cliProjects: app,
           authz: dependencies.authz,
           organizations: dependencies.organizations,
+          users: dependencies.users,
+          mail: dependencies.notifications,
           entitlements: dependencies.entitlements,
           auditLog: dependencies.auditLog,
           featureFlags: dependencies.featureFlags,

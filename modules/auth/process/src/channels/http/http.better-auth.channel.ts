@@ -1248,10 +1248,32 @@ const transportOptions = ({
         await database.clearPasswordResetRequirement({ userId: user.id });
         await auth.revokeAllBrowserSessions({ userId: user.id });
         passwordResetSession.recordPasswordReset({ userId: user.id, request });
+        await confirmResetAddress({ users, user });
       },
     },
   } satisfies BetterAuthOptions;
 };
+
+/**
+ * The reset link was mailed to this address, so spending it proves the mailbox (ADR-210, 6).
+ * The password is already replaced: a failed confirmation leaves the address unconfirmed, logged.
+ */
+async function confirmResetAddress({
+  users,
+  user,
+}: {
+  users: Pick<UserApi, "markEmailConfirmed">;
+  user: { id: string; email: string };
+}): Promise<void> {
+  try {
+    await users.markEmailConfirmed({ userId: user.id, email: user.email });
+  } catch (error) {
+    logger.warn(
+      { error, userId: user.id },
+      "a password reset completed but its address could not be confirmed; it stays unconfirmed",
+    );
+  }
+}
 
 export type BetterAuthTransport = Auth<TransportOptions>;
 

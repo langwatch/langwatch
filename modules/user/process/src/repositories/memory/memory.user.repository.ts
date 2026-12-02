@@ -14,6 +14,7 @@ import {
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
   type CreatedUser,
   type SetFirstUserPasswordResult,
   type UserAccountInfo,
@@ -210,7 +211,11 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: input.addressConfirmed === true,
+    });
     await this.#appendMintFacts({ row });
 
     return userProfileSchema.parse(profileOf(row));
@@ -324,6 +329,21 @@ export class MemoryUserRepository implements UserRepository {
     this.#database.writeUser({ ...row, emailVerified: true });
 
     return "adopted";
+  }
+
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
+    if (row.emailVerified) return "already_confirmed";
+    this.#database.writeUser({ ...row, emailVerified: true, updatedAt: nowInstant() });
+
+    return "confirmed";
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {

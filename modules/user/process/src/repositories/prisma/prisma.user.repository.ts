@@ -22,6 +22,7 @@ import {
   userNotificationChoiceSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
   type UserAccountInfo,
   type UserFullProfile,
   type UserPasskeyNudgeStatus,
@@ -345,7 +346,14 @@ export class PrismaUserRepository
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
-          await transaction.user.create({ data: input, select: userProfileSelect }),
+          await transaction.user.create({
+            data: {
+              name: input.name,
+              email: input.email,
+              emailVerified: input.addressConfirmed === true,
+            },
+            select: userProfileSelect,
+          }),
         );
         await this.#appendMintFacts({ transaction, userId: user.id, createdAt: user.createdAt });
         return user;
@@ -522,6 +530,25 @@ export class PrismaUserRepository
 
       return "adopted";
     });
+  }
+
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-210 decision 7). */
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const held = { id, email: { equals: email, mode: "insensitive" as const } };
+    const { count } = await this.prisma.user.updateMany({
+      where: { ...held, emailVerified: false },
+      data: { emailVerified: true, signupConfirmationPending: false },
+    });
+    if (count === 1) return "confirmed";
+
+    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
+    return row?.emailVerified ? "already_confirmed" : "not_held";
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {

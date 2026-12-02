@@ -1351,7 +1351,7 @@ type Output = z.infer<typeof langyStreamFrameSchema>; // ../contract/src/langy.s
 
 ### `langyEgress`
 
-Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.ts:236`.
+Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.ts:238`.
 
 | Procedure         | Kind     | Gate                      | Input                       | Output                   |
 | ----------------- | -------- | ------------------------- | --------------------------- | ------------------------ |

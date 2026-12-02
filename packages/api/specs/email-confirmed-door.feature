@@ -1,0 +1,168 @@
+# The door's email check (packages/api/src/access): ADR-210. An account whose address is not
+# confirmed can read, but cannot spend, mint a credential or reach outside until it confirms.
+# Scenario ids (ECD-nn) are the handles spec/red.log and the build rows use.
+Feature: The door refuses costly and outbound declarations to an unconfirmed owner
+  Sign-up can leave an address unconfirmed. The door already knows which declarations spend the
+  organization's money, mint a credential or send to a URL the caller names, because they carry
+  the marks `spends`, `mintsCredential` and `sendsToUrl`. After the permit and the second-factor
+  step, the door asks whether the person behind the caller has confirmed their address for every
+  declaration carrying one of those marks, on REST and on tRPC alike. The one refusal is
+  `email_confirmation_required`, HTTP 403. Everything unmarked stays open, so reading never stops.
+
+  Background:
+    Given an installation that sends email
+
+  Rule: A gated declaration is refused to an unconfirmed owner on every runtime
+
+    # ECD-01
+    @unit
+    Scenario: The door refuses an unconfirmed owner a gated procedure of every declaration kind on tRPC
+      Given a person in a browser session whose address is unconfirmed
+      And three procedures that mint a credential, declared with a permission, with no permission and as service-authorized
+      When the person calls each procedure
+      Then each call is refused with email_confirmation_required and HTTP 403
+      And no handler runs
+
+    # ECD-02
+    @unit
+    Scenario: tRPC procedures carry the spends and sendsToUrl marks REST routes have
+      Given a person in a browser session whose address is unconfirmed
+      And a procedure marked as spending and a procedure marked as sending to a URL the caller names
+      When the person calls each procedure with a URL to send to
+      Then each call is refused with email_confirmation_required and HTTP 403
+      And no handler runs
+
+    # ECD-03
+    @integration
+    Scenario: The door refuses an unconfirmed owner a gated route of every access kind on REST
+      Given a person whose address is unconfirmed
+      And a route with a permission that spends, an authenticated route that mints a credential and a deferred-scope route that sends to a URL
+      When the person calls each route
+      Then each answer is HTTP 403 with code email_confirmation_required
+      And no handler runs
+
+  Rule: Only an unconfirmed person is refused, and only at a gated door
+
+    # ECD-04
+    @integration
+    Scenario: A confirmed owner passes the email check on a gated route
+      Given a person whose address is confirmed
+      When the person calls a route that spends
+      Then the door asks about that person once
+      And the route answers HTTP 200
+
+    # ECD-05
+    @integration
+    Scenario: System and internal callers pass a gated route with no person to check
+      Given a gated route that refuses an unconfirmed person
+      When an unattended run's system caller and an internal caller call the route
+      Then both are answered HTTP 200
+      And the door asks about no person for either
+
+    # ECD-06
+    @unit
+    Scenario: An unconfirmed owner still reads through an unmarked procedure
+      Given a person in a browser session whose address is unconfirmed
+      When the person calls a procedure carrying no gating mark, and then one that mints a credential
+      Then the unmarked procedure answers
+      And the gated one is refused with email_confirmation_required
+
+    # ECD-07
+    @integration
+    Scenario: A route that sends to a URL only for some inputs gates only those inputs
+      Given a person whose address is unconfirmed
+      And a route that sends to a URL only when the input names one
+      When the person calls it without a URL and then with one
+      Then the call without a URL answers HTTP 200
+      And the call with a URL is refused with email_confirmation_required
+
+  Rule: A key is judged by the person behind it
+
+    # ECD-08
+    @integration
+    Scenario: An api key, a project key or a CLI token resolving to an unconfirmed owner is refused
+      Given a project key, an organization api key and a CLI token, each owned by a person whose address is unconfirmed
+      When each calls a route that sends to a URL the caller names
+      Then each answer is HTTP 403 with code email_confirmation_required
+      And the door asks about the owning person each time
+
+    # ECD-09
+    @integration
+    Scenario: An ownerless project key is refused when its organization holds no confirmed member
+      Given a legacy project key that belongs to no person
+      And the organization holding its project has no member with a confirmed address
+      When the key calls a route that spends
+      Then the door asks about the key's project
+      And the answer is HTTP 403 with code email_confirmation_required
+
+    # ECD-10
+    @integration
+    Scenario: An ownerless project key passes when its organization holds a confirmed member
+      Given a legacy project key that belongs to no person
+      And the organization holding its project has a member with a confirmed address
+      When the key calls a route that spends
+      Then the route answers HTTP 200
+
+  Rule: Confirming takes effect on the next request
+
+    # ECD-11
+    @integration
+    Scenario: Confirming the address unlocks the same request at once
+      Given a person whose address is unconfirmed is refused a route that spends
+      When the person confirms their address
+      And sends the same request again to the same running process
+      Then the route answers HTTP 200
+
+    # ECD-12
+    @unit
+    Scenario: A tRPC batch asks the email check once and the next request asks again
+      Given a person in a browser session whose address is confirmed
+      When one batch calls two gated procedures, and a second request calls one again
+      Then the door asks about the person once for the batch
+      And asks again for the second request
+
+  Rule: An installation that sends no email exempts everyone
+
+    # ECD-13
+    @unit
+    Scenario: An installation with no email configured refuses nobody for an unconfirmed address
+      Given an installation with no way to send email
+      And a person whose address is unconfirmed
+      When the door asks whether the person may pass a gated declaration
+      Then the person passes
+
+  Rule: Onboarding creates the first organization and project; anything beyond is gated
+
+    # ECD-14
+    @unit
+    Scenario: Creating another project is refused to an unconfirmed owner
+      Given a person whose address is unconfirmed and who belongs to an organization
+      When the person creates a project
+      Then the call is refused with email_confirmation_required
+      And no project is created
+
+    # ECD-15
+    @unit
+    Scenario: Creating a second organization is refused while onboarding's first is not
+      Given a person whose address is unconfirmed
+      When the person creates their first organization through onboarding
+      Then the organization is created
+      When the person creates a second organization
+      Then the call is refused with email_confirmation_required
+
+  Rule: The product's costly and outbound doors carry their marks
+
+    # ECD-16
+    @integration
+    Scenario: Organization create, project create and the image proxy refuse an unconfirmed person at their real declarations
+      Given a signed-in person whose address is unconfirmed
+      When the person creates an organization, creates a project or asks the image proxy for a picture
+      Then each is refused with email_confirmation_required and HTTP 403
+      And no organization or project is created and no picture is fetched
+
+    # ECD-17
+    @unit
+    Scenario: The tRPC twins of costly and outbound routes carry the same marks
+      Given a tRPC procedure that runs a model, a scenario, a suite, a workflow or an evaluator, or sends to an address the caller names
+      When its declaration is read
+      Then it carries spends, or sendsToUrl for exactly the inputs that name an address

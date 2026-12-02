@@ -205,7 +205,17 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
+  /**
+   * Refuses an unconfirmed address behind a gated declaration (ADR-210): the person, or for an
+   * ownerless key (no `userId`) the organization holding `projectId`.
+   */
+  assertEmailConfirmed(input: { userId: string | null; projectId: string | null }): Promise<void>;
 }
+
+/** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
+export type SendsToUrlMark = Readonly<{
+  when: (input: Readonly<Record<string, unknown>>) => boolean;
+}>;
 
 /** The platform question's answer: a platform grant carries no organization role. */
 export type PlatformDecision = Readonly<{ permitted: boolean }>;
@@ -697,6 +707,29 @@ export async function assertSecondFactor({
     sessionId: session.id,
     organizationId,
     scope,
+  });
+}
+
+/**
+ * ADR-210: asked by both runtimes for a declaration that spends, mints a credential or sends to a
+ * caller's URL. A system or internal actor is no person and passes; a key with no owner (or an
+ * `api_key` actor) is judged by the organization holding `projectId`.
+ */
+export async function assertEmailConfirmed({
+  caller,
+  authorize,
+  projectId,
+}: {
+  caller: Readonly<{ actor: Actor | null }>;
+  authorize: Authorize;
+  projectId: string | null;
+}): Promise<void> {
+  const { actor } = caller;
+  if (actor?.type === "system" || actor?.type === "internal") return;
+
+  await authorize.assertEmailConfirmed({
+    userId: actor?.type === "user" ? actor.id : null,
+    projectId,
   });
 }
 

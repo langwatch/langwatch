@@ -44,6 +44,23 @@ export class NoAddressToConfirmError extends HandledError {
   }
 }
 
+/**
+ * The door refuses a costly, credential-minting or outbound declaration until the address behind
+ * the caller is confirmed (ADR-210); reading stays open, and the UI offers the resend.
+ */
+export class EmailConfirmationRequiredError extends HandledError {
+  declare readonly code: "email_confirmation_required";
+
+  constructor() {
+    super("email_confirmation_required", "Confirm your email address to continue.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("email_confirmation_required"),
+    });
+    this.name = "EmailConfirmationRequiredError";
+  }
+}
+
 /** No email provider is configured, so no confirmation link can be sent (ADR-117). */
 export class EmailSendingUnavailableError extends HandledError {
   declare readonly code: "auth_email_sending_unavailable";

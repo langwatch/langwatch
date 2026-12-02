@@ -19,6 +19,8 @@ import type { IdentityHeadsRepository } from "../repositories/identity-heads.rep
 import type { IdentityRateLimitRepository } from "../repositories/identity-rate-limit.repository.ts";
 import { newIdentityCommandId } from "../rules/identity-command-id.rules.ts";
 import { assertDetachKeepsWayBack } from "../rules/identity-detach.rules.ts";
+import type { IdentityUserGate } from "../rules/identity-user-gate.rules.ts";
+import type { IdentityRequestedAdoptionService } from "./identity-requested-adoption.service.ts";
 import type { IdentityService } from "./identity.service.ts";
 import type { VerificationCeremonyService } from "./verification-ceremony.service.ts";
 
@@ -43,6 +45,10 @@ interface AccountIdentifiersServiceDeps {
   }) => Promise<{ email: string; confirmed: boolean } | null>;
   /** Whether this installation can send mail at all. */
   hasMailDelivery: () => Promise<boolean>;
+  /** The per-user write gate: an unadopted user's address is never attached here. */
+  isLatched: IdentityUserGate;
+  /** Takes one signed-in person on, so a link only identity completes can work (ADR-210 v3). */
+  adoption: Pick<IdentityRequestedAdoptionService, "adopt">;
   now?: () => number;
 }
 
@@ -132,6 +138,25 @@ export class AccountIdentifiersService {
       );
     }
 
+    const identifierId = await this.attachUnverified({
+      userId,
+      email,
+      flow: "settings-add-address",
+    });
+    await this.sendConfirmationFor({ userId, identifierId, codeChallenge });
+    return { identifierId };
+  }
+
+  private async attachUnverified({
+    userId,
+    email,
+    flow,
+  }: {
+    userId: string;
+    email: string;
+    flow: string;
+  }): Promise<string> {
+    const normalizedValue = normalizeIdentifierValue(email);
     await this.deps.identity.attachIdentifier({
       tenantId: userId,
       userId,
@@ -143,7 +168,7 @@ export class AccountIdentifiersService {
       providerAccountId: null,
       value: email,
       occurredAtMs: this.now(),
-      ceremony: { flow: "settings-add-address" },
+      ceremony: { flow },
       actor: { type: "user", id: userId },
     });
 
@@ -152,16 +177,17 @@ export class AccountIdentifiersService {
     const heads = await this.deps.heads.findHeads({ userId });
     const attached = Object.values(heads.identifiers).find(
       (head) =>
-        head.value === normalizedValue && head.state !== "DETACHED" && head.state !== "DEAD_END",
+        head.provider === "email" &&
+        head.value === normalizedValue &&
+        head.state !== "DETACHED" &&
+        head.state !== "DEAD_END",
     );
     if (!attached) {
       throw new IdentityIdentifierAlreadyHeldError(
         `add_email_identifier: nothing live carries ${normalizedValue} after the attach`,
       );
     }
-
-    await this.sendConfirmationFor({ userId, identifierId: attached.identifierId, codeChallenge });
-    return { identifierId: attached.identifierId };
+    return attached.identifierId;
   }
 
   /** A fresh ceremony every time, so the newest link is the only one that works. */
@@ -193,24 +219,77 @@ export class AccountIdentifiersService {
     codeChallenge: string;
   }): Promise<EmailIdentifierAdded> {
     const normalizedValue = normalizeIdentifierValue(email);
+    await this.requireTakenOn({ userId, normalizedValue });
     const heads = await this.deps.heads.findHeads({ userId });
     const own = Object.values(heads.identifiers).filter(
       (head) => head.provider === "email" && head.value === normalizedValue,
     );
     const attached = own.find((head) => head.state === "ATTACHED");
-    if (!attached) {
-      if (own.some((head) => head.state !== "DETACHED")) {
-        throw new IdentityIdentifierNotVerifiableError(
-          `send_own_address_confirmation: ${normalizedValue} is not awaiting confirmation`,
-        );
-      }
+    if (!attached && own.some((head) => head.state !== "DETACHED")) {
+      throw new IdentityIdentifierNotVerifiableError(
+        `send_own_address_confirmation: ${normalizedValue} is not awaiting confirmation`,
+      );
+    }
+    const identifierId =
+      attached?.identifierId ?? (await this.attachMissingOwnAddress({ userId, email }));
+
+    await this.sendConfirmationFor({ userId, identifierId, codeChallenge });
+    return { identifierId };
+  }
+
+  /**
+   * Only identity completes the link, and it writes nothing live for a person it has not taken
+   * on (ADR-101): one asking about their own unconfirmed address is taken on first; the
+   * backfill's own hold and an operator's pin still keep them out, and nothing is mailed.
+   */
+  private async requireTakenOn({
+    userId,
+    normalizedValue,
+  }: {
+    userId: string;
+    normalizedValue: string;
+  }): Promise<void> {
+    if (await this.deps.isLatched({ userId })) return;
+    const account = await this.deps.accountAddress({ userId });
+    if (
+      account !== null &&
+      !account.confirmed &&
+      normalizeIdentifierValue(account.email) === normalizedValue
+    ) {
+      await this.deps.adoption.adopt({ userId });
+    }
+    if (!(await this.deps.isLatched({ userId }))) {
       throw new IdentityIdentifierNotFoundError(
         `send_own_address_confirmation: no email identifier carries ${normalizedValue}`,
       );
     }
+  }
 
-    await this.sendConfirmationFor({ userId, identifierId: attached.identifierId, codeChallenge });
-    return { identifierId: attached.identifierId };
+  /**
+   * An account born unconfirmed by a way in that records no address carries none to confirm:
+   * attach the account's own address unverified, once identity has taken the person on.
+   */
+  private async attachMissingOwnAddress({
+    userId,
+    email,
+  }: {
+    userId: string;
+    email: string;
+  }): Promise<string> {
+    const normalizedValue = normalizeIdentifierValue(email);
+    const account = await this.deps.accountAddress({ userId });
+    const isOwn = account !== null && normalizeIdentifierValue(account.email) === normalizedValue;
+    if (!isOwn) {
+      throw new IdentityIdentifierNotFoundError(
+        `send_own_address_confirmation: no email identifier carries ${normalizedValue}`,
+      );
+    }
+    if (account.confirmed) {
+      throw new IdentityIdentifierNotVerifiableError(
+        `send_own_address_confirmation: ${normalizedValue} is not awaiting confirmation`,
+      );
+    }
+    return this.attachUnverified({ userId, email, flow: "own-address-confirmation" });
   }
 
   private async requireMailDelivery(): Promise<void> {
