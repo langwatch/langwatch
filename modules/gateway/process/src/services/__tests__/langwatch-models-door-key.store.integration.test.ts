@@ -13,7 +13,7 @@ import { createGatewayTestPrismaConnection } from "../../app/__tests__/gateway-p
 import type { VirtualKeyService } from "../../features/virtual-key/services/virtual-key.service.ts";
 import { PrismaGatewayVirtualKeyRepository } from "../../repositories/prisma/prisma.virtual-key.repository.ts";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const connection = databaseUrl ? createGatewayTestPrismaConnection(databaseUrl) : null;
 const prisma = connection?.client as PrismaClient;
 
