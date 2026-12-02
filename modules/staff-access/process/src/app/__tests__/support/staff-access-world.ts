@@ -178,6 +178,8 @@ export function staffAccessWorld({
     suspensions: [] as { userId: string; reason: string; actor: AccountSuspensionActor }[],
     /** People a suspension refuses as platform operators. */
     refusedAsOperators: new Set<string>(),
+    /** The suspension store is down: a whole run fails, as no person's refusal would. */
+    suspendRefused: false,
     /** People whose account has no email. */
     withoutEmail: new Set<string>(),
     /** People whose suspension preview is refused, with the refusal's code. */
@@ -517,24 +519,27 @@ export function staffAccessWorld({
         previewSuspension: async ({ userIds }) => ({
           accounts: userIds.map((userId) => previewOf({ userId, state })),
         }),
-        suspend: async ({ userIds, reason, actor }) => ({
-          outcomes: userIds.map((userId) => {
-            if (state.refusedAsOperators.has(userId)) {
+        suspend: async ({ userIds, reason, actor }) => {
+          if (state.suspendRefused) throw new Error("account suspension store unavailable");
+          return {
+            outcomes: userIds.map((userId) => {
+              if (state.refusedAsOperators.has(userId)) {
+                return {
+                  userId,
+                  outcome: "refused" as const,
+                  code: "account_suspension_operator_refused",
+                  message: "A platform operator cannot be suspended.",
+                };
+              }
+              state.suspensions.push({ userId, reason, actor });
               return {
                 userId,
-                outcome: "refused" as const,
-                code: "account_suspension_operator_refused",
-                message: "A platform operator cannot be suspended.",
+                outcome: "suspended" as const,
+                result: suspensionResultOf({ userId, reason, actor }),
               };
-            }
-            state.suspensions.push({ userId, reason, actor });
-            return {
-              userId,
-              outcome: "suspended" as const,
-              result: suspensionResultOf({ userId, reason, actor }),
-            };
-          }),
-        }),
+            }),
+          };
+        },
       }),
     },
     now: () => state.at,

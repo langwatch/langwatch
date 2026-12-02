@@ -168,11 +168,12 @@ import {
   admitStaffRequest,
   admittedStaffOf,
   finishingStaffRequest,
-  recordStaffRefusal,
+  reportRefusal,
   type RestStaffAccessGate,
 } from "./staff-access.ts";
 
 const outputLogger = createLogger("langwatch:api:output-validation");
+const refusalLogger = createLogger("langwatch:api:refusal-report");
 
 /** The logger a failed give-back of confirmation clicks is reported through. */
 const confirmationLogger = createLogger("langwatch:api:confirmation");
@@ -911,10 +912,10 @@ function routeStack<Api>({
     route,
     credential,
     ports,
-    family,
     template: `${route.method.toUpperCase()} ${basePathOf(declaration)}${route.path}`,
   });
   const refusal = routeRefusal({ route, door: doorOf({ credential, ports }) });
+  const reporter = refusalReporter({ route, credential, ports, family });
 
   // Ahead of the validators: they read the body to parse it, and a stream
   // read once cannot be drained again to measure it.
@@ -953,8 +954,16 @@ function routeStack<Api>({
     // body: then the capped bytes are read once, exactly as sent, and it verifies those.
     // The media type is asked after the door either way (E9): a missing credential answers 401.
     ...(doorReadsBody(route)
-      ? [...cap, ...raw, door, ...media, ...refused]
-      : [door, ...credentialContexts({ route, contexts }), ...media, ...refused, ...cap, ...raw]),
+      ? [reporter, ...cap, ...raw, door, ...media, ...refused]
+      : [
+          reporter,
+          door,
+          ...credentialContexts({ route, contexts }),
+          ...media,
+          ...refused,
+          ...cap,
+          ...raw,
+        ]),
     ...(route.multipart
       ? [
           multipartMiddleware({
@@ -997,13 +1006,11 @@ function authenticateMiddleware({
   route,
   credential,
   ports,
-  family,
   template,
 }: {
   route: RestTransportRoute<unknown>;
   credential: RestDoorCredential;
   ports: RestRuntimeMembers;
-  family: string;
   /** The route as `METHOD /path/:param`, which the door may log; never the concrete URL. */
   template: string;
 }): MiddlewareHandler {
@@ -1016,22 +1023,6 @@ function authenticateMiddleware({
         credential,
         request: context.req.raw,
         rawBody: context.get(ROUTE_RAW_BODY),
-      }).catch(async (error: unknown) => {
-        // A door that resolved a staff key and then refused its permission: the trail holds it.
-        await recordStaffRefusal({
-          gate: ports.staffAccess,
-          error,
-          // Refused before its body was parsed, so no input is read.
-          ...staffRequestInput({
-            route,
-            credential,
-            request: context.req.raw,
-            family,
-            input: undefined,
-          }),
-          scope: null,
-        });
-        throw error;
       });
 
       // The door is told the admitted kinds; the runtime still refuses one it let through.
@@ -1659,11 +1650,7 @@ function handlerMiddleware<Api>({
       await countCall(capabilities);
 
       return { decision, target, further, whenPresent, capabilities, resolved, authorize };
-    })().catch(async (error: unknown) => {
-      // A staff key refused before the gate (another project, a missing permission) is trailed too.
-      await recordStaffRefusal({ gate: ports.staffAccess, error, ...staffInput, scope: null });
-      throw error;
-    });
+    })();
     const { decision, target, further, whenPresent, capabilities, resolved, authorize } =
       authorized;
 
@@ -1702,6 +1689,48 @@ function handlerMiddleware<Api>({
 }
 
 /**
+ * Wraps the door and everything after it: a refusal from any of them, the door's own included,
+ * is reported once, to the staff gate for a staff key or to the door that trails its sessions.
+ */
+function refusalReporter({
+  route,
+  credential,
+  ports,
+  family,
+}: {
+  route: RestTransportRoute<unknown>;
+  credential: RestDoorCredential;
+  ports: RestRuntimeMembers;
+  family: string;
+}): MiddlewareHandler {
+  return async (context, next) => {
+    let thrown: unknown;
+    try {
+      await next();
+    } catch (error) {
+      thrown = error;
+    }
+    const error = thrown ?? context.error;
+    if (error !== undefined && route.access?.kind !== "public") {
+      const request = context.req.raw;
+      // A report never changes the answer: whatever it throws is logged, and the refusal stands.
+      await reportRefusal({
+        door: doorOf({ credential, ports }),
+        gate: ports.staffAccess,
+        error,
+        // The error handler's answer when it gave one, so the row says what the caller got.
+        sentStatus: thrown === undefined ? context.res.status : undefined,
+        ...staffRequestInput({ route, credential, request, family, input: undefined }),
+        scope: null,
+      }).catch((failure: unknown) => {
+        refusalLogger.error({ error: failure }, "a refused request could not be reported");
+      });
+    }
+    if (thrown !== undefined) throw thrown;
+  };
+}
+
+/**
  * What the staff gate is told of a route a staff key called, by its declaration read against
  * this request's input (ADR-202).
  */
@@ -1718,6 +1747,8 @@ function staffRequestInput({
   family: string;
   input: unknown;
 }) {
+  // Unread input asks no route predicate: they read the caller's input, never a stand-in.
+  const known = input !== undefined;
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   const confirmation = route.confirmation;
 
@@ -1729,9 +1760,9 @@ function staffRequestInput({
     route: {
       spends: route.spends === true,
       writes: routeWrites(route),
-      confirms: confirmation !== undefined && (confirmation.when?.(fields) ?? true),
+      confirms: known && confirmation !== undefined && (confirmation.when?.(fields) ?? true),
       servesContent: route.servesContent === true,
-      sendsToUrl: route.sendsToUrl?.when(fields) === true,
+      sendsToUrl: known && route.sendsToUrl?.when(fields) === true,
     },
   } as const;
 }

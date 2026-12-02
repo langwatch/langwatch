@@ -55,7 +55,13 @@ We will give an operator's coding agent access only through the public REST API 
   and is refused with `staff_content_not_approved` unless the session has `org:content`.
 - Every refusal of a staff key with a known session writes a trail row with its status and error
   code: the gate's own refusals, and those before it (door permission, scope, plan, second
-  factor), which the runtime reports through `gate.refused`.
+  factor), which the runtime reports through `gate.refused`. An ops token's refusals are
+  trailed too: one runtime reporter wraps the door and tells the `staff_access` door's `refused`,
+  which writes one row for the session its token matched, with the answer sent, unless the
+  service that refused it already finished its own row. A token that matches no row writes none.
+  Trade-off: a refusal's row is written once, not retried or queued. The call is already refused,
+  so a failed write is logged at error level and the refusal stands; retrying would only hold a
+  refusal open while the trail store is down. An admitted call still fails closed without its row.
 - LangWatchQL `eval()` functions are off for a staff key whose session has no spend approval.
   Public health probes treat a staff key as no key.
 - An approval is claimed as `approving`, written to the customer's audit log, and only then
