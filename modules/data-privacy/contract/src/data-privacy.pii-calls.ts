@@ -8,7 +8,7 @@ import { z } from "zod";
 const piiCallInputSchemaDefinition = z.object({
   organizationId: z.string().min(1),
   projectId: z.string().min(1),
-  /** The caller's idempotency key, so a repeated call is charged once. */
+  /** Unique per call: each call runs and is charged once; a reused key would skip its charge. */
   requestKey: z.string().min(1),
   text: z.string(),
   /** Entity types to look for; absent, the model's own set. */

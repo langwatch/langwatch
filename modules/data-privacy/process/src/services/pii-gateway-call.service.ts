@@ -14,7 +14,10 @@ import {
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
-import { PII_REDACTION_MODEL_FREE_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import {
+  PII_REDACTION_MODEL_FLAG,
+  PII_REDACTION_MODEL_FREE_FLAG,
+} from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
@@ -68,6 +71,20 @@ export class PiiGatewayCallService {
     return { text, entities, usage };
   }
 
+  /** The model's answer; a failure or timeout is a handled refusal, its details never echoed. */
+  async #answer({ input, projectId }: { input: PiiCallInput; projectId: string }) {
+    try {
+      return await this.deps.model.answer({
+        text: input.text,
+        piiRedactionLevel: "STRICT",
+        entities: input.entities,
+        projectId,
+      });
+    } catch {
+      throw new PiiModelUnansweredError("The PII model failed on this call; retry it.");
+    }
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -80,6 +97,14 @@ export class PiiGatewayCallService {
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }
+    const switchedOn = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
+      kind: "project",
+      projectId,
+      organizationId,
+    });
+    if (!switchedOn) {
+      throw new PiiModelUnansweredError("The PII model is off for this organization.");
+    }
     const free =
       this.deps.selfHosted ||
       (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
@@ -88,12 +113,7 @@ export class PiiGatewayCallService {
       }));
 
     const startedAt = this.deps.now();
-    const answer = await this.deps.model.answer({
-      text: input.text,
-      piiRedactionLevel: "STRICT",
-      entities: input.entities,
-      projectId,
-    });
+    const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
     const text = readText(answer);
     const findings = presidioFindingsSchema.parse(answer.findings ?? []);

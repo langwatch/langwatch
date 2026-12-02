@@ -36,20 +36,28 @@ function findingOf({ text, value, type }: { text: string; value: string; type: s
 /** One Cloud organization calling the PII endpoints, the model answering `answer` once. */
 async function piiCaller({
   accepted = true,
+  modelOn = true,
   answer,
+  failure,
 }: {
   accepted?: boolean;
+  modelOn?: boolean;
   answer: { anonymized?: string; results?: Finding[] | null };
+  failure?: string;
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   model.answerWith({
     kind: "detected",
-    results: [{ status: "processed", raw_response: answer }],
+    results: [
+      failure
+        ? { status: "error", error_type: "EVALUATOR_ERROR", details: failure, traceback: [] }
+        : { status: "processed", raw_response: answer },
+    ],
   });
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key) => key === PII_REDACTION_MODEL_FLAG,
+        isEnabled: async (key) => modelOn && key === PII_REDACTION_MODEL_FLAG,
       }),
       permissions: createApiFixture<AuthzApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
@@ -185,5 +193,41 @@ describe("given a public PII redact call", () => {
       expect(modelCalls()).toHaveLength(1);
       expect(await priced()).toEqual([]);
     });
+  });
+});
+
+describe("given a public PII call while the PII model is off for the organization", () => {
+  /** @scenario "A PII call is refused while the PII model is off for the organization" */
+  it("refuses with hosted_service_unavailable, never calls the model and charges nothing", async () => {
+    const { app, priced, modelCalls } = await piiCaller({
+      modelOn: false,
+      answer: { results: [] },
+    });
+
+    await expect(
+      app.detectPii({ ...caller, requestKey: "detect-off", text: "Maria Lopez" }),
+    ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
+    expect(modelCalls()).toHaveLength(0);
+    expect(await priced()).toEqual([]);
+  });
+});
+
+describe("given a public PII redact call the model fails on", () => {
+  /** @scenario "A PII call the model failed on is not charged" */
+  it("refuses with hosted_service_unavailable, never echoes the failure, and charges nothing", async () => {
+    const text = "Maria Lopez asked about her order.";
+    const { app, priced } = await piiCaller({
+      answer: {},
+      failure: "the model timed out reading: Maria Lopez asked",
+    });
+
+    const refused = app.redactPii({ ...caller, requestKey: "redact-failed", text });
+
+    await expect(refused).rejects.toMatchObject({
+      code: "hosted_service_unavailable",
+      httpStatus: 503,
+    });
+    await expect(refused).rejects.not.toMatchObject({ message: expect.stringContaining("Maria") });
+    expect(await priced()).toEqual([]);
   });
 });
