@@ -91,7 +91,7 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
 
 ## Keep numbers across turns
 
-A conversation grows one turn at a time. Pass the `mapping` and `mappingId` from the previous call, and values that already have a placeholder keep it. New values continue after the highest number of their type. The first call of a conversation answers a new random `mappingId`, and later calls that send it back keep it. Keep one mapping per conversation and check its id, so you never restore one conversation's answer with another conversation's mapping.
+A conversation grows one turn at a time. Each turn, send the original messages as your users and tools wrote them, never the redacted text of an earlier answer, together with the `mapping` and `mappingId` from the previous call. Values that already have a placeholder keep it. New values continue after the highest number of their type. The first call of a conversation answers a new random `mappingId`, and later calls that send it back keep it. Keep one mapping per conversation and check its id, so you never restore one conversation's answer with another conversation's mapping.
 
 ```json
 {
