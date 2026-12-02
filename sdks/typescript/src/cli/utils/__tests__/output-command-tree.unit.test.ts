@@ -61,6 +61,8 @@ describe("the real command tree", () => {
       ["trigger", "delete"],
       ["slack-connection", "list"],
       ["secret", "update"],
+      ["pii", "redact"],
+      ["pii", "restore"],
       ["run-plan", "run"],
       ["test-suite", "run"],
       ["scenario", "run"],

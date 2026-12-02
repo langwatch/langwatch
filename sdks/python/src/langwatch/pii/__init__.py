@@ -1,0 +1,86 @@
+"""Redact PII with numbered placeholders and put the real values back.
+
+The model sees ``[NAME_1]`` instead of a name. The same value always gets the
+same placeholder within a session, and restoring swaps the placeholders back
+on the client, so tools can run with real values and the user reads a real
+answer.
+
+::
+
+    import langwatch
+
+    session = langwatch.pii.session()
+    result = session.redact(["Email Alice at alice@acme.com"])
+    result.texts      # ["Email [NAME_1] at [EMAIL_1]"]
+    session.restore("Done, [NAME_1] got it")  # "Done, Alice got it"
+
+``wrap_openai`` does this around every chat completion, and
+``langwatch.pii.langchain.PIIPseudonymizeMiddleware`` around every model call
+of a LangChain agent.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from ._restore import (
+    PLACEHOLDER_PATTERN,
+    StreamRestorer,
+    restore,
+    restore_json_text,
+    restore_text,
+)
+from ._session import PiiEntity, PiiLevel, PiiSession, RedactResult
+from .openai import PiiOpenAI, wrap_openai
+
+
+def session(
+    *, level: PiiLevel = "strict", mapping: Mapping[str, str] | None = None
+) -> PiiSession:
+    """Start a session that keeps one mapping across the turns of a conversation."""
+    return PiiSession(level=level, mapping=mapping)
+
+
+def redact(
+    texts: list[str] | None = None,
+    *,
+    messages: list[Any] | None = None,
+    mapping: Mapping[str, str] | None = None,
+    level: PiiLevel = "strict",
+) -> RedactResult:
+    """Redact texts or chat messages once.
+
+    Pass the ``mapping`` of an earlier call to keep its numbering. The result's
+    ``mapping`` holds every placeholder, earlier ones included.
+    """
+    return PiiSession(level=level, mapping=mapping).redact(texts, messages=messages)
+
+
+async def aredact(
+    texts: list[str] | None = None,
+    *,
+    messages: list[Any] | None = None,
+    mapping: Mapping[str, str] | None = None,
+    level: PiiLevel = "strict",
+) -> RedactResult:
+    """Async :func:`redact`."""
+    return await PiiSession(level=level, mapping=mapping).aredact(
+        texts, messages=messages
+    )
+
+
+__all__ = [
+    "PLACEHOLDER_PATTERN",
+    "PiiEntity",
+    "PiiLevel",
+    "PiiOpenAI",
+    "PiiSession",
+    "RedactResult",
+    "StreamRestorer",
+    "aredact",
+    "redact",
+    "restore",
+    "restore_json_text",
+    "restore_text",
+    "session",
+    "wrap_openai",
+]

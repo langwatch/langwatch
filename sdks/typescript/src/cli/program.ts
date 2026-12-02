@@ -415,6 +415,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerTriggerCommands(program);
   registerSlackConnectionCommands(program);
   registerSecretCommands(program);
+  registerPiiCommands(program);
   registerMonitorCommands(program);
   registerSimulationRunCommands(program);
   registerNavigateCommands(program);
@@ -4799,6 +4800,42 @@ function registerSecretCommands(program: Command): void {
     async (id: string) => {
       const { deleteSecretCommand: impl } = await import("./commands/secrets/delete.js");
       return impl(id);
+    },
+  );
+}
+
+function registerPiiCommands(program: Command): void {
+  const piiCmd = program
+    .command("pii")
+    .description("Redact PII with numbered placeholders, and put the real values back");
+
+  emitsResult(
+    piiCmd
+      .command("redact")
+      .description(
+        "Redact text from --text or stdin; prints the redacted text, --mapping-out saves the mapping",
+      )
+      .option("--text <text>", "The text to redact (default: read stdin)")
+      .option("--mapping <file>", "Mapping file from an earlier redact, to keep its numbering")
+      .option("--mapping-out <file>", "Write the full mapping (placeholder to value) to this file")
+      .option("--level <level>", "Detection level: essential or strict", "strict")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: { text?: string; mapping?: string; mappingOut?: string; level?: string }) => {
+      const { piiRedactCommand: impl } = await import("./commands/pii/redact.js");
+      return impl(options);
+    },
+  );
+
+  emitsResult(
+    piiCmd
+      .command("restore")
+      .description("Put the real values back into text from --text or stdin (runs locally)")
+      .requiredOption("--mapping <file>", "Mapping file written by `pii redact --mapping-out`")
+      .option("--text <text>", "The text to restore (default: read stdin)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: { mapping: string; text?: string }) => {
+      const { piiRestoreCommand: impl } = await import("./commands/pii/restore.js");
+      return impl(options);
     },
   );
 }
