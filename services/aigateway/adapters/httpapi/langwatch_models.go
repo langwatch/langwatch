@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"io"
 	"net/http"
 
 	"github.com/tidwall/gjson"
@@ -24,7 +23,11 @@ func LangWatchModelsReachMiddleware(logger *zap.Logger) func(http.Handler) http.
 			}
 			route := app.LangWatchModelsRoute{Method: r.Method, Path: r.URL.Path}
 			if app.LangWatchModelsRouteNamesModel(r.Method, r.URL.Path) {
-				route.Model = refusedCallModel(w, r)
+				model, ok := refusedCallModel(logger, w, r)
+				if !ok {
+					return
+				}
+				route.Model = model
 			}
 			if err := app.RefuseLangWatchModelsRoute(r.Context(), bundle, route); err != nil {
 				writeError(logger, w, r.Context(), err)
@@ -36,11 +39,12 @@ func LangWatchModelsReachMiddleware(logger *zap.Logger) func(http.Handler) http.
 }
 
 // refusedCallModel reads the model a refused call names, decoded as the routes
-// decode it. The call is refused whatever it names, so the body is not restored.
-func refusedCallModel(w http.ResponseWriter, r *http.Request) string {
-	if prepareRequestBody(w, r, maxHostedServiceBodyBytes) != nil {
-		return ""
+// decode it; a body that cannot be read is answered as the routes answer it.
+// The call is refused whatever it names, so the body is not restored.
+func refusedCallModel(logger *zap.Logger, w http.ResponseWriter, r *http.Request) (string, bool) {
+	body, ok := readFullBody(logger, w, r, maxHostedServiceBodyBytes)
+	if !ok {
+		return "", false
 	}
-	body, _ := io.ReadAll(r.Body)
-	return gjson.GetBytes(body, "model").String()
+	return gjson.GetBytes(body, "model").String(), true
 }

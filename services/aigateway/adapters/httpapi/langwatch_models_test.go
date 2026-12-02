@@ -245,6 +245,19 @@ func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
+// supports: "A chat call naming a LangWatch model is refused by name"
+func TestChat_LangWatchKey_BrokenGzipBody_IsAnsweredAsABadBody(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+
+	rec := lwCall(router, http.MethodPost, "/v1/chat/completions", "not gzip at all",
+		"Content-Encoding", "gzip")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrBadRequest), errorCode(t, rec), rec.Body.String())
+	assert.Zero(t, provider.count(), "no provider receives the call")
+}
+
 // @scenario "A decisions call naming a LangWatch model is refused by name"
 func TestDecisions_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
 	provider := &countingProvider{}

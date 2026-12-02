@@ -39,7 +39,7 @@ async function piiCaller({
   answer,
 }: {
   accepted?: boolean;
-  answer: { anonymized?: string; results?: Finding[] };
+  answer: { anonymized?: string; results?: Finding[] | null };
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   model.answerWith({
@@ -121,12 +121,15 @@ describe("given a public PII detect call", () => {
     });
   });
 
-  describe("when the model answers without a list of findings", () => {
+  describe.each([
+    { case: "no list of findings", results: undefined },
+    { case: "a null list of findings", results: null },
+  ])("when the model answers with $case", ({ results }) => {
     /** @scenario "A detect call the model could not answer is not charged" */
     it("refuses with hosted_service_unavailable and charges nothing", async () => {
       const text = "Maria Lopez asked about her order.";
       const { app, priced, modelCalls } = await piiCaller({
-        answer: { anonymized: "<PERSON> asked about her order." },
+        answer: { anonymized: "<PERSON> asked about her order.", results },
       });
 
       await expect(

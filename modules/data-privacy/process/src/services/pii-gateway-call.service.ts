@@ -40,7 +40,8 @@ type ModelAnswer = { findings: unknown; anonymized: unknown };
 
 /** A detect's findings list: an empty list is a clean text, none is no answer. */
 function getFindings(answer: ModelAnswer): unknown {
-  if (answer.findings === undefined) throw new PiiModelUnansweredError();
+  if (answer.findings === undefined || answer.findings === null)
+    throw new PiiModelUnansweredError();
   return answer.findings;
 }
 
