@@ -1083,7 +1083,7 @@ findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
 Bans 1 to 25 domains from signing up, all or none; each bans its subdomains too.
 
 ```typescript
-banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor }>): Promise<BannedEmailDomain[]>;
+banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; }>): Promise<BannedEmailDomain[]>;
 ```
 
 #### `unbanEmailDomain`
@@ -1931,19 +1931,19 @@ interface Response {
 
 ### `bannedEmailDomains`
 
-Contract `../contract/src/banned-email-domains.ts:74`, router `src/transport/banned-email-domains.trpc.ts:17`.
+Contract `../contract/src/banned-email-domains.ts:79`, router `src/transport/banned-email-domains.trpc.ts:17`.
 
-| Procedure                  | Kind     | Gate                             | Input                         | Output                    |
-| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------------------------- |
-| `bannedEmailDomains.find`  | query    | Platform permission `ops:view`   | inline                        | inline                    |
-| `bannedEmailDomains.ban`   | mutation | Platform permission `ops:manage` | `banEmailDomainInputSchema`   | `bannedEmailDomainSchema` |
-| `bannedEmailDomains.unban` | mutation | Platform permission `ops:manage` | `unbanEmailDomainInputSchema` | inline                    |
+| Procedure                  | Kind     | Gate                             | Input                         | Output |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
+| `bannedEmailDomains.find`  | query    | Platform permission `ops:view`   | inline                        | inline |
+| `bannedEmailDomains.ban`   | mutation | Platform permission `ops:manage` | `banEmailDomainInputSchema`   | inline |
+| `bannedEmailDomains.unban` | mutation | Platform permission `ops:manage` | `unbanEmailDomainInputSchema` | inline |
 
 ```typescript
 // bannedEmailDomains.find
-// Input: inline, ../contract/src/banned-email-domains.ts:76
+// Input: inline, ../contract/src/banned-email-domains.ts:81
 type Input = unknown;
-// Output: inline, ../contract/src/banned-email-domains.ts:77
+// Output: inline, ../contract/src/banned-email-domains.ts:82
 type Output = {
   domain: string;
   reason: string | null;
@@ -1957,13 +1957,13 @@ type Output = {
 }[];
 
 // bannedEmailDomains.ban
-// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:59
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:64
 interface Input {
   domain: string;
   reason?: string;
 }
-// Output: bannedEmailDomainSchema, ../contract/src/banned-email-domains.ts:31
-interface Output {
+// Output: inline, ../contract/src/banned-email-domains.ts:85
+type Output = {
   domain: string;
   reason: string | null;
   bannedBy: {
@@ -1973,14 +1973,14 @@ interface Output {
   via: "ops" | "agent";
   staffAccessRequestId: string | null;
   createdAt: number;
-}
+}[];
 
 // bannedEmailDomains.unban
-// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:66
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:71
 interface Input {
   domain: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:83
+// Output: inline, ../contract/src/banned-email-domains.ts:88
 interface Output {
   ok: true;
 }

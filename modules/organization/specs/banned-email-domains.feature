@@ -47,6 +47,13 @@ Feature: Platform operators keep the list of banned sign-up email domains
     When the agent of operator Olivia bans "spam-two.example" under staff access request "req_1"
     Then the list shows "spam-two.example" with Olivia as the operator and "agent" as the way it came
 
+  @unit
+  Scenario: A ban that cannot read its operator's email writes nothing
+    Given the operator's email cannot be read
+    When the agent of operator Olivia bans "spam-one.example"
+    Then the ban is refused before anything is written
+    And no answer ever reports a failure for a ban that was written
+
   @integration
   Scenario: The banned domain procedures declare their platform permission
     Then listing banned domains declares "ops:view" at the platform

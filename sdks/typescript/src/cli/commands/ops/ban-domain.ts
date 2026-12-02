@@ -65,18 +65,8 @@ const endQuietly = async ({
   });
 };
 
-/**
- * `langwatch ops ban-domain <domain...> --reason <text>`: one `signup:ban-domain` approval naming
- * 1 to 25 domains, signed by the operator's passkey, then the one ban on its ops token (ADR-210).
- * The token is never written to disk and the session ends after the one call.
- */
-export const opsBanDomainCommand = async ({
-  domains,
-  reason,
-}: {
-  domains: string[];
-  reason?: string;
-}): Promise<CommandResult> => {
+/** The domains, lowercased and deduplicated, and the reason, refused before anyone is asked. */
+const checkedBan = ({ domains, reason }: { domains: string[]; reason?: string }) => {
   const named = [
     ...new Set(domains.map((domain) => domain.trim().toLowerCase()).filter((d) => d.length > 0)),
   ];
@@ -87,9 +77,21 @@ export const opsBanDomainCommand = async ({
   }
   if (!why) throw validationError("Pass --reason: it is shown to the approver and recorded.");
   if (why.length > 500) throw validationError("--reason is limited to 500 characters.");
+  return { named, why };
+};
 
-  const requesterKey = requireRequesterKey();
-  const endpoint = getEndpoint();
+/** Asks one approval naming the domains, waits for the passkey, and redeems the ops token. */
+const approvedOpsToken = async ({
+  named,
+  why,
+  requesterKey,
+  endpoint,
+}: {
+  named: string[];
+  why: string;
+  requesterKey: string;
+  endpoint: string;
+}): Promise<{ requestId: string; opsToken: string }> => {
   const { codeVerifier, codeChallenge } = createPkcePair();
   const created = await staffAccessFetch<CreatedRequest>({
     method: "POST",
@@ -109,31 +111,48 @@ export const opsBanDomainCommand = async ({
   console.error(`  ${chalk.cyan(created.approvalUrl)}`);
   console.error(chalk.gray("Waiting for the approval..."));
 
+  const { requestId } = created;
   const status = await waitForDecision({
-    requestId: created.requestId,
+    requestId,
     endpoint,
     requesterKey,
     expiresAt: created.expiresAt,
   });
-  if (status !== "approved") refuseUndecided({ requestId: created.requestId, status });
+  if (status !== "approved") refuseUndecided({ requestId, status });
   const redeemed = await staffAccessFetch<{ opsToken?: string }>({
     method: "POST",
-    path: `/api/staff-access/requests/${encodeURIComponent(created.requestId)}/redeem`,
+    path: `/api/staff-access/requests/${encodeURIComponent(requestId)}/redeem`,
     bearer: requesterKey,
     body: { codeVerifier },
     endpoint,
   });
   if (!redeemed.opsToken) {
-    throw validationError(`Request ${created.requestId} was redeemed without an ops token.`);
+    throw validationError(`Request ${requestId} was redeemed without an ops token.`);
   }
+  return { requestId, opsToken: redeemed.opsToken };
+};
+
+/**
+ * `langwatch ops ban-domain <domain...> --reason <text>`: one `signup:ban-domain` approval naming
+ * 1 to 25 domains, signed by the operator's passkey, then the one ban on its ops token (ADR-210).
+ * The token is never written to disk and the session ends after the one call.
+ */
+export const opsBanDomainCommand = async (input: {
+  domains: string[];
+  reason?: string;
+}): Promise<CommandResult> => {
+  const { named, why } = checkedBan(input);
+  const requesterKey = requireRequesterKey();
+  const endpoint = getEndpoint();
+  const { requestId, opsToken } = await approvedOpsToken({ named, why, requesterKey, endpoint });
   const result = await staffAccessFetch<{ banned: BannedDomain[] }>({
     method: "POST",
     path: "/api/staff-access/ops/banned-email-domains",
-    bearer: redeemed.opsToken,
+    bearer: opsToken,
     body: { domains: named },
     endpoint,
   }).catch(async (error: unknown) => {
-    await endQuietly({ requestId: created.requestId, requesterKey, endpoint });
+    await endQuietly({ requestId, requesterKey, endpoint });
     throw error;
   });
   return {
@@ -150,7 +169,9 @@ export const opsBanDomainCommand = async ({
 /** `langwatch ops banned-domains`: the banned list, through the live session's ops function. */
 export const opsBannedDomainsCommand = async (): Promise<CommandResult> => {
   const { opsToken, endpoint } = requireOpsToken();
-  const answer = await staffAccessFetch<{ output: { items: BannedListRow[]; total: number } }>({
+  const answer = await staffAccessFetch<{
+    output: { items: BannedListRow[]; total: number; truncated: boolean };
+  }>({
     method: "POST",
     path: "/api/staff-access/functions/signup.banned_domains",
     bearer: opsToken,
@@ -174,6 +195,13 @@ export const opsBannedDomainsCommand = async (): Promise<CommandResult> => {
             row.bannedAt,
             row.via === "agent" ? "agent (approved)" : "ops screen",
           ].join("  "),
+        );
+      }
+      if (answer.output.truncated) {
+        console.log(
+          chalk.yellow(
+            `Showing ${rows.length} of ${answer.output.total}. The Ops screen lists them all.`,
+          ),
         );
       }
     },

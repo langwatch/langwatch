@@ -190,14 +190,14 @@ sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;
 
 |             |                                         |
 | ----------- | --------------------------------------- |
-| Declared at | `src/transport/staff-access.rest.ts:48` |
+| Declared at | `src/transport/staff-access.rest.ts:47` |
 | Base URL    | none: each route's path is its address  |
 | Addressing  | literal                                 |
 | Credential  | staff_access                            |
 
 #### `POST /api/staff-access/requests` · `createStaffAccessRequest`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:54`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:53`.
 
 Answers at `/api/staff-access/requests`, `/api/v1/staff-access/requests`.
 
@@ -213,7 +213,7 @@ interface Response {
 
 #### `GET /api/staff-access/requests/:requestId` · `getStaffAccessRequest`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:62`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:61`.
 
 Answers at `/api/staff-access/requests/:requestId`, `/api/v1/staff-access/requests/:requestId`.
 
@@ -233,7 +233,7 @@ interface Response {
 
 #### `POST /api/staff-access/requests/:requestId/redeem` · `redeemStaffAccessRequest`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:70`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:69`.
 
 Answers at `/api/staff-access/requests/:requestId/redeem`, `/api/v1/staff-access/requests/:requestId/redeem`.
 
@@ -248,7 +248,7 @@ type Response = z.infer<typeof staffAccessRedeemedSchema>; // ../contract/src/st
 
 #### `POST /api/staff-access/requests/:requestId/end` · `endStaffAccessSession`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:81`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:80`.
 
 Answers at `/api/staff-access/requests/:requestId/end`, `/api/v1/staff-access/requests/:requestId/end`.
 
@@ -264,7 +264,7 @@ interface Response {
 
 #### `POST /api/staff-access/requests/:requestId/withdraw` · `withdrawStaffAccessRequest`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:90`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:89`.
 
 Answers at `/api/staff-access/requests/:requestId/withdraw`, `/api/v1/staff-access/requests/:requestId/withdraw`.
 
@@ -279,7 +279,7 @@ interface Response {
 
 #### `GET /api/staff-access/functions` · `listStaffAccessFunctions`
 
-Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:101`.
+Authenticated: the bearer is an operator's enrolled agent or one approved session; each operation answers only that agent's own requests. Declared at `src/transport/staff-access.rest.ts:100`.
 
 Answers at `/api/staff-access/functions`, `/api/v1/staff-access/functions`.
 
@@ -289,7 +289,7 @@ type Response = z.infer<typeof staffAccessFunctionListSchema>; // ../contract/sr
 
 #### `POST /api/staff-access/functions/:functionName` · `callStaffAccessFunction`
 
-Authenticated: the bearer is one approved session's ops token; the operation runs only the functions that session's passkey approval named. Declared at `src/transport/staff-access.rest.ts:106`.
+Authenticated: the bearer is one approved session's ops token; the operation runs only the functions that session's passkey approval named. Declared at `src/transport/staff-access.rest.ts:105`.
 
 Answers at `/api/staff-access/functions/:functionName`, `/api/v1/staff-access/functions/:functionName`.
 
@@ -312,7 +312,7 @@ interface Response {
 
 #### `GET /api/staff-access/ops/organizations` · `listStaffAccessOrganizations`
 
-Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:117`.
+Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:116`.
 
 Answers at `/api/staff-access/ops/organizations`, `/api/v1/staff-access/ops/organizations`.
 
@@ -338,7 +338,7 @@ interface Response {
 
 #### `GET /api/staff-access/ops/organizations/:organization/usage` · `getStaffAccessOrganizationUsage`
 
-Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:130`.
+Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:129`.
 
 Answers at `/api/staff-access/ops/organizations/:organization/usage`, `/api/v1/staff-access/ops/organizations/:organization/usage`.
 
@@ -352,7 +352,7 @@ type Response = z.infer<typeof staffAccessUsageSchema>; // ../contract/src/staff
 
 #### `GET /api/staff-access/ops/queues` · `getStaffAccessQueueSummary`
 
-Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:138`.
+Platform permission `opsRead:view`. Declared at `src/transport/staff-access.rest.ts:137`.
 
 Answers at `/api/staff-access/ops/queues`, `/api/v1/staff-access/ops/queues`.
 
@@ -374,7 +374,7 @@ interface Response {
 
 #### `POST /api/staff-access/ops/copies` · `copyStaffAccessOrganization`
 
-Platform permission `opsCopy:create`. Declared at `src/transport/staff-access.rest.ts:143`.
+Platform permission `opsCopy:create`. Declared at `src/transport/staff-access.rest.ts:142`.
 
 Answers at `/api/staff-access/ops/copies`, `/api/v1/staff-access/ops/copies`.
 
@@ -390,7 +390,7 @@ type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/
 
 #### `POST /api/staff-access/ops/suspensions` · `suspendStaffAccessAccount`
 
-Platform permission `opsSuspend:create`. Declared at `src/transport/staff-access.rest.ts:153`.
+Platform permission `opsSuspend:create`. Declared at `src/transport/staff-access.rest.ts:152`.
 
 Answers at `/api/staff-access/ops/suspensions`, `/api/v1/staff-access/ops/suspensions`.
 
@@ -404,7 +404,7 @@ type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/s
 
 #### `POST /api/staff-access/ops/banned-email-domains` · `banStaffAccessEmailDomains`
 
-Platform permission `opsBanDomain:create`. Declared at `src/transport/staff-access.rest.ts:163`.
+Platform permission `opsBanDomain:create`. Declared at `src/transport/staff-access.rest.ts:162`.
 
 Answers at `/api/staff-access/ops/banned-email-domains`, `/api/v1/staff-access/ops/banned-email-domains`.
 

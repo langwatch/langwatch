@@ -8,7 +8,7 @@ Feature: The Ops page for banned sign-up email domains
     Given no domain is banned
     When an operator opens Banned email domains
     Then it says no domain is banned
-    And it names what is always refused in code
+    And it names what code refuses while throwaway addresses are refused
 
   @integration
   Scenario: An operator bans a domain with a reason and sees it listed
@@ -26,7 +26,23 @@ Feature: The Ops page for banned sign-up email domains
     Given "spam-one.example" is banned
     When an operator chooses Unban on its row
     Then a confirmation says people on that domain and its subdomains can sign up again
+    And that a banned parent domain or another sign-up rule may still refuse them
     And only after confirming is the domain unbanned
+
+  @integration
+  Scenario: A refused unban says so and keeps the row
+    Given "spam-one.example" is banned
+    And the server refuses to unban it
+    When an operator confirms Unban on its row
+    Then the refusal is raised as an error notice
+    And the confirmation stays open and the row stays listed
+
+  @integration
+  Scenario: A list that cannot be read offers to try again
+    Given the banned domains cannot be read
+    When an operator opens Banned email domains
+    Then it says the banned domains could not be loaded, with Try again
+    And choosing Try again reads the list again
 
   @integration
   Scenario: A ban an agent made reads as approved through an agent

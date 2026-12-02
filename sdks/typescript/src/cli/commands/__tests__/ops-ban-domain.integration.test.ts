@@ -27,6 +27,7 @@ let requests: Record<string, unknown>[] = [];
 let banCall: { auth: string; body: Record<string, unknown> } | null = null;
 let functionCall: { auth: string; name: string } | null = null;
 let calls = 0;
+let listTruncated = false;
 
 const run = (
   args: string[],
@@ -59,7 +60,7 @@ const run = (
 const bannedRow = (domain: string, via: "ops" | "agent") => ({
   domain,
   reason: "Sign-up wave",
-  bannedBy: { userId: "user_olivia", email: "olivia@acme.io" },
+  bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
   via,
   staffAccessRequestId: via === "agent" ? "req_ban" : null,
   createdAt: Date.parse("2026-12-02T16:45:00Z"),
@@ -91,8 +92,8 @@ const route = ({ req, body }: { req: http.IncomingMessage; body: string }) => {
               bannedAt: "2026-12-02T16:42:00.000Z",
             },
           ],
-          total: 1,
-          truncated: false,
+          total: listTruncated ? 60 : 1,
+          truncated: listTruncated,
           nextCursor: null,
         },
       },
@@ -148,6 +149,7 @@ beforeEach(() => {
   banCall = null;
   functionCall = null;
   calls = 0;
+  listTruncated = false;
 });
 
 afterEach(() => {
@@ -197,24 +199,27 @@ describe("langwatch ops ban-domain", () => {
   });
 });
 
+const writeReadSession = () =>
+  fs.writeFileSync(
+    path.join(stateDir, "ops-session.json"),
+    JSON.stringify({
+      version: 1,
+      endpoint,
+      requestId: "req_read",
+      opsToken: READ_TOKEN,
+      projects: [],
+      scopes: ["ops:read"],
+      functions: ["signup.banned_domains"],
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    }),
+    { mode: 0o600 },
+  );
+
 describe("langwatch ops banned-domains", () => {
   /** @scenario "The CLI lists the banned domains through the ops session" */
   it("prints each banned domain with who, when and how, on the live ops session", async () => {
-    fs.writeFileSync(
-      path.join(stateDir, "ops-session.json"),
-      JSON.stringify({
-        version: 1,
-        endpoint,
-        requestId: "req_read",
-        opsToken: READ_TOKEN,
-        projects: [],
-        scopes: ["ops:read"],
-        functions: ["signup.banned_domains"],
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        createdAt: new Date().toISOString(),
-      }),
-      { mode: 0o600 },
-    );
+    writeReadSession();
 
     const result = await run(["ops", "banned-domains"]);
 
@@ -223,6 +228,18 @@ describe("langwatch ops banned-domains", () => {
     expect(result.stdout).toContain("spam-one.example");
     expect(result.stdout).toContain("user_olivia");
     expect(result.stdout).toContain("ops screen");
+    expect(result.stdout).not.toContain("Showing");
+  });
+
+  /** @scenario "The CLI says when the banned list it printed is not complete" */
+  it("says how many of how many it showed when the page is truncated", async () => {
+    writeReadSession();
+    listTruncated = true;
+
+    const result = await run(["ops", "banned-domains"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Showing 1 of 60. The Ops screen lists them all.");
   });
 });
 

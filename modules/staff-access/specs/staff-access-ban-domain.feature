@@ -83,6 +83,13 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     Then it prints each banned domain with who banned it, when and how
 
   @integration
+  Scenario: The CLI says when the banned list it printed is not complete
+    Given a live ops session approved for "signup.banned_domains"
+    And more domains are banned than one page holds
+    When the agent runs "langwatch ops banned-domains"
+    Then it says how many of how many it showed and that the Ops screen lists them all
+
+  @integration
   Scenario: The CLI refuses to unban for an agent
     When the agent runs "langwatch ops unban-domain spam-one.example"
     Then it fails, says to unban from the Ops screen and calls no server

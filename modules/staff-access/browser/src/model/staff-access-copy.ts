@@ -38,7 +38,7 @@ export const SCOPE_COPY: Readonly<Record<StaffAccessScopeName, ScopeCopy>> = {
   },
   "signup:ban-domain": {
     label: "Ban sign-up email domains",
-    line: "New sign-ups from the domains below, and any subdomain, are refused with the throwaway-email message. Existing accounts are not touched. Unban from Ops, Banned email domains.",
+    line: "New sign-ups from the named domains, and any subdomain, are refused with the throwaway-email message. Existing accounts are not touched. Unban from Ops, Banned email domains.",
   },
 };
 

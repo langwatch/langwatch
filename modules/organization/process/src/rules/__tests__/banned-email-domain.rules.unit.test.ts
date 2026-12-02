@@ -55,7 +55,7 @@ describe("bannedDomainCandidates", () => {
       "b.spam-one.example",
       "spam-one.example",
     ]);
-    expect(bannedDomainCandidates({ domain: "Acme.IO." })).toEqual(["acme.io"]);
+    expect(bannedDomainCandidates({ domain: "Acme.EXAMPLE." })).toEqual(["acme.example"]);
     expect(bannedDomainCandidates({ domain: "localhost" })).toEqual([]);
   });
 });

@@ -1563,10 +1563,10 @@ const registry = {
     tips: ["Copy the user id from Ops: users"],
   },
   banned_email_domain_invalid: {
-    tips: ["Enter only the domain, such as example-spam.com"],
+    tips: ["Enter only the domain, such as spam-domain.example"],
   },
   banned_email_domain_bare_suffix: {
-    tips: ["Enter a domain with at least two labels, such as example-spam.com"],
+    tips: ["Enter a domain with at least two labels, such as spam-domain.example"],
   },
   banned_email_domain_duplicate: {
     tips: ["The domain and its subdomains are already refused at sign-up"],

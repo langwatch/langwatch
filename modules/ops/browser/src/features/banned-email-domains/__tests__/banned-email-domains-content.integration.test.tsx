@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { renderWithOpsHost } from "../../../testing.tsx";
+import { fakeOpsHost, renderWithOpsHost } from "../../../testing.tsx";
 import { BannedEmailDomainsContent } from "../ui/sections/banned-email-domains-content.tsx";
 
 type Row = {
@@ -27,6 +27,9 @@ const backend = vi.hoisted(() => {
     rows: [] as Row[],
     version: 0,
     refuseBanWith: null as string | null,
+    refuseUnbanWith: null as string | null,
+    listFailure: null as unknown,
+    refetches: 0,
     unbanned: [] as string[],
     errors: new Map<unknown, unknown>(),
   };
@@ -52,7 +55,7 @@ function handledError(code: string, httpStatus: number) {
 
 /** A mutation hook over a function; its last refusal is kept in the backend, by function. */
 function fakeMutation<I, O>(run: (input: I) => Promise<O>) {
-  return (options?: { onSuccess?: (output: O) => unknown }) => {
+  return (options?: { onSuccess?: (output: O) => unknown; onError?: (error: unknown) => void }) => {
     useSyncExternalStore(backend.subscribe, () => backend.state.version);
     return {
       isPending: false,
@@ -65,6 +68,7 @@ function fakeMutation<I, O>(run: (input: I) => Promise<O>) {
             backend.changed();
           },
           (error: unknown) => {
+            options?.onError?.(error);
             backend.state.errors.set(run, error);
             backend.changed();
           },
@@ -80,7 +84,7 @@ vi.mock("../../../behavior/ops-api.ts", () => {
     const row: Row = {
       domain,
       reason: reason ?? null,
-      bannedBy: { userId: "user_olivia", email: "olivia@acme.io" },
+      bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
       via: "ops",
       staffAccessRequestId: null,
       createdAt: Date.parse("2026-12-02T16:42:00Z"),
@@ -89,6 +93,7 @@ vi.mock("../../../behavior/ops-api.ts", () => {
     return [row];
   };
   const unban = async ({ domain }: { domain: string }) => {
+    if (backend.state.refuseUnbanWith) throw handledError(backend.state.refuseUnbanWith, 404);
     backend.state.unbanned.push(domain);
     backend.state.rows = backend.state.rows.filter((row) => row.domain !== domain);
     return { ok: true as const };
@@ -100,7 +105,17 @@ vi.mock("../../../behavior/ops-api.ts", () => {
         find: {
           useQuery: () => {
             useSyncExternalStore(backend.subscribe, () => backend.state.version);
-            return { data: backend.state.rows, isLoading: false, error: null };
+            const failure = backend.state.listFailure;
+            return {
+              data: failure ? undefined : backend.state.rows,
+              isLoading: false,
+              error: failure,
+              refetch: async () => {
+                backend.state.refetches++;
+                backend.state.listFailure = null;
+                backend.changed();
+              },
+            };
           },
         },
         ban: { useMutation: fakeMutation(ban) },
@@ -113,6 +128,9 @@ vi.mock("../../../behavior/ops-api.ts", () => {
 beforeEach(() => {
   backend.state.rows = [];
   backend.state.refuseBanWith = null;
+  backend.state.refuseUnbanWith = null;
+  backend.state.listFailure = null;
+  backend.state.refetches = 0;
   backend.state.unbanned = [];
   backend.state.errors.clear();
 });
@@ -120,7 +138,7 @@ beforeEach(() => {
 const banned = (overrides: Partial<Row>): Row => ({
   domain: "spam-one.example",
   reason: "Sign-up wave",
-  bannedBy: { userId: "user_olivia", email: "olivia@acme.io" },
+  bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
   via: "ops",
   staffAccessRequestId: null,
   createdAt: Date.parse("2026-12-02T16:42:00Z"),
@@ -130,12 +148,12 @@ const banned = (overrides: Partial<Row>): Row => ({
 describe("Banned email domains", () => {
   describe("when no domain is banned", () => {
     /** @scenario "The page says no domain is banned yet" */
-    it("says so and names what code always refuses", () => {
+    it("says so and names what code refuses", () => {
       renderWithOpsHost(<BannedEmailDomainsContent />);
 
       expect(screen.getByText("No domain is banned.")).toBeInTheDocument();
       expect(screen.getByTestId("banned-email-domains-floor")).toHaveTextContent(
-        /Always refused, in code/,
+        /Refused in code while this installation refuses throwaway addresses/,
       );
     });
   });
@@ -152,7 +170,7 @@ describe("Banned email domains", () => {
       const row = await screen.findByTestId("banned-email-domain-row");
       expect(within(row).getByText("spam-one.example")).toBeInTheDocument();
       expect(within(row).getByText("Sign-up wave")).toBeInTheDocument();
-      expect(within(row).getByText("olivia@acme.io")).toBeInTheDocument();
+      expect(within(row).getByText("olivia@acme.example")).toBeInTheDocument();
       expect(within(row).getByText("Ops screen")).toBeInTheDocument();
       await waitFor(() => expect(screen.getByLabelText("Domain to ban")).toHaveValue(""));
       expect(screen.getByLabelText("Reason (optional)")).toHaveValue("");
@@ -186,9 +204,7 @@ describe("Banned email domains", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Unban spam-one.example" }));
       const dialog = await screen.findByRole("alertdialog");
-      expect(dialog).toHaveTextContent(
-        "People with an address on this domain, and its subdomains, will be able to sign up again straight away.",
-      );
+      expect(dialog).toHaveTextContent("can sign up again unless a parent domain is also banned");
       expect(backend.state.unbanned).toEqual([]);
 
       await userEvent.click(within(dialog).getByRole("button", { name: "Unban" }));
@@ -196,6 +212,40 @@ describe("Banned email domains", () => {
       await waitFor(() => expect(backend.state.unbanned).toEqual(["spam-one.example"]));
       await act(async () => undefined);
       expect(screen.queryByTestId("banned-email-domain-row")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the server refuses an unban", () => {
+    /** @scenario "A refused unban says so and keeps the row" */
+    it("raises the refusal, keeps the dialog open and keeps the row", async () => {
+      backend.state.rows = [banned({})];
+      backend.state.refuseUnbanWith = "banned_email_domain_not_found";
+      const host = fakeOpsHost();
+      renderWithOpsHost(<BannedEmailDomainsContent />, { host });
+
+      await userEvent.click(screen.getByRole("button", { name: "Unban spam-one.example" }));
+      const dialog = await screen.findByRole("alertdialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Unban" }));
+
+      await waitFor(() => expect(host.recording.failures).toHaveLength(1));
+      expect(host.recording.failures[0]?.fallbackTitle).toBe("Couldn't unban the domain");
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(screen.getByTestId("banned-email-domain-row")).toBeInTheDocument();
+    });
+  });
+
+  describe("when the list cannot be read", () => {
+    /** @scenario "A list that cannot be read offers to try again" */
+    it("says so with Try again, and reads the list again when asked", async () => {
+      backend.state.rows = [banned({})];
+      backend.state.listFailure = handledError("internal_error", 500);
+      renderWithOpsHost(<BannedEmailDomainsContent />);
+
+      expect(screen.getByText("Couldn't load the banned domains")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(backend.state.refetches).toBe(1);
+      expect(await screen.findByTestId("banned-email-domain-row")).toBeInTheDocument();
     });
   });
 

@@ -21,7 +21,7 @@ describe("BannedEmailDomainService", () => {
     memory.users.set("user_olivia", {
       id: "user_olivia",
       name: "Olivia",
-      email: "olivia@acme.io",
+      email: "olivia@acme.example",
       deactivatedAt: null,
     });
     repository = MemoryBannedEmailDomainRepository.create();
@@ -54,7 +54,7 @@ describe("BannedEmailDomainService", () => {
         {
           domain: "spam-one.example",
           reason: "Sign-up wave",
-          bannedBy: { userId: "user_olivia", email: "olivia@acme.io" },
+          bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
           via: "ops",
           staffAccessRequestId: null,
           createdAt: AT.epochMilliseconds,
@@ -111,6 +111,28 @@ describe("BannedEmailDomainService", () => {
     });
   });
 
+  describe("when the operator's email cannot be read", () => {
+    /** @scenario "A ban that cannot read its operator's email writes nothing" */
+    it("refuses before writing, so no committed ban answers with a failure", async () => {
+      const failing = BannedEmailDomainService.create({
+        repository,
+        users: {
+          findEmailsByIds: () => Promise.reject(new Error("directory unavailable")),
+        },
+        now: () => AT,
+      });
+
+      await expect(
+        failing.ban({
+          domains: ["spam-one.example"],
+          reason: null,
+          by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
+        }),
+      ).rejects.toThrow("directory unavailable");
+      await expect(repository.findAll()).resolves.toEqual([]);
+    });
+  });
+
   describe("when an operator unbans a domain", () => {
     /** @scenario "An operator unbans a domain" */
     it("drops it from the list", async () => {
@@ -149,7 +171,7 @@ describe("BannedEmailDomainService", () => {
       ]);
       for (const row of listed) {
         expect(row).toMatchObject({
-          bannedBy: { userId: "user_olivia", email: "olivia@acme.io" },
+          bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
           via: "agent",
           staffAccessRequestId: "req_1",
         });

@@ -25,7 +25,7 @@ const bannedEmailDomainSchemaDefinition = z.object({
   /** The staff access request an agent's ban ran under; null for the Ops screen. */
   staffAccessRequestId: z.string().nullable(),
   /** Epoch milliseconds. */
-  createdAt: z.number(),
+  createdAt: z.number().int().nonnegative(),
 });
 export interface BannedEmailDomainSchema extends Named<typeof bannedEmailDomainSchemaDefinition> {}
 export const bannedEmailDomainSchema: BannedEmailDomainSchema = bannedEmailDomainSchemaDefinition;

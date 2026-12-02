@@ -39,32 +39,43 @@ describe.skipIf(!DB_URL)("PrismaBannedEmailDomainRepository", () => {
     createdAt: nowInstant(),
   });
 
+  const fixtures = {
+    found: `found-${banned}`,
+    batch: `batch-${banned}`,
+    beside: `beside-${banned}`,
+    deleted: `deleted-${banned}`,
+  };
+
   afterAll(async () => {
-    await repository.deleteByDomain({ domain: banned });
-    await repository.deleteByDomain({ domain: `other-${banned}` });
+    for (const domain of Object.values(fixtures)) await repository.deleteByDomain({ domain });
     await connection.client.$disconnect();
   });
 
   /** @scenario "The banned domain read finds a domain by any of its parents" */
   it("finds a listed domain among the candidates, and none for a look-alike", async () => {
-    await expect(repository.createAll({ rows: [row(banned)] })).resolves.toEqual({
+    const domain = fixtures.found;
+    await expect(repository.createAll({ rows: [row(domain)] })).resolves.toEqual({
       created: true,
     });
 
-    const found = await repository.findAnyOf({ domains: [`mx.${banned}`, banned] });
-    expect(found.map(({ domain }) => domain)).toEqual([banned]);
-    await expect(repository.findAnyOf({ domains: [`not${banned}`] })).resolves.toEqual([]);
+    const found = await repository.findAnyOf({ domains: [`mx.${domain}`, domain] });
+    expect(found.map((listed) => listed.domain)).toEqual([domain]);
+    await expect(repository.findAnyOf({ domains: [`not${domain}`] })).resolves.toEqual([]);
   });
 
   it("refuses a domain already listed and writes none of its batch", async () => {
+    await repository.createAll({ rows: [row(fixtures.batch)] });
+
     await expect(
-      repository.createAll({ rows: [row(`other-${banned}`), row(banned)] }),
-    ).resolves.toEqual({ created: false, duplicate: banned });
-    await expect(repository.findAnyOf({ domains: [`other-${banned}`] })).resolves.toEqual([]);
+      repository.createAll({ rows: [row(fixtures.beside), row(fixtures.batch)] }),
+    ).resolves.toEqual({ created: false, duplicate: fixtures.batch });
+    await expect(repository.findAnyOf({ domains: [fixtures.beside] })).resolves.toEqual([]);
   });
 
   it("deletes a listed domain once", async () => {
-    await expect(repository.deleteByDomain({ domain: banned })).resolves.toBe(true);
-    await expect(repository.deleteByDomain({ domain: banned })).resolves.toBe(false);
+    await repository.createAll({ rows: [row(fixtures.deleted)] });
+
+    await expect(repository.deleteByDomain({ domain: fixtures.deleted })).resolves.toBe(true);
+    await expect(repository.deleteByDomain({ domain: fixtures.deleted })).resolves.toBe(false);
   });
 });

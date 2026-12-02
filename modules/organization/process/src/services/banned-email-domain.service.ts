@@ -34,11 +34,13 @@ export class BannedEmailDomainService {
 
   /** Every banned domain, newest first, each with its operator's email. */
   async find(): Promise<BannedEmailDomain[]> {
-    return this.viewsOf(await this.deps.repository.findAll());
+    const rows = await this.deps.repository.findAll();
+    return viewsOf({ rows, emailOf: await this.emailsOf({ rows }) });
   }
 
   /**
-   * Validates every domain first, then writes them all or none.
+   * Validates every domain and reads the operator's email first, then writes them all or none,
+   * so nothing can fail after the write commits.
    * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
    * @throws {BannedEmailDomainBareSuffixError} for one label alone
    * @throws {BannedEmailDomainDuplicateError} for a domain already banned
@@ -63,9 +65,10 @@ export class BannedEmailDomainService {
       staffAccessRequestId: by.kind === "agent" ? by.requestId : null,
       createdAt,
     }));
+    const emailOf = await this.emailsOf({ rows });
     const written = await this.deps.repository.createAll({ rows });
     if (!written.created) throw new BannedEmailDomainDuplicateError({ domain: written.duplicate });
-    return this.viewsOf(rows);
+    return viewsOf({ rows, emailOf });
   }
 
   /** @throws {BannedEmailDomainNotFoundError} when the domain is not banned */
@@ -76,17 +79,30 @@ export class BannedEmailDomainService {
     }
   }
 
-  private async viewsOf(rows: readonly BannedEmailDomainRow[]): Promise<BannedEmailDomain[]> {
+  private async emailsOf({
+    rows,
+  }: {
+    rows: readonly BannedEmailDomainRow[];
+  }): Promise<ReadonlyMap<string, string | null>> {
     const userIds = [...new Set(rows.map((row) => row.bannedById))];
     const emails = await this.deps.users.findEmailsByIds({ userIds });
-    const emailOf = new Map(emails.map(({ userId, email }) => [userId, email]));
-    return rows.map((row) => ({
-      domain: row.domain,
-      reason: row.reason,
-      bannedBy: { userId: row.bannedById, email: emailOf.get(row.bannedById) ?? null },
-      via: row.via,
-      staffAccessRequestId: row.staffAccessRequestId,
-      createdAt: row.createdAt.epochMilliseconds,
-    }));
+    return new Map(emails.map(({ userId, email }) => [userId, email]));
   }
+}
+
+function viewsOf({
+  rows,
+  emailOf,
+}: {
+  rows: readonly BannedEmailDomainRow[];
+  emailOf: ReadonlyMap<string, string | null>;
+}): BannedEmailDomain[] {
+  return rows.map((row) => ({
+    domain: row.domain,
+    reason: row.reason,
+    bannedBy: { userId: row.bannedById, email: emailOf.get(row.bannedById) ?? null },
+    via: row.via,
+    staffAccessRequestId: row.staffAccessRequestId,
+    createdAt: row.createdAt.epochMilliseconds,
+  }));
 }

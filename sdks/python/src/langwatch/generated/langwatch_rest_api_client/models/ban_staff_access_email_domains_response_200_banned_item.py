@@ -27,7 +27,7 @@ class BanStaffAccessEmailDomainsResponse200BannedItem:
         banned_by (BanStaffAccessEmailDomainsResponse200BannedItemBannedBy):
         via (BanStaffAccessEmailDomainsResponse200BannedItemVia):
         staff_access_request_id (None | str):
-        created_at (float):
+        created_at (int):
     """
 
     domain: str
@@ -35,7 +35,7 @@ class BanStaffAccessEmailDomainsResponse200BannedItem:
     banned_by: BanStaffAccessEmailDomainsResponse200BannedItemBannedBy
     via: BanStaffAccessEmailDomainsResponse200BannedItemVia
     staff_access_request_id: None | str
-    created_at: float
+    created_at: int
 
     def to_dict(self) -> dict[str, Any]:
         domain = self.domain

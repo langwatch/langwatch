@@ -2685,12 +2685,12 @@ const presentations = {
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
-    describe: () => "Enter a domain such as example-spam.com, without an address or a path.",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
   },
   banned_email_domain_bare_suffix: {
     title: "That is a bare suffix",
     describe: () =>
-      "Banning one label alone would refuse a whole top-level domain. Enter a domain such as example-spam.com.",
+      "Banning one label alone would refuse a whole top-level domain. Enter a domain such as spam-domain.example.",
   },
   banned_email_domain_duplicate: {
     title: "That domain is already banned",

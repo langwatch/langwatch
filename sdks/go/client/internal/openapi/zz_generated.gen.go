@@ -200524,7 +200524,7 @@ type BanStaffAccessEmailDomainsResponse struct {
 				Email  *string `json:"email"`
 				UserId string  `json:"userId"`
 			} `json:"bannedBy"`
-			CreatedAt            float32                                                `json:"createdAt"`
+			CreatedAt            int                                                    `json:"createdAt"`
 			Domain               string                                                 `json:"domain"`
 			Reason               *string                                                `json:"reason"`
 			StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
@@ -240813,7 +240813,7 @@ func ParseBanStaffAccessEmailDomainsResponse(rsp *http.Response) (*BanStaffAcces
 					Email  *string `json:"email"`
 					UserId string  `json:"userId"`
 				} `json:"bannedBy"`
-				CreatedAt            float32                                                `json:"createdAt"`
+				CreatedAt            int                                                    `json:"createdAt"`
 				Domain               string                                                 `json:"domain"`
 				Reason               *string                                                `json:"reason"`
 				StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
