@@ -45,7 +45,9 @@ function recordingRepository() {
       };
       return { json: async () => JSON.parse(JSON.stringify([row])) };
     },
-    insert: async () => undefined,
+    insert: async () => {
+      throw new Error("a count read must not write");
+    },
   }));
   return { repository, statements, mostInFlight: () => mostInFlight };
 }

@@ -54,7 +54,9 @@ function fakeClickHouse({ refuse }: { refuse?: (tenants: string[]) => Error | un
   let running = 0;
   let mostAtOnce = 0;
   const client: EvaluationClickHouseClient = {
-    insert: async () => undefined,
+    insert: async () => {
+      throw new Error("a count read must not write");
+    },
     query: async (request) => ({
       json: async <T>() => {
         const tenants = [...(request.tenantIds ?? [String(request.query_params.tenantId)])];
@@ -88,8 +90,12 @@ function processClient({ answer }: { answer: (tenants: string[]) => Error | unde
       if (refused !== undefined) throw refused;
       return { rows: tenants.map(outcomeRowOf) as Row[] };
     },
-    insert: async () => undefined,
-    command: async () => undefined,
+    insert: async () => {
+      throw new Error("a count read must not write");
+    },
+    command: async () => {
+      throw new Error("a count read must not run a command");
+    },
   };
   const clickhouse = new ClickHouseQueryClient({
     driver,

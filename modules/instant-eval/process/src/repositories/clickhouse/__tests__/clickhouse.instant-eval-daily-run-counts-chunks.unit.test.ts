@@ -49,7 +49,9 @@ function recordingRepository() {
         ),
       };
     },
-    insert: async () => undefined,
+    insert: async () => {
+      throw new Error("a count read must not write");
+    },
   };
   const repository = ClickHouseInstantEvalRunRepository.create({
     resolveClient: async (tenantId) => new ClickHouseInstantEvalSession(member, tenantId),
