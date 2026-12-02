@@ -27,7 +27,7 @@ describe("slotsOfMessages", () => {
     expect(slotsOfMessages(MESSAGES)).toEqual([
       { index: 0, path: "content", text: "Be brief" },
       { index: 1, path: "content.0.text", text: "I am Alice" },
-      { index: 2, path: "tool_calls.0.function.arguments.n", text: "n" },
+      { index: 2, path: "tool_calls.0.function.arguments.n#key", text: "n" },
       { index: 2, path: "tool_calls.0.function.arguments.n", text: "Alice" },
       { index: 3, path: "content", text: "found Alice" },
     ]);
@@ -48,9 +48,9 @@ describe("tool call arguments", () => {
     };
 
     expect(slotsOfMessages([message])).toEqual([
-      { index: 0, path: "tool_calls.0.function.arguments.who", text: "who" },
+      { index: 0, path: "tool_calls.0.function.arguments.who#key", text: "who" },
       { index: 0, path: "tool_calls.0.function.arguments.who.0", text: 'Alice "Al" Smith' },
-      { index: 0, path: "tool_calls.0.function.arguments.seats", text: "seats" },
+      { index: 0, path: "tool_calls.0.function.arguments.seats#key", text: "seats" },
       { index: 0, path: "tool_calls.0.function.arguments.seats", text: "2" },
     ]);
     const [rebuilt] = messagesWithRedacted({
@@ -124,6 +124,68 @@ describe("tool call arguments", () => {
     const [rebuilt] = messagesWithRedacted({ messages: [message], redacted: ["x", "hi"] });
 
     expect(rebuilt?.tool_calls).toEqual(message.tool_calls);
+  });
+
+  function callWith(args: string) {
+    return {
+      role: "assistant",
+      tool_calls: [{ id: "c", function: { name: "f", arguments: args } }],
+    };
+  }
+
+  function rebuiltArguments(args: string, redacted: string[]): string {
+    const [rebuilt] = messagesWithRedacted({ messages: [callWith(args)], redacted });
+    const call = (rebuilt?.tool_calls as { function: { arguments: string } }[] | undefined)?.[0];
+    return call?.function.arguments ?? "";
+  }
+
+  it("reads decimal, negative and exponent numbers as written", () => {
+    expect(slotsOfMessages([callWith('{"n":[-1.5e+3,0.25,-7]}')]).map(({ text }) => text)).toEqual([
+      "n",
+      "-1.5e+3",
+      "0.25",
+      "-7",
+    ]);
+  });
+
+  it("decodes escapes in a key and marks its path as a key", () => {
+    expect(slotsOfMessages([callWith('{"\\u0041\\"b":1}')])).toEqual([
+      { index: 0, path: 'tool_calls.0.function.arguments.A"b#key', text: 'A"b' },
+      { index: 0, path: 'tool_calls.0.function.arguments.A"b', text: "1" },
+    ]);
+  });
+
+  it("names a key and its value apart when they hold the same text", () => {
+    expect(slotsOfMessages([callWith('{"Bob":"Bob"}')]).map(({ path }) => path)).toEqual([
+      "tool_calls.0.function.arguments.Bob#key",
+      "tool_calls.0.function.arguments.Bob",
+    ]);
+  });
+
+  it("paths a member of an object inside an array by its index", () => {
+    expect(slotsOfMessages([callWith('[{"a":"Bob"},{"a":"Al"}]')]).map(({ path }) => path)).toEqual(
+      [
+        "tool_calls.0.function.arguments.0.a#key",
+        "tool_calls.0.function.arguments.0.a",
+        "tool_calls.0.function.arguments.1.a#key",
+        "tool_calls.0.function.arguments.1.a",
+      ],
+    );
+  });
+
+  it("escapes a redacted value that keeps a quote or backslash, so the arguments still parse", () => {
+    const args = rebuiltArguments('{"note":"Bob said \\"hi\\" \\\\ ok"}', [
+      "note",
+      '[NAME_1] said "hi" \\ ok',
+    ]);
+
+    expect(JSON.parse(args)).toEqual({ note: '[NAME_1] said "hi" \\ ok' });
+  });
+
+  it("reads JSON-like arguments that do not parse as one string", () => {
+    expect(slotsOfMessages([callWith('{"a":')])).toEqual([
+      { index: 0, path: "tool_calls.0.function.arguments", text: '{"a":' },
+    ]);
   });
 
   it("reads arguments that are not a JSON object or array as one string", () => {

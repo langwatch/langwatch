@@ -102,13 +102,25 @@ describe("numberPlaceholders past the last number", () => {
   it("refuses a new value when its type has used the last number", () => {
     const text = "Bob";
 
-    expect(() =>
-      numberPlaceholders({
-        texts: [text],
-        findings: [[at(text, "Bob")]],
-        mapping: { "[NAME_999999999]": "Alice" },
-      }),
-    ).toThrow(PiiRedactRequestTooLargeError);
+    const failure = (() => {
+      try {
+        numberPlaceholders({
+          texts: [text],
+          findings: [[at(text, "Bob")]],
+          mapping: { "[NAME_999999999]": "Alice" },
+        });
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+
+    expect(failure).toBeInstanceOf(PiiRedactRequestTooLargeError);
+    expect((failure as PiiRedactRequestTooLargeError).meta).toEqual({
+      kind: "placeholders",
+      limit: 999_999_999,
+    });
+    expect((failure as Error).message).toContain("Start a new mapping");
   });
 });
 

@@ -94,6 +94,9 @@ type ArgumentToken = Readonly<{
 const NUMBER_TOKEN = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const LITERAL_TOKEN = /true|false|null/y;
 
+/** Marks the path of a JSON key, so it never reads as the path of the member's value. */
+const KEY_PATH_SUFFIX = "#key";
+
 /** Where the string literal opening at `start` ends, past its closing quote. */
 function stringEndOf(source: string, start: number): number {
   let at = start + 1;
@@ -139,8 +142,10 @@ function readString(walk: Walk, frame: Frame | undefined): void {
   const start = walk.at;
   const end = stringEndOf(walk.source, start);
   const text = JSON.parse(walk.source.slice(start, end)) as string;
-  if (frame && !frame.array && frame.onKey) frame.key = text;
-  walk.tokens.push({ path: pathHere(walk), text, start, end, kind: "string" });
+  const isKey = frame !== void 0 && !frame.array && frame.onKey;
+  if (isKey) frame.key = text;
+  const path = isKey ? `${pathHere(walk)}${KEY_PATH_SUFFIX}` : pathHere(walk);
+  walk.tokens.push({ path, text, start, end, kind: "string" });
   walk.at = end;
 }
 
