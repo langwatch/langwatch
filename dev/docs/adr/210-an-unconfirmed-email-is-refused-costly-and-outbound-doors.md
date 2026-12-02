@@ -52,37 +52,37 @@
 
 ## Constants
 
-| Name | Value | Purpose |
-| --- | --- | --- |
-| refusal code | `email_confirmation_required` | the one error, HTTP 403 |
-| gating marks | `spends`, `sendsToUrl`, `mintsCredential` | what the door reads |
-| confirm link lifetime | 15 minutes | identity's ceremony, reused (`IDENTITY_VERIFICATION_TTL_MS`) |
+| Name                  | Value                                     | Purpose                                                      |
+| --------------------- | ----------------------------------------- | ------------------------------------------------------------ |
+| refusal code          | `email_confirmation_required`             | the one error, HTTP 403                                      |
+| gating marks          | `spends`, `sendsToUrl`, `mintsCredential` | what the door reads                                          |
+| confirm link lifetime | 15 minutes                                | identity's ceremony, reused (`IDENTITY_VERIFICATION_TTL_MS`) |
 
 ## Invariants
 
-| Invariant | Meaning | Test anchor |
-| --- | --- | --- |
-| Gate is in the door only | no route calls the check itself | door unit test per declaration kind |
-| Confirmed passes, unconfirmed refused | same route, two callers | door + REST + tRPC integration |
-| Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key | integration with the legacy key |
-| System work is never refused | unattended runs keep running | door unit test |
-| Confirming unlocks at once | no restart, no cache | integration: confirm then retry |
+| Invariant                              | Meaning                                                       | Test anchor                         |
+| -------------------------------------- | ------------------------------------------------------------- | ----------------------------------- |
+| Gate is in the door only               | no route calls the check itself                               | door unit test per declaration kind |
+| Confirmed passes, unconfirmed refused  | same route, two callers                                       | door + REST + tRPC integration      |
+| Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key | integration with the legacy key     |
+| System work is never refused           | unattended runs keep running                                  | door unit test                      |
+| Confirming unlocks at once             | no restart, no cache                                          | integration: confirm then retry     |
 
 ## Assumptions
 
-| Assumption | What breaks if false |
-| --- | --- |
-| Marks cover every costly or outbound declaration | a route without one stays open; the build lists unmarked outbound doors |
-| One `UserApi.findById` read per request is affordable | tRPC memoises per request; REST reads once per gated call |
-| Hosted always has mail configured | unconfigured hosted would be exempt |
+| Assumption                                            | What breaks if false                                                    |
+| ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| Marks cover every costly or outbound declaration      | a route without one stays open; the build lists unmarked outbound doors |
+| One `UserApi.findById` read per request is affordable | tRPC memoises per request; REST reads once per gated call               |
+| Hosted always has mail configured                     | unconfigured hosted would be exempt                                     |
 
 ## Gates
 
-| Path | Reversible? | Blast radius | Required gate |
-| --- | --- | --- | --- |
-| the door check | yes (revert) | large: every gated route | unit + integration tests, red first |
-| refusing legacy unconfirmed users | yes | medium: legitimate users see a banner | confirm-in-place path ships in the same PR; shown on a real stack |
-| confirmed-by-construction writes | yes | medium: a wrong write unlocks an account | one scenario per path, including a negative one |
+| Path                              | Reversible?  | Blast radius                             | Required gate                                                     |
+| --------------------------------- | ------------ | ---------------------------------------- | ----------------------------------------------------------------- |
+| the door check                    | yes (revert) | large: every gated route                 | unit + integration tests, red first                               |
+| refusing legacy unconfirmed users | yes          | medium: legitimate users see a banner    | confirm-in-place path ships in the same PR; shown on a real stack |
+| confirmed-by-construction writes  | yes          | medium: a wrong write unlocks an account | one scenario per path, including a negative one                   |
 
 ## Schema
 
