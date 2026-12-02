@@ -23,7 +23,7 @@ export class MemoryLwqlPushedKeyMapRepository extends LwqlPushedKeyMapRepository
     return new MemoryLwqlPushedKeyMapRepository(rows);
   }
 
-  insertRows({ rows }: { rows: readonly LwqlKeyMapInsertRow[] }): Promise<void> {
+  insertRows({ rows }: { rows: readonly LwqlKeyMapInsertRow[]; database: string }): Promise<void> {
     this.table.push(...rows.map((row) => ({ ...row })));
     return Promise.resolve();
   }
@@ -34,6 +34,7 @@ export class MemoryLwqlPushedKeyMapRepository extends LwqlPushedKeyMapRepository
   }: {
     organizationId: string;
     tenantIds: readonly string[];
+    database: string;
   }): Promise<LwqlKeyMapInsertRow[]> {
     const wanted = new Set(tenantIds);
     const distinct = new Map(
@@ -47,7 +48,12 @@ export class MemoryLwqlPushedKeyMapRepository extends LwqlPushedKeyMapRepository
     return Promise.resolve([...distinct.values()]);
   }
 
-  findForeignTenantIds({ tenantIds }: { tenantIds: readonly string[] }): Promise<string[]> {
+  findForeignTenantIds({
+    tenantIds,
+  }: {
+    tenantIds: readonly string[];
+    database: string;
+  }): Promise<string[]> {
     const own = new Set(tenantIds);
     const foreign = new Set(this.table.map((row) => row.TenantId).filter((id) => !own.has(id)));
     return Promise.resolve([...foreign].slice(0, LWQL_FOREIGN_TENANT_READ_LIMIT));
