@@ -346,31 +346,36 @@ function scenarios(backend: Backend): void {
         now: { basis: "suspension_a:lifted", liftUnfinished: false },
       },
       {
+        change: "signed with a lift under way that is still under way",
+        signed: { basis: "suspension_a:lifted", liftUnfinished: true },
+        now: { basis: "suspension_a:lifted", liftUnfinished: true },
+      },
+      {
         change: "suspended anew after a passkey signed over none",
         signed: { basis: "none", liftUnfinished: false },
         now: { basis: "suspension_b:open", liftUnfinished: false },
       },
-    ])("refuses the run when Sam's suspension was $change, and ends the session", async ({
-      signed,
-      now,
-    }) => {
-      const w = world();
-      w.state.suspensionBases.set(SAM, signed);
-      const { requestId, session } = await liveSuspend({ w, agent: await w.enrol() });
-      w.state.suspensionBases.set(SAM, now);
+    ])(
+      "refuses the run when Sam's suspension was $change, and ends the session",
+      async ({ signed, now }) => {
+        const w = world();
+        w.state.suspensionBases.set(SAM, signed);
+        const { requestId, session } = await liveSuspend({ w, agent: await w.enrol() });
+        w.state.suspensionBases.set(SAM, now);
 
-      await expect(
-        codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM] } })),
-      ).resolves.toBe("account_suspension_decision_changed");
+        await expect(
+          codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM] } })),
+        ).resolves.toBe("account_suspension_decision_changed");
 
-      expect(w.state.suspensions).toEqual([]);
-      const [row] = await w.repositories.requests.findById({ id: requestId });
-      expect(row?.revokedAt).not.toBeNull();
-      const trail = await w.repositories.events.findByRequest({ requestId });
-      expect(trail.map((event) => [event.status, event.errorCode])).toEqual([
-        [409, "account_suspension_decision_changed"],
-      ]);
-    });
+        expect(w.state.suspensions).toEqual([]);
+        const [row] = await w.repositories.requests.findById({ id: requestId });
+        expect(row?.revokedAt).not.toBeNull();
+        const trail = await w.repositories.events.findByRequest({ requestId });
+        expect(trail.map((event) => [event.status, event.errorCode])).toEqual([
+          [409, "account_suspension_decision_changed"],
+        ]);
+      },
+    );
 
     /** @scenario "An approval never runs after a signed person's suspension changed" */
     it("refuses the whole batch when one signed person's suspension changed", async () => {

@@ -145,7 +145,8 @@ export class StaffAccessSuspendService {
 
   /**
    * Each person's basis now, which must be the one the passkey signed (ADR-209, decision 12).
-   * @throws {AccountSuspensionDecisionChangedError} when anyone's suspension changed since
+   * @throws {AccountSuspensionDecisionChangedError} when anyone's suspension changed since, or
+   * was signed with a lift under way, which may finish before the write and look unchanged
    */
   private async signedBasesOf({
     row,
@@ -156,7 +157,10 @@ export class StaffAccessSuspendService {
       userIds: row.subjectUserIds,
     });
     const fields = approvalFieldsOf({ row, spendApproved: row.spendApproved, subjectBases });
-    if (approvalChallengeOf(fields) !== row.signedHash) {
+    if (
+      approvalChallengeOf(fields) !== row.signedHash ||
+      subjectBases.some(({ liftUnfinished }) => liftUnfinished)
+    ) {
       throw new AccountSuspensionDecisionChangedError();
     }
     return subjectBases.map(({ userId, basis }) => ({ userId, basis }));

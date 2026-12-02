@@ -121,6 +121,14 @@ describe("AccountSuspensionDecisionService", () => {
       basis: `${id}:lifted`,
       liftUnfinished: true,
     });
+    const reads = world.repository.findUnlifted.bind(world.repository);
+    world.repository.findUnlifted = async () => [];
+    expect(await basisOfSam()).toEqual({
+      userId: SAM,
+      basis: `${id}:lifted`,
+      liftUnfinished: true,
+    });
+    world.repository.findUnlifted = reads;
     await world.repository.finishLift({ id, attemptId: "lift_1" });
     expect(await basisOfSam()).toEqual({
       userId: SAM,

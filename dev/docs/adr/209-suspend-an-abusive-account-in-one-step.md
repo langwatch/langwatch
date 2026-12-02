@@ -120,7 +120,8 @@
     (amended 2026-12-02); the approver types every account's email (any order, one per line);
     the route refuses any body but exactly the signed list, ends the session, re-reads the bases
     and refuses the whole run with `account_suspension_decision_changed` unless they are the
-    signed ones, then runs the batch over them as `signedBases`.
+    signed ones and no lift is under way, then runs the batch over them as `signedBases`; a
+    change after that check is refused for that person alone by the guarded write.
     Each person gets their own row and their own outcome; a refusal (operator, self, unknown) is
     reported by user id and does not stop the others.
 13. **A part-way failure is retried, then alerted.** A scheduled process manager on the worker
@@ -278,7 +279,9 @@
 An agent approval signed while a person's suspension was open still ran after an operator lifted
 it, and opened a new suspension. The approval hash now covers each person's basis and whether a
 lift is under way (`AccountSuspensionApi.findSuspensionBases`), and the run checks them against
-the stored signed hash, as the Ops decision checks its signature. Trade-offs: one changed person
-refuses the whole run, as one changed basis fails an Ops signature; an approval signed before this
+the stored signed hash, as the Ops decision checks its signature. An approval signed while a lift
+was under way never runs: once the lift finishes the basis reads the same, so it is refused
+outright. Trade-offs: a person changed before the check refuses the whole run, as one changed basis
+fails an Ops signature, while a change after it refuses that person only; an approval signed before this
 change no longer matches and is refused, so its agent asks again; no column stores the bases, the
 signed hash pins them.

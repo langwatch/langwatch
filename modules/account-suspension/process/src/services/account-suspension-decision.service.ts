@@ -166,7 +166,7 @@ export class AccountSuspensionDecisionService {
           userId,
           suspensionId: newest?.id,
           basis: suspensionBasisOf(newest),
-          liftUnfinished: unlifted?.status === "lifting",
+          liftUnfinished: newest?.status === "lifting",
         };
       }),
     );
