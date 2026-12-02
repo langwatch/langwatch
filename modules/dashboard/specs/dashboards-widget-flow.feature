@@ -44,8 +44,9 @@ Feature: Dashboards widget flow: the editor with Langy, the widget menu and Undo
     Then the editor opens from the right, as the trace details drawer does
     And a docked Langy pops up as the editor's floating companion, glued beside it,
       and the dock gives its room back to the board
-    And a floating Langy hops to the left out of the editor's way
-    And closing the editor returns a docked Langy to its dock
+    And the editor waits for a floating Langy to hop left out of its way before it slides in,
+      and follows a docked Langy or none without waiting
+    And closing the editor releases the in-place drawer, so a docked Langy is free to return
     # Changed (2026-12-02), product owner: the editor opened from the left and stopped short of
     # Langy's dock; it now counts as an open drawer, as trace details does
     # (specs/langy/langy-panel-layout.feature)

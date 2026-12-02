@@ -7,8 +7,14 @@
  */
 
 import { useInPlaceDrawerOpen } from "@langwatch/browser-host/drawer";
+import { defineSlice } from "@langwatch/browser-host/global-store";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
+import {
+  LANGY_ABSENT_SURFACE,
+  LANGY_STORE_SLICE,
+  type LangySliceSurface,
+} from "@langwatch/langy-contract";
 import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
@@ -87,6 +93,22 @@ function cssRulesOf(element: Element): string {
     .flatMap((name) => css.match(new RegExp(`\\.${name}\\{[^}]*\\}`, "g")) ?? [])
     .join("");
 }
+
+/** Every style rule whose selector names one of the element's classes, state selectors included. */
+function cssRulesWithStatesOf(element: Element): string {
+  const css = Array.from(document.querySelectorAll("style"))
+    .map((style) => style.textContent ?? "")
+    .join("\n");
+  return Array.from(element.classList)
+    .flatMap((name) => css.match(new RegExp(`\\.${name}(?![\\w-])[^{]*\\{[^}]*\\}`, "g")) ?? [])
+    .join("");
+}
+
+// Stands in for Langy, the owner of the slice, which the editor only reads.
+const langy = defineSlice<LangySliceSurface>({
+  name: LANGY_STORE_SLICE,
+  create: () => ({ ...LANGY_ABSENT_SURFACE }),
+});
 
 function inMemoryServer() {
   const state = {
@@ -264,6 +286,7 @@ const offeredUndos = () =>
 afterEach(() => {
   cleanup();
   toaster.remove();
+  langy.setState({ isOpen: false, panelMode: "sidebar" });
 });
 
 describe("the widget editor", () => {
@@ -366,8 +389,34 @@ describe("the widget editor", () => {
         .find((dialog) => within(dialog).queryByRole("tab", { name: "API / MCP" }))!;
 
       const positioner = found(drawer.closest(".chakra-drawer__positioner"));
-      expect(cssRulesOf(positioner)).not.toContain("justify-content:flex-start");
+      const rules = cssRulesOf(positioner);
+      expect(rules).not.toBe("");
+      expect(rules).toContain("justify-content:flex-end");
+      expect(rules).not.toContain("justify-content:flex-start");
     });
+
+    /** @scenario "Widget editor: Langy pops up beside the editor as beside trace details" */
+    it.each([
+      { langyState: "floating and open", isOpen: true, panelMode: "floating", waits: true },
+      { langyState: "docked and open", isOpen: true, panelMode: "sidebar", waits: false },
+      { langyState: "closed", isOpen: false, panelMode: "floating", waits: false },
+    ] as const)(
+      "the editor waits for Langy: $waits, when Langy is $langyState",
+      async ({ isOpen, panelMode, waits }) => {
+        langy.setState({ isOpen, panelMode });
+        openBoard({ server: inMemoryServer() });
+
+        await chooseFromMenu("Edit code");
+        await editor();
+        const drawer = screen
+          .getAllByRole("dialog")
+          .find((dialog) => within(dialog).queryByRole("tab", { name: "API / MCP" }))!;
+
+        const rules = cssRulesWithStatesOf(drawer);
+        expect(rules).toContain("margin 240ms");
+        expect(rules.includes("animation-delay:450ms")).toBe(waits);
+      },
+    );
   });
 
   describe("given Langy is not available", () => {
