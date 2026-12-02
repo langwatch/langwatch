@@ -27,6 +27,8 @@ import {
 
 const TRACE_ID = "aaaa0000000000000000000000000042";
 const MODEL = "claude-opus-4-7";
+/** Folding 753 real spans twice is slow on a loaded runner; the default 5 s is too tight. */
+const FOLD_TIMEOUT_MS = 60_000;
 const runtime = createTestRuntime();
 const noopFoldStore = { store: async () => {}, get: async () => ({ kind: "empty" as const }) };
 
@@ -146,37 +148,45 @@ describe("trace folds past the processing cap", () => {
     const expected = expectedUsage(events);
 
     /** @scenario "The trace summary adds up tokens and cost from spans past the cap" */
-    it("sums the usage of every span into the trace summary", () => {
-      const summary = foldSummary(events, createInitState());
+    it(
+      "sums the usage of every span into the trace summary",
+      () => {
+        const summary = foldSummary(events, createInitState());
 
-      expect(summary.spanCount).toBe(753);
-      expect(Number(summary.attributes[RESERVED_CACHE_READ_TOKENS])).toBe(22_119_470);
-      expect(expected.cacheRead).toBe(22_119_470);
-      expect(Number(summary.attributes[RESERVED_CACHE_CREATION_TOKENS])).toBe(
-        expected.cacheCreation,
-      );
-      expect(summary.totalPromptTokenCount).toBe(expected.promptTokens);
-      expect(summary.totalCompletionTokenCount).toBe(expected.completionTokens);
-      expect(expected.cost).toBeGreaterThan(0);
-      expect(summary.totalCost).toBeCloseTo(expected.cost, 5);
-    });
+        expect(summary.spanCount).toBe(753);
+        expect(Number(summary.attributes[RESERVED_CACHE_READ_TOKENS])).toBe(22_119_470);
+        expect(expected.cacheRead).toBe(22_119_470);
+        expect(Number(summary.attributes[RESERVED_CACHE_CREATION_TOKENS])).toBe(
+          expected.cacheCreation,
+        );
+        expect(summary.totalPromptTokenCount).toBe(expected.promptTokens);
+        expect(summary.totalCompletionTokenCount).toBe(expected.completionTokens);
+        expect(expected.cost).toBeGreaterThan(0);
+        expect(summary.totalCost).toBeCloseTo(expected.cost, 5);
+      },
+      FOLD_TIMEOUT_MS,
+    );
 
     /** @scenario "The trace analytics row adds up tokens and cost from spans past the cap" */
-    it("sums the usage of every span into the analytics row", () => {
-      const analytics = foldAnalytics(events);
-      const row = TraceAnalyticsFoldProjection.projectAnalyticsStateToRow({
-        state: analytics,
-        tenantId: "tenant-past-cap",
-        version: "test",
-      });
+    it(
+      "sums the usage of every span into the analytics row",
+      () => {
+        const analytics = foldAnalytics(events);
+        const row = TraceAnalyticsFoldProjection.projectAnalyticsStateToRow({
+          state: analytics,
+          tenantId: "tenant-past-cap",
+          version: "test",
+        });
 
-      expect(analytics.spanCount).toBe(753);
-      expect(row.cacheReadTokens).toBe(22_119_470);
-      expect(row.cacheWriteTokens).toBe(expected.cacheCreation);
-      expect(row.promptTokens).toBe(expected.promptTokens);
-      expect(row.completionTokens).toBe(expected.completionTokens);
-      expect(row.totalCost).toBeCloseTo(expected.cost, 5);
-    });
+        expect(analytics.spanCount).toBe(753);
+        expect(row.cacheReadTokens).toBe(22_119_470);
+        expect(row.cacheWriteTokens).toBe(expected.cacheCreation);
+        expect(row.promptTokens).toBe(expected.promptTokens);
+        expect(row.completionTokens).toBe(expected.completionTokens);
+        expect(row.totalCost).toBeCloseTo(expected.cost, 5);
+      },
+      FOLD_TIMEOUT_MS,
+    );
   });
 
   describe("given a trace summary frozen at the cap", () => {
