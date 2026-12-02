@@ -251,6 +251,35 @@ describe("given a host kept from an earlier render under the router", () => {
     });
   });
 
+  describe("when it writes a query the router has not drawn yet", () => {
+    it("answers the drawn address with the query just written", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+      let before: unknown;
+
+      await act(async () => {
+        first.setQuery({ editWidget: "new" });
+        before = first.addressNow();
+      });
+
+      expect(before).toEqual({ params: { dashboardId: "new" }, query: { editWidget: "new" } });
+    });
+  });
+
+  describe("when it navigates on before the router draws its write", () => {
+    it("answers the drawn address without the written query", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+      let before: unknown;
+
+      await act(async () => {
+        first.setQuery({ editWidget: "new" });
+        first.navigate("/dashboards/board-1");
+        before = first.addressNow();
+      });
+
+      expect(before).toEqual({ params: { dashboardId: "new" }, query: { addBlock: "open" } });
+    });
+  });
+
   describe("when the host navigates on", () => {
     it("answers the address it navigated to, not the query it wrote", async () => {
       const { first } = renderAtBoard("/dashboards/new?addBlock=open");
