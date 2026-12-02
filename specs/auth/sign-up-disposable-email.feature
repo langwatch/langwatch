@@ -32,6 +32,13 @@ Feature: Sign-up refuses disposable email addresses
     But "sam@lookalikemailinator.com" is admitted
 
   @unit
+  Scenario: A reserved address that can never receive mail is refused like a disposable one
+    Given the installation refuses disposable email addresses
+    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" signs up
+    Then the sign-up is refused as a disposable address
+    But "sam@notexample.com" and "sam@example.com.acme.io" are admitted
+
+  @unit
   Scenario: An invited address on a disposable domain is admitted
     Given the installation refuses disposable email addresses
     And "contractor@mailinator.com" holds a pending invitation to an organization

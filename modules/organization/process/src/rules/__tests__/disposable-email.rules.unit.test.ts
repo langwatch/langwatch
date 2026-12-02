@@ -27,6 +27,33 @@ describe("isDisposableEmailDomain", () => {
     });
   });
 
+  describe("when the domain is reserved and can never receive mail", () => {
+    /** @scenario "A reserved address that can never receive mail is refused like a disposable one" */
+    it("matches example.com, .net and .org and anything under the reserved suffixes", () => {
+      for (const domain of [
+        "example.com",
+        "Example.NET",
+        "mail.example.org",
+        "example.com.",
+        "corp.test",
+        "a.b.invalid",
+        "app.localhost",
+        "foo.example",
+        "example",
+        "test",
+        "localhost",
+      ]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(true);
+      }
+    });
+
+    it("does not match look-alikes that merely contain a reserved name", () => {
+      for (const domain of ["notexample.com", "example.com.acme.io", "testing.com", "example.co"]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
+      }
+    });
+  });
+
   describe("when neither the domain nor a parent is listed", () => {
     it("does not match a permanent domain, a look-alike, a bare suffix or nothing", () => {
       expect(isDisposableEmailDomain({ domain: "acme.com" })).toBe(false);
