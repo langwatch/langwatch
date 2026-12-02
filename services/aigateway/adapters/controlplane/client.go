@@ -625,6 +625,12 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 
 // signedPost is a helper for POST requests to the control plane.
 func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return c.signedPostVia(ctx, c.client, path, body)
+}
+
+// signedPostVia is signedPost on a chosen client: the pooled one, or the
+// one bounded only by ctx.
+func (c *Client) signedPostVia(ctx context.Context, client *http.Client, path string, body []byte) (*http.Response, error) {
 	endpoint, _ := url.JoinPath(c.baseURL, path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -633,5 +639,5 @@ func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*htt
 	req.Header.Set("Content-Type", "application/json")
 	c.setCommonHeaders(req)
 	c.sign(req, body)
-	return c.client.Do(req)
+	return client.Do(req)
 }

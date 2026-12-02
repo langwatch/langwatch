@@ -10,6 +10,7 @@ import {
 } from "@langwatch/data-privacy-contract";
 import {
   INSTANT_EVAL_PRICING,
+  InstantEvalJudgeStoppedError,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -250,7 +251,7 @@ describe("the LangWatch models door", () => {
 
   describe("when the judge router spent tokens on an Evals call but could not answer it", () => {
     /** @scenario "A System One call the judge could not answer still names what it was charged" */
-    it("refuses with the skip reason and names the charged cost in usage", async () => {
+    it("answers 422 model_call_incomplete, which clients do not retry, with the charged cost", async () => {
       const judge = judgeDouble(() => ({
         outcome: "judged",
         judgement: {
@@ -269,17 +270,81 @@ describe("the LangWatch models door", () => {
         envelope({ payload: systemOne("langwatch/evals-preview") }),
       );
 
-      expect(answered?.status).toBe(503);
+      expect(answered?.status).toBe(422);
       expect(answered?.body).toMatchObject({
-        error: { code: "classifier_failed" },
+        error: { code: "model_call_incomplete" },
         usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 },
+      });
+    });
+  });
+
+  describe("when the judge is stopped at the door's deadline after paying for some legs", () => {
+    /** @scenario "A System One call stopped at the door's time limit names what it was charged" */
+    it("gives the judge a deadline and answers 422 with what the paid legs were charged", async () => {
+      const judge = judgeDouble();
+      judge.judge.mockRejectedValueOnce(
+        new InstantEvalJudgeStoppedError({
+          inputTokens: 700,
+          costNanoUsd: 4000,
+          priceUsd: 0.0000052,
+          cause: new DOMException("deadline", "TimeoutError"),
+        }),
+      );
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/evals-preview") }),
+      );
+
+      expect(judge.judge.mock.calls[0]?.[0].signal).toBeInstanceOf(AbortSignal);
+      expect(answered?.status).toBe(422);
+      expect(answered?.body).toMatchObject({
+        error: { code: "model_call_incomplete" },
+        usage: { input_tokens: 700, cost_usd: 0.0000052 },
+      });
+    });
+  });
+
+  describe("when the judge could not answer and spent nothing", () => {
+    /** @scenario "A System One call that could not be answered and cost nothing can be retried" */
+    it.each([
+      ["a skip", "skip"],
+      ["a stop at the deadline before any paid leg", "stop"],
+    ])("answers 503 hosted_service_unavailable for %s, with no usage", async (_, kind) => {
+      const judge = judgeDouble(() => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [],
+          inputTokens: 0,
+          isTextTruncated: false,
+          skippedReason: "classifier_failed",
+        },
+        priceUsd: 0,
+      }));
+      if (kind === "stop")
+        judge.judge.mockRejectedValueOnce(new DOMException("deadline", "AbortError"));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/evals-preview") }),
+      );
+
+      expect(answered?.status).toBe(503);
+      expect(answered?.body).toEqual({
+        error: {
+          type: "hosted_service_unavailable",
+          code: "hosted_service_unavailable",
+          message: expect.stringContaining("nothing was charged"),
+        },
       });
     });
   });
 
   describe("when the organization used its free Instant Evals budget", () => {
     /** @scenario "A System One call counts toward Instant Evals usage like any judgement" */
-    it("refuses with instant_eval_free_budget_exhausted and charges nothing", async () => {
+    it("refuses with 402 budget_exceeded in LangWatch models' words and charges nothing", async () => {
       const judge = judgeDouble(() => ({
         outcome: "refused",
         code: "instant_eval_free_budget_exhausted",
@@ -292,10 +357,11 @@ describe("the LangWatch models door", () => {
         envelope({ payload: systemOne("langwatch/instant-preview") }),
       );
 
-      expect(answered?.status ?? 0).toBeGreaterThanOrEqual(400);
+      expect(answered?.status).toBe(402);
       expect(answered?.body).toMatchObject({
-        error: { code: "instant_eval_free_budget_exhausted" },
+        error: { code: "budget_exceeded", message: expect.stringContaining("LangWatch models") },
       });
+      expect(JSON.stringify(answered?.body)).not.toMatch(/Instant Evals|classifier/);
       expect(judge.facts).toHaveLength(0);
     });
   });
@@ -457,6 +523,30 @@ describe("the LangWatch models door", () => {
       expect(secondKey).not.toBe(firstKey);
       expect(pii.facts).toHaveLength(2);
       expect(firstKey).toMatch(/^langwatch-models:pii-detect:project-1:/);
+    });
+  });
+
+  describe("when a PII redact text is longer than one model call takes", () => {
+    /** @scenario "A PII text longer than one model call takes is refused and not charged" */
+    it("refuses with 413 payload_too_large and never reaches the PII model", async () => {
+      const { pii, call } = doorOver();
+
+      const answered = await call("pii-redact", envelope({ payload: { text: "a".repeat(8_001) } }));
+
+      expect(answered?.status).toBe(413);
+      expect(answered?.body).toMatchObject({ error: { code: "payload_too_large" } });
+      expect(pii.redactPii).not.toHaveBeenCalled();
+      expect(pii.facts).toHaveLength(0);
+    });
+
+    // supports: "A PII text longer than one model call takes is refused and not charged"
+    it("still answers a text of exactly 8,000 characters", async () => {
+      const { pii, call } = doorOver();
+
+      const answered = await call("pii-redact", envelope({ payload: { text: "a".repeat(8_000) } }));
+
+      expect(answered?.status).toBe(200);
+      expect(pii.redactPii).toHaveBeenCalledTimes(1);
     });
   });
 

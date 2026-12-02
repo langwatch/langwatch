@@ -90,7 +90,7 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
   @unit
   Scenario: A LangWatch models key carries no provider keys or agent targets
     When the gateway config for the project's managed model key is built
-    Then it holds the hosted models and no provider credentials, agent targets or budgets of the project
+    Then it holds the hosted models and no provider credentials or agent targets of the project
 
   @unit
   Scenario: A key that stays in use keeps working past the first minute
@@ -110,8 +110,27 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
     When a valid LangWatch key holding models:call resolves
     Then the managed model key is active again and the key resolves
 
+  # A suspension revokes the person's API keys (specs for the api-key module); this is the door's half.
   @unit
-  Scenario: A suspended account's LangWatch key reaches no model
-    Given the key's organization or owner is suspended
+  Scenario: A LangWatch key a suspension revoked reaches no model
+    Given the key was revoked by its owner's or organization's suspension
     When the gateway resolves the key
     Then the call is refused and the managed model key stays as it is
+
+  @unit
+  Scenario: A LangWatch key past its minute is refused while the control plane cannot answer
+    Given the key's signed token is past its 60 seconds
+    And the control plane cannot be reached to resolve it again
+    When the client calls
+    Then the call is refused, never served from the old token
+
+  @unit
+  Scenario: The project's gateway budgets stop LangWatch models calls
+    Given a blocking gateway budget on the project
+    When the gateway receives the managed model key's config
+    Then the config carries that budget, so a spent budget refuses the call
+
+  @unit
+  Scenario: Making a project's managed model key is in the audit log
+    When a LangWatch key resolves for a project for the first time
+    Then the audit log records the managed model key's creation

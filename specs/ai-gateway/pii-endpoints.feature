@@ -57,6 +57,26 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     And nothing is charged
 
   @unit
+  Scenario: A PII call the model failed on is not charged
+    Given the PII model fails or times out
+    When the client POSTs /v1/pii/redact
+    Then the call is refused with code "hosted_service_unavailable"
+    And nothing is charged
+
+  @unit
+  Scenario: A PII text longer than one model call takes is refused and not charged
+    When the client POSTs /v1/pii/redact with a text of 8,001 characters
+    Then the response is 413 with code "payload_too_large"
+    And nothing is charged
+
+  @unit
+  Scenario: A PII call is refused while the PII model is off for the organization
+    Given the PII model is switched off for the organization
+    When the client POSTs /v1/pii/detect
+    Then the call is refused with code "hosted_service_unavailable"
+    And nothing is charged
+
+  @unit
   Scenario: Every PII call runs and is charged once, whatever its Idempotency-Key
     When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
     Then the model answers both calls

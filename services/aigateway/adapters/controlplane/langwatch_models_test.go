@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -170,4 +172,42 @@ func TestCallHostedService_Uncharged503_IsAnOutage(t *testing.T) {
 	})
 
 	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable)
+}
+
+// @scenario "A LangWatch models call longer than the usual control-plane limit is still answered"
+func TestCallHostedService_ModelsCall_OutlivesThePooledClientTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"verdicts":[]}`))
+	}))
+	defer srv.Close()
+	short := &http.Client{Timeout: 50 * time.Millisecond, Transport: srv.Client().Transport}
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}, HTTPClient: short})
+
+	answer, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/evals-preview"}`),
+	})
+
+	require.NoError(t, err, "a models call is not cut at the pooled client's limit")
+	assert.Equal(t, http.StatusOK, answer.StatusCode)
+	assert.JSONEq(t, `{"verdicts":[]}`, string(answer.Body))
+}
+
+// @scenario "The gateway names the failure when the LangWatch models door is down"
+func TestCallHostedService_ModelsCallUnanswered_TellsTheCallerToCheckUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Close()
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}})
+
+	_, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsPIIRedact,
+		Body:      []byte(`{"text":"Ada"}`),
+	})
+
+	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable)
+	var refused herr.E
+	require.ErrorAs(t, err, &refused)
+	assert.Contains(t, refused.Meta["message"], "check usage before retrying")
 }

@@ -729,7 +729,13 @@ describe("given a judge call that carries a route", () => {
 
     const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
 
-    await expect(judging).rejects.toBe(stop);
+    // The stop comes back with what the caller was charged, so a public caller can be told.
+    await expect(judging).rejects.toMatchObject({
+      name: "AbortError",
+      inputTokens: 1000,
+      costNanoUsd: 5000,
+      priceUsd: (5000 * INSTANT_EVAL_PRICING.markup) / 1_000_000_000,
+    });
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({
       model: "langwatch-judge",
@@ -752,7 +758,7 @@ describe("given a judge call that carries a route", () => {
     vi.spyOn(router, "classify").mockRejectedValueOnce(stop);
     const routed = { ...call, requestKey, route: { job: "llm_judge" as const, tokens: 100 } };
 
-    await expect(service.judge(routed)).rejects.toBe(stop);
+    await expect(service.judge(routed)).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
     await service.judge(routed);
 
     expect(recorded.map((fact) => fact.requestId)).toEqual([

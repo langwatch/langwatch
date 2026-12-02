@@ -252,6 +252,8 @@ export const gatewayInternalModelsAnswers = {
   403: gatewayInternalRefusalSchema,
   404: gatewayInternalRefusalSchema,
   409: gatewayInternalRefusalSchema,
+  413: gatewayInternalRefusalSchema,
+  422: gatewayInternalChargedRefusalSchema,
   429: gatewayInternalRefusalSchema,
   503: gatewayInternalChargedRefusalSchema,
 } as const;

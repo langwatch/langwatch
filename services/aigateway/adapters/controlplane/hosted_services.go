@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -21,6 +22,9 @@ const (
 	// hostedServiceMaxResponseBytes bounds what one answer may carry back. A
 	// judgement is a few hundred bytes per question.
 	hostedServiceMaxResponseBytes = 4 << 20
+	// hostedModelsTimeout bounds a LangWatch models call, above the door's
+	// own 75 s limit, so the door answers (and names any charge) first.
+	hostedModelsTimeout = 90 * time.Second
 )
 
 // hostedServiceEnvelope is what the control plane receives: who the gateway
@@ -70,9 +74,9 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
-	resp, err := c.signedPost(ctx, path, body)
+	resp, err := c.postHosted(ctx, call.Operation, path, body)
 	if err != nil {
-		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil, err)
+		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
@@ -86,6 +90,42 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		Body:       answer,
 		Route:      resp.Header.Get(hostedRouteHeader),
 	}, nil
+}
+
+// postHosted posts a hosted call. A models call skips the pooled client's
+// 10 s limit, which a long text or a routed judgement can pass.
+func (c *Client) postHosted(ctx context.Context, op domain.HostedServiceOperation, path string, body []byte) (*http.Response, error) {
+	if !op.LangWatchModels() {
+		return c.signedPost(ctx, path, body)
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostedModelsTimeout)
+	resp, err := c.signedPostVia(ctx, c.pollClient, path, body)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases a call's deadline once its answer is read.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+// unansweredMeta is the message of a models call with no answer: the door may
+// still have charged it, so the caller checks usage before retrying.
+func unansweredMeta(op domain.HostedServiceOperation) herr.M {
+	if !op.LangWatchModels() {
+		return nil
+	}
+	return herr.M{"message": "LangWatch models did not answer in time; the call may still have been charged, so check usage before retrying"}
 }
 
 // isChargedModelsRefusal reports a models door 5xx that names what the call

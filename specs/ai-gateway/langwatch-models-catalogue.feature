@@ -60,6 +60,18 @@ Feature: The gateway lists LangWatch's own models with their prices
     And its spend is rated at the gpt-5-mini price as today
 
   @unit
+  Scenario: The model list marks the Evals price as an average
+    When the client GETs /v1/models with the key
+    Then "langwatch/evals-preview" has pricing with "is_average" true and the pricing version it came from
+    And "langwatch/instant-preview" has pricing with "is_average" false
+
+  @unit
+  Scenario: A LangWatch models call longer than the usual control-plane limit is still answered
+    Given the control plane's LangWatch models door takes longer than 10 seconds to answer
+    When the client POSTs /v1/systemone
+    Then the door's answer reaches the client
+
+  @unit
   Scenario: A bad signature on the LangWatch models door is refused
     When a call reaches the control plane's LangWatch models door with a wrong signature
     Then the response is 401
@@ -71,4 +83,5 @@ Feature: The gateway lists LangWatch's own models with their prices
     And the control plane's LangWatch models door does not answer in time
     When the client POSTs /v1/systemone
     Then the call is refused with code "hosted_service_unavailable"
+    And the message tells the caller to check usage before retrying
     And the gateway records no spend of its own for the call

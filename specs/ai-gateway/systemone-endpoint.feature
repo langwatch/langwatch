@@ -47,7 +47,8 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   Scenario: A System One call counts toward Instant Evals usage like any judgement
     Given the organization has used its free Instant Evals budget and no subscription prices Instant Evals
     When the client POSTs /v1/systemone
-    Then the call is refused with code "instant_eval_free_budget_exhausted"
+    Then the response is 402 with code "budget_exceeded"
+    And the message names LangWatch models, not Instant Evals or a classifier
     And nothing is charged
 
   @unit
@@ -71,8 +72,22 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   Scenario: A System One call the judge could not answer still names what it was charged
     Given the judge router spent tokens on the call but could not answer it
     When the client POSTs /v1/systemone
-    Then the call is refused with the judge's skip reason
+    Then the response is 422 with code "model_call_incomplete"
     And the refusal's usage carries the cost that was charged
+
+  @unit
+  Scenario: A System One call stopped at the door's time limit names what it was charged
+    Given the judge router paid for some of its calls before the door's time limit
+    When the client POSTs /v1/systemone
+    Then the response is 422 with code "model_call_incomplete"
+    And the refusal's usage carries the cost that was charged
+
+  @unit
+  Scenario: A System One call that could not be answered and cost nothing can be retried
+    Given the judge could not answer the call and spent nothing
+    When the client POSTs /v1/systemone
+    Then the call is refused with code "hosted_service_unavailable"
+    And nothing is charged
 
   @unit
   Scenario: A System One call on Evals is capped at 20 questions

@@ -180,8 +180,8 @@ const (
 	// so the fix is a change to the contract rather than to the install.
 	ErrConnectServiceNotEntitled = herr.Code("connect_service_not_entitled")
 	// ErrHostedServiceUnavailable means the gateway could not get an answer
-	// from the control plane for a hosted-service call. Nothing was judged and
-	// nothing was charged, so the caller can retry.
+	// from the control plane for a hosted-service call. A LangWatch models call
+	// that timed out may still have been charged; its message says so.
 	ErrHostedServiceUnavailable = herr.Code("hosted_service_unavailable")
 	// ErrOperationUnsupported means the named model is not answered on this route.
 	ErrOperationUnsupported = herr.Code("operation_unsupported")
