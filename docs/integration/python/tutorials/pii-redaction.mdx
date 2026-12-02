@@ -1,0 +1,187 @@
+---
+title: Redacting PII Before the Model
+sidebarTitle: Python
+description: Replace personal data with numbered placeholders before a Python agent calls the model, and restore the real values in tool calls and answers.
+icon: python
+keywords: pii, redaction, pseudonymization, python, openai, langchain, langgraph, openai agents sdk, pydantic ai, claude agent sdk
+---
+
+Install the SDK and set `LANGWATCH_API_KEY`. The model only sees placeholders such as `[NAME_1]`; your tools and your users see real values. See the [overview](/integration/tutorials/pii-redaction) for how it works.
+
+```bash
+pip install langwatch
+```
+
+## OpenAI SDK
+
+`wrap_openai` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. It works with `OpenAI` and `AsyncOpenAI`, streamed or not.
+
+```python
+import json
+import langwatch
+from openai import OpenAI
+
+client = langwatch.pii.wrap_openai(OpenAI())  # one wrapped client per conversation
+
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "send_email",
+        "parameters": {
+            "type": "object",
+            "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+            "required": ["to", "body"],
+        },
+    },
+}]
+messages = [{"role": "user", "content": "Email Alice at alice@acme.com that her order shipped"}]
+
+response = client.chat.completions.create(model="gpt-5-mini", messages=messages, tools=tools)
+message = response.choices[0].message
+messages.append(message)
+
+for call in message.tool_calls or []:
+    args = json.loads(call.function.arguments)  # {"to": "alice@acme.com", ...}
+    result = send_email(**args)
+    messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+
+final = client.chat.completions.create(model="gpt-5-mini", messages=messages, tools=tools)
+print(final.choices[0].message.content)  # real values, restored
+```
+
+The session is on `client.pii_session`. Pass `session=` to share one between clients, and `level="essential"` to keep names and addresses.
+
+## LangChain and LangGraph
+
+`PIIPseudonymizeMiddleware` works with LangChain v1 agents, which run on LangGraph. The agent's state keeps the real values: only the request to the model is redacted, and the model's answer is restored before it reaches the state.
+
+```python
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langwatch.pii.langchain import PIIPseudonymizeMiddleware
+
+@tool
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+agent = create_agent(
+    "openai:gpt-5-mini",
+    tools=[send_email],
+    middleware=[PIIPseudonymizeMiddleware()],
+)
+result = agent.invoke({"messages": [{"role": "user", "content": "Email Alice at alice@acme.com"}]})
+print(result["messages"][-1].content)
+```
+
+One middleware keeps one mapping. Build the agent per conversation, or pass `PIIPseudonymizeMiddleware(session=langwatch.pii.session())` per conversation. Tokens streamed with `stream_mode="messages"` still carry placeholders; the messages in the state are restored.
+
+In a hand-built LangGraph graph, redact inside the node that calls the model. This covers text messages; for tool calls, use `create_agent` with the middleware as a node or subgraph:
+
+```python
+import langwatch
+
+session = langwatch.pii.session()
+
+def call_model(state):
+    texts = session.redact_texts([m.content for m in state["messages"]])
+    redacted = [m.model_copy(update={"content": t}) for m, t in zip(state["messages"], texts)]
+    answer = model.invoke(redacted)
+    return {"messages": [answer.model_copy(update={"content": session.restore(answer.content)})]}
+```
+
+## OpenAI Agents SDK
+
+Give the agent a wrapped `AsyncOpenAI` client through `OpenAIChatCompletionsModel`:
+
+```python
+import langwatch
+from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool
+from openai import AsyncOpenAI
+
+@function_tool
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+agent = Agent(
+    name="mailer",
+    tools=[send_email],
+    model=OpenAIChatCompletionsModel(
+        model="gpt-5-mini",
+        openai_client=langwatch.pii.wrap_openai(AsyncOpenAI()),
+    ),
+)
+result = await Runner.run(agent, "Email Alice at alice@acme.com that her order shipped")
+print(result.final_output)
+```
+
+## Pydantic AI
+
+Give the provider a wrapped `AsyncOpenAI` client:
+
+```python
+import langwatch
+from openai import AsyncOpenAI
+from pydantic_ai import Agent
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+
+client = langwatch.pii.wrap_openai(AsyncOpenAI())
+agent = Agent(OpenAIChatModel("gpt-5-mini", provider=OpenAIProvider(openai_client=client)))
+
+@agent.tool_plain
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"Sent to {to}"
+
+result = await agent.run("Email Alice at alice@acme.com that her order shipped")
+print(result.output)
+```
+
+## Claude Agent SDK
+
+The Claude Agent SDK calls the model from its own process, so there is no client to wrap. Redact the prompt, restore the arguments inside your tools, redact what the tools return, and restore the result:
+
+```python
+import langwatch
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, create_sdk_mcp_server, query, tool
+
+session = langwatch.pii.session()
+
+@tool("send_email", "Send an email", {"to": str, "body": str})
+async def send_email(args):
+    args = session.restore(args)  # real values
+    result = f"Sent to {args['to']}"
+    [redacted] = await session.aredact_texts([result])
+    return {"content": [{"type": "text", "text": redacted}]}
+
+options = ClaudeAgentOptions(
+    mcp_servers={"mail": create_sdk_mcp_server(name="mail", tools=[send_email])},
+    allowed_tools=["mcp__mail__send_email"],
+)
+[prompt] = await session.aredact_texts(["Email Alice at alice@acme.com that her order shipped"])
+async for message in query(prompt=prompt, options=options):
+    if isinstance(message, ResultMessage):
+        print(session.restore(message.result))
+```
+
+Built-in tools such as `Read` or `Bash` see what the model wrote, placeholders included. Keep personal data flowing through your own tools.
+
+## Any other framework
+
+Redact before the model call and restore after it:
+
+```python
+import langwatch
+
+session = langwatch.pii.session()
+[prompt] = session.redact_texts(["Book a table for Alice, call her on +31 6 1234 5678"])
+# "Book a table for [NAME_1], call her on [PHONE_1]"
+
+answer = my_model(prompt)                 # "Booked, [NAME_1] gets a text on [PHONE_1]"
+print(session.restore(answer))            # real values back
+args = session.restore({"phone": "[PHONE_1]"})  # works on dicts, lists and JSON strings
+```
+
+`langwatch.pii.redact(texts, mapping=..., level=...)` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `langwatch.pii.restore(text, result.mapping)`. For your own streaming loop, `session.stream_restorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.

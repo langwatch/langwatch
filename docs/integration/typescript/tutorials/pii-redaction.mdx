@@ -1,0 +1,162 @@
+---
+title: Redacting PII Before the Model
+sidebarTitle: TypeScript
+description: Replace personal data with numbered placeholders before a TypeScript agent calls the model, and restore the real values in tool calls and answers.
+icon: js
+keywords: pii, redaction, pseudonymization, typescript, openai, vercel ai sdk, mastra, claude agent sdk
+---
+
+Install the SDK and set `LANGWATCH_API_KEY`. The model only sees placeholders such as `[NAME_1]`; your tools and your users see real values. See the [overview](/integration/tutorials/pii-redaction) for how it works.
+
+```bash
+npm install langwatch
+```
+
+## OpenAI SDK
+
+`pii.wrapOpenAI` redacts every outgoing message, restores tool call arguments and the assistant's text in the response, and redacts tool results on the next turn with the same numbers. Streams are restored chunk by chunk.
+
+```typescript
+import OpenAI from "openai";
+import { pii } from "langwatch";
+
+const client = pii.wrapOpenAI(new OpenAI()); // one wrapped client per conversation
+
+const tools: OpenAI.ChatCompletionTool[] = [{
+  type: "function",
+  function: {
+    name: "send_email",
+    parameters: {
+      type: "object",
+      properties: { to: { type: "string" }, body: { type: "string" } },
+      required: ["to", "body"],
+    },
+  },
+}];
+const messages: OpenAI.ChatCompletionMessageParam[] = [
+  { role: "user", content: "Email Alice at alice@acme.com that her order shipped" },
+];
+
+const response = await client.chat.completions.create({ model: "gpt-5-mini", messages, tools });
+const message = response.choices[0]!.message;
+messages.push(message);
+
+for (const call of message.tool_calls ?? []) {
+  if (call.type !== "function") continue;
+  const args = JSON.parse(call.function.arguments); // { to: "alice@acme.com", ... }
+  messages.push({ role: "tool", tool_call_id: call.id, content: await sendEmail(args) });
+}
+
+const final = await client.chat.completions.create({ model: "gpt-5-mini", messages, tools });
+console.log(final.choices[0]!.message.content); // real values, restored
+```
+
+The session is on `client.piiSession`. Pass `{ session }` to share one between clients, and `{ level: "essential" }` to keep names and addresses.
+
+## Vercel AI SDK
+
+`pii.piiMiddleware()` plugs into `wrapLanguageModel`. The prompt is redacted, tool call inputs are restored before `execute` runs, and text is restored in `generateText` and `streamText`.
+
+```typescript
+import { openai } from "@ai-sdk/openai";
+import { generateText, stepCountIs, tool, wrapLanguageModel } from "ai";
+import { pii } from "langwatch";
+import { z } from "zod";
+
+const model = wrapLanguageModel({
+  model: openai("gpt-5-mini"),
+  middleware: pii.piiMiddleware(), // one middleware per conversation
+});
+
+const { text } = await generateText({
+  model,
+  stopWhen: stepCountIs(5),
+  tools: {
+    sendEmail: tool({
+      description: "Send an email",
+      inputSchema: z.object({ to: z.string(), body: z.string() }),
+      execute: async ({ to }) => `Sent to ${to}`, // real values
+    }),
+  },
+  prompt: "Email Alice at alice@acme.com that her order shipped",
+});
+```
+
+Pass `pii.piiMiddleware({ session })` to keep one mapping across several models or requests of the same conversation.
+
+## Mastra
+
+Mastra agents take an AI SDK model, so the same middleware applies. Tool calls are restored before your Mastra tools run:
+
+```typescript
+import { openai } from "@ai-sdk/openai";
+import { Agent } from "@mastra/core/agent";
+import { wrapLanguageModel } from "ai";
+import { pii } from "langwatch";
+
+const agent = new Agent({
+  name: "mailer",
+  instructions: "You send emails for the user.",
+  model: wrapLanguageModel({ model: openai("gpt-5-mini"), middleware: pii.piiMiddleware() }),
+  tools: { sendEmail },
+});
+
+const result = await agent.generate("Email Alice at alice@acme.com that her order shipped");
+console.log(result.text);
+```
+
+## Claude Agent SDK
+
+The Claude Agent SDK calls the model from its own process, so there is no client to wrap. Redact the prompt, restore the arguments inside your tools, redact what the tools return, and restore the result:
+
+```typescript
+import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { pii } from "langwatch";
+import { z } from "zod";
+
+const session = new pii.PiiSession();
+
+const sendEmail = tool(
+  "send_email",
+  "Send an email",
+  { to: z.string(), body: z.string() },
+  async (input) => {
+    const args = session.restore(input); // real values
+    const [text] = await session.redactTexts([`Sent to ${args.to}`]);
+    return { content: [{ type: "text", text: text! }] };
+  },
+);
+
+const [prompt] = await session.redactTexts(["Email Alice at alice@acme.com that her order shipped"]);
+for await (const message of query({
+  prompt: prompt!,
+  options: {
+    mcpServers: { mail: createSdkMcpServer({ name: "mail", tools: [sendEmail] }) },
+    allowedTools: ["mcp__mail__send_email"],
+  },
+})) {
+  if (message.type === "result" && message.subtype === "success") {
+    console.log(session.restore(message.result));
+  }
+}
+```
+
+Built-in tools such as `Read` or `Bash` see what the model wrote, placeholders included. Keep personal data flowing through your own tools.
+
+## Any other framework
+
+Redact before the model call and restore after it:
+
+```typescript
+import { pii } from "langwatch";
+
+const session = new pii.PiiSession();
+const [prompt] = await session.redactTexts(["Book a table for Alice, call her on +31 6 1234 5678"]);
+// "Book a table for [NAME_1], call her on [PHONE_1]"
+
+const answer = await myModel(prompt!); // "Booked, [NAME_1] gets a text on [PHONE_1]"
+console.log(session.restore(answer)); // real values back
+session.restore({ phone: "[PHONE_1]" }); // works on objects, arrays and JSON strings
+```
+
+`pii.redact({ texts, mapping, level })` is the one-off form: pass the `mapping` of an earlier result to keep its numbering, and restore with `pii.restore(text, result.mapping)`. For your own streaming loop, `session.streamRestorer()` returns an object whose `push(chunk)` never splits a placeholder; call `flush()` at the end.

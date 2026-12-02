@@ -61461,7 +61461,7 @@ Your agent can send `Email [NAME_1] at [EMAIL_1]` to the model instead of the re
 
 The same value gets the same placeholder for the whole conversation. A session object keeps the mapping and sends it with every redact call, so `Alice` is `[NAME_1]` on turn 1 and on turn 10. Tool results going back to the model on the next turn are redacted with the same numbers.
 
-LangWatch stores none of it: no texts and no mapping. The mapping only lives in your process.
+LangWatch stores none of it: no texts and no mapping. The mapping only lives in your process. The [PII Redaction API](/platform/pii-redaction-api) page documents the endpoint for calling it without an SDK.
 
 ## Pick your stack
 
@@ -70596,7 +70596,7 @@ keywords: pii, redaction, redact, restore, placeholders, tool calls, privacy, ap
 
 The PII redaction API replaces personal data in your agent's messages before they reach a model provider. Each value becomes a numbered placeholder such as `[NAME_1]` or `[EMAIL_1]`, and the response carries the mapping that turns each placeholder back into its value. Your agent sends the redacted messages to the provider and restores the values in the answer, including in the arguments of the tool calls it is about to run.
 
-LangWatch stores nothing from these requests: no text, no finding and no mapping.
+LangWatch does not store the texts, the findings or the mapping of these requests.
 
 ## How it works
 
@@ -70741,9 +70741,9 @@ Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, an
 | 400 | `pii_redaction_request_too_large` | Over 1,000 texts or messages, or over 100,000 characters |
 | 400 | `pii_redaction_invalid_text` | A text holds half of an emoji or other character that UTF-16 splits in two |
 | 403 | `pii_redaction_model_not_available` | The model is not available to this project. `error.meta.reason` is `not_enabled`, `not_accepted` (an organization admin has to accept the price under **Settings > Data Privacy**) or `not_licensed` (self-hosted without an Enterprise license) |
-| 503 | `pii_redaction_model_unavailable` | The model did not answer in time. Nothing is billed; retry |
+| 503 | `pii_redaction_model_unavailable` | The model did not answer in time. The request is not billed; retry |
 
-The API runs only on the LangWatch PII Redaction Model. It never answers from a rule-based detector, so an error means nothing was redacted and your agent should not send the messages on.
+The API runs only on the LangWatch PII Redaction Model. It never answers from a rule-based detector, so after an error your agent should not send the messages on: they are not redacted.
 
 ## Pricing and access
 
@@ -85262,6 +85262,26 @@ node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_A
 
 The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
+## When the user asks to keep personal data away from the model
+
+"Redact PII", "anonymize before the LLM", "the model must not see customer names": this is redaction in the agent's own model calls, done with `langwatch.pii` in the SDK. It is not the Data Privacy setting on the platform, which only changes what LangWatch stores from traces. Read the guide first:
+
+```bash
+langwatch docs integration/tutorials/pii-redaction             # how it works, levels, limits
+langwatch docs integration/python/tutorials/pii-redaction      # Python frameworks
+langwatch docs integration/typescript/tutorials/pii-redaction  # TypeScript frameworks
+```
+
+The model gets numbered placeholders (`[NAME_1]`, `[EMAIL_1]`), and the SDK puts the real values back in tool call arguments and in the answer, so the agent's tools still run with real values. Pick the form for the stack:
+
+- OpenAI SDK, Python: `client = langwatch.pii.wrap_openai(OpenAI())`, sync or async, streaming too. OpenAI Agents SDK and Pydantic AI take that wrapped `AsyncOpenAI` client.
+- OpenAI SDK, TypeScript: `import { pii } from "langwatch"; const client = pii.wrapOpenAI(new OpenAI());`
+- Vercel AI SDK and Mastra: `wrapLanguageModel({ model, middleware: pii.piiMiddleware() })`.
+- LangChain v1 and LangGraph agents: `middleware=[PIIPseudonymizeMiddleware()]` from `langwatch.pii.langchain` in `create_agent`.
+- Anything else: a session, `session = langwatch.pii.session()`, then `session.redact_texts([...])` before the model and `session.restore(...)` on its tool arguments and answer.
+
+One wrapped client, middleware or session per conversation: it holds the mapping, so a value keeps its number across turns. Keep the client wrap where the client is created, and do not restore by hand what the wrapper already restores. `langwatch.pii` needs Python SDK 2.1.0 or later, or TypeScript SDK 2.6.0 or later.
+
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:
@@ -89059,6 +89079,26 @@ node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_A
 ```
 
 The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
+
+## When the user asks to keep personal data away from the model
+
+"Redact PII", "anonymize before the LLM", "the model must not see customer names": this is redaction in the agent's own model calls, done with `langwatch.pii` in the SDK. It is not the Data Privacy setting on the platform, which only changes what LangWatch stores from traces. Read the guide first:
+
+```bash
+langwatch docs integration/tutorials/pii-redaction             # how it works, levels, limits
+langwatch docs integration/python/tutorials/pii-redaction      # Python frameworks
+langwatch docs integration/typescript/tutorials/pii-redaction  # TypeScript frameworks
+```
+
+The model gets numbered placeholders (`[NAME_1]`, `[EMAIL_1]`), and the SDK puts the real values back in tool call arguments and in the answer, so the agent's tools still run with real values. Pick the form for the stack:
+
+- OpenAI SDK, Python: `client = langwatch.pii.wrap_openai(OpenAI())`, sync or async, streaming too. OpenAI Agents SDK and Pydantic AI take that wrapped `AsyncOpenAI` client.
+- OpenAI SDK, TypeScript: `import { pii } from "langwatch"; const client = pii.wrapOpenAI(new OpenAI());`
+- Vercel AI SDK and Mastra: `wrapLanguageModel({ model, middleware: pii.piiMiddleware() })`.
+- LangChain v1 and LangGraph agents: `middleware=[PIIPseudonymizeMiddleware()]` from `langwatch.pii.langchain` in `create_agent`.
+- Anything else: a session, `session = langwatch.pii.session()`, then `session.redact_texts([...])` before the model and `session.restore(...)` on its tool arguments and answer.
+
+One wrapped client, middleware or session per conversation: it holds the mapping, so a value keeps its number across turns. Keep the client wrap where the client is created, and do not restore by hand what the wrapper already restores. `langwatch.pii` needs Python SDK 2.1.0 or later, or TypeScript SDK 2.6.0 or later.
 
 ## Step 4: Verify
 
