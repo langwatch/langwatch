@@ -355,6 +355,11 @@ overrides:
   minimatch@<3.1.4: '>=3.1.4 <4'
   minimatch@>=5.0.0 <5.1.8: '>=5.1.8 <6'
   minimatch@>=9.0.0 <9.0.7: '>=9.0.7 <10'
+  # CVE-2026-118764 (GHSA-g3hv-75wg-m249) covers >=7.0.0 <11.0.1 with no 10.x fix.
+  minimatch@>=10.0.0 <11.0.1: '>=11.0.1 <12'
+  # minimatch 11 removed makeRe, which nx 23 calls (run-many -p patterns). nx is
+  # root dev tooling and never sets optimizationLevel >= 2, which the CVE needs.
+  nx>minimatch: 10.2.5
   mysql2@<3.26.0: '>=3.26.0 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
   nodemailer@<10.1.4: '>=10.1.4 <11'
