@@ -588,6 +588,7 @@ func classifyRefreshError(err error) refreshErrorClass {
 		errors.Is(err, domain.ErrKeyExpired) ||
 		// A LangWatch key whose models:call was taken away stops at once.
 		errors.Is(err, domain.ErrPermissionDenied) ||
+		errors.Is(err, domain.ErrProjectRequired) ||
 		isLicenseRefusal(err) {
 		return classAuthRejection
 	}

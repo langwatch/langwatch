@@ -187,6 +187,9 @@ const (
 	ErrOperationUnsupported = herr.Code("operation_unsupported")
 	// ErrPermissionDenied means the key lacks the permission the call needs.
 	ErrPermissionDenied = herr.Code("permission_denied")
+	// ErrProjectRequired means a LangWatch key reaches more than one project,
+	// so no single project's models key can answer for it.
+	ErrProjectRequired = herr.Code("project_required")
 	// ErrNoProviderConfigured means the virtual key's bundle carries zero
 	// provider credentials — the organization has no ModelProvider configured.
 	// Without this guard the dispatcher would hand Bifrost a zero-value

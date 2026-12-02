@@ -2,7 +2,11 @@
  * The internal door's resolve-key for a LangWatch API key: models:call, the release flag and the
  * project's managed model key. Spec: specs/ai-gateway/langwatch-models-api-key-door.feature
  */
-import type { ApiKeyApi, ResolvedApiKeyCredential } from "@langwatch/api-key-contract";
+import type {
+  ApiKeyApi,
+  ApiKeyVerification,
+  ResolvedApiKeyCredential,
+} from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayInternalProtocol, GatewayVirtualKeyRecord } from "@langwatch/gateway-contract";
@@ -103,13 +107,38 @@ function lifetimeSeconds(token: string): number {
   return claims.exp - claims.iat;
 }
 
+/** A team-bound key: it verifies, but resolves to no single project. */
+const teamBoundKey: ApiKeyVerification = {
+  id: "key-team",
+  name: "Team key",
+  description: null,
+  organizationId: "org-1",
+  userId: null,
+  createdByUserId: "user-1",
+  createdByDeviceLabel: null,
+  lookupId: "lookup-team",
+  permissionMode: "all",
+  expiresAt: null,
+  revokedAt: null,
+  lastUsedAt: null,
+  ingestSourceType: null,
+  ingestionTemplateId: null,
+  createdAt: new Date("2026-12-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+  grants: [],
+  tokenType: "apiKey",
+};
+
 function harness({
   credential = fullAccessKey,
+  verified = null,
   granted = "every",
   flagOn = true,
   store,
 }: {
   credential?: ResolvedApiKeyCredential | null;
+  /** What verifying the token answers when it resolves to no single project. */
+  verified?: ApiKeyVerification | null;
   granted?: "every" | readonly string[];
   flagOn?: boolean;
   /** The real managed-key store, in place of a double that answers an active key. */
@@ -133,6 +162,7 @@ function harness({
   const langwatchModels = LangwatchModelsKeyService.create({
     apiKeys: createApiFixture<ApiKeyApi>({
       findResolvedToken: async ({ token }) => tokens.get(token) ?? null,
+      findVerifiedToken: async ({ token }) => (token === TOKEN ? verified : null),
     }),
     authz: createApiFixture<AuthzApi>({ hasApiKeyPermission }),
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
@@ -205,6 +235,29 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       expect(answered.status).toBe(200);
       expect(answered.body).toMatchObject({ key_id: MANAGED_ID });
       expect(ensure).toHaveBeenCalledWith(expect.objectContaining({ id: MANAGED_ID }));
+    });
+  });
+
+  describe("when the key is bound to a team rather than one project", () => {
+    /** @scenario "A key that reaches more than one project is refused by name" */
+    it("refuses with project_required, not as unknown, and makes no managed model key", async () => {
+      const { ensure, resolve } = harness({ credential: null, verified: teamBoundKey });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({ error: { code: "project_required" } });
+      expect(ensure).not.toHaveBeenCalled();
+    });
+
+    // supports: "With the release flag off a LangWatch key reaches no model"
+    it("reads as an invalid key while the release flag is off", async () => {
+      const { resolve } = harness({ credential: null, verified: teamBoundKey, flagOn: false });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(401);
+      expect(answered.body).toMatchObject({ error: { code: "invalid_api_key" } });
     });
   });
 

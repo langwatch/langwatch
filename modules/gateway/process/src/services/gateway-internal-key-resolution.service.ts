@@ -52,11 +52,15 @@ const LICENSE_TOKEN_REFUSALS: Record<
 
 /** How a LangWatch API key's refusal reads; Go passes a 403 permission_denied through by code. */
 const LANGWATCH_KEY_REFUSALS: Record<
-  "permission_denied" | "invalid_api_key",
+  "permission_denied" | "invalid_api_key" | "project_required",
   { status: 401 | 403; message: string }
 > = {
   permission_denied: { status: 403, message: "this API key may not call LangWatch models" },
   invalid_api_key: { status: 401, message: "unknown or revoked LangWatch API key" },
+  project_required: {
+    status: 403,
+    message: "this API key reaches more than one project; use a key bound to one project",
+  },
 };
 
 /** A token signed for a LangWatch API key lives at most this long, so a revoked key stops soon. */

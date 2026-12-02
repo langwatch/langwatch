@@ -248,6 +248,35 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe("when the judge router spent tokens on an Evals call but could not answer it", () => {
+    /** @scenario "A System One call the judge could not answer still names what it was charged" */
+    it("refuses with the skip reason and names the charged cost in usage", async () => {
+      const judge = judgeDouble(() => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [],
+          inputTokens: 900,
+          outputTokens: 0,
+          isTextTruncated: false,
+          skippedReason: "classifier_failed",
+        },
+        priceUsd: 0.0009,
+      }));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/evals-preview") }),
+      );
+
+      expect(answered?.status).toBe(503);
+      expect(answered?.body).toMatchObject({
+        error: { code: "classifier_failed" },
+        usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 },
+      });
+    });
+  });
+
   describe("when the organization used its free Instant Evals budget", () => {
     /** @scenario "A System One call counts toward Instant Evals usage like any judgement" */
     it("refuses with instant_eval_free_budget_exhausted and charges nothing", async () => {

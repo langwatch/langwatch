@@ -427,6 +427,13 @@ export const goErrorCodes = {
    */
   policy_violation: { service: "aigateway", httpStatus: 403 },
   /**
+   * ErrProjectRequired — means a LangWatch key reaches more than one project,
+   * so no single project's models key can answer for it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  project_required: { service: "aigateway", httpStatus: 400 },
+  /**
    * ErrProviderConfigInvalid — means the provider slot is configured in a way
    * that cannot serve THIS request: no key declares the requested model, a
    * deployment map is missing, or the provider does not implement the

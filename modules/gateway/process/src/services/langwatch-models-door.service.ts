@@ -40,8 +40,10 @@ type LangwatchModelsDoorAnswer =
   | Readonly<{
       status: RefusalStatus;
       headers?: Readonly<Record<string, string>>;
-      body: { error: { type: string; code: string; message: string } };
+      body: { error: { type: string; code: string; message: string }; usage?: SystemOneUsage };
     }>;
+
+type SystemOneUsage = Readonly<{ input_tokens: number; output_tokens: number; cost_usd: number }>;
 
 const envelopeSchema = z.object({
   virtual_key_id: z.string().min(1),
@@ -221,8 +223,19 @@ export class LangwatchModelsDoorService {
       return refusal(JUDGE_REFUSAL_STATUS[answered.code], answered.code, answered.message);
     }
     const { judgement, priceUsd } = answered;
+    const usage: SystemOneUsage = {
+      input_tokens: judgement.inputTokens,
+      output_tokens: judgement.outputTokens ?? 0,
+      cost_usd: priceUsd,
+    };
     if (judgement.skippedReason) {
-      return refusal(503, judgement.skippedReason, "the judge could not answer this call");
+      // A routed step the judge paid for is charged even when no answer came back; say so.
+      const error = {
+        type: judgement.skippedReason,
+        code: judgement.skippedReason,
+        message: "the judge could not answer this call",
+      };
+      return { status: 503, body: priceUsd > 0 ? { error, usage } : { error } };
     }
     return {
       status: 200,
@@ -230,11 +243,7 @@ export class LangwatchModelsDoorService {
       body: {
         model: model.id,
         verdicts: judgement.verdicts.map(verdictWireOf),
-        usage: {
-          input_tokens: judgement.inputTokens,
-          output_tokens: judgement.outputTokens ?? 0,
-          cost_usd: priceUsd,
-        },
+        usage,
       },
     };
   }

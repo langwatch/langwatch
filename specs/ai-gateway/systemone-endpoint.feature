@@ -68,6 +68,13 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Then the call is refused with code "model_not_allowed"
 
   @unit
+  Scenario: A System One call the judge could not answer still names what it was charged
+    Given the judge router spent tokens on the call but could not answer it
+    When the client POSTs /v1/systemone
+    Then the call is refused with the judge's skip reason
+    And the refusal's usage carries the cost that was charged
+
+  @unit
   Scenario: A System One call on Evals is capped at 20 questions
     When the client POSTs /v1/systemone with model "langwatch/evals-preview" and 21 questions
     Then the response is 400

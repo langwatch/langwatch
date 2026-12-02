@@ -33,6 +33,26 @@ func TestResolveKey_PermissionDenied_IsPassedThrough(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrPermissionDenied)
 }
 
+// A team, organization or multi-project LangWatch key is refused at
+// resolve-key with a 403 project_required; the caller must read that code.
+//
+// supports: "A key that reaches more than one project is refused by name"
+func TestResolveKey_ProjectRequired_IsPassedThrough(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"type":"project_required","code":"project_required","message":"one project"}}`))
+	}))
+	defer srv.Close()
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}, HTTPClient: srv.Client()})
+
+	_, err := cp.ResolveKey(context.Background(), domain.PresentedKey{Token: "sk-lw-team"})
+
+	require.Error(t, err)
+	require.ErrorIs(t, err, domain.ErrProjectRequired)
+	require.NotErrorIs(t, err, domain.ErrKeyRevoked)
+}
+
 // Supporting: a LangWatch models operation rides the signed channel to the
 // models door, a sibling of the connect door, with the caller's payload as it
 // came.

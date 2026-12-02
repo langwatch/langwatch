@@ -32,6 +32,13 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
     Then the key resolves to the project's managed model key
 
   @unit
+  Scenario: A key that reaches more than one project is refused by name
+    Given the key is bound to a team, an organization or several projects
+    When the gateway resolves the key
+    Then the key is refused with code "project_required"
+    And the refusal does not call the key unknown or revoked
+
+  @unit
   Scenario: A legacy project key is refused
     Given the key is a legacy project key
     When the gateway resolves the key
