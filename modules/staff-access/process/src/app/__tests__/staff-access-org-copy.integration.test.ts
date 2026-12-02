@@ -703,6 +703,38 @@ function scenarios(backend: Backend): void {
         ]);
       });
 
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("keeps a check the reused evaluator copy already points at a target evaluator", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const judge = w.copy.addEvaluator({ projectId: project.id, name: "Judge" });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const targetProjectId = copied?.id ?? "";
+        const local = w.copy.addEvaluator({
+          projectId: targetProjectId,
+          name: "Globex's own check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        const judgeCopy = w.copy.inProject(targetProjectId).evaluators[0];
+        if (!judgeCopy) throw new Error("the judge was not copied");
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(judgeCopy)] = {
+          ...judgeCopy,
+          config: { evaluatorType: `code/${local.id}`, settings: {} },
+        };
+        w.copy.addMonitor({ projectId: project.id, name: "Added later", evaluatorId: judge.id });
+
+        const rerun = await w.app.copyOrganization({ session: target.session, body });
+
+        expect(rerun.items.find((item) => item.kind === "monitor")?.outcome).toBe("copied");
+        expect(w.copy.inProject(targetProjectId).monitors.map((m) => m.checkType)).toEqual([
+          `code/${local.id}`,
+        ]);
+      });
+
       /** @scenario "A check that names something the copy cannot carry is skipped with a reason" */
       it("skips evaluators and monitors whose check names a workflow or another evaluator", async () => {
         const w = world();

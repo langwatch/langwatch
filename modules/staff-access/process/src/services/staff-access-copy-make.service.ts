@@ -203,7 +203,8 @@ export class StaffAccessCopyMakeService {
     return { targetId: created.id, targetProjectId: projectId };
   }
 
-  /** The check the copy runs: its evaluator copy's engine, or a code check moved to its copy. */
+  /** The check the copy runs: its evaluator copy's engine as it stands in the target, else the
+   * monitor's own check with a code evaluator's id moved to its copy. */
   private async copiedCheck({
     monitor,
     evaluatorId,
@@ -218,12 +219,10 @@ export class StaffAccessCopyMakeService {
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : null;
-    const check = resolveEvaluatorEngine({
-      config: evaluator?.config,
-      checkType: monitor.checkType,
-    });
-    const runs = checkRuns(check);
-    if (runs.kind !== "evaluator") return check;
+    const engine = resolveEvaluatorEngine({ config: evaluator?.config, checkType: "" });
+    if (engine !== "") return engine;
+    const runs = checkRuns(monitor.checkType);
+    if (runs.kind !== "evaluator") return monitor.checkType;
     const copy = placed.get(copyKeyOf("evaluator", runs.id));
     if (copy?.targetProjectId !== projectId) return null;
     return `${CODE_EVALUATOR_CHECK_PREFIX}${copy.targetId}`;
