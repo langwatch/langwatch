@@ -76,6 +76,13 @@ export interface ProjectLwqlKey {
   lwqlKey: string;
 }
 
+/** One keyset page of an organisation's projects: ids strictly after `afterId`, in id order. */
+export interface ProjectLwqlKeysByOrganizationInput {
+  organizationId: string;
+  afterId?: string | undefined;
+  limit: number;
+}
+
 export interface ProjectLwqlKeyPage {
   projects: ProjectLwqlKey[];
   next: string | null;
@@ -277,6 +284,12 @@ export interface ProjectApi {
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   /** Every project with its LangWatchQL key, paged like `listAllIds`, for the key-map backfill. */
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  /**
+   * An organisation's live (unarchived) projects with their LangWatchQL key, governance project
+   * included, ordered by id and read by keyset (`afterId`), never by offset. A short page is the
+   * last.
+   */
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** ADR-177: the aggregate with this id, or nothing when no aggregate project has it. */
   findAggregate(input: { aggregateProjectId: string }): Promise<StoredAggregateProject[]>;
   /** ADR-177: the organisation's live aggregates, ordered by id. */

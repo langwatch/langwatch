@@ -33,7 +33,9 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
@@ -196,6 +198,23 @@ export class PrismaProjectRepository
     if (limit === undefined || projects.length <= limit) return { projects, next: null };
     const page = projects.slice(0, limit);
     return { projects: page, next: page[page.length - 1]?.id ?? null };
+  }
+
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.prisma.project.findMany({
+      where: {
+        archivedAt: null,
+        team: { organizationId },
+        ...(afterId === undefined ? {} : { id: { gt: afterId } }),
+      },
+      select: { id: true, lwqlKey: true },
+      orderBy: { id: "asc" },
+      take: limit,
+    });
   }
 
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {

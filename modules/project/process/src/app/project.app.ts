@@ -542,6 +542,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.listLwqlKeys(input);
   }
 
+  findLwqlKeysByOrganization(
+    input: projectContractModule.ProjectLwqlKeysByOrganizationInput,
+  ): Promise<projectContractModule.ProjectLwqlKey[]> {
+    return this.#projectService.findLwqlKeysByOrganization(input);
+  }
+
   findSharedProjectSlugs(input: {
     organizationId: string;
     memberUserId?: string;

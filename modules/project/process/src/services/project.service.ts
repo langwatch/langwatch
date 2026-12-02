@@ -33,7 +33,9 @@ import {
   ProjectNotFoundError,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
@@ -342,6 +344,10 @@ export class ProjectService {
 
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage> {
     return this.repository.listLwqlKeys(input);
+  }
+
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.repository.findLwqlKeysByOrganization(input);
   }
 
   /** A member's projects are those its own grants name, at their team or the project itself. */

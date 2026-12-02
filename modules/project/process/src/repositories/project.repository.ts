@@ -22,7 +22,9 @@ import type {
   UpdateProjectMetadataInput,
   ProjectIdPage,
   ProjectIdPageInput,
+  ProjectLwqlKey,
   ProjectLwqlKeyPage,
+  ProjectLwqlKeysByOrganizationInput,
   ProjectOrganizationPage,
   ProjectPrivateS3Page,
   ProjectUsageCount,
@@ -228,6 +230,7 @@ export interface ProjectRepository {
   listAllWithOrganization(input?: ProjectIdPageInput): Promise<ProjectOrganizationPage>;
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** Replaces a live aggregate's validated rule; `ProjectNotFoundError` when none has the id. */
   updateAggregateRule(input: {
     id: string;

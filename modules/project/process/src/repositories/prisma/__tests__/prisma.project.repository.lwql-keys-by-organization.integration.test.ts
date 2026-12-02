@@ -1,0 +1,135 @@
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+  type PrismaConnection,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createTestLogger } from "@langwatch/test-harness";
+/**
+ * @vitest-environment node
+ * The organisation key read pages by keyset over real rows: a project archived between pages
+ * is never skipped, and the governance project is read.
+ * @see specs/lwql/isolation.feature
+ */
+import { nanoid } from "nanoid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PrismaProjectRepository } from "../prisma.project.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+
+describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization over Postgres", () => {
+  const ns = `lwql-keys-${nanoid(8)}`;
+  const connection: PrismaConnection = PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createTestLogger().logger,
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const prisma = connection.client as PrismaClient;
+  const repository = PrismaProjectRepository.create({ prisma });
+  const ids = { organization: "", team: "", other: "", projects: [] as string[], governance: "" };
+
+  beforeAll(async () => {
+    const organization = await prisma.organization.create({
+      data: { name: `Org ${ns}`, slug: `org-${ns}` },
+    });
+    ids.organization = organization.id;
+    const team = await prisma.team.create({
+      data: { name: `Team ${ns}`, slug: `team-${ns}`, organizationId: organization.id },
+    });
+    ids.team = team.id;
+    const otherOrganization = await prisma.organization.create({
+      data: { name: `Other ${ns}`, slug: `other-${ns}` },
+    });
+    const otherTeam = await prisma.team.create({
+      data: {
+        name: `Other team ${ns}`,
+        slug: `other-team-${ns}`,
+        organizationId: otherOrganization.id,
+      },
+    });
+    ids.other = otherOrganization.id;
+    const base = { language: "python", framework: "openai" };
+    for (const label of ["a", "b", "c"]) {
+      const project = await prisma.project.create({
+        data: {
+          ...base,
+          teamId: team.id,
+          name: label,
+          slug: `${label}-${ns}`,
+          apiKey: `key-${label}-${ns}`,
+        },
+      });
+      ids.projects.push(project.id);
+    }
+    const governance = await prisma.project.create({
+      data: {
+        ...base,
+        teamId: team.id,
+        name: "Governance",
+        slug: `governance-${ns}`,
+        apiKey: `key-gov-${ns}`,
+        kind: "internal_governance",
+      },
+    });
+    ids.governance = governance.id;
+    const foreign = await prisma.project.create({
+      data: {
+        ...base,
+        teamId: otherTeam.id,
+        name: "Foreign",
+        slug: `foreign-${ns}`,
+        apiKey: `key-foreign-${ns}`,
+      },
+    });
+    ids.projects.push(foreign.id);
+  });
+
+  afterAll(async () => {
+    await prisma.project.deleteMany({ where: { id: { in: [...ids.projects, ids.governance] } } });
+    await prisma.team.deleteMany({
+      where: { organizationId: { in: [ids.organization, ids.other] } },
+    });
+    await prisma.organization.deleteMany({ where: { id: { in: [ids.organization, ids.other] } } });
+    await prisma.$disconnect();
+  });
+
+  const ownIds = () => [...ids.projects.slice(0, 3), ids.governance].toSorted();
+
+  describe("when an organisation has live projects, a governance project and a foreign neighbour", () => {
+    /** @scenario A reconcile inserts every live project's missing row and deletes nothing */
+    it("reads the governance project with its key, in id order, for this organisation only", async () => {
+      const rows = await repository.findLwqlKeysByOrganization({
+        organizationId: ids.organization,
+        limit: 50,
+      });
+
+      expect(rows.map((row) => row.id)).toEqual(ownIds());
+      expect(rows.map((row) => row.id)).toContain(ids.governance);
+      expect(rows.every((row) => row.lwqlKey.length > 0)).toBe(true);
+    });
+  });
+
+  describe("when a project is archived between two pages", () => {
+    /** @scenario A project archived while its organisation's projects are paged is never skipped */
+    it("never misses a project that is still live at the end of the read", async () => {
+      const own = ownIds();
+      const first = await repository.findLwqlKeysByOrganization({
+        organizationId: ids.organization,
+        limit: 2,
+      });
+      const archivedId = own[2] as string;
+      await prisma.project.update({ where: { id: archivedId }, data: { archivedAt: new Date() } });
+      const second = await repository.findLwqlKeysByOrganization({
+        organizationId: ids.organization,
+        afterId: first.at(-1)?.id,
+        limit: 2,
+      });
+
+      const seen = [...first, ...second].map((row) => row.id);
+      expect(seen.slice(0, 2)).toEqual(own.slice(0, 2));
+      expect(own.filter((id) => id !== archivedId).every((id) => seen.includes(id))).toBe(true);
+      expect(second.map((row) => row.id)).not.toContain(archivedId);
+    });
+  });
+});

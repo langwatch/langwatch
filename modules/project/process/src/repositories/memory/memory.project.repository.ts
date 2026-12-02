@@ -31,7 +31,9 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
@@ -485,6 +487,24 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (limit === undefined || projects.length <= limit) return { projects, next: null };
     const page = projects.slice(0, limit);
     return { projects: page, next: page[page.length - 1]?.id ?? null };
+  }
+
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.#database
+      .projects()
+      .filter(
+        (project) =>
+          project.archivedAt === null &&
+          (afterId === undefined || project.id > afterId) &&
+          this.#database.isInOrganization(project, organizationId),
+      )
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, limit)
+      .map((project) => ({ id: project.id, lwqlKey: project.lwqlKey }));
   }
 
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {
