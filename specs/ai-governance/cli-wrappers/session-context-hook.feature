@@ -229,6 +229,8 @@ Rule: The session's own name travels with its context
     And that process was started with --no-session-persistence
     When the hook runs, in a git repository or outside one
     Then the record carries langwatch.session.auxiliary "true"
+    And on a platform that loses argument boundaries (macOS ps) the command line never sets the mark
+    And a Stop hook whose transcript_path does not exist sets it on any platform
 
   @unit
   Scenario: A forked claude run is linked to the session it continues

@@ -210,7 +210,10 @@ export const installHookHarness = (): HookHarness => {
         // Empty by default, so no test ever reads the machine's real
         // registry and finds a name it did not plant.
         claudeRegistryDir: claudeRegistryDir ?? path.join(stateDir, "claude-sessions"),
-        readProcessArgs: (pid) => processArgs[pid] ?? null,
+        readProcessArgs: (pid) => {
+          const args = processArgs[pid];
+          return args ? { args, exact: true } : null;
+        },
         readCliConfig,
         healRevokedKey,
       }),

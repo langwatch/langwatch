@@ -533,6 +533,15 @@ function notifyClaude(message: string): void {
   process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
 }
 
+/**
+ * A claude run started with `--no-session-persistence` never writes the transcript
+ * its hooks are told about; by the end of a turn, every other session has.
+ */
+function keptNoTranscript(input: ReturnType<typeof parseHookInput>): boolean {
+  if (input.hookEventName !== "Stop" || !input.transcriptPath) return false;
+  return !fs.existsSync(input.transcriptPath);
+}
+
 /** The session's name, lineage and title fix, from the harness, rush and claude's command line. */
 function readSessionIdentity({
   agent,
@@ -576,7 +585,7 @@ function readSessionIdentity({
       ? readClaudeLaunch({ pid: readClaudeSessionPid({ sessionId, registryDir }), readArgs })
       : null;
   const lineageParent = parentSessionId ?? launch?.forkedFrom ?? rush?.spawnedBy ?? undefined;
-  const auxiliary = launch?.isHelper === true;
+  const auxiliary = launch?.isHelper === true || (agent === "claude_code" && keptNoTranscript(input));
   // An unnamed claude session only holds the placeholder claude made up
   // (`langwatch-81`), which an older hook posted as the session's name. It
   // rides along so the platform drops it, with the first typed prompt as the

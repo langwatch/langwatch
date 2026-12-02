@@ -468,6 +468,47 @@ describe("the session context hook", () => {
       });
     });
 
+    /** @scenario "A claude run that keeps no transcript is marked auxiliary" */
+    it("marks a run whose transcript is still missing when its turn ends", async () => {
+      await hook.runHook({
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          hook_event_name: "Stop",
+          transcript_path: path.join(hook.stateDir, "never-written.jsonl"),
+        },
+      });
+
+      expect(attributesOf(posted[0]!)["langwatch.session.auxiliary"]).toBe("true");
+    });
+
+    /** @scenario "A plain claude session carries no lineage" */
+    it("marks nothing when the transcript exists, or before the first turn ends", async () => {
+      const transcript = path.join(hook.stateDir, "session.jsonl");
+      fs.writeFileSync(transcript, "");
+
+      await hook.runHook({
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          hook_event_name: "Stop",
+          transcript_path: transcript,
+        },
+      });
+      await hook.runHook({
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          hook_event_name: "SessionStart",
+          transcript_path: path.join(hook.stateDir, "not-yet.jsonl"),
+        },
+      });
+
+      for (const request of posted) {
+        expect(attributesOf(request)).not.toHaveProperty("langwatch.session.auxiliary");
+      }
+    });
+
     /** @scenario "A forked claude run is linked to the session it continues" */
     it("links a fork to the session it resumed", async () => {
       plantRegistry();

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { leadingOptions, parseClaudeLaunchArgs, readClaudeLaunch } from "../claude-launch";
+import { parseClaudeLaunchArgs, readClaudeLaunch } from "../claude-launch";
 
 const PARENT = "7e4be06f-063c-4e16-bf28-112cc2734b3e";
 
@@ -67,7 +67,7 @@ describe("readClaudeLaunch()", () => {
         pid: null,
         readArgs: () => {
           reads++;
-          return ["claude", "--no-session-persistence"];
+          return { args: ["claude", "--no-session-persistence"], exact: true };
         },
       });
 
@@ -91,7 +91,10 @@ describe("readClaudeLaunch()", () => {
         pid: 4242,
         readArgs: (pid) =>
           pid === 4242
-            ? ["claude", "-p", "--resume", PARENT, "--fork-session", "--no-session-persistence"]
+            ? {
+                args: ["claude", "-p", "--resume", PARENT, "--fork-session", "--no-session-persistence"],
+                exact: true,
+              }
             : null,
       });
 
@@ -99,27 +102,25 @@ describe("readClaudeLaunch()", () => {
     });
   });
 
-  describe("leadingOptions()", () => {
-    it("keeps the launcher and the options before the first bare word", () => {
-      const words = "node /usr/lib/claude -p --model haiku --no-session-persistence --tools".split(" ");
+  describe("when argument boundaries were lost", () => {
+    const inexact = (line: string) => () => ({ args: line.split(" "), exact: false });
 
-      expect(leadingOptions(words)).toEqual(words);
-    });
-
-    it("drops a prompt's words even when they look like flags", () => {
-      const words = "claude -p Explain --no-session-persistence in Claude".split(" ");
-
-      expect(leadingOptions(words)).toEqual(["claude", "-p"]);
-      expect(parseClaudeLaunchArgs(leadingOptions(words)).isHelper).toBe(false);
-    });
-
-    it("keeps the session a --resume names", () => {
-      const words = `claude -p --resume ${PARENT} --fork-session --no-session-persistence`.split(" ");
-
-      expect(parseClaudeLaunchArgs(leadingOptions(words))).toEqual({
-        isHelper: true,
-        forkedFrom: PARENT,
+    it("never marks a helper, since a prompt or value can hold the flag", () => {
+      const launch = readClaudeLaunch({
+        pid: 4242,
+        readArgs: inexact("claude --settings /tmp/a --no-session-persistence b.json"),
       });
+
+      expect(launch.isHelper).toBe(false);
+    });
+
+    it("still links a fork to the session it resumed", () => {
+      const launch = readClaudeLaunch({
+        pid: 4242,
+        readArgs: inexact(`claude -p --resume ${PARENT} --fork-session --no-session-persistence`),
+      });
+
+      expect(launch).toEqual({ isHelper: false, forkedFrom: PARENT });
     });
   });
 });
