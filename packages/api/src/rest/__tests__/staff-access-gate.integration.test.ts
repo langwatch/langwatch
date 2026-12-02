@@ -263,9 +263,11 @@ const app: ItemsApi = {
 function recordingGate({
   refuse,
   finishFails = false,
+  refusedFails = false,
 }: {
   refuse?: (request: RestStaffAccessRequest) => Error | undefined;
   finishFails?: boolean;
+  refusedFails?: boolean;
 } = {}): RestStaffAccessGate {
   return {
     admit: async (request) => {
@@ -286,6 +288,7 @@ function recordingGate({
     refused: async (refusal) => {
       order.push("refused");
       refusals.push(refusal);
+      if (refusedFails) throw new Error("trail store down");
     },
   };
 }
@@ -548,6 +551,14 @@ describe("the staff access gate", () => {
       ]);
     });
 
+    /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+    it("answers a refusal unchanged when the gate cannot record it", async () => {
+      const answer = await call({ gate: recordingGate({ refusedFails: true }), path: "/secrets" });
+
+      expect(answer).toMatchObject({ status: 403, body: { code: "api_key_permission_denied" } });
+      expect(order).toEqual(["refused"]);
+    });
+
     /** @scenario "Every refused ops token call leaves exactly one trail row" */
     it("reports a request its input refused, which runs after the door", async () => {
       const answer = await call({
@@ -664,18 +675,20 @@ describe("the staff access credential", () => {
       ...staffDoor,
       refused: async (refusal) => void told.push(refusal),
     };
-    const callTrailing = async (token: string) => {
+    const answerThrough = async ({ door, token }: { door: RestIdentity; token: string }) => {
       const runtime = createRestRuntime({
         authorization: authorizationPort,
-        identity: trailingDoor,
-        doors: { staff_access: trailingDoor },
+        identity: door,
+        doors: { staff_access: door },
         servedDoors: true,
       }).mount(opsRouter, { app: () => app, onError: canonicalErrorResponse });
       const response = await runtime.request(`/api/staff-ops/${VERSION}/organizations`, {
         headers: { authorization: token },
       });
-      return response.status;
+      return { status: response.status, body: (await response.json()) as { code?: string } };
     };
+    const callTrailing = async (token: string) =>
+      (await answerThrough({ door: trailingDoor, token })).status;
     beforeEach(() => {
       told = [];
     });
@@ -700,6 +713,32 @@ describe("the staff access credential", () => {
     it("tells the door nothing of an answered request", async () => {
       await expect(callTrailing("Bearer ops")).resolves.toBe(200);
       expect(told).toEqual([]);
+    });
+
+    describe("when the door cannot record a refusal", () => {
+      const failingDoor: RestIdentity = {
+        ...staffDoor,
+        refused: async (refusal) => {
+          told.push(refusal);
+          throw new Error("trail store down");
+        },
+      };
+
+      /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+      it("answers a permission refusal unchanged", async () => {
+        const answer = await answerThrough({ door: failingDoor, token: "Bearer org" });
+
+        expect(answer).toMatchObject({ status: 403, body: { code: "permission_denied" } });
+        expect(told).toHaveLength(1);
+      });
+
+      /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+      it("answers a refusal its own identify gave unchanged", async () => {
+        const answer = await answerThrough({ door: failingDoor, token: "Bearer revoked" });
+
+        expect(answer).toMatchObject({ status: 403, body: { code: "staff_access_revoked" } });
+        expect(told).toHaveLength(1);
+      });
     });
   });
 

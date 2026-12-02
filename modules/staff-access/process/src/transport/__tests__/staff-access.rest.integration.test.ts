@@ -7,7 +7,7 @@ import { ClientAddress } from "@langwatch/api/policy";
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
 import { STAFF_ACCESS_OPS_TOKEN_PREFIX } from "@langwatch/staff-access-contract";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -15,6 +15,7 @@ import {
   GLOBEX,
   requestBody,
   staffAccessWorld,
+  type StaffAccessWorld,
   VERIFIER,
 } from "../../app/__tests__/support/staff-access-world.ts";
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
@@ -281,22 +282,29 @@ describe("given the staff access REST family", () => {
   });
 
   describe("when an ops token is refused", () => {
+    const rowsOf = async ({ w, requestId }: { w: StaffAccessWorld; requestId: string }) =>
+      (await w.repositories.events.findByRequest({ requestId })).map(({ status, errorCode }) => [
+        status,
+        errorCode,
+      ]);
     const redeemedToken = async ({
       w,
       send,
       agent,
       scopes,
+      functions = ["org.snapshot"],
     }: {
       w: ReturnType<typeof mount>["w"];
       send: ReturnType<typeof mount>["send"];
       agent: { requesterKey: string };
       scopes: ("ops:read" | "org:metadata")[];
+      functions?: string[];
     }) => {
       const created = await send({
         method: "POST",
         path: "/api/staff-access/requests",
         bearer: agent.requesterKey,
-        body: requestBody({ scopes, functions: ["org.snapshot"] }),
+        body: requestBody({ scopes, functions }),
       });
       const requestId = String(created.body.requestId);
       await w.approve({ choice: { requestId, spendApproved: false } });
@@ -375,6 +383,148 @@ describe("given the staff access REST family", () => {
       await expect(w.repositories.events.findByRequest({ requestId })).resolves.toMatchObject([
         { status: 404, errorCode: answer.body.code, path: "/api/staff-access/ops/organizations" },
       ]);
+    });
+
+    describe("when the call fails after writing its own trail row", () => {
+      /** @scenario "A function read, a copy or a suspension refused after its trail row leaves that one row" */
+      it("leaves one row for a function read its peer refused", async () => {
+        const { w, send } = mount();
+        const agent = await w.enrol();
+        const { requestId, token } = await redeemedToken({
+          w,
+          send,
+          agent,
+          scopes: ["org:metadata"],
+          functions: ["org.langy_turn"],
+        });
+
+        const answer = await send({
+          method: "POST",
+          path: "/api/staff-access/functions/org.langy_turn",
+          bearer: token,
+          body: { input: { projectId: `${ACME.id}_project`, conversationId: "conv_nope" } },
+        });
+
+        expect(answer).toMatchObject({ status: 404, body: { code: "staff_function_not_found" } });
+        await expect(rowsOf({ w, requestId })).resolves.toEqual([
+          [404, "staff_function_not_found"],
+        ]);
+      });
+
+      /** @scenario "A function read, a copy or a suspension refused after its trail row leaves that one row" */
+      it("leaves one row on each side for a copy whose audit row failed", async () => {
+        const { w, send } = mount();
+        const agent = await w.enrol();
+        const side = async (organization: typeof ACME, other: typeof ACME, scope: string) => {
+          const created = await send({
+            method: "POST",
+            path: "/api/staff-access/requests",
+            bearer: agent.requesterKey,
+            body: requestBody({
+              scopes: [scope as "copy:source" | "copy:target"],
+              organization: organization.slug,
+              counterpartOrganization: other.slug,
+            }),
+          });
+          const requestId = String(created.body.requestId);
+          await w.approve({
+            choice: { requestId, spendApproved: false, typedOrganizationName: organization.name },
+          });
+          const redeemed = await send({
+            method: "POST",
+            path: `/api/staff-access/requests/${requestId}/redeem`,
+            bearer: agent.requesterKey,
+            body: { codeVerifier: VERIFIER },
+          });
+          return { requestId, token: String(redeemed.body.opsToken) };
+        };
+        const source = await side(ACME, GLOBEX, "copy:source");
+        const target = await side(GLOBEX, ACME, "copy:target");
+        w.state.auditRefused = true;
+
+        const answer = await send({
+          method: "POST",
+          path: "/api/staff-access/ops/copies",
+          bearer: target.token,
+          body: { sourceOpsToken: source.token, dryRun: true },
+        });
+
+        // A platform-fault 5xx answers a masked body; the row keeps the error's own code.
+        expect(answer).toMatchObject({ status: 503, body: { code: "internal_error" } });
+        const written = [503, "staff_access_audit_unavailable"];
+        await expect(rowsOf({ w, requestId: source.requestId })).resolves.toEqual([written]);
+        await expect(rowsOf({ w, requestId: target.requestId })).resolves.toEqual([written]);
+      });
+
+      /** @scenario "A function read, a copy or a suspension refused after its trail row leaves that one row" */
+      it("leaves one row for a suspension the account store failed", async () => {
+        const { w, send } = mount();
+        const agent = await w.enrol();
+        const created = await send({
+          method: "POST",
+          path: "/api/staff-access/requests",
+          bearer: agent.requesterKey,
+          body: requestBody({
+            scopes: ["account:suspend"],
+            subjectUserIds: ["user_sam"],
+            reason: "suspend an abusive account",
+          }),
+        });
+        const requestId = String(created.body.requestId);
+        await w.approve({
+          choice: {
+            requestId,
+            spendApproved: false,
+            typedAccountEmail: "user_sam@langwatch.test",
+          },
+        });
+        const redeemed = await send({
+          method: "POST",
+          path: `/api/staff-access/requests/${requestId}/redeem`,
+          bearer: agent.requesterKey,
+          body: { codeVerifier: VERIFIER },
+        });
+        w.state.suspendRefused = true;
+
+        const answer = await send({
+          method: "POST",
+          path: "/api/staff-access/ops/suspensions",
+          bearer: String(redeemed.body.opsToken),
+          body: { userIds: ["user_sam"] },
+        });
+
+        // An unhandled failure answers 500; the trail records no code for it.
+        expect(answer.status).toBe(500);
+        await expect(rowsOf({ w, requestId })).resolves.toEqual([[500, null]]);
+      });
+    });
+
+    describe("when the trail cannot be written", () => {
+      /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+      it("answers the refusal as before", async () => {
+        const { w, send } = mount();
+        const agent = await w.enrol();
+        const { requestId, token } = await redeemedToken({
+          w,
+          send,
+          agent,
+          scopes: ["org:metadata"],
+        });
+        vi.spyOn(w.repositories.events, "create").mockRejectedValue(new Error("trail store down"));
+
+        const answer = await send({
+          method: "POST",
+          path: "/api/staff-access/functions/org.api_keys",
+          bearer: token,
+          body: { input: {} },
+        });
+
+        expect(answer).toMatchObject({
+          status: 403,
+          body: { code: "staff_function_not_approved" },
+        });
+        await expect(rowsOf({ w, requestId })).resolves.toEqual([]);
+      });
     });
   });
 
