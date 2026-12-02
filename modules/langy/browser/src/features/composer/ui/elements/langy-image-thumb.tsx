@@ -194,6 +194,8 @@ function ImagePreview({
 }) {
   return (
     <HoverCard.Root
+      lazyMount
+      unmountOnExit
       openDelay={200}
       closeDelay={100}
       positioning={{ placement: "top-start", gutter: 8 }}
@@ -201,6 +203,8 @@ function ImagePreview({
       <HoverCard.Trigger asChild>
         <Box
           tabIndex={0}
+          role="button"
+          aria-label={`Preview ${name}`}
           borderRadius="10px"
           outline="none"
           _focusVisible={{ outline: "2px solid", outlineColor: "orange.focusRing" }}

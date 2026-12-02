@@ -209,7 +209,12 @@ describe("given the Langy composer is open", () => {
     /** @scenario Hovering an attached image previews it large */
     it("does not open the preview when the remove button is pressed", async () => {
       await attach();
-      fireEvent.click(screen.getByRole("button", { name: "Remove chart.png" }));
+      const remove = screen.getByRole("button", { name: "Remove chart.png" });
+      await act(async () => {
+        fireEvent.pointerEnter(remove);
+        fireEvent.focus(remove);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
       expect(screen.queryByTestId("langy-image-preview")).toBeNull();
     });
   });
