@@ -172,9 +172,22 @@ describe("HttpStaffAccessInfraChannel", () => {
         expect(read).toEqual({
           state: "ok",
           functions: [
-            { functionName: "gone", state: "not_found", imageUri: null, lastModified: null },
-            { functionName: "refused", state: "forbidden", imageUri: null, lastModified: null },
             {
+              functionArn: arn("gone"),
+              functionName: "gone",
+              state: "not_found",
+              imageUri: null,
+              lastModified: null,
+            },
+            {
+              functionArn: arn("refused"),
+              functionName: "refused",
+              state: "forbidden",
+              imageUri: null,
+              lastModified: null,
+            },
+            {
+              functionArn: `${arn("nlp")}:live`,
               functionName: "nlp",
               state: "ok",
               imageUri: "ecr/langwatch-nlp:1",
@@ -193,6 +206,58 @@ describe("HttpStaffAccessInfraChannel", () => {
         });
 
         await expect(channel.readLambdaFunctions()).resolves.toEqual({ state: "not_configured" });
+      });
+    });
+
+    describe("when no configured function can be read", () => {
+      const arns = ["a", "b"]
+        .map((name) => `arn:aws:lambda:eu-central-1:123456789012:function:${name}`)
+        .join(",");
+      const failing = (names: string[]) => {
+        let call = 0;
+        return HttpStaffAccessInfraChannel.create({
+          config: { ...CONFIGURED, opsInfraLambdaArns: arns },
+          lambdaGetFunction: async () => {
+            const name = names[call++] ?? "Error";
+            throw Object.assign(new Error(name), { name });
+          },
+        });
+      };
+
+      /** @scenario "Lambda reads as forbidden or unavailable when no function could be read" */
+      it("answers forbidden at the top when every function refused the role", async () => {
+        const read = await failing([
+          "AccessDeniedException",
+          "AccessDeniedException",
+        ]).readLambdaFunctions();
+
+        expect(read.state).toBe("forbidden");
+      });
+
+      it("answers unavailable at the top when every function failed otherwise", async () => {
+        const read = await failing([
+          "AccessDeniedException",
+          "ThrottlingException",
+        ]).readLambdaFunctions();
+
+        expect(read.state).toBe("unavailable");
+      });
+    });
+
+    describe("when more ARNs are configured than the cap", () => {
+      it("reads only the first 50", async () => {
+        const many = Array.from(
+          { length: 60 },
+          (_, index) => `arn:aws:lambda:eu-central-1:123456789012:function:fn${index}`,
+        ).join(",");
+        const channel = HttpStaffAccessInfraChannel.create({
+          config: { ...CONFIGURED, opsInfraLambdaArns: many },
+          lambdaGetFunction: async () => ({ imageUri: null, lastModified: null }),
+        });
+
+        const read = await channel.readLambdaFunctions();
+
+        expect("functions" in read ? read.functions.length : 0).toBe(50);
       });
     });
   });

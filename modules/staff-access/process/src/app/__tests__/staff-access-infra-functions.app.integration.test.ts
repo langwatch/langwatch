@@ -17,6 +17,8 @@ import { redeemedSession, staffAccessWorld } from "./support/staff-access-world.
 
 type World = ReturnType<typeof staffAccessWorld>;
 
+const NLP_ARN = "arn:aws:lambda:eu-central-1:123456789012:function:langwatch-nlp";
+
 function world(): World {
   return staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
 }
@@ -54,7 +56,7 @@ describe("the infra ops function", () => {
                 readyReplicas: 2,
                 desiredReplicas: 3,
                 revision: "7",
-                lastRolloutAt: "2026-11-30T10:00:00.000Z",
+                lastRolloutAt: "2026-11-30T10:05:00.000Z",
                 owner: "helm",
                 helmRelease: "langwatch",
               },
@@ -90,6 +92,7 @@ describe("the infra ops function", () => {
           state: "ok",
           functions: [
             {
+              functionArn: NLP_ARN,
               functionName: "langwatch-nlp",
               state: "ok",
               imageUri,
@@ -105,6 +108,7 @@ describe("the infra ops function", () => {
           lambdaFunctions: {
             items: [
               {
+                functionArn: NLP_ARN,
                 functionName: "langwatch-nlp",
                 imageUri,
                 lastModifiedAt: "2026-11-30T10:00:00.000Z",
@@ -112,6 +116,8 @@ describe("the infra ops function", () => {
               },
             ],
             total: 1,
+            truncated: false,
+            nextCursor: null,
           },
         });
       });

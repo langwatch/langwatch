@@ -25,7 +25,8 @@ Feature: Infra ops function
     Given a redeemed "ops:read" session naming "infra.deployments"
     And the Lambda function "langwatch-nlp" is configured and runs an image
     When the agent calls "infra.deployments"
-    Then the Lambda page holds "langwatch-nlp" with its image URI and last modified time
+    Then the Lambda page holds "langwatch-nlp" with its configured ARN, image URI and last modified time
+    And every configured function is on that one page, with no cursor to follow
 
   @integration
   Scenario: infra.deployments says when the deployment has no cluster or Lambda access
@@ -41,8 +42,15 @@ Feature: Infra ops function
     Then the cluster state reads "not_configured" and no request is sent
 
   @unit
+  Scenario: The cluster is read with the mounted token over HTTPS
+    Given the service account token and the cluster CA are mounted
+    When the cluster is read
+    Then each request carries the trimmed token as a Bearer header, over TLS checked against that CA
+    And only the configured namespace is listed
+
+  @unit
   Scenario: A cluster that refuses the service account reads as forbidden
-    Given the Kubernetes API answers 403 to the deployment list
+    Given the Kubernetes API answers 401 or 403 to the deployment list
     When the cluster is read
     Then the cluster state reads "forbidden"
 
@@ -51,6 +59,18 @@ Feature: Infra ops function
     Given the Kubernetes API fails or answers something that is not a list
     When the cluster is read
     Then the cluster state reads "unavailable"
+
+  @unit
+  Scenario: A cluster answer that is slow, too big or not JSON reads as unavailable
+    Given the Kubernetes API answers after the timeout, over the size cap, with a 5xx or with broken JSON
+    When the cluster is read
+    Then the cluster state reads "unavailable"
+
+  @unit
+  Scenario: Lambda reads as forbidden or unavailable when no function could be read
+    Given every configured function refuses the api role, or fails
+    When the Lambda functions are read
+    Then the Lambda state reads "forbidden" when all refused, else "unavailable"
 
   @unit
   Scenario: A Lambda function that cannot be read carries its own error code
@@ -63,6 +83,19 @@ Feature: Infra ops function
     Given a Deployment mid-rollout with pods of the old and the new ReplicaSet
     When its rows are folded
     Then the image carries the digest of a pod of the current ReplicaSet
+
+  @unit
+  Scenario: The last rollout time comes from the Deployment's Progressing condition
+    Given a rollback that reused the ReplicaSet of an older revision
+    When its rows are folded
+    Then the last rollout time is the Progressing condition's "NewReplicaSetAvailable" update, not the ReplicaSet's creation
+    And it is null while that condition is not reported
+
+  @unit
+  Scenario: Two workloads whose names read as other still page apart
+    Given two Deployments whose names are too long and both read as "other"
+    When their rows are keyed for paging
+    Then each key is built from the raw name, so no row is skipped across pages
 
   @unit
   Scenario: A workload with no earlier revision has no rollback image

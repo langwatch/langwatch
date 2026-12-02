@@ -10,11 +10,7 @@ import {
   pageOf,
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
-import {
-  lambdaRowOf,
-  workloadKeyOf,
-  workloadRowsOf,
-} from "../rules/staff-access-infra-function.rules.ts";
+import { lambdaRowOf, workloadEntriesOf } from "../rules/staff-access-infra-function.rules.ts";
 
 type InfraReadsDeps = Readonly<{ infra: StaffAccessInfraChannel }>;
 
@@ -39,22 +35,25 @@ export class StaffAccessInfraFunctionReadsService {
       this.deps.infra.readCluster(),
       this.deps.infra.readLambdaFunctions(),
     ]);
-    const workloads = cluster.state === "ok" ? cluster.namespaces.flatMap(workloadRowsOf) : [];
-    const functions = lambda.state === "ok" ? lambda.functions.map(lambdaRowOf) : [];
+    const entries = cluster.state === "ok" ? cluster.namespaces.flatMap(workloadEntriesOf) : [];
+    const functions = "functions" in lambda ? lambda.functions.map(lambdaRowOf) : [];
+    const workloads = pageOf({
+      rows: entries,
+      keyOf: (entry) => entry.key,
+      name: "infra.deployments",
+      ...pageInputOf(input),
+    });
     return {
       cluster: cluster.state,
-      workloads: pageOf({
-        rows: workloads,
-        keyOf: workloadKeyOf,
-        name: "infra.deployments",
-        ...pageInputOf(input),
-      }),
+      workloads: { ...workloads, items: workloads.items.map((entry) => entry.row) },
       lambda: lambda.state,
-      lambdaFunctions: pageOf({
-        rows: functions,
-        keyOf: (row) => row.functionName,
-        name: "infra.deployments.lambda",
-      }),
+      // The allowlist is config and capped, so every function fits one page: no cursor to follow.
+      lambdaFunctions: {
+        items: functions,
+        total: functions.length,
+        truncated: false,
+        nextCursor: null,
+      },
     };
   }
 }

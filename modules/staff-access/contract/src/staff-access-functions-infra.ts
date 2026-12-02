@@ -53,10 +53,13 @@ export const STAFF_ACCESS_INFRA_FUNCTIONS = {
             })
             .strict(),
         ),
+        /** `forbidden` or `unavailable` when no function could be read for that reason. */
         lambda: staffAccessInfraStateSchema,
+        /** Every configured function on one page: the allowlist is config, at most 50 ARNs. */
         lambdaFunctions: staffAccessPageSchema(
           z
             .object({
+              functionArn: z.string(),
               functionName: z.string(),
               imageUri: z.string().nullable(),
               lastModifiedAt: isoTime.nullable(),

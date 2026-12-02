@@ -25,6 +25,15 @@ export const kubernetesWorkloadSchema = z.object({
     .object({
       readyReplicas: z.number().int().optional(),
       updateRevision: z.string().optional(),
+      conditions: z
+        .array(
+          z.object({
+            type: z.string(),
+            reason: z.string().optional(),
+            lastUpdateTime: z.string().optional(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
 });
@@ -62,6 +71,8 @@ export type KubernetesClusterRead =
   | Readonly<{ state: "ok"; namespaces: readonly KubernetesNamespaceSnapshot[] }>;
 
 export type LambdaFunctionImage = Readonly<{
+  /** The configured ARN, as the allowlist names it. */
+  functionArn: string;
   functionName: string;
   state: "ok" | "not_found" | "forbidden" | "unavailable";
   imageUri: string | null;
@@ -70,7 +81,11 @@ export type LambdaFunctionImage = Readonly<{
 
 export type LambdaFunctionsRead =
   | Readonly<{ state: "not_configured" }>
-  | Readonly<{ state: "ok"; functions: readonly LambdaFunctionImage[] }>;
+  | Readonly<{
+      /** `forbidden` or `unavailable` when no configured function could be read for that reason. */
+      state: "ok" | "forbidden" | "unavailable";
+      functions: readonly LambdaFunctionImage[];
+    }>;
 
 export interface StaffAccessInfraChannel {
   /** Every configured namespace's workloads, or why the cluster could not be read. */

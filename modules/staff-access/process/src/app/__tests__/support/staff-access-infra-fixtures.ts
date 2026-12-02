@@ -10,6 +10,8 @@ export const DIGEST_OLD = `sha256:${"b".repeat(64)}`;
 export const DIGEST_CH = `sha256:${"c".repeat(64)}`;
 export const APP_IMAGE = "langwatch/langwatch:3.24.0";
 export const APP_IMAGE_PREVIOUS = "langwatch/langwatch:3.23.0";
+/** When the Deployment's Progressing condition says its revision finished rolling out. */
+export const ROLLED_OUT_AT = "2026-11-30T10:05:00Z";
 
 function replicaSet({
   uid,
@@ -75,7 +77,13 @@ export function langwatchNamespace({
       replicas: 3,
       template: { spec: { containers: [{ name: "app", image: APP_IMAGE }] } },
     },
-    status: { readyReplicas: 2 },
+    status: {
+      readyReplicas: 2,
+      conditions: [
+        { type: "Available", reason: "MinimumReplicasAvailable", lastUpdateTime: ROLLED_OUT_AT },
+        { type: "Progressing", reason: "NewReplicaSetAvailable", lastUpdateTime: ROLLED_OUT_AT },
+      ],
+    },
   };
   const clickhouse: KubernetesWorkload = {
     metadata: {

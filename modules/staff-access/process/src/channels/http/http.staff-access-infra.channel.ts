@@ -23,8 +23,10 @@ const logger = createLogger("langwatch:staff-access:infra");
 
 /** Where Kubernetes mounts the pod's service account token and the cluster's CA. */
 export const SERVICE_ACCOUNT_DIR = "/var/run/secrets/kubernetes.io/serviceaccount";
-const REQUEST_TIMEOUT_MS = 5_000;
-const MAX_BODY_BYTES = 32 * 1024 * 1024;
+/** How long one Kubernetes or Lambda read may take, and how big one Kubernetes answer may be. */
+export const INFRA_READ_LIMITS = { timeoutMs: 5_000, maxBodyBytes: 32 * 1024 * 1024 } as const;
+/** The Lambda allowlist is config, so a few names; more than this are left out and logged. */
+export const MAX_LAMBDA_FUNCTIONS = 50;
 const NAMESPACE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const LAMBDA_ARN =
   /^arn:aws[a-z-]*:lambda:([a-z0-9-]+):\d{12}:function:([A-Za-z0-9_-]{1,64})(?::[A-Za-z0-9_$-]{1,128})?$/;
@@ -55,6 +57,7 @@ export class HttpStaffAccessInfraChannel implements StaffAccessInfraChannel {
         | "kubernetesServicePort"
       >;
       serviceAccountDir: string;
+      limits: InfraReadLimits;
       kubernetesGet?: KubernetesGet;
       lambdaGetFunction: LambdaGetFunction;
     }>,
@@ -63,17 +66,20 @@ export class HttpStaffAccessInfraChannel implements StaffAccessInfraChannel {
   static create({
     config,
     serviceAccountDir = SERVICE_ACCOUNT_DIR,
+    limits = INFRA_READ_LIMITS,
     kubernetesGet,
-    lambdaGetFunction = sdkGetFunction(),
+    lambdaGetFunction = sdkGetFunction({ timeoutMs: limits.timeoutMs }),
   }: {
     config: HttpStaffAccessInfraChannel["deps"]["config"];
     serviceAccountDir?: string;
+    limits?: InfraReadLimits;
     kubernetesGet?: KubernetesGet;
     lambdaGetFunction?: LambdaGetFunction;
   }): HttpStaffAccessInfraChannel {
     return new HttpStaffAccessInfraChannel({
       config,
       serviceAccountDir,
+      limits,
       lambdaGetFunction,
       ...(kubernetesGet ? { kubernetesGet } : {}),
     });
@@ -108,22 +114,31 @@ export class HttpStaffAccessInfraChannel implements StaffAccessInfraChannel {
       return [{ arn, region: match[1], functionName: match[2] }];
     });
     if (targets.length === 0) return { state: "not_configured" };
+    if (targets.length > MAX_LAMBDA_FUNCTIONS) {
+      logger.error(
+        { configured: targets.length },
+        "Too many ops infra Lambda ARNs; reading the first",
+      );
+    }
     const functions = await Promise.all(
-      targets.map(async ({ arn, region, functionName }): Promise<LambdaFunctionImage> => {
-        try {
-          const answer = await this.deps.lambdaGetFunction({ arn, region });
-          return { functionName, state: "ok", ...answer };
-        } catch (error) {
-          return {
-            functionName,
-            state: lambdaFailureOf(error),
-            imageUri: null,
-            lastModified: null,
-          };
-        }
-      }),
+      targets
+        .slice(0, MAX_LAMBDA_FUNCTIONS)
+        .map(async ({ arn, region, functionName }): Promise<LambdaFunctionImage> => {
+          try {
+            const answer = await this.deps.lambdaGetFunction({ arn, region });
+            return { functionArn: arn, functionName, state: "ok", ...answer };
+          } catch (error) {
+            return {
+              functionArn: arn,
+              functionName,
+              state: lambdaFailureOf(error),
+              imageUri: null,
+              lastModified: null,
+            };
+          }
+        }),
     );
-    return { state: "ok", functions };
+    return { state: lambdaStateOf(functions), functions };
   }
 
   /** A GET signed with the mounted token; null when the pod has no service account mounted. */
@@ -134,7 +149,7 @@ export class HttpStaffAccessInfraChannel implements StaffAccessInfraChannel {
         readFile(join(this.deps.serviceAccountDir, "token"), "utf8"),
         readFile(join(this.deps.serviceAccountDir, "ca.crt"), "utf8"),
       ]);
-      return httpsGet({ host, port, token: token.trim(), ca });
+      return httpsGet({ host, port, token: token.trim(), ca, limits: this.deps.limits });
     } catch {
       return null;
     }
@@ -191,16 +206,26 @@ async function listItems<Item>({
   });
 }
 
+/** `forbidden` or `unavailable` when no function could be read for that reason; else `ok`. */
+function lambdaStateOf(functions: readonly LambdaFunctionImage[]): LambdaFunctionsRead["state"] {
+  if (functions.some((fn) => fn.state === "ok" || fn.state === "not_found")) return "ok";
+  return functions.every((fn) => fn.state === "forbidden") ? "forbidden" : "unavailable";
+}
+
+type InfraReadLimits = Readonly<{ timeoutMs: number; maxBodyBytes: number }>;
+
 function httpsGet({
   host,
   port,
   token,
   ca,
+  limits,
 }: {
   host: string;
   port: number;
   token: string;
   ca: string;
+  limits: InfraReadLimits;
 }): KubernetesGet {
   return (path) =>
     new Promise((resolve, reject) => {
@@ -211,10 +236,10 @@ function httpsGet({
           path,
           method: "GET",
           ca,
-          timeout: REQUEST_TIMEOUT_MS,
+          timeout: limits.timeoutMs,
           headers: { authorization: `Bearer ${token}`, accept: "application/json" },
         },
-        (res) => collectJson({ res, req, resolve, reject }),
+        (res) => collectJson({ res, req, maxBodyBytes: limits.maxBodyBytes, resolve, reject }),
       );
       req.on("timeout", () => req.destroy(new Error("Kubernetes read timed out")));
       req.on("error", reject);
@@ -226,22 +251,29 @@ function httpsGet({
 function collectJson({
   res,
   req,
+  maxBodyBytes,
   resolve,
   reject,
 }: {
   res: IncomingMessage;
   req: ClientRequest;
+  maxBodyBytes: number;
   resolve: (answer: { status: number; body: unknown }) => void;
   reject: (error: unknown) => void;
 }): void {
   const chunks: Buffer[] = [];
   let size = 0;
+  let oversized = false;
   res.on("data", (chunk: Buffer) => {
+    if (oversized) return;
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) req.destroy(new Error("Kubernetes answer too large"));
-    else chunks.push(chunk);
+    if (size <= maxBodyBytes) return void chunks.push(chunk);
+    oversized = true;
+    reject(new Error("Kubernetes answer too large"));
+    req.destroy();
   });
   res.on("end", () => {
+    if (oversized) return;
     const status = res.statusCode ?? 0;
     if (status !== 200) return resolve({ status, body: null });
     try {
@@ -254,13 +286,13 @@ function collectJson({
 }
 
 /** GetFunction through the SDK's default credential chain: the pod's own role (IRSA). */
-function sdkGetFunction(): LambdaGetFunction {
+function sdkGetFunction({ timeoutMs }: { timeoutMs: number }): LambdaGetFunction {
   const clients = new Map<string, LambdaClient>();
   return async ({ arn, region }) => {
     const client = clients.get(region) ?? new LambdaClient({ region, maxAttempts: 2 });
     clients.set(region, client);
     const answer = await client.send(new GetFunctionCommand({ FunctionName: arn }), {
-      abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(timeoutMs),
     });
     return {
       imageUri: answer.Code?.ImageUri ?? null,

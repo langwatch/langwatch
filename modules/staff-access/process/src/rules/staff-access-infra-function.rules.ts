@@ -13,6 +13,8 @@ import { isoText } from "./staff-access.rules.ts";
 type Output = StaffAccessFunctionOutput<"infra.deployments">;
 export type InfraWorkloadRow = Output["workloads"]["items"][number];
 export type InfraLambdaRow = Output["lambdaFunctions"]["items"][number];
+/** A row and its page key, built from the raw names so two rows never share one. */
+export type InfraWorkloadEntry = Readonly<{ key: string; row: InfraWorkloadRow }>;
 
 const REVISION = "deployment.kubernetes.io/revision";
 const HELM_RELEASE = "meta.helm.sh/release-name";
@@ -20,6 +22,7 @@ const MANAGED_BY = "app.kubernetes.io/managed-by";
 const IMAGE_REFERENCE = /^[a-z0-9][a-z0-9._/:@-]*$/i;
 const PLAIN_NAME = /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/i;
 const DIGEST = /sha256:[0-9a-f]{64}/;
+const LAMBDA_ARN_TEXT = /^arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[A-Za-z0-9_:$-]+$/;
 
 /** A value of at most `max` characters matching `pattern`, else "other"; never free text. */
 function plainOf({
@@ -84,8 +87,8 @@ function containersOf(template: KubernetesWorkload["spec"]) {
   return template?.template?.spec?.containers ?? [];
 }
 
-/** One row per container of each Deployment and StatefulSet, folded from one namespace. */
-export function workloadRowsOf(snapshot: KubernetesNamespaceSnapshot): InfraWorkloadRow[] {
+/** One entry per container of each Deployment and StatefulSet, folded from one namespace. */
+export function workloadEntriesOf(snapshot: KubernetesNamespaceSnapshot): InfraWorkloadEntry[] {
   const deployments = snapshot.deployments.flatMap((deployment) => {
     const revision = revisionOf(deployment);
     const owned = snapshot.replicaSets.filter(ownedBy(deployment.metadata.uid));
@@ -94,7 +97,12 @@ export function workloadRowsOf(snapshot: KubernetesNamespaceSnapshot): InfraWork
       .filter((rs) => revision !== null && (revisionOf(rs) ?? 0) < revision)
       .toSorted((a, b) => (revisionOf(b) ?? 0) - (revisionOf(a) ?? 0))[0];
     const pods = snapshot.pods.filter(ownedBy(current?.metadata.uid));
-    const rolledOutAt = current?.metadata.creationTimestamp;
+    // The Progressing condition's last update, once the new ReplicaSet is available; a reused
+    // ReplicaSet's creation time would name an older rollout.
+    const rolledOutAt = deployment.status?.conditions?.find(
+      (condition) =>
+        condition.type === "Progressing" && condition.reason === "NewReplicaSetAvailable",
+    )?.lastUpdateTime;
     return rowsOf({
       workload: deployment,
       kind: "Deployment",
@@ -146,14 +154,15 @@ function rowsOf({
   revision: string | null;
   lastRolloutAt: string | null;
   rollbackImages: ReadonlyMap<string, string | undefined>;
-}): InfraWorkloadRow[] {
+}): InfraWorkloadEntry[] {
   const release = workload.metadata.annotations?.[HELM_RELEASE];
   return containersOf(workload.spec).map((container) => {
     const imageId = pods
       .flatMap((pod) => pod.status?.containerStatuses ?? [])
       .find((status) => status.name === container.name && status.imageID)?.imageID;
     const rollback = rollbackImages.get(container.name);
-    return {
+    const key = [namespace, kind, workload.metadata.name, container.name].join("/");
+    const row: InfraWorkloadRow = {
       workload: plainOf({ value: workload.metadata.name }),
       namespace: plainOf({ value: namespace }),
       kind,
@@ -167,15 +176,13 @@ function rowsOf({
       owner: ownerOf(workload),
       helmRelease: release === undefined ? null : plainOf({ value: release }),
     };
+    return { key, row };
   });
-}
-
-export function workloadKeyOf(row: InfraWorkloadRow): string {
-  return `${row.namespace}/${row.kind}/${row.workload}/${row.container}`;
 }
 
 export function lambdaRowOf(image: LambdaFunctionImage): InfraLambdaRow {
   return {
+    functionArn: plainOf({ value: image.functionArn, pattern: LAMBDA_ARN_TEXT, max: 300 }),
     functionName: plainOf({ value: image.functionName }),
     imageUri: image.imageUri === null ? null : imageOf(image.imageUri),
     lastModifiedAt: isInstantText(image.lastModified) ? isoTextOf(image.lastModified) : null,
