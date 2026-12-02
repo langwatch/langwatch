@@ -92,6 +92,18 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
