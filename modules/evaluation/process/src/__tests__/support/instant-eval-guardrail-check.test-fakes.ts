@@ -45,6 +45,7 @@ export function instantEvalGuardrailCheckOver({
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
+    privacy: { evaluatePiiOnModel: async () => ({ kind: "not_routed" }) },
   });
   const check = EvaluationGuardrailCheckService.create({
     runner: { runEvaluation: (input) => execution.executeForData(input) },

@@ -78,6 +78,7 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
+    privacy: { evaluatePiiOnModel: async () => ({ kind: "not_routed" }) },
   });
   const costRecorder = new TestCostRecorder();
   const deps = buildExecutionDeps({

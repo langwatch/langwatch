@@ -8556,6 +8556,9 @@ importers:
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract

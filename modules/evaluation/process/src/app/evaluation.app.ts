@@ -1,6 +1,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { internalActor } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import {
@@ -276,6 +277,8 @@ export class EvaluationModule implements EvaluationApiContract {
     authz: AuthzApi,
     /** A project's organization, so the judge router flag is read with its organization rule. */
     projects: ProjectApi,
+    /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-211). */
+    privacy: DataPrivacyApi,
   };
   static readonly secrets = {
     openAi: openAiApiKey,
@@ -442,6 +445,7 @@ export class EvaluationModule implements EvaluationApiContract {
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
+      privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
       judgeRouting: EvaluationJudgeRoutingService.create({
         flags: dependencies.featureFlags,

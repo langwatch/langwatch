@@ -1,5 +1,6 @@
 import { type Authorization, internalActor } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingsReadEvaluationsSource, mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -30,6 +31,12 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { traceEvaluationOf } from "../../../rules/evaluation-trace-evaluations.rules.ts";
 import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
+import {
+  PII_DETECTION_EVALUATOR,
+  piiEvaluationResultOf,
+  piiEvaluationSettingsOf,
+  piiEvaluationTextOf,
+} from "../../../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
@@ -75,6 +82,8 @@ export interface EvaluationExecutionDeps {
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge">;
+  /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-211). */
+  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
@@ -393,6 +402,25 @@ export class EvaluationExecutionService {
       });
     }
 
+    if (builtInType === PII_DETECTION_EVALUATOR) {
+      const onModel = await this.runPiiOnModel({
+        projectId,
+        data: data.data,
+        settings,
+        idempotencyKey,
+        signal,
+      });
+      if (onModel.kind === "answered") {
+        return this.deps.evaluators.augmentResult({
+          evaluatorType: builtInType,
+          mappedData: data.data,
+          settings,
+          droppedCategories,
+          result: onModel.result,
+        });
+      }
+    }
+
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
       evaluatorType: builtInType,
       evaluator,
@@ -417,6 +445,45 @@ export class EvaluationExecutionService {
       droppedCategories,
       result,
     });
+  }
+
+  /**
+   * The PII evaluator on the PII redaction model, where data-privacy routes the project to it
+   * (ADR-211). `not_routed` leaves the check to Presidio in langevals, as before.
+   */
+  private async runPiiOnModel({
+    projectId,
+    data,
+    settings,
+    idempotencyKey,
+    signal,
+  }: {
+    projectId: string;
+    data: Record<string, unknown>;
+    settings: Record<string, unknown> | undefined;
+    idempotencyKey: string | undefined;
+    signal: AbortSignal | undefined;
+  }): Promise<{ kind: "answered"; result: SingleEvaluationResult } | { kind: "not_routed" }> {
+    const text = piiEvaluationTextOf(data);
+    if (!text) return { kind: "not_routed" };
+    const { entities, minThreshold } = piiEvaluationSettingsOf(settings);
+    const startedAt = performance.now();
+    const answer = await this.deps.privacy.evaluatePiiOnModel({
+      projectId,
+      text,
+      entities,
+      minThreshold,
+      requestKey: idempotencyKey,
+      signal,
+    });
+    if (answer.kind === "not_routed") return answer;
+    const result = piiEvaluationResultOf({ answer, minThreshold });
+    this.deps.telemetry?.record({
+      evaluatorType: PII_DETECTION_EVALUATOR,
+      status: result.status,
+      durationMs: performance.now() - startedAt,
+    });
+    return { kind: "answered", result };
   }
 
   /**

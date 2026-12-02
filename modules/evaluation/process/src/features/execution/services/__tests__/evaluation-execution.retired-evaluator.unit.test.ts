@@ -54,6 +54,7 @@ function run() {
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
+    privacy: { evaluatePiiOnModel: async () => ({ kind: "not_routed" }) },
   };
 
   return EvaluationExecutionService.create(deps).executeForData({
