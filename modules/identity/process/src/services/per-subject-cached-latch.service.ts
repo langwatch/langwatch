@@ -55,10 +55,16 @@ export class CachedIdentityLatchService {
     return ({ userId }) => this.isLatched({ userId });
   }
 
-  /** This process just changed the user's state: drop the held answers so the next read asks. */
+  /**
+   * This process just changed the user's state: drop the held answers and retire the reads under
+   * way, so the next read asks. A retired read still answers its own callers but holds nothing.
+   */
   forget({ userId }: { userId: string }): void {
     this.users.delete(userId);
-    if (this.anyone?.value === false) this.anyone = undefined;
+    this.usersInFlight.delete(userId);
+    if (this.anyone?.value === true) return;
+    this.anyone = undefined;
+    this.anyoneInFlight = undefined;
   }
 
   private async isLatched({ userId }: { userId: string }): Promise<boolean> {
@@ -70,22 +76,23 @@ export class CachedIdentityLatchService {
     const cached = this.anyone;
     if (cached && this.options.now() < cached.expiresAt) return Promise.resolve(cached.value);
     this.anyone = undefined;
-    this.anyoneInFlight ??= this.readAnyone();
-    return this.anyoneInFlight;
-  }
-
-  private async readAnyone(): Promise<boolean> {
-    try {
-      const value = await this.read(
-        () => this.options.repository.hasAnyoneFinalized(),
-        "could not read whether any user has finalized the identifier backfill; every user keeps the legacy email column until the cache expires",
-        {},
-      );
+    if (this.anyoneInFlight) return this.anyoneInFlight;
+    const flight: Promise<boolean> = this.readAnyone().then((value) => {
+      if (this.anyoneInFlight !== flight) return value;
+      this.anyoneInFlight = undefined;
       this.anyone = { value, expiresAt: this.options.now() + this.options.ttlMs };
       return value;
-    } finally {
-      this.anyoneInFlight = undefined;
-    }
+    });
+    this.anyoneInFlight = flight;
+    return flight;
+  }
+
+  private readAnyone(): Promise<boolean> {
+    return this.read(
+      () => this.options.repository.hasAnyoneFinalized(),
+      "could not read whether any user has finalized the identifier backfill; every user keeps the legacy email column until the cache expires",
+      {},
+    );
   }
 
   private isUserFinalized({ userId }: { userId: string }): Promise<boolean> {
@@ -94,23 +101,22 @@ export class CachedIdentityLatchService {
     this.users.delete(userId);
     const pending = this.usersInFlight.get(userId);
     if (pending) return pending;
-    const flight = this.readUser({ userId });
+    const flight: Promise<boolean> = this.readUser({ userId }).then((value) => {
+      if (this.usersInFlight.get(userId) !== flight) return value;
+      this.usersInFlight.delete(userId);
+      this.remember({ userId, value });
+      return value;
+    });
     this.usersInFlight.set(userId, flight);
     return flight;
   }
 
-  private async readUser({ userId }: { userId: string }): Promise<boolean> {
-    try {
-      const value = await this.read(
-        () => this.options.repository.isFinalized({ userId }),
-        "could not read this user's identifier-backfill state; they keep the legacy email column until the cache expires",
-        { userId },
-      );
-      this.remember({ userId, value });
-      return value;
-    } finally {
-      this.usersInFlight.delete(userId);
-    }
+  private readUser({ userId }: { userId: string }): Promise<boolean> {
+    return this.read(
+      () => this.options.repository.isFinalized({ userId }),
+      "could not read this user's identifier-backfill state; they keep the legacy email column until the cache expires",
+      { userId },
+    );
   }
 
   private async read(

@@ -157,3 +157,13 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When they ask for a confirmation link
       Then no link is mailed
       And identity still has not taken that person on
+
+    # EC-18. The own-address request mails an unproved address, so it carries the hour's budget
+    # the resend carries (identity's CONFIRMATION_MAILS_PER_HOUR).
+    @unit
+    Scenario: Asking for confirmation links past the hour's budget is refused and mails nothing
+      Given a person signed in to an account whose address is unconfirmed
+      And they have used up the hour's confirmation mails
+      When they ask for a confirmation link
+      Then the request is refused as rate limited
+      And no link is mailed

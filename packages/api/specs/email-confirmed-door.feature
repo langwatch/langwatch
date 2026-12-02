@@ -173,3 +173,45 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       Given the REST door the studio editor posts execute_flow, execute_component and execute_evaluation events to
       When its declaration is read
       Then it carries spends, as the studio's code-completion door does
+
+  Rule: A key with no owner and no project is judged by its own organization
+
+    # ECD-19
+    @integration
+    Scenario: An ownerless organization key is judged by its organization
+      Given an organization api key that belongs to no person and names no project
+      When the key calls a route that mints a credential
+      Then it passes when its organization holds a member with a confirmed address
+      And it is refused with email_confirmation_required when its organization holds none
+      And a key the door knows no person, project or organization for is refused
+
+  Rule: The door fails closed when it cannot read the input a mark reads
+
+    # ECD-20
+    @integration
+    Scenario: A REST route that sends to a URL and reads no input is gated for every call
+      Given a person whose address is unconfirmed
+      And a REST route marked as sending to a URL that declares no input
+      When the person calls it
+      Then the answer is HTTP 403 with code email_confirmation_required
+      And no handler runs
+
+  Rule: A procedure that hears of its refusals hears of the email refusal too
+
+    # ECD-21
+    @unit
+    Scenario: A procedure's refusal hook hears an email refusal once and a pass never
+      Given a gated procedure that declares a refusal hook
+      When an unconfirmed person and then a confirmed person call it
+      Then the hook hears the unconfirmed person's refusal once
+      And it hears nothing of the confirmed person's call
+
+  Rule: Every change to a delivery address is gated
+
+    # ECD-22
+    @unit
+    Scenario: A webhook endpoint update that changes only its queue address is gated
+      Given the webhook endpoint update door on tRPC and on REST
+      When an update names a new HTTP address, a new queue address or any other queue field
+      Then the door marks it as sending to a URL the caller names
+      And an update that changes no delivery address stays unmarked

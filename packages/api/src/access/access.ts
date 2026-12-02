@@ -207,9 +207,13 @@ export interface Authorize {
   }): Promise<void>;
   /**
    * Refuses an unconfirmed address behind a gated declaration (ADR-210): the person, or for an
-   * ownerless key (no `userId`) the organization holding `projectId`.
+   * ownerless key (no `userId`) the organization holding `projectId`, else `organizationId`.
    */
-  assertEmailConfirmed(input: { userId: string | null; projectId: string | null }): Promise<void>;
+  assertEmailConfirmed(input: {
+    userId: string | null;
+    projectId: string | null;
+    organizationId: string | null;
+  }): Promise<void>;
 }
 
 /** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
@@ -713,16 +717,18 @@ export async function assertSecondFactor({
 /**
  * ADR-210: asked by both runtimes for a declaration that spends, mints a credential or sends to a
  * caller's URL. A system or internal actor is no person and passes; a key with no owner (or an
- * `api_key` actor) is judged by the organization holding `projectId`.
+ * `api_key` actor) is judged by the organization holding `projectId`, else by `organizationId`.
  */
 export async function assertEmailConfirmed({
   caller,
   authorize,
   projectId,
+  organizationId,
 }: {
   caller: Readonly<{ actor: Actor | null }>;
   authorize: Authorize;
   projectId: string | null;
+  organizationId: string | null;
 }): Promise<void> {
   const { actor } = caller;
   if (actor?.type === "system" || actor?.type === "internal") return;
@@ -730,6 +736,7 @@ export async function assertEmailConfirmed({
   await authorize.assertEmailConfirmed({
     userId: actor?.type === "user" ? actor.id : null,
     projectId,
+    organizationId,
   });
 }
 

@@ -504,10 +504,12 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
-    // A batch asks about one person (or one key's project) once, refusal included (ADR-210).
+    // A batch asks about one person (or one key's project or organization) once (ADR-210).
     assertEmailConfirmed: (input) =>
-      askOnce(emailConfirmations, JSON.stringify([input.userId, input.projectId]), () =>
-        authz.assertEmailConfirmed(input),
+      askOnce(
+        emailConfirmations,
+        JSON.stringify([input.userId, input.projectId, input.organizationId]),
+        () => authz.assertEmailConfirmed(input),
       ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),

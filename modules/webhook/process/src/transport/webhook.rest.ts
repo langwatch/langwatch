@@ -214,7 +214,8 @@ export const webhookRest = defineRestRouter(WebhookApi)
 
   .patch("/endpoints/:id", "patchApiWebhooksV1EndpointsById")
   .keepsRecords()
-  .sendsToUrl({ when: (input) => input.url !== undefined })
+  // Any queue field moves where, or as whom, deliveries go: the address and its credentials.
+  .sendsToUrl({ when: (input) => input.url !== undefined || input.sqs !== undefined })
   .withParams(endpointIdParams)
   .withInput(updateEndpointSchema)
   .withPermission("webhookEndpoints:manage")

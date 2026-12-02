@@ -1809,15 +1809,15 @@ function check<TContext extends object>({
       return next({ ctx: { handlerArguments: anonymous } });
     }
 
-    const decision = await authorized({ members, declaration, further, ctx, input }).catch(
-      async (failure: unknown) => {
-        if (onRefused && isRefusal(failure)) {
-          await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
-        }
+    // Every refusal the door makes is heard once, the email check's included (ADR-210).
+    const heard = async (failure: unknown): Promise<never> => {
+      if (onRefused && isRefusal(failure)) {
+        await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
+      }
 
-        throw failure;
-      },
-    );
+      throw failure;
+    };
+    const decision = await authorized({ members, declaration, further, ctx, input }).catch(heard);
 
     if (!decision.actor) {
       throw new TRPCError({ code: "UNAUTHORIZED", message: "Authentication is required" });
@@ -1833,7 +1833,7 @@ function check<TContext extends object>({
       decision,
       input,
       authorize,
-    });
+    }).catch(heard);
 
     // After access, never before it: a caller who may not do this at all is
     // told that rather than told to buy something.
@@ -1891,6 +1891,7 @@ async function assertProcedureEmailConfirmed({
     caller: { actor: decision.actor },
     authorize,
     projectId: decision.scope?.tier === "project" ? decision.scope.id : null,
+    organizationId: decision.scope?.tier === "organization" ? decision.scope.id : null,
   });
 }
 

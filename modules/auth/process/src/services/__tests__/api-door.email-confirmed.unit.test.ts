@@ -1,6 +1,7 @@
 /**
  * auth answers the door's email check (ADR-210): a person by their own confirmed address, an
- * ownerless key by its project's organization, and nobody is refused where no email is set up.
+ * ownerless key by its project's organization (else its own), and nobody is refused where no
+ * email is set up.
  * @see packages/api/specs/email-confirmed-door.feature
  */
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
@@ -96,8 +97,15 @@ function door({
   };
   const { authz } = ApiDoorService.create(peers).door();
 
-  const check = (input: { userId: string | null; projectId: string | null }) =>
-    authz.assertEmailConfirmed(input);
+  const check = ({
+    userId,
+    projectId,
+    organizationId = null,
+  }: {
+    userId: string | null;
+    projectId: string | null;
+    organizationId?: string | null;
+  }) => authz.assertEmailConfirmed({ userId, projectId, organizationId });
 
   return { check, findById, holdsConfirmedMember };
 }
@@ -145,16 +153,33 @@ describe("given an installation that sends email", () => {
       expect(holding.holdsConfirmedMember).toHaveBeenCalledWith({ organizationId: "org_acme" });
     });
 
-    it("refuses a key with no project, or an unknown one, that no organization vouches for", async () => {
+    it("refuses a key naming nothing it is known by, or an unknown project", async () => {
       const { check, holdsConfirmedMember } = door({ organizationHoldsConfirmed: true });
 
       const answers = [
-        await refusalOf(check({ userId: null, projectId: null })),
+        await refusalOf(check({ userId: null, projectId: null, organizationId: null })),
         await refusalOf(check({ userId: null, projectId: "project_gone" })),
       ];
 
       expect(answers).toEqual(["email_confirmation_required", "email_confirmation_required"]);
       expect(holdsConfirmedMember).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when an ownerless key that names no project is checked at its organization", () => {
+    /** @scenario "An ownerless organization key is judged by its organization" */
+    it("asks that organization and follows its answer", async () => {
+      const holding = door({ organizationHoldsConfirmed: true });
+      const empty = door({ organizationHoldsConfirmed: false });
+      const orgKey = { userId: null, projectId: null, organizationId: "org_acme" };
+
+      const answers = {
+        holding: await refusalOf(holding.check(orgKey)),
+        empty: await refusalOf(empty.check(orgKey)),
+      };
+
+      expect(answers).toEqual({ holding: null, empty: "email_confirmation_required" });
+      expect(holding.holdsConfirmedMember).toHaveBeenCalledWith({ organizationId: "org_acme" });
     });
   });
 });

@@ -92,9 +92,12 @@ function keyProcedures() {
 }
 
 /** Built inside the test: `.spends()` and `.sendsToUrl()` are ADR-210 decision 2's new marks. */
-function outboundProcedures() {
+function outboundProcedures({ heard }: { heard: unknown[] }) {
   return defineTrpcRouter(KeyApi, outboundContract)
     .procedure("spend")
+    .onRefused(({ actor }) => {
+      heard.push(actor);
+    })
     .spends()
     .withPermission("annotations:view")
     .handle(({ app, input }) => app.spend(input))
@@ -132,6 +135,7 @@ function served({
     "assertEmailConfirmed",
   );
   const ran: string[] = [];
+  const heard: unknown[] = [];
   const answer = (name: string) => () => {
     ran.push(name);
     return { ok: true };
@@ -149,7 +153,7 @@ function served({
     authz,
   });
   if (outbound)
-    trpc.mount(composeTrpcRouters("outbound", [outboundProcedures()]), () => application);
+    trpc.mount(composeTrpcRouters("outbound", [outboundProcedures({ heard })]), () => application);
   else trpc.mount(composeTrpcRouters("keys", [keyProcedures()]), () => application);
 
   const call = async (path: string, init?: RequestInit) => {
@@ -169,7 +173,7 @@ function served({
       body: JSON.stringify(body),
     });
 
-  return { call, mutate, emailCheck, ran };
+  return { call, mutate, emailCheck, ran, heard };
 }
 
 const input = (value: unknown) => encodeURIComponent(JSON.stringify(value));
@@ -259,6 +263,26 @@ describe("given a person in a browser session whose address is confirmed", () =>
         total: 2,
       });
       expect(emailCheck).toHaveBeenCalledWith(expect.objectContaining({ userId: "sam" }));
+    });
+  });
+});
+
+describe("given a gated procedure that declares a refusal hook", () => {
+  describe("when an unconfirmed person and then a confirmed person call it", () => {
+    /** @scenario "A procedure's refusal hook hears an email refusal once and a pass never" */
+    it("hears the unconfirmed person's refusal once and nothing of the confirmed call", async () => {
+      const unconfirmed = served({ userId: "sam", confirmed: false, outbound: true });
+      const confirmed = served({ userId: "ana", confirmed: true, outbound: true });
+
+      const refused = refusalOf(await unconfirmed.mutate("outbound.spend", { projectId: "p1" }));
+      await confirmed.mutate("outbound.spend", { projectId: "p1" });
+
+      expect(refused).toEqual(REFUSED);
+      expect({ unconfirmed: unconfirmed.heard, confirmed: confirmed.heard }).toEqual({
+        unconfirmed: [{ type: "user", id: "sam" }],
+        confirmed: [],
+      });
+      expect(confirmed.ran).toEqual(["spend"]);
     });
   });
 });

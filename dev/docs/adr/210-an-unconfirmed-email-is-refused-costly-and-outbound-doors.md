@@ -33,13 +33,15 @@
    token that resolves to an owner, is checked on `emailVerified`. `system` and `internal`
    actors are not people and pass. Rejected: exempting ownerless keys, because every project
    key is ownerless (the first draft's hole).
-4. **An ownerless key is judged by its project's organization:** refused unless the organization
-   holds at least one confirmed member.
+4. **An ownerless key is judged by its project's organization**, or by its own organization when
+   it names no project: refused unless that organization holds at least one confirmed member. A
+   caller known by no person, project or organization is refused.
 5. **Creating a second organization or project is gated; onboarding's first organization and
    project are not.** The first project's key stays unable to spend (decision 4).
-6. **Confirmed by construction:** a mailed invitation accepted, a password reset completed, an
-   SSO sign-in on an organization's verified domain, SCIM creation, a social provider's verified
-   flag, passkey sign-up. The mailbox or the directory is the proof.
+6. **Confirmed by construction:** a password reset completed, an SSO sign-in on an organization's
+   verified domain, SCIM creation, a social provider's verified flag, passkey sign-up, and the
+   sign-up link mailed to an invited new account. The mailbox or the directory is the proof.
+   Accepting an invitation confirms nothing: the inviter holds the invite link too.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
    not use `adoptUnconfirmed`, which refuses a signed-in account and deletes sign-in methods.
    A signed-in person identity has not taken on yet is taken on by the request (that one
@@ -65,6 +67,7 @@
 | Gate is in the door only               | no route calls the check itself                               | door unit test per declaration kind |
 | Confirmed passes, unconfirmed refused  | same route, two callers                                       | door + REST + tRPC integration      |
 | Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key | integration with the legacy key     |
+| A mark's unread input gates            | a `sendsToUrl` route whose input the door never read is gated | REST integration                    |
 | System work is never refused           | unattended runs keep running                                  | door unit test                      |
 | Confirming unlocks at once             | no restart, no cache                                          | integration: confirm then retry     |
 
@@ -108,8 +111,8 @@ None. `User.emailVerified` already exists.
   route is reachable by a staff key (its bags hold no project create, API key, webhook or provider
   permission) and the newly marked mints sit on key doors, whose callers never carry an
   impersonator. The email check runs before the staff gate: an approved staff key (ownerless) is
-  refused every gated route in an organization with no confirmed member, and on an organization
-  door (no project) always; the refusal still leaves its trail row.
+  refused every gated route in an organization with no confirmed member, on a project or an
+  organization door alike; the refusal still leaves its trail row.
 
 ## Open questions
 
@@ -117,6 +120,8 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v4 (2026-12-02): decision 4 judges an ownerless key that names no project by its own
+  organization; decision 6 drops invitation accept, as v2 ruled. Captain: Sergio Esteban.
 - v3 (2026-12-02): decision 7 takes on, on request, a signed-in person identity has not taken on
   yet, so their link works; staff and impersonation consequences recorded. Captain: Sergio Esteban.
 - v2 (2026-12-02): decisions 6 and 7 as built: invitation accept does not confirm (the inviter holds the invite link); confirm in place reuses `auth.sendMyAddressConfirmation`, creating the email record on request for a person identity has taken on; link lifetime 15 minutes; monitors and evaluators the worker runs skip for an organization with no confirmed member. Captain: Sergio Esteban.

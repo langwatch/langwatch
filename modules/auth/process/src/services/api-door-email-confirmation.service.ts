@@ -10,8 +10,8 @@ type EmailCheckInput = Parameters<ApiDoor["authz"]["assertEmailConfirmed"]>[0];
 
 /**
  * The door's email check (ADR-210): a person passes on their own confirmed address, an ownerless
- * key on its project's organization holding a confirmed member. An installation that sends no
- * email refuses nobody.
+ * key on its project's organization (else its own organization) holding a confirmed member. A
+ * caller known by nothing is refused. An installation that sends no email refuses nobody.
  */
 export class ApiDoorEmailConfirmationService {
   static create(peers: {
@@ -32,27 +32,30 @@ export class ApiDoorEmailConfirmationService {
     },
   ) {}
 
-  async assertEmailConfirmed({ userId, projectId }: EmailCheckInput): Promise<void> {
-    if (await this.confirmedBehind({ userId, projectId })) return;
+  async assertEmailConfirmed(input: EmailCheckInput): Promise<void> {
+    if (await this.confirmedBehind(input)) return;
     if (isEmailUnconfigured({ mail: await this.peers.mail.getMailDelivery() })) return;
 
     throw new EmailConfirmationRequiredError();
   }
 
-  private async confirmedBehind({ userId, projectId }: EmailCheckInput): Promise<boolean> {
+  private async confirmedBehind({
+    userId,
+    projectId,
+    organizationId,
+  }: EmailCheckInput): Promise<boolean> {
     if (userId !== null) {
       return (await this.peers.users.findById({ id: userId }))?.emailVerified === true;
     }
-    if (projectId === null) return false;
-
-    const [organizationId] = await this.peers.audit.findOrganizationIds({
-      tier: "project",
-      id: projectId,
-    });
+    const vouching =
+      projectId === null
+        ? organizationId
+        : ((await this.peers.audit.findOrganizationIds({ tier: "project", id: projectId }))[0] ??
+          null);
 
     return (
-      organizationId !== undefined &&
-      (await this.peers.organizations.holdsConfirmedMember({ organizationId }))
+      vouching !== null &&
+      (await this.peers.organizations.holdsConfirmedMember({ organizationId: vouching }))
     );
   }
 }

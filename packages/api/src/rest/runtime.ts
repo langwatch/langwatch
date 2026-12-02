@@ -1509,26 +1509,34 @@ async function assertRouteSecondFactor({
 
 /**
  * ADR-210: a route that spends, mints a credential or sends to the caller's URL for this input asks
- * whether its caller's owner confirmed their address, at the project access resolved.
+ * whether its caller's owner confirmed their address, at the project (else the organization)
+ * access resolved. A `sendsToUrl` mark whose input was never read gates the call: it fails closed.
  */
 async function assertRouteEmailConfirmed({
   route,
-  mints,
+  input,
   caller,
   scope,
   authorize,
 }: {
-  route: Readonly<{ spends: boolean; sendsToUrl: boolean }>;
-  mints: boolean;
+  route: RestTransportRoute<unknown>;
+  input: unknown;
   caller: RestCaller;
   scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
 }): Promise<void> {
-  if (!route.spends && !route.sendsToUrl && !mints) return;
+  const fields = input as Readonly<Record<string, unknown>> | undefined;
+  const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
+  if (!route.spends && !sendsToUrl && !route.mintsCredential) return;
 
   // The caller's own actor: the door's normalized one drops a system or internal actor to null.
-  const project = [scope, caller.scope].find((named) => named?.tier === "project");
-  await assertEmailConfirmed({ caller, authorize, projectId: project?.id ?? null });
+  const named = [scope, caller.scope];
+  await assertEmailConfirmed({
+    caller,
+    authorize,
+    projectId: named.find((one) => one?.tier === "project")?.id ?? null,
+    organizationId: named.find((one) => one?.tier === "organization")?.id ?? null,
+  });
 }
 
 /** Authenticate, decide, handle, check the answer, respond. */
@@ -1666,13 +1674,7 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
-      await assertRouteEmailConfirmed({
-        route: staffInput.route,
-        mints: route.mintsCredential === true,
-        caller,
-        scope: resolved,
-        authorize,
-      });
+      await assertRouteEmailConfirmed({ route, input, caller, scope: resolved, authorize });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });

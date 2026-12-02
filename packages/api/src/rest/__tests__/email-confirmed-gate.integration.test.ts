@@ -28,6 +28,7 @@ type ThingsApi = {
   run(input: { projectId: string }): Promise<{ ok: boolean }>;
   mintKey(input: Record<string, never>): Promise<{ ok: boolean }>;
   deliver(input: { url?: string }): Promise<{ ok: boolean }>;
+  notify(input: Record<string, never>): Promise<{ ok: boolean }>;
 };
 
 const ThingsApi = moduleApi<ThingsApi>()("workflow");
@@ -35,6 +36,13 @@ const ThingsApi = moduleApi<ThingsApi>()("workflow");
 const UNAUDITED = "a test stand-in that records nothing";
 
 type DoorCredential = "browser" | "project" | "api_key" | "cli_token";
+
+/** What the door asks auth (ADR-210): the person, else the key's project or organization. */
+type EmailCheck = {
+  userId: string | null;
+  projectId: string | null;
+  organizationId: string | null;
+};
 
 /** Who stands behind the email check: confirmed people, and organizations holding one. */
 type Confirmations = { people: Set<string>; organizationsWithAConfirmedMember: Set<string> };
@@ -61,17 +69,18 @@ function mounted({
     run: async () => (ran.push("run"), { ok: true }),
     mintKey: async () => (ran.push("mintKey"), { ok: true }),
     deliver: async () => (ran.push("deliver"), { ok: true }),
+    notify: async () => (ran.push("notify"), { ok: true }),
   };
-  const assertEmailConfirmed = vi.fn(
-    async ({ userId, projectId }: { userId: string | null; projectId: string | null }) => {
-      if (userId !== null && confirmations.people.has(userId)) return;
-      const organization = projectId ? PROJECT_ORGANIZATION[projectId] : undefined;
-      if (userId === null && organization !== undefined) {
-        if (confirmations.organizationsWithAConfirmedMember.has(organization)) return;
-      }
-      throw new EmailConfirmationRequired();
-    },
-  );
+  const assertEmailConfirmed = vi.fn(async ({ userId, projectId, organizationId }: EmailCheck) => {
+    if (userId !== null && confirmations.people.has(userId)) return;
+    const organization = projectId
+      ? PROJECT_ORGANIZATION[projectId]
+      : (organizationId ?? undefined);
+    if (userId === null && organization !== undefined) {
+      if (confirmations.organizationsWithAConfirmedMember.has(organization)) return;
+    }
+    throw new EmailConfirmationRequired();
+  });
   const authorize: Authorize = {
     ...authorizeDefaults,
     getDecision: async () => ({ permitted: true, organizationRole: "MEMBER" }),
@@ -116,6 +125,13 @@ function mounted({
     .keepsRecords()
     .withOutput(z.object({ ok: z.boolean() }))
     .handle(({ app: things, input }) => things.deliver(input))
+    .post("/api/things/notifications", "notify")
+    .withAccess(anyAuthenticated({ reason: "a test stand-in that reads no input" }))
+    .sendsToUrl({ when: () => true })
+    .withoutAudit(UNAUDITED)
+    .keepsRecords()
+    .withOutput(z.object({ ok: z.boolean() }))
+    .handle(({ app: things }) => things.notify({}))
     .build()
     .router();
   const server = createRestRuntime({
@@ -190,6 +206,18 @@ describe("given a person whose address is unconfirmed", () => {
         withUrl: REFUSED,
       });
       expect(ran).toEqual(["deliver"]);
+    });
+  });
+
+  describe("when they call a route that sends to a URL and reads no input", () => {
+    /** @scenario "A REST route that sends to a URL and reads no input is gated for every call" */
+    it("answers 403 email_confirmation_required before the handler runs", async () => {
+      const { post, ran } = mounted({ actor: PERSON, confirmations: nobodyConfirmed() });
+
+      const answer = await answerOf(await post("/api/things/notifications"));
+
+      expect(answer).toEqual(REFUSED);
+      expect(ran).toEqual([]);
     });
   });
 
@@ -329,6 +357,42 @@ describe("given a legacy project key that belongs to no person", () => {
         expect.objectContaining({ userId: null, projectId: "project_confirmed_org" }),
       );
       expect(ran).toEqual(["run"]);
+    });
+  });
+});
+
+describe("given an organization api key that belongs to no person and names no project", () => {
+  describe("when it calls a route that mints a credential", () => {
+    /** @scenario "An ownerless organization key is judged by its organization" */
+    it("passes where its organization holds a confirmed member and is refused where none", async () => {
+      const keyOf = (organization: string, confirmed: readonly string[]) =>
+        mounted({
+          credential: "api_key",
+          actor: null,
+          scope: { tier: "organization", id: organization },
+          confirmations: {
+            people: new Set(),
+            organizationsWithAConfirmedMember: new Set(confirmed),
+          },
+        });
+      const holding = keyOf("org_confirmed", ["org_confirmed"]);
+      const empty = keyOf("org_unconfirmed", ["org_confirmed"]);
+
+      const answers = {
+        holding: (await answerOf(await holding.post("/api/things/keys"))).status,
+        empty: await answerOf(await empty.post("/api/things/keys")),
+      };
+
+      expect(answers).toEqual({ holding: 200, empty: REFUSED });
+      expect(holding.assertEmailConfirmed).toHaveBeenCalledWith({
+        userId: null,
+        projectId: null,
+        organizationId: "org_confirmed",
+      });
+      expect({ holding: holding.ran, empty: empty.ran }).toEqual({
+        holding: ["mintKey"],
+        empty: [],
+      });
     });
   });
 });

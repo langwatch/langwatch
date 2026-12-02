@@ -24,7 +24,7 @@ import type { IdentityRequestedAdoptionService } from "./identity-requested-adop
 import type { IdentityService } from "./identity.service.ts";
 import type { VerificationCeremonyService } from "./verification-ceremony.service.ts";
 
-/** Main's throttle on the two verbs that mail an unproved address. */
+/** Main's throttle on the verbs that mail an unproved address, the own-address link included. */
 const CONFIRMATION_MAILS_PER_HOUR = 10;
 const HOUR_SECONDS = 60 * 60;
 
@@ -218,6 +218,7 @@ export class AccountIdentifiersService {
     email: string;
     codeChallenge: string;
   }): Promise<EmailIdentifierAdded> {
+    await this.meter({ key: `identity.sendOwnAddressConfirmation:${userId}` });
     const normalizedValue = normalizeIdentifierValue(email);
     await this.requireTakenOn({ userId, normalizedValue });
     const heads = await this.deps.heads.findHeads({ userId });

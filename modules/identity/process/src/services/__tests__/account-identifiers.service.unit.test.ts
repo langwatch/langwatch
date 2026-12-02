@@ -218,6 +218,26 @@ describe("AccountIdentifiersService", () => {
         }),
       ).rejects.toMatchObject({ code: "auth_rate_limited" });
     });
+
+    /** @scenario "Asking for confirmation links past the hour's budget is refused and mails nothing" */
+    it("refuses asking for the own address's link with the rate-limited code and mails nothing", async () => {
+      const { service, mail, mintEmailVerification } = harness({
+        allowance: 0,
+        heads: holding(fact({ identifierId: "idf_own", state: "ATTACHED", verifiedAtMs: null })),
+      });
+
+      await expect(
+        service.sendOwnAddressConfirmation({
+          userId: USER,
+          email: "sam@acme.com",
+          codeChallenge: CHALLENGE,
+        }),
+      ).rejects.toMatchObject({ code: "auth_rate_limited" });
+      expect({ minted: mintEmailVerification.mock.calls.length, sent: mail.sent }).toEqual({
+        minted: 0,
+        sent: [],
+      });
+    });
   });
 
   describe("given the account's own address is attached but never confirmed", () => {
