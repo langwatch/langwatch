@@ -261,6 +261,7 @@ func TestLambdaCredentials_ARunThatCannotBeConfinedLeavesNothingBehindOnTimeout(
 }
 
 // @scenario "on AWS Lambda, a run the platform will not confine still leaves nothing behind"
+// @scenario "a platform that refuses seccomp filters still runs code blocks"
 func TestLambdaCredentials_ARunThatCannotBeConfinedReadsNoCredential(t *testing.T) {
 	runInLambdaSandbox(t, "lambda-probe-all-unconfined", lambdaSandbox{execOnly: true, adapter: "exec-only"})
 }

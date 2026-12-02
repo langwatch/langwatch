@@ -332,7 +332,11 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
-  Rule: Network traffic from user code goes only to public destinations
+  Rule: Network traffic from user code goes only to public destinations, the run's LangWatch endpoint and hosts the operator allow-listed
+
+    # Enforced where the platform accepts a seccomp filter. Where it does not
+    # (AWS Lambda), the function's own network configuration applies and the
+    # engine logs codeblock_network_unconfined.
 
     @integration
     Scenario: a code block cannot open a socket to a loopback or private address
@@ -353,6 +357,25 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given a code node whose body calls socket(2) through ctypes for IPv4, IPv6, packet and netlink
       When I POST /go/studio/execute_sync
       Then every call fails with EPERM
+
+    @integration
+    Scenario: a process a code block starts is held to the same network rules
+      Given a code node whose body starts a Python child that creates an IP socket
+      When I POST /go/studio/execute_sync
+      Then the child's socket call fails
+
+    @integration
+    Scenario: a code block reaches a host the operator allow-listed
+      Given the operator allow-listed the host of a local upstream
+      And a code node whose body POSTs to that upstream with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the upstream's response
+
+    @integration
+    Scenario: a platform that refuses seccomp filters still runs code blocks
+      Given a platform that refuses the seccomp filter
+      When a code node runs
+      Then it runs without the egress proxy and the engine logs codeblock_network_unconfined
 
     @integration
     Scenario: a code block reaches the LangWatch endpoint it was given

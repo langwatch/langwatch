@@ -25,6 +25,7 @@ import (
 const dialsFrom = "import socket\n" +
 	"def execute(target: str):\n" +
 	"    host, port = target.rsplit(':', 1)\n" +
+	"    host = host.strip('[]')\n" +
 	"    try:\n" +
 	"        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n" +
 	"        s.settimeout(3)\n" +

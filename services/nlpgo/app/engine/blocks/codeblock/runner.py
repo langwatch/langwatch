@@ -391,7 +391,8 @@ def route_network_through(channel: str) -> None:
             self.settimeout(wait if wait else 30)
             try:
                 super().connect(address)
-                self.sendall(f"{host}:{port}\n".encode())
+                name = f"[{host}]" if ":" in str(host) else host
+                self.sendall(f"{name}:{port}\n".encode())
                 reply = b""
                 while not reply.endswith(b"\n"):
                     chunk = self.recv(1)

@@ -25,6 +25,14 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/httpblock"
 )
 
+// egressLineLimit caps the destination line a peer may send; a longer one is
+// refused without being read to its end.
+const egressLineLimit = 512
+
+// egressDrainGrace is how long a target may keep answering after the runner
+// has stopped sending, so a run that ended does not hold a descriptor open.
+const egressDrainGrace = time.Minute
+
 // egressRequestBudget bounds the time a peer may take to name its destination.
 const egressRequestBudget = 10 * time.Second
 
@@ -91,13 +99,13 @@ func (p *egressProxy) serve() {
 func (p *egressProxy) handle(conn *net.UnixConn) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetReadDeadline(time.Now().Add(egressRequestBudget))
-	reader := bufio.NewReaderSize(conn, 1024)
-	line, err := reader.ReadString('\n')
+	reader := bufio.NewReaderSize(conn, egressLineLimit)
+	line, err := reader.ReadSlice('\n')
 	if err != nil {
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	target, err := p.dial(context.Background(), "tcp", strings.TrimSpace(line))
+	target, err := p.dial(context.Background(), "tcp", strings.TrimSpace(string(line)))
 	if err != nil {
 		reply := "ERR unreachable\n"
 		if errors.Is(err, httpblock.ErrSSRFBlocked) {
@@ -111,7 +119,12 @@ func (p *egressProxy) handle(conn *net.UnixConn) {
 		return
 	}
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(target, reader); closeWrite(target); done <- struct{}{} }()
+	go func() {
+		_, _ = io.Copy(target, reader)
+		closeWrite(target)
+		_ = target.SetReadDeadline(time.Now().Add(egressDrainGrace))
+		done <- struct{}{}
+	}()
 	go func() { _, _ = io.Copy(conn, target); _ = conn.CloseWrite(); done <- struct{}{} }()
 	<-done
 	<-done

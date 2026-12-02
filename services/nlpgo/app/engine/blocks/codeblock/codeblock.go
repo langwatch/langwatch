@@ -185,6 +185,9 @@ type Executor struct {
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
 	egress  *egressProxy
+	// confined: the platform accepts the seccomp filter that makes the egress
+	// proxy the only way out. Independent of how runs are torn down.
+	confined bool
 	// mode is decided once in New; see hideModeFor.
 	mode hideMode
 	// exposure is what disabled code blocks, empty in strict mode.
@@ -307,7 +310,8 @@ func New(opts Options) (*Executor, error) {
 	}
 	exposure := detectExposure(opts.Python)
 	teardown := runTeardownFor(opts.Python)
-	if teardown == teardownStrays && egress != nil {
+	confined := egress != nil && confinementAvailable()
+	if egress != nil && !confined {
 		opts.logger().Warn("codeblock_network_unconfined",
 			zap.String("reason", "the platform refuses seccomp filters"))
 	}
@@ -321,6 +325,7 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
+		confined:       confined,
 	}, nil
 }
 
@@ -503,7 +508,7 @@ func (e *Executor) DefaultTimeout() time.Duration {
 // Lambda). There the network is bounded by the function's own network
 // configuration, which is outside this process, and the executor says so.
 func (e *Executor) egressSocket() string {
-	if e.teardown == teardownStrays {
+	if !e.confined {
 		return ""
 	}
 	return e.egress.socketName()
