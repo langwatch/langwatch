@@ -413,11 +413,8 @@ export class LangWatchQLService {
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
     const boundSources = resolveRunSources(sources);
-    const {
-      executor: routed,
-      database,
-      capabilityDomain,
-    } = await this.admittedRoute({ tenantIds: projectIds });
+    const route = await this.admittedRoute({ tenantIds: projectIds });
+    const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",
       database,
@@ -438,11 +435,10 @@ export class LangWatchQLService {
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
     const executor = this.requireExecutor({
-      executor: routed,
+      executor: route.executor,
       tenantIds: projectIds,
       kind: "query",
     });
-
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),
       domain: capabilityDomain,
@@ -476,7 +472,6 @@ export class LangWatchQLService {
       timeWindow: followedWindow,
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
     });
-
     const limited = withRunNotes({
       result,
       validation,
