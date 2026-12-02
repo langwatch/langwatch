@@ -95,6 +95,11 @@ export interface RunHookOptions {
   tool?: string;
   /** Claude's live session registry. Defaults to an empty per-test one. */
   claudeRegistryDir?: string;
+  /**
+   * Command lines by process id, standing in for the machine's processes.
+   * Defaults to none, so no test ever reads a real process's command line.
+   */
+  processArgs?: Record<number, string[]>;
   readCliConfig?: Parameters<typeof hookCommand>[0]["readCliConfig"];
   /**
    * The healer a rejected key is handed to. Defaults to one that declines, so
@@ -187,6 +192,7 @@ export const installHookHarness = (): HookHarness => {
       now = NOW,
       tool = "claude-code",
       claudeRegistryDir,
+      processArgs = {},
       readCliConfig = NO_CLI_CONFIG,
       healRevokedKey = async () => ({ status: "declined" }) as const,
       shouldOmitExporterEnv = false,
@@ -204,6 +210,7 @@ export const installHookHarness = (): HookHarness => {
         // Empty by default, so no test ever reads the machine's real
         // registry and finds a name it did not plant.
         claudeRegistryDir: claudeRegistryDir ?? path.join(stateDir, "claude-sessions"),
+        readProcessArgs: (pid) => processArgs[pid] ?? null,
         readCliConfig,
         healRevokedKey,
       }),

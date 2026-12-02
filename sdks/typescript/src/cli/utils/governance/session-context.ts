@@ -31,6 +31,20 @@ const SESSION_TITLE_ATTR = "langwatch.session.title";
  */
 const SESSION_NAME_ATTR = "langwatch.session.name";
 
+/**
+ * The attribute that marks a session a tool ran for its own job (a summary,
+ * a side question): the platform keeps its row and cost and leaves it out
+ * of the Sessions list.
+ */
+const SESSION_AUXILIARY_ATTR = "langwatch.session.auxiliary";
+
+/**
+ * The attribute carrying the placeholder claude made up for an unnamed
+ * session. It is never a name: the platform drops it from a row an older
+ * hook titled with it.
+ */
+const SESSION_PLACEHOLDER_NAME_ATTR = "langwatch.session.placeholder_name";
+
 /** The most of a prompt or a name that becomes a session's title. */
 const MAX_PROMPT_TITLE_CHARS = 120;
 
@@ -170,12 +184,22 @@ function identityFrom(host: string, rawPath: string): RepositoryIdentity | null 
  */
 export function sessionContextFingerprint(
   { repository, branch, worktree }: SessionContext,
-  titles?: { title?: string | null; name?: string | null },
+  titles?: {
+    title?: string | null;
+    name?: string | null;
+    parentSessionId?: string | null;
+    auxiliary?: boolean;
+    placeholderName?: string | null;
+  },
 ): string {
   const repo = repository ? `${repository.host}/${repository.owner}/${repository.name}` : "";
   // The titles are part of the identity on purpose: a renamed session must
-  // re-post, or the rename never reaches the platform.
-  return `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}`;
+  // re-post, or the rename never reaches the platform. The lineage only
+  // shows when present, so a plain session keeps the fingerprint it had.
+  const parent = titles?.parentSessionId ? `^${titles.parentSessionId}` : "";
+  const auxiliary = titles?.auxiliary ? "*auxiliary" : "";
+  const placeholder = titles?.placeholderName ? `?${titles.placeholderName}` : "";
+  return `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}${parent}${auxiliary}${placeholder}`;
 }
 
 /**
@@ -226,6 +250,8 @@ export function buildSessionContextLogPayload({
   title,
   name,
   parentSessionId,
+  auxiliary,
+  placeholderName,
 }: {
   sessionId: string;
   agent: string;
@@ -239,6 +265,10 @@ export function buildSessionContextLogPayload({
   name?: string | null;
   /** The session that spawned this one, for an agent whose telemetry names no parent. */
   parentSessionId?: string | null;
+  /** A session a tool ran for its own job, left out of the Sessions list. */
+  auxiliary?: boolean;
+  /** Claude's made-up placeholder for an unnamed session, so the platform can drop it. */
+  placeholderName?: string | null;
 }): OtlpLogsPayload {
   const attributes: OtlpKeyValue[] = [
     attribute({ key: "event.name", value: SESSION_CONTEXT_EVENT_NAME }),
@@ -269,6 +299,12 @@ export function buildSessionContextLogPayload({
   }
   if (parentSessionId) {
     attributes.push(attribute({ key: "parent_session_id", value: parentSessionId }));
+  }
+  if (auxiliary) {
+    attributes.push(attribute({ key: SESSION_AUXILIARY_ATTR, value: "true" }));
+  }
+  if (placeholderName) {
+    attributes.push(attribute({ key: SESSION_PLACEHOLDER_NAME_ATTR, value: placeholderName }));
   }
 
   return {
