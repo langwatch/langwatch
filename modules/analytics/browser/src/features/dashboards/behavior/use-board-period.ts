@@ -40,7 +40,7 @@ export function useBoardRange() {
     const resets =
       grain !== "auto" &&
       (next.range === "live" || !boardGrainFits({ spanMs: boardRangeSpanMs(next), grain }));
-    const { from: _from, to: _to, ...rest } = query;
+    const { from: _from, to: _to, ...rest } = host.addressNow().query;
     host.setQuery({
       ...rest,
       range: next.range,
@@ -66,7 +66,7 @@ export function useBoardRange() {
     setRange: (range: BoardPeriodPreset) => writeRange({ range }),
     setCustom: (custom: BoardCustomWindow) => writeRange({ range: "custom", custom }),
     setGrain: (next: BoardPeriodGrain) => {
-      host.setQuery({ ...query, grain: next });
+      host.setQuery({ ...host.addressNow().query, grain: next });
       if (next !== grain) analytics.track(periodChanged({ range: reading.range, grain: next }));
     },
   };

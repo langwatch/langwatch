@@ -233,6 +233,13 @@ describe("createdBoardDestination", () => {
     );
   });
 
+  it("reads a project slugged dashboards as that project, so the server's address wins", () => {
+    const board = { id: "y", platformUrl: `${origin}/support/dashboards/y` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards/dashboards/x", origin })).toBe(
+      "/support/dashboards/y",
+    );
+  });
+
   it("builds the address from the id, in the area the reader is in", () => {
     const board = { id: "dash_new", platformUrl: null };
     expect(createdBoardDestination({ board, pathname: "/demo/dashboards", origin })).toBe(

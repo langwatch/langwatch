@@ -51,6 +51,14 @@ describe("LiveAddress", () => {
     expect(address.now(draft)).toEqual(editing);
   });
 
+  it("keeps a write from a host a newer render made, once the mount records that render", () => {
+    const address = new LiveAddress();
+    address.drew(older);
+    address.wrote({ from: draft, query: editing.query });
+    address.drew(draft);
+    expect(address.now(draft)).toEqual(editing);
+  });
+
   it("drops the write when the host navigates", () => {
     const address = drawnAtDraftThenWritten();
     address.navigated();

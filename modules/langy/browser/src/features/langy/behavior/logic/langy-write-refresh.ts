@@ -248,7 +248,8 @@ export function createdBoardDestination({
   origin: string;
 }): string | null {
   const project = PROJECT_DASHBOARDS.exec(pathname);
-  const atOrganization = ORGANIZATION_DASHBOARDS.test(pathname);
+  // A project slugged "dashboards" reads as that project, not the organization area.
+  const atOrganization = !project && ORGANIZATION_DASHBOARDS.test(pathname);
   if (!project && !atOrganization) return null;
   // The server's address is project-scoped; the organization area keeps its own.
   const precise =

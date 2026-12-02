@@ -162,7 +162,10 @@ DEFAULT 'llm-ops'`, added by migration
    The home product applies from the next time the board is opened. Only the
    store's own replace of `/dashboards/new` does this: Back, a reload or a link to
    another board opens it in its own product as before. The board's own read still
-   runs, so its scope and project apply at once.
+   runs, so its scope and project apply at once. The shell tells the store's
+   replace by its shape (a replace from `/dashboards/new` to a board), since it is
+   the only such replace today; a new flow that replaces the draft with another
+   board must mark its own, or it keeps the Dashboards chrome too.
 
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100

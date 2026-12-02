@@ -135,7 +135,7 @@ export abstract class AnalyticsHostApi {
 
   abstract route(): AnalyticsRouteReading;
 
-  /** The address with this host's own last query write, before a render draws it. */
+  /** The drawn address with the mount's last query write that no render has drawn yet. */
   addressNow(): AnalyticsRouteReading {
     return this.route();
   }

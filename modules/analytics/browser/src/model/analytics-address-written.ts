@@ -14,29 +14,37 @@ type Query = Readonly<Record<string, string | undefined>>;
  */
 export class LiveAddress {
   private drawn: AnalyticsRouteReading | null = null;
-  private written: { from: AnalyticsRouteReading; query: Query } | null = null;
+  private written: { origins: readonly AnalyticsRouteReading[]; query: Query } | null = null;
 
   /** A committed render drew this address; a write made from another one has landed or lost. */
   drew(reading: AnalyticsRouteReading): void {
     this.drawn = reading;
-    if (this.written && !isSameReading({ left: this.written.from, right: reading }))
-      this.written = null;
+    if (this.written && !this.isOrigin(reading)) this.written = null;
   }
 
-  /** A write lands on the address drawn now, even from a host an older render made. */
+  /**
+   * A write counts against the host's own reading and the one drawn last: a host an older render
+   * made writes onto the address drawn now, and one a newer render made may write before the
+   * mount's layout effect records that render as drawn.
+   */
   wrote({ from, query }: { from: AnalyticsRouteReading; query: Query }): void {
-    this.written = { from: this.drawn ?? from, query };
+    this.written = { origins: this.drawn ? [from, this.drawn] : [from], query };
   }
 
   navigated(): void {
     this.written = null;
   }
 
-  /** The write while the drawn address is still its origin; else the drawn address. */
+  /** The write while the drawn address is still one of its origins; else the drawn address. */
   now(fallback: AnalyticsRouteReading): AnalyticsRouteReading {
     const at = this.drawn ?? fallback;
-    if (!this.written || !isSameReading({ left: this.written.from, right: at })) return at;
+    if (!this.written || !this.isOrigin(at)) return at;
     return { params: at.params, query: this.written.query };
+  }
+
+  private isOrigin(reading: AnalyticsRouteReading): boolean {
+    const origins = this.written?.origins ?? [];
+    return origins.some((origin) => isSameReading({ left: origin, right: reading }));
   }
 }
 
