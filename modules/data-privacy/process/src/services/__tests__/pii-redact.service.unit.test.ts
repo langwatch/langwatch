@@ -1,4 +1,5 @@
 import {
+  PII_MAPPING_ID_PATTERN,
   PiiRedactInvalidTextError,
   PiiRedactRequestTooLargeError,
   PiiRedactionModelNotAvailableError,
@@ -67,6 +68,7 @@ describe("PiiRedactService", () => {
       expect(result).toEqual({
         texts: ["[NAME_1] met [NAME_2], write to [EMAIL_1]"],
         mapping: { "[NAME_1]": "Alice", "[NAME_2]": "Bob", "[EMAIL_1]": "alice@acme.com" },
+        mappingId: expect.stringMatching(PII_MAPPING_ID_PATTERN),
         entities: [
           { placeholder: "[NAME_1]", type: "NAME", index: 0, start: 0, end: 5 },
           { placeholder: "[NAME_2]", type: "NAME", index: 0, start: 10, end: 13 },

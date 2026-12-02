@@ -24,6 +24,13 @@ const placeholderSchema = z
   );
 
 export const piiRedactMappingSchema = z.record(placeholderSchema, z.string());
+
+/** One conversation's mapping id: `pii_map_` and random characters, issued by the first redact call. */
+export const PII_MAPPING_ID_PATTERN = /^pii_map_[A-Za-z0-9_-]{16,64}$/;
+
+export const piiRedactMappingIdSchema = z
+  .string()
+  .regex(PII_MAPPING_ID_PATTERN, "A mapping id is the mappingId an earlier redact call answered");
 export type PiiRedactMapping = z.infer<typeof piiRedactMappingSchema>;
 
 /** A chat message: only its strings are read, every other field is passed back as sent. */
@@ -40,6 +47,8 @@ export const piiRedactInputSchema = z
     messages: z.array(piiRedactMessageSchema).optional(),
     level: piiRedactLevelSchema.default("strict"),
     mapping: piiRedactMappingSchema.optional(),
+    /** The mappingId an earlier call answered; without it a new one is issued. */
+    mappingId: piiRedactMappingIdSchema.optional(),
   })
   .refine((input) => (input.texts === void 0) !== (input.messages === void 0), {
     message: "Send exactly one of texts or messages",
@@ -64,6 +73,8 @@ export const piiRedactOutputSchema = z.object({
   messages: z.array(piiRedactMessageSchema).optional(),
   /** Every placeholder that may appear: the one sent plus the new ones. */
   mapping: piiRedactMappingSchema,
+  /** The conversation's mapping id: the one sent, or a new random one. */
+  mappingId: piiRedactMappingIdSchema,
   entities: z.array(piiRedactEntitySchema),
 });
 export type PiiRedactOutput = z.infer<typeof piiRedactOutputSchema>;

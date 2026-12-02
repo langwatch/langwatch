@@ -33,6 +33,7 @@ import {
   slotsOfMessages,
 } from "../rules/pii-redact-messages.rules.ts";
 import { batchCharactersOf, failureName } from "../rules/pii-redaction-model.rules.ts";
+import { mappingIdFor } from "../rules/pii-typed-placeholder.rules.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -131,6 +132,7 @@ export class PiiRedactService {
         ? { messages: messagesWithRedacted({ messages: input.messages, redacted: numbered.texts }) }
         : { texts: numbered.texts }),
       mapping: numbered.mapping,
+      mappingId: mappingIdFor({ sent: input.mappingId }),
       entities,
     };
   }

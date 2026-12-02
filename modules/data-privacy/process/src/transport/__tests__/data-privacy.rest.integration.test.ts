@@ -80,6 +80,7 @@ describe("POST /api/v1/pii/redact", () => {
       expect(json).toEqual({
         texts: ["[NAME_1] and [NAME_2] wrote", "Mail [EMAIL_1]"],
         mapping: { "[NAME_1]": "Alice", "[NAME_2]": "Dave", "[EMAIL_1]": "dave@acme.com" },
+        mappingId: expect.stringMatching(/^pii_map_/),
         entities: [
           { placeholder: "[NAME_1]", type: "NAME", index: 0, start: 0, end: 5 },
           { placeholder: "[NAME_2]", type: "NAME", index: 0, start: 10, end: 14 },

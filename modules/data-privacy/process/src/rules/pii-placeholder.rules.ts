@@ -7,6 +7,7 @@ import { PII_PLACEHOLDER_PATTERN, type PiiRedactMapping } from "@langwatch/data-
 
 import { mergeOverlapping } from "./pii-analysis.rules.ts";
 import type { PlacedFinding } from "./pii-finding-placement.rules.ts";
+import { escapeTypedPlaceholders } from "./pii-typed-placeholder.rules.ts";
 
 /** The model's entity names a reader would not guess, renamed; every other one keeps its name. */
 const PLACEHOLDER_TYPES: Readonly<Record<string, string>> = {
@@ -125,10 +126,10 @@ export function numberPlaceholders({
         value: text.slice(span.start, span.end),
       });
       entities.push({ placeholder, type, index, start: span.start, end: span.end });
-      out += text.slice(cursor, span.start) + placeholder;
+      out += escapeTypedPlaceholders(text.slice(cursor, span.start)) + placeholder;
       cursor = span.end;
     }
-    return out + text.slice(cursor);
+    return out + escapeTypedPlaceholders(text.slice(cursor));
   });
   return { texts: redacted, mapping: registry.mapping, entities };
 }

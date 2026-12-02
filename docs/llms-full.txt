@@ -70626,6 +70626,7 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
     "[NAME_1]": "Alice Smith",
     "[EMAIL_1]": "alice@acme.com"
   },
+  "mappingId": "pii_map_Q2xk7v9sB1mZp0aWc4eRtY8u",
   "entities": [
     { "placeholder": "[NAME_1]", "type": "NAME", "index": 0, "start": 9, "end": 20 },
     { "placeholder": "[EMAIL_1]", "type": "EMAIL", "index": 0, "start": 31, "end": 45 }
@@ -70679,12 +70680,13 @@ curl -X POST https://app.langwatch.ai/api/v1/pii/redact \
 
 ## Keep numbers across turns
 
-A conversation grows one turn at a time. Pass the `mapping` from the previous call, and values that already have a placeholder keep it. New values continue after the highest number of their type.
+A conversation grows one turn at a time. Pass the `mapping` and `mappingId` from the previous call, and values that already have a placeholder keep it. New values continue after the highest number of their type. The first call of a conversation answers a new random `mappingId`, and later calls that send it back keep it. Keep one mapping per conversation and check its id, so you never restore one conversation's answer with another conversation's mapping.
 
 ```json
 {
   "messages": [{ "role": "user", "content": "Also invite Bob and Alice" }],
-  "mapping": { "[NAME_1]": "Alice" }
+  "mapping": { "[NAME_1]": "Alice" },
+  "mappingId": "pii_map_Q2xk7v9sB1mZp0aWc4eRtY8u"
 }
 ```
 
@@ -70694,10 +70696,16 @@ The answer reads `Also invite [NAME_2] and [NAME_1]`, and the mapping holds both
 
 Replace each placeholder with its value. Do it in the provider's answer before you show it, and in each tool call's arguments before you run the tool, so the tool gets the real email address and not `[EMAIL_1]`.
 
+Text in your input that already looks like a placeholder comes back escaped: if a person types `[ADDRESS_1]`, the answer holds `[ADDRESS_1_LITERAL]`. It never matches the mapping, so a person cannot make a tool call carry someone else's address by typing a placeholder. Restoring takes one `_LITERAL` off again and gives back the text as it was typed. Always send the original text, never text that was already redacted.
+
 ```typescript
 function restore(text: string, mapping: Record<string, string>): string {
-  return text.replace(/\[[A-Z][A-Z0-9_]*_[1-9][0-9]*\]/g, (placeholder) =>
-    mapping[placeholder] ?? placeholder,
+  return text.replace(
+    /\[([A-Z][A-Z0-9_]*_[1-9][0-9]*)((?:_LITERAL)*)\]/g,
+    (placeholder, body, escaped) => {
+      if (escaped) return `[${body}${escaped.slice("_LITERAL".length)}]`;
+      return Object.hasOwn(mapping, placeholder) ? mapping[placeholder] : placeholder;
+    },
   );
 }
 
@@ -70721,6 +70729,7 @@ Keep the tool result redacted when you send it back to the provider: send it thr
 | `messages` | `object[]` | Chat messages to redact. Each needs a `role`. Send this or `texts`. |
 | `level` | `"essential"` or `"strict"` | `strict` (default) redacts names and street addresses too. `essential` redacts identifiers only: emails, phone numbers, card numbers, IBANs, IP addresses and national ids. |
 | `mapping` | `object` | The mapping of an earlier call, to keep its numbers. |
+| `mappingId` | `string` | The `mappingId` of an earlier call, to keep it. Without it, a new one is issued. |
 
 One request takes up to 1,000 texts or messages and up to 100,000 characters to redact.
 
@@ -70730,6 +70739,7 @@ One request takes up to 1,000 texts or messages and up to 100,000 characters to 
 |-------|-------------|
 | `texts` or `messages` | The redacted input, in the same order and shape. |
 | `mapping` | Every placeholder and its value, the ones you sent included. |
+| `mappingId` | The conversation's mapping id: the one you sent, or a new random one. |
 | `entities` | One entry per replaced value: its `placeholder`, `type`, `index` (the text or message), and `start` and `end`, the offsets in the string you sent (JavaScript string indices). For messages, `path` names the string, such as `content` or `tool_calls.0.function.arguments`. |
 
 Placeholder types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, and national id types such as `US_SSN` or `UK_NHS`.
