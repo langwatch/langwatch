@@ -84,6 +84,7 @@ Feature: LangWatchQL never answers across a tenant or an instance
     When its key-map row is synced
     Then the row is written through the LangWatchQL admin target
     And the tenant's routed client is never asked for
+    And for an organisation whose key map is pushed, the push to its own server goes through the route URL's admin, never the tenant's routed client
 
   @integration
   Scenario: The capability never appears in a request URL or a server log
@@ -197,6 +198,266 @@ Feature: LangWatchQL never answers across a tenant or an instance
     When its users.d file is rewritten without the row policy on a source table holding both tenants' rows, and the server reloads it
     Then the other tenant's rows become visible to it
     And mounting the rendered file again hides them
+
+  # --- A key map pushed to a customer-run ClickHouse ----------------------
+  # ADR-200. A customer-run server cannot reach LangWatch's PostgreSQL, so an organisation marked
+  # LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed has its key rows (a project id and an
+  # organisation-bound hash) pushed to a local lwql_project_keys by the analytics worker, insert
+  # only. Unset or "postgres" keeps the PostgreSQL-engine key map ("postgres mode"). Every run on a
+  # pushed server carries one cross-joined key-map check; a gap is a named refusal, never empty.
+
+  # --- Mode ---
+  @unit
+  Scenario Outline: The key map mode is read from the organisation's own variable, case-sensitively
+    Given LWQL_PRIVATE_KEY_MAP__label__<org> is "<value>" and the organisation has a private route
+    When the upgrade, a reconcile and a query run for that organisation
+    Then <key map>, <push> and <query>
+    Examples:
+      | value    | key map                                        | push                         | query                                   |
+      | pushed   | lwql_project_keys is a local MergeTree table   | the reconcile writes rows    | the query answers                       |
+      | postgres | lwql_project_keys is a PostgreSQL-engine table | no reconcile writes anything | the query answers                       |
+      | (unset)  | lwql_project_keys is a PostgreSQL-engine table | no reconcile writes anything | the query answers                       |
+      | Pushed   | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
+      | push     | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
+      | (blank)  | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
+
+  @unit
+  Scenario: Two key map variables naming one organisation refuse it everywhere
+    Given LWQL_PRIVATE_KEY_MAP__a__<org> is "pushed" and LWQL_PRIVATE_KEY_MAP__b__<org> is "pushed"
+    When the upgrade, a reconcile and a query run for that organisation
+    Then no statement runs on its server, no reconcile writes anything, the query is refused lwql_unavailable
+    And a warning names both variables, never their values, and every other organisation is unaffected
+
+  @unit
+  Scenario: A key map variable naming no organisation, or one with no route, is ignored with a warning
+    Given a variable whose organisation id is empty or starts with "_", or "pushed" for an organisation with no private route
+    When the upgrade and a query run
+    Then every organisation's key map, push and query are as with the variable absent, and a warning names the variable, never its value
+
+  # --- Provisioning ---
+  @integration
+  Scenario: The upgrade provisions a pushed server on a non-Replicated database that cannot reach LangWatch's PostgreSQL
+    Given a single-host private ClickHouse 26.8 whose database uses the Atomic engine, with no lwql_postgres collection and no network path to PostgreSQL, its organisation pushed
+    When the upgrade converges it
+    Then system.tables shows lwql_project_keys with engine MergeTree, no table uses the PostgreSQL engine, and no "provisioning stopped" warning is logged
+
+  @integration
+  Scenario: A pushed key map on a Replicated database is replicated
+    Given a pushed organisation's server with two replicas and a Replicated database
+    When the upgrade converges it and a reconcile writes through one replica
+    Then lwql_project_keys is a ReplicatedMergeTree table listed in system.replicas, and both replicas hold every row
+
+  @integration
+  Scenario: A plain MergeTree key map left on a Replicated database is replaced
+    Given a pushed server whose Replicated database holds lwql_project_keys as a plain MergeTree
+    When the upgrade converges it and a reconcile runs
+    Then lwql_project_keys is a ReplicatedMergeTree table, both replicas hold every row, and the reader's policies still apply
+
+  @integration
+  Scenario: A server switched from postgres to pushed gets a local key map with its policies intact
+    Given lwql_project_keys on that server is a PostgreSQL-engine table carrying the reader's self-policy
+    When the upgrade converges it as pushed and a reconcile runs
+    Then system.tables shows lwql_project_keys with a MergeTree-family engine
+    And system.row_policies still lists the reader's self-policy on lwql_project_keys and the tenant policy on every view
+    And the reader reads its own tenant's rows and none of a second project's
+
+  # --- Reconcile ---
+  @unit
+  Scenario: A reconcile inserts every live project's missing row and deletes nothing
+    Given an organisation with 1,205 live projects over three pages, its governance project, an archived project B, an aggregate C with no key, and the table holding B's row and a row for live project A under a different hash
+    When the organisation is reconciled
+    Then every live project and the governance project has its organisation-bound row, A gains its correct row, and B's and A's old rows remain
+    And C has no row, and the reconcile's log names C's id as skipped for having no key
+
+  @unit
+  Scenario: A project archived while its organisation's projects are paged is never skipped
+    Given a project archived between two pages of the reconcile's read
+    Then every project still live at the end of the read has its row
+
+  @unit
+  Scenario: A pushed row carries a project id and an organisation-bound hash only
+    When a reconcile writes project A's row
+    Then the table's columns are exactly TenantId and KeyHash
+    And A's KeyHash equals the lower-case hex sha256 of "lwql:org:v1:" + the organisation id + ":" + A's lwqlKey, and differs from sha256 of A's lwqlKey
+    And no statement, setting or log line of the push holds lwqlKey, an API key, the route URL or a 64-hex value
+
+  @integration
+  Scenario: A re-insert after the customer deletes a row is not deduplicated away
+    Given A's row was pushed and then deleted by the server's admin
+    When the next reconcile runs
+    Then A's row is present again
+
+  @unit
+  Scenario: Overlapping reconciles of one organisation leave a correct map
+    Given two reconciles of one organisation run at once
+    Then every live project has at least one correct row and checked runs answer
+
+  @unit
+  Scenario: A read-back past its limit stops the reconcile by name and writes nothing
+    Given the table holds more rows for the organisation's tenants than twice its projects
+    When the organisation is reconciled
+    Then the reconcile stops with LwqlPushedKeyMapReadBackLimitError naming the organisation id, inserts no row, and reads no more rows than the limit
+
+  @unit
+  Scenario: A row naming another organisation's project refuses only the organisation being pushed
+    Given organisation B is placed by the router on another server
+    And organisation A's server holds a row whose tenant is one of B's projects
+    When A is reconciled
+    Then no row is deleted, A's runs are refused lwql_unavailable with a message containing "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse holds a project of another organisation. Contact LangWatch support.", B's runs still answer, and the log names B's id
+
+  @unit
+  Scenario: A row naming a project of an organisation placed on the same server and database refuses both
+    Given organisation B is placed by the router on the same origin and database as A
+    And A's server holds a row whose tenant is one of B's projects
+    When A is reconciled
+    Then both A's and B's runs are refused lwql_unavailable with a message containing "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse holds a project of another organisation. Contact LangWatch support.", and no row is deleted
+
+  @unit
+  Scenario: Clearing a conflict holds only once the foreign row is gone
+    Given organisation A is refused for a row naming organisation B's project on A's server
+    When the clear task runs while that row is still present
+    Then the next reconcile, within 5 minutes 30 seconds, writes A's conflict marker again and A's runs are refused again
+    When the row is deleted and then the clear task runs
+    Then A's runs answer, and still answer after the next reconcile
+
+  @unit
+  Scenario: A conflict marker that cannot be read refuses the run before any SQL
+    Given a pushed organisation and analytics' Redis refusing reads
+    When a run executes for it
+    Then it is refused lwql_unavailable and the executor is never called
+
+  @unit
+  Scenario: An event-driven reconcile that fails throws for retry; a periodic one warns
+    Given the admin login is refused, the request times out, or the route was removed after the intent was enqueued
+    When the event-driven and the periodic reconcile run
+    Then the event-driven reconcile throws and the outbox retries it, the periodic one logs a warning with the organisation id only and returns
+    And a second organisation's reconcile in the same window completes, and neither the shared server nor the tenant's routed client receives a write
+
+  # --- Capability and the key-map check ---
+  @unit
+  Scenario: The executor sends a pushed server organisation-bound hashes
+    Given a run over two projects of a pushed organisation
+    Then the capability is their organisation-bound hashes, and a shared-server or postgres-mode run is unchanged
+
+  @unit
+  Scenario: The key-map check is added in one place, and only for a pushed placement
+    When withTenantCapability builds a run for a pushed, a postgres-mode and a shared placement
+    Then only the pushed run carries the cross-join check, lwql_guard_count is bound to the number of hashes in the capability and the project ids as an array parameter, and no other code builds it
+
+  @unit
+  Scenario: A caller's own throwIf is refused by the validator
+    When a member's statement calls throwIf
+    Then it is refused as a function that cannot be used, before any SQL runs
+
+  @integration
+  Scenario: An organisation-bound hash reads nothing on the shared server or another organisation's server
+    When the shared restricted user, or a second organisation's reader, queries with it
+    Then it reads zero rows
+
+  @integration
+  Scenario: A pushed organisation's dashboards answer from its own server
+    Given a pushed organisation reconciled on a server with no path to PostgreSQL
+    When a member opens a dashboard over traces
+    Then the panels show that organisation's rows from its own server and nothing from the shared server
+
+  @integration
+  Scenario: The key-map check keeps a run's rows and their order under a total ORDER BY
+    Given covered runs whose outer ORDER BY is total (ties broken by a unique column): with LIMIT, WITH, GROUP BY, WITH TOTALS, duplicate column names, a UNION ALL under an outer ORDER BY, and the pass wrapper, at max_threads 1 and 4
+    Then each returns byte-identical output to the same run without the check
+
+  @integration
+  Scenario: A run whose rows the row policy filters out entirely is refused, never answered empty
+    Given a pushed server where project B's key row is missing, or B's hash is also bound to another tenant
+    When a run over B lists B's trace rows, so the row policy leaves the statement no row at all
+    Then it is refused lwql_unavailable with a message containing "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover every project in the query, or holds a row that conflicts with it. If this persists, contact LangWatch support.", not answered with zero rows
+
+  @integration
+  Scenario: An uncovered run that would be empty anyway is refused
+    Given a pushed server where the run's project has no key row and no traces
+    When the run executes
+    Then it is refused lwql_unavailable, and a run with an empty capability still reads zero rows
+
+  @integration
+  Scenario: The key-map check throws before any row streams
+    Given an uncovered run over a statement that would stream 300,000 rows
+    When the run executes
+    Then the caller receives no data row before the refusal
+
+  @integration
+  Scenario: A run whose key map is missing or partial is refused, never answered empty
+    Given a pushed server where the run's project has no row, or the push stopped halfway
+    When an aggregate run over the organisation's projects executes
+    Then it is refused lwql_unavailable with a message containing "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover every project in the query, or holds a row that conflicts with it. If this persists, contact LangWatch support.", and returns no rows
+
+  @integration
+  Scenario: The key-map check reads the key map of the replica that answers
+    Given two replicas with fetches stopped on one, and a new project's row inserted on the other
+    When a run over the new project executes on each replica
+    Then the lagging replica refuses lwql_unavailable and the up-to-date replica answers
+
+  @integration
+  Scenario: A reconcile completes and runs answer with the replica the route does not name down
+    Given a pushed server with two replicas, the route naming r1, and r2 stopped
+    When the organisation is reconciled and a run executes through the route
+    Then the reconcile completes, its rows are on r1, and the run answers from r1
+
+  @integration
+  Scenario: A tampered key map is refused, never widened
+    Given the run's hash is also mapped to a second tenant, or mapped to a project outside the run, or two hashes map to one project
+    When the run executes
+    Then it is refused lwql_unavailable and reads no other project's rows
+
+  @integration
+  Scenario: Switching a customer-run server back to postgres refuses rather than answering empty
+    Given a customer-run server holding a pushed key map, on a release that reads the mode
+    When the organisation's variable is unset and a run executes
+    Then the gate probes afresh and refuses lwql_not_provisioned, and setting it back to pushed answers again with no new push
+
+  @unit
+  Scenario: A postgres-mode organisation with no live project is answered as today
+    Given a postgres-mode private organisation with zero live projects
+    When the gate probes it and a run executes
+    Then the probe skips the key-row read and admits it as before, and the run reads zero rows with no refusal
+
+  @integration
+  Scenario: An older release after the runbook's rollback step refuses rather than answering empty
+    Given a pushed organisation whose mode is unset and whose reader password variable is removed
+    When a release that predates the mode runs a query for it
+    Then the reader cannot sign in and the run is refused lwql_not_provisioned
+
+  @unit
+  Scenario: A run while the link is down is refused unavailable
+    Given the route's server does not answer
+    When a run executes
+    Then it is refused lwql_unavailable and nothing is written anywhere
+
+  # --- PostgreSQL-resident datasets ---
+  @unit
+  Scenario Outline: A pushed organisation's statement naming a PostgreSQL-resident dataset is refused by name
+    When a member of a pushed organisation runs a statement that reads annotations <as>
+    Then it is refused lwql_dataset_not_on_server (422) naming annotations, before any SQL runs
+    Examples:
+      | as                          |
+      | in its FROM clause          |
+      | as the right side of a JOIN |
+      | inside a CTE                |
+      | inside a subquery in WHERE  |
+
+  @unit
+  Scenario: A postgres-mode organisation still reads PostgreSQL-resident datasets
+    When a member of a postgres-mode private organisation runs a statement that reads annotations
+    Then it answers as before
+
+  @unit
+  Scenario: The feedback source on a pushed organisation shows as not available here
+    When the Flight Deck asks whether the feedback source has rows
+    Then its presence is unavailable_here, not failed and not absent
+
+  # --- Regression ---
+  @unit
+  Scenario: Shared and postgres-mode runs are unchanged
+    Given an organisation with no key map variable
+    Then its upgrade, capability and statement are as before with no key-map check, and the only addition is the probe's one key-row read
 
   # --- End to end, on a deployed stack -------------------------------------
 
