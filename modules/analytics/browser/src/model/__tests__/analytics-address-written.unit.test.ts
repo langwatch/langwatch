@@ -42,6 +42,15 @@ describe("LiveAddress", () => {
     expect(address.now(draft)).toBe(older);
   });
 
+  it("answers a write from a host an older render made, against the address drawn now", () => {
+    const address = new LiveAddress();
+    address.drew(draft);
+    const picked = { params: draft.params, query: { addBlock: "open", pick: "chart" } };
+    address.drew(picked);
+    address.wrote({ from: draft, query: editing.query });
+    expect(address.now(draft)).toEqual(editing);
+  });
+
   it("drops the write when the host navigates", () => {
     const address = drawnAtDraftThenWritten();
     address.navigated();

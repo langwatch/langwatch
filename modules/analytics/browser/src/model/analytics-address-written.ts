@@ -19,11 +19,13 @@ export class LiveAddress {
   /** A committed render drew this address; a write made from another one has landed or lost. */
   drew(reading: AnalyticsRouteReading): void {
     this.drawn = reading;
-    if (this.written && !isSameReading(this.written.from, reading)) this.written = null;
+    if (this.written && !isSameReading({ left: this.written.from, right: reading }))
+      this.written = null;
   }
 
+  /** A write lands on the address drawn now, even from a host an older render made. */
   wrote({ from, query }: { from: AnalyticsRouteReading; query: Query }): void {
-    this.written = { from, query };
+    this.written = { from: this.drawn ?? from, query };
   }
 
   navigated(): void {
@@ -33,11 +35,17 @@ export class LiveAddress {
   /** The write while the drawn address is still its origin; else the drawn address. */
   now(fallback: AnalyticsRouteReading): AnalyticsRouteReading {
     const at = this.drawn ?? fallback;
-    if (!this.written || !isSameReading(this.written.from, at)) return at;
+    if (!this.written || !isSameReading({ left: this.written.from, right: at })) return at;
     return { params: at.params, query: this.written.query };
   }
 }
 
-function isSameReading(a: AnalyticsRouteReading, b: AnalyticsRouteReading): boolean {
-  return JSON.stringify([a.params, a.query]) === JSON.stringify([b.params, b.query]);
+function isSameReading({
+  left,
+  right,
+}: {
+  left: AnalyticsRouteReading;
+  right: AnalyticsRouteReading;
+}): boolean {
+  return JSON.stringify([left.params, left.query]) === JSON.stringify([right.params, right.query]);
 }

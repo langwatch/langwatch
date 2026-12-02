@@ -14,6 +14,7 @@ export function useUiAddress(): string {
 /** How the reader reached this address: a new entry, one replaced in place, or Back/Forward. */
 export type UiHistoryAction = "push" | "replace" | "pop";
 
+/** The router's navigation type for the address drawn now, as push, replace or pop. */
 export function useUiHistoryAction(): UiHistoryAction {
   const type = useNavigationType();
   if (type === NavigationType.Replace) return "replace";

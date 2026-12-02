@@ -157,8 +157,8 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   }
 
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {
-    const current = this.routeCapability.reading().query;
-    this.routeCapability.setQuery(automationDrawerAddress({ current, ...request }));
+    const current = this.addressNow().query;
+    this.setQuery(automationDrawerAddress({ current, ...request }));
   }
 
   succeeded(notice: AnalyticsSuccessNotice): void {
