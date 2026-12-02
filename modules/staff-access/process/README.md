@@ -527,10 +527,10 @@ Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAc
 
 | Kind   | Leaf                    | Environment variable              | Declared at                                 |
 | ------ | ----------------------- | --------------------------------- | ------------------------------------------- |
-| config | `publicBaseUrl`         | `BASE_HOST`                       | `../contract/src/staff-access.config.ts:14` |
-| config | `opsInfraNamespaces`    | `LANGWATCH_OPS_INFRA_NAMESPACES`  | `../contract/src/staff-access.config.ts:16` |
-| config | `opsInfraLambdaArns`    | `LANGWATCH_OPS_INFRA_LAMBDA_ARNS` | `../contract/src/staff-access.config.ts:18` |
-| config | `kubernetesServiceHost` | `KUBERNETES_SERVICE_HOST`         | `../contract/src/staff-access.config.ts:20` |
-| config | `kubernetesServicePort` | `KUBERNETES_SERVICE_PORT`         | `../contract/src/staff-access.config.ts:21` |
+| config | `publicBaseUrl`         | `BASE_HOST`                       | `../contract/src/staff-access.config.ts:27` |
+| config | `opsInfraNamespaces`    | `LANGWATCH_OPS_INFRA_NAMESPACES`  | `../contract/src/staff-access.config.ts:29` |
+| config | `opsInfraLambdaArns`    | `LANGWATCH_OPS_INFRA_LAMBDA_ARNS` | `../contract/src/staff-access.config.ts:31` |
+| config | `kubernetesServiceHost` | `KUBERNETES_SERVICE_HOST`         | `../contract/src/staff-access.config.ts:33` |
+| config | `kubernetesServicePort` | `KUBERNETES_SERVICE_PORT`         | `../contract/src/staff-access.config.ts:34` |
 
 <!-- readme:generated:end -->
