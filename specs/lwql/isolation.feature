@@ -293,6 +293,13 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then every live project has at least one correct row and checked runs answer
 
   @unit
+  Scenario: The reconvergence schedule pushes only the organisations in pushed mode
+    Given organisations A and B in pushed mode, C in postgres mode, and D with an unreadable mode value
+    When the 5-minute schedule fires
+    Then A and B each get one push, keyed by organisation and slot, with failures warned
+    And C and D get none, and a push that fails for A does not stop B's
+
+  @unit
   Scenario: A read-back past its limit stops the reconcile by name and writes nothing
     Given the table holds more rows for the organisation's tenants than twice its projects
     When the organisation is reconciled

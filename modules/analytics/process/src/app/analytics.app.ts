@@ -151,6 +151,7 @@ import {
   LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
   type LwqlPrivateKeyMapModes,
   parsePrivateKeyMapModes,
+  pushedOrganizationIds,
 } from "../rules/lwql-private-key-map-mode.rules.ts";
 import {
   type LwqlPrivateReaderOf,
@@ -291,6 +292,7 @@ interface AnalyticsAppDependencies {
   lwqlKeyMapPush: LwqlKeyMapPushService;
   /** The markers a push writes where a server holds another organisation's project. */
   lwqlKeyMapConflicts: LwqlKeyMapConflictRepository;
+  lwqlPushedOrganizationIds: readonly string[];
   /** How many members one group project's statement may name; the key set's ceiling unset. */
   lwqlAggregateMaxMembers?: number;
 }
@@ -828,6 +830,7 @@ export class AnalyticsModule
           keyMapModeOf: keyMapModeOfOrganisation,
         }),
         lwqlKeyMapConflicts: setup.repositories.lwqlKeyMapConflicts,
+        lwqlPushedOrganizationIds: pushedOrganizationIds({ parsed: keyMapModes }),
         ...(lwqlConfig.aggregateMaxMembers === undefined
           ? {}
           : { lwqlAggregateMaxMembers: lwqlConfig.aggregateMaxMembers }),
@@ -918,6 +921,11 @@ export class AnalyticsModule
     onFailure: "throw" | "warn";
   }): Promise<LwqlKeyMapPushOutcome> {
     return this.#dependencies.lwqlKeyMapPush.push(input);
+  }
+
+  /** The organisations whose key map is in pushed mode, for the 5-minute push to visit. */
+  findPushedLwqlOrganizationIds(): readonly string[] {
+    return this.#dependencies.lwqlPushedOrganizationIds;
   }
 
   /** Clears an organisation's key map conflict marker, once its foreign row is deleted. */

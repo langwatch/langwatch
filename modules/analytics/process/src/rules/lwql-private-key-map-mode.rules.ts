@@ -86,3 +86,11 @@ export function keyMapModeOf({
   if (variables !== undefined) return { kind: "refused", variables };
   return { kind: "mode", mode: parsed.modes.get(organizationId) ?? "postgres" };
 }
+
+/** The organisations the periodic push visits: readable `pushed` only, in id order. */
+export function pushedOrganizationIds({ parsed }: { parsed: LwqlPrivateKeyMapModes }): string[] {
+  return [...parsed.modes]
+    .filter(([organizationId, mode]) => mode === "pushed" && !parsed.refused.has(organizationId))
+    .map(([organizationId]) => organizationId)
+    .toSorted((a, b) => a.localeCompare(b));
+}

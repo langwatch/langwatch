@@ -1,7 +1,11 @@
 import { privateRouteNameOf } from "@langwatch/process-stores";
 import { describe, expect, it } from "vitest";
 
-import { keyMapModeOf, parsePrivateKeyMapModes } from "../lwql-private-key-map-mode.rules.ts";
+import {
+  keyMapModeOf,
+  parsePrivateKeyMapModes,
+  pushedOrganizationIds,
+} from "../lwql-private-key-map-mode.rules.ts";
 
 const parse = (source: Record<string, string | undefined>) =>
   parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf });
@@ -70,5 +74,21 @@ describe("parsePrivateKeyMapModes", () => {
     expect(JSON.stringify(parsed.ignored)).not.toContain("secret-looking");
     expect([...parsed.modes]).toEqual([["org-a", "pushed"]]);
     expect(parsed.refused.size).toBe(0);
+  });
+});
+
+describe("pushedOrganizationIds", () => {
+  describe("given organisations in each mode and one with an unreadable value", () => {
+    /** @scenario "The reconvergence schedule pushes only the organisations in pushed mode" */
+    it("when they are listed, then only the readable pushed ones come back, in id order", () => {
+      const parsed = parse({
+        "LWQL_PRIVATE_KEY_MAP__a__org-b": "pushed",
+        "LWQL_PRIVATE_KEY_MAP__b__org-a": "pushed",
+        "LWQL_PRIVATE_KEY_MAP__c__org-c": "postgres",
+        "LWQL_PRIVATE_KEY_MAP__d__org-d": "Pushed",
+      });
+
+      expect(pushedOrganizationIds({ parsed })).toEqual(["org-a", "org-b"]);
+    });
   });
 });
