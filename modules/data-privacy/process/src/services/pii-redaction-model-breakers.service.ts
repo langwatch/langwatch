@@ -1,0 +1,69 @@
+import {
+  type ModelCallContext,
+  PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+} from "../rules/pii-redaction-model.rules.ts";
+
+/**
+ * Whether this process sends calls of one context to the model. Closed: every call tries it.
+ * Open: none does until `until`; the first call after that tries it alone and pushes `until` one
+ * cool-down on, so a try that never settles cannot keep the model skipped for good.
+ */
+type ModelBreaker = Readonly<{ kind: "closed" }> | Readonly<{ kind: "open"; until: number }>;
+
+/** How one call was let through the breaker: as usual, or as the one try after a cool-down. */
+export type BreakerAdmission = "call" | "probe";
+
+/**
+ * The model's breakers, one per call context (ADR-207). Per process, not per organization: the
+ * model is one deployment for every organization, so when it is slow it is slow for all of them,
+ * and a per-organization breaker would pay the time cap once per organization.
+ */
+export class PiiRedactionModelBreakersService {
+  static create(input: { now: () => number }): PiiRedactionModelBreakersService {
+    return new PiiRedactionModelBreakersService(input.now);
+  }
+
+  readonly #breakers: Record<ModelCallContext, ModelBreaker> = {
+    single: { kind: "closed" },
+    split: { kind: "closed" },
+  };
+  private readonly now: () => number;
+
+  private constructor(now: () => number) {
+    this.now = now;
+  }
+
+  /** Whether a call may go to the model now, and how; `refused` while the breaker is open. */
+  admit(kind: ModelCallContext): BreakerAdmission | "refused" {
+    const breaker = this.#breakers[kind];
+    if (breaker.kind === "closed") return "call";
+    if (this.now() < breaker.until) return "refused";
+    this.open(kind);
+    return "probe";
+  }
+
+  /**
+   * A timeout or a throttle opens the breaker, whichever call saw it. Only the probe closes it:
+   * a call that set off before the breaker opened and answers late says nothing about now. Any
+   * other answer to the probe, even a refusal, shows the model is reachable in time.
+   */
+  settle({
+    kind,
+    admission,
+    unavailable,
+  }: {
+    kind: ModelCallContext;
+    admission: BreakerAdmission;
+    unavailable: boolean;
+  }): void {
+    if (unavailable) this.open(kind);
+    else if (admission === "probe") this.#breakers[kind] = { kind: "closed" };
+  }
+
+  open(kind: ModelCallContext): void {
+    this.#breakers[kind] = {
+      kind: "open",
+      until: this.now() + PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+    };
+  }
+}

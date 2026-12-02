@@ -31,14 +31,7 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { traceEvaluationOf } from "../../../rules/evaluation-trace-evaluations.rules.ts";
 import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import {
-  PII_DETECTION_EVALUATOR,
-  PII_EVALUATION_EMPTY_RESULT,
-  piiEvaluationErrorOf,
-  piiEvaluationResultOf,
-  piiEvaluationSettingsOf,
-  piiEvaluationTextOf,
-} from "../../../rules/pii-evaluation-on-model.rules.ts";
+import { PII_DETECTION_EVALUATOR } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
@@ -49,6 +42,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 
 // Evaluations need full access to trace data — no user-facing redaction.
@@ -162,11 +156,13 @@ export class EvaluationExecutionService {
   private readonly evaluationData: EvaluationDataService;
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
+  private readonly piiModel: EvaluationPiiModelService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
     this.evaluationData = EvaluationDataService.create(deps);
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
+    this.piiModel = EvaluationPiiModelService.create(deps);
   }
 
   /** The command carries its mappings as JSON; the engine reads them parsed. */
@@ -405,29 +401,13 @@ export class EvaluationExecutionService {
     // Native evaluators skip the analysis service; both kinds run through the shared
     // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
-      return this.runNativeEvaluation({
-        builtInType,
-        data: data.data,
-        settings,
-        droppedCategories,
-      });
+      const native = { builtInType, data: data.data, settings };
+      return this.runNativeEvaluation({ ...native, droppedCategories });
     }
 
     if (builtInType === PII_DETECTION_EVALUATOR) {
-      const result = await this.runPiiOnModel({
-        projectId,
-        data: data.data,
-        settings,
-        idempotencyKey,
-        signal,
-      });
-      return this.deps.evaluators.augmentResult({
-        evaluatorType: builtInType,
-        mappedData: data.data,
-        settings,
-        droppedCategories,
-        result,
-      });
+      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+      return this.piiModel.run({ ...check, droppedCategories });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
@@ -454,47 +434,6 @@ export class EvaluationExecutionService {
       droppedCategories,
       result,
     });
-  }
-
-  /**
-   * The PII evaluator, always on the PII model (ADR-211): a failure is an error result, a free
-   * organization's refusal is thrown as the plan error, and langevals' Presidio is never called.
-   */
-  private async runPiiOnModel({
-    projectId,
-    data,
-    settings,
-    idempotencyKey,
-    signal,
-  }: {
-    projectId: string;
-    data: Record<string, unknown>;
-    settings: Record<string, unknown> | undefined;
-    idempotencyKey: string | undefined;
-    signal: AbortSignal | undefined;
-  }): Promise<SingleEvaluationResult> {
-    const text = piiEvaluationTextOf(data);
-    if (!text) return PII_EVALUATION_EMPTY_RESULT;
-    const { entities, minThreshold } = piiEvaluationSettingsOf(settings);
-    const startedAt = performance.now();
-    const answer = await this.deps.privacy.evaluatePiiOnModel({
-      projectId,
-      text,
-      entities,
-      minThreshold,
-      requestKey: idempotencyKey,
-      signal,
-    });
-    const result =
-      answer.kind === "answered"
-        ? piiEvaluationResultOf({ answer, minThreshold })
-        : piiEvaluationErrorOf(answer.reason);
-    this.deps.telemetry?.record({
-      evaluatorType: PII_DETECTION_EVALUATOR,
-      status: result.status,
-      durationMs: performance.now() - startedAt,
-    });
-    return result;
   }
 
   /**

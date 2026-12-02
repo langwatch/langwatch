@@ -160,7 +160,7 @@ function analysisOver({
         evaluationFailed: () => {},
       },
       log: {
-        info: (fields) => seen.usage.push(fields),
+        info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
         warn: (fields, message) => {
           // A redaction batch never logs an evaluator check's line.
           if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);

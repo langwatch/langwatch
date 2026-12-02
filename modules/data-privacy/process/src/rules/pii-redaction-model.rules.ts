@@ -123,3 +123,6 @@ export function narrowedToPending<T extends NarrowableBatch>({
     batchTexts: input.texts,
   };
 }
+
+/** The message of the one usage line each model call leaves, batch or evaluator check. */
+export const PII_REDACTION_MODEL_USAGE_MESSAGE = "PII redaction model call";

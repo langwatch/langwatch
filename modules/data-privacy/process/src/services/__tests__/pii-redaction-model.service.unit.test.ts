@@ -286,7 +286,8 @@ function setup({
         evaluationFailed: () => {},
       },
       log: {
-        info: (fields, message) => usage.push({ level: "info", fields, message }),
+        info: (fields, message) =>
+          usage.push({ level: "info", fields: fields as PiiRedactionModelUsage, message }),
         warn: (fields, message) => {
           // A redaction batch never logs an evaluator check's line.
           if ("outcome" in fields) {
