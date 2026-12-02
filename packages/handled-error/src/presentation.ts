@@ -4719,6 +4719,11 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>
@@ -7349,7 +7354,8 @@ const presentations = {
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",
