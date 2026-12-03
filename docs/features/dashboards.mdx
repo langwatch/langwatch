@@ -350,6 +350,8 @@ the zone as `timeZone`; a run without one is bound to `UTC`.
 The `@langwatch/charts` components label axes and tooltips on the reader's
 clock when one of the widget's queries reads the zone, and on UTC when none
 does, so a widget that still buckets by UTC days keeps its dates.
+`LW.formatTime` does the same for a label that shows only a day; a label with
+the hour is always on the reader's clock.
 
 ### Missing data: the `completeness` report
 

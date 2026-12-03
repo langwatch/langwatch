@@ -73,15 +73,38 @@ export const LWQL_DEFAULT_TIME_ZONE = "UTC";
 /** The characters an IANA zone name is made of; quotes, spaces and braces never pass. */
 const IANA_TIME_ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,3}$/;
 
-/** Whether a value is an IANA zone name this runtime knows, such as "America/Los_Angeles". */
-export function isLangWatchQLTimeZone(value: string): boolean {
-  if (value.length > 64 || !IANA_TIME_ZONE_NAME.test(value)) return false;
+/** Zones `Intl.supportedValuesOf` leaves out though ClickHouse reads them. */
+const UNLISTED_TIME_ZONE = /^(?:UTC|Etc\/GMT[+-]\d{1,2})$/;
+
+/** Whether a value is written like an IANA zone name, known to this runtime or not. */
+export function isLangWatchQLTimeZoneName(value: string): boolean {
+  return value.length <= 64 && IANA_TIME_ZONE_NAME.test(value);
+}
+
+/** A zone this runtime knows, under the name ClickHouse reads too, or one it does not. */
+export type LangWatchQLTimeZoneReading =
+  | { readonly kind: "known"; readonly timeZone: string }
+  | { readonly kind: "unknown" };
+
+/**
+ * Reads a zone's name as Intl does: "america/los_angeles" is "America/Los_Angeles". A zone only
+ * ICU has, such as "SystemV/AST4", is unknown: no IANA list or ClickHouse carries it.
+ */
+export function readLangWatchQLTimeZone(value: string): LangWatchQLTimeZoneReading {
+  if (!isLangWatchQLTimeZoneName(value)) return { kind: "unknown" };
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
+    const { timeZone } = new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions();
+    const isListed =
+      UNLISTED_TIME_ZONE.test(timeZone) || Intl.supportedValuesOf("timeZone").includes(timeZone);
+    return isListed ? { kind: "known", timeZone } : { kind: "unknown" };
   } catch {
-    return false;
+    return { kind: "unknown" };
   }
+}
+
+/** Whether a value names a zone this runtime knows, such as "America/Los_Angeles". */
+export function isLangWatchQLTimeZone(value: string): boolean {
+  return readLangWatchQLTimeZone(value).kind === "known";
 }
 
 /** Exactly `String`: the zone binds as written. */

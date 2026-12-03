@@ -48,8 +48,23 @@ Feature: Dashboard widgets bucket and label time on the reader's clock
 
     @unit
     Scenario: TZ06 A time zone that is not an IANA name is refused at the door
-      When a run sends timeZone "Mars/Olympus", "UTC'); DROP TABLE x; --" or "+05:00"
+      When a run sends timeZone "UTC'); DROP TABLE x; --" or "+05:00"
       Then it is refused with a validation error on timeZone and no statement reaches the store
+      And POST /api/v1/query refuses "Mars/Olympus" and "SystemV/AST4" the same way
+
+    @unit
+    Scenario: TZ19 A browser's zone the server does not know runs as UTC
+      Given a browser whose time zone data is newer than the server's
+      When a widget runs with that zone
+      Then the run succeeds with {dashboard_context_timezone:String} bound to "UTC"
+      And params.dashboard_context_timezone is "UTC"
+
+    @unit @integration
+    Scenario: TZ20 A zone is bound under the name the store reads
+      Given ClickHouse reads "America/Los_Angeles" and not "america/los_angeles"
+      When a run sends timeZone "america/los_angeles"
+      Then {dashboard_context_timezone:String} is bound to "America/Los_Angeles"
+      And every zone name the server binds is one ClickHouse reads
 
     @unit
     Scenario: TZ07 A request that supplies the time zone as a parameter is refused
@@ -112,13 +127,21 @@ Feature: Dashboard widgets bucket and label time on the reader's clock
       When a chart from @langwatch/charts labels the bucket "2026-11-26 00:00:00"
       Then the axis reads "16:00" and the tooltip reads "Nov 25, 16:00"
 
-    @unit
+    @unit @integration
     Scenario: TZ16 A widget whose queries do not bind the time zone keeps UTC labels
       Given a reader in "America/Los_Angeles"
       And a saved widget whose queries do not declare {dashboard_context_timezone:String}
       When a chart from @langwatch/charts labels its UTC day bucket "2026-11-26 00:00:00"
       Then the axis reads "00:00" and the tooltip reads "Nov 26", not the evening before
       And LW.dashboardContext.isTimezoneBound is false, true only when a query declares the zone
+
+    @unit
+    Scenario: TZ18 LW.formatTime names a UTC day bucket as its own day
+      Given a reader in "America/Los_Angeles"
+      And a widget whose queries do not declare {dashboard_context_timezone:String}
+      When it writes the UTC day bucket "2026-11-26 00:00:00" as a day with no clock
+      Then the label is "Nov 26", not the evening before
+      And a moment written with its clock still reads on the reader's clock
 
     @unit
     Scenario: TZ13 Langy's widget skill buckets with the reader's zone and never hardcodes UTC

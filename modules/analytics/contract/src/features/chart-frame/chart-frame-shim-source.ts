@@ -87,8 +87,17 @@ export function buildShimScript(): string {
     var text = String(value);
     return new Date(CLICKHOUSE_DATE_TIME.test(text) ? text.replace(" ", "T") + "Z" : text);
   }
-  function readerTimeZone() {
-    return (LW.dashboardContext && LW.dashboardContext.timezone) || "UTC";
+  // A label with no clock on it names a bucketed day. Queries that do not bind the reader's zone
+  // cut their days at UTC midnight, so that day is read in UTC; a moment keeps the reader's clock.
+  function namesOnlyADay(parts) {
+    var day = parts.dateStyle || parts.weekday || parts.year || parts.month || parts.day;
+    var clock = parts.timeStyle || parts.dayPeriod || parts.hour || parts.minute || parts.second;
+    return Boolean(day && !clock);
+  }
+  function labelTimeZone(parts) {
+    var context = LW.dashboardContext || {};
+    if (!context.isTimezoneBound && namesOnlyADay(parts)) return "UTC";
+    return context.timezone || "UTC";
   }
   function formatTime(value, options) {
     var date = parseTime(value);
@@ -97,7 +106,7 @@ export function buildShimScript(): string {
     var parts = options || (daily
       ? { month: "short", day: "numeric" }
       : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    var withZone = Object.assign({ timeZone: readerTimeZone() }, parts);
+    var withZone = Object.assign({ timeZone: labelTimeZone(parts) }, parts);
     try {
       return date.toLocaleString("en-US", withZone);
     } catch (_error) {

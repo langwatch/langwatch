@@ -293,7 +293,7 @@ describe("given a saved statement that says nothing of a zone", () => {
 
 describe("given a run that names a time zone", () => {
   /** @scenario "TZ06 A time zone that is not an IANA name is refused at the door" */
-  it.each(["Mars/Olympus", "UTC'); DROP TABLE x; --", "+05:00", ""])(
+  it.each(["UTC'); DROP TABLE x; --", "+05:00", ""])(
     "refuses %j on both doors with an issue on timeZone",
     (timeZone) => {
       for (const schema of [lwqlStatementSchema, lwqlKeyStatementSchema]) {
@@ -305,10 +305,49 @@ describe("given a run that names a time zone", () => {
     },
   );
 
-  it.each(["America/Los_Angeles", "UTC", "Asia/Kolkata", "America/Argentina/Buenos_Aires"])(
-    "accepts %j",
-    (timeZone) => {
-      expect(lwqlStatementSchema.validate({ sql: "SELECT 1", timeZone })).toBe(true);
-    },
-  );
+  /** @scenario "TZ06 A time zone that is not an IANA name is refused at the door" */
+  it.each(["Mars/Olympus", "SystemV/AST4"])("refuses %j from a key, as no such zone", (zone) => {
+    const parsed = lwqlKeyStatementSchema.safeParse({ sql: "SELECT 1", timeZone: zone });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(["timeZone"]);
+  });
+
+  it.each([
+    "America/Los_Angeles",
+    "UTC",
+    "Etc/GMT+5",
+    "Asia/Kolkata",
+    "Europe/Kyiv",
+    "America/Argentina/Buenos_Aires",
+  ])("accepts %j on both doors", (timeZone) => {
+    for (const schema of [lwqlStatementSchema, lwqlKeyStatementSchema]) {
+      expect(schema.validate({ sql: "SELECT 1", timeZone })).toBe(true);
+    }
+  });
+
+  /** @scenario "TZ19 A browser's zone the server does not know runs as UTC" */
+  it("takes a browser's zone it does not know, and binds UTC", async () => {
+    const timeZone = "America/Not_Yet_Known";
+    expect(lwqlStatementSchema.validate({ sql: ZONED_SQL, timeZone })).toBe(true);
+    const { executor, result } = run({ sql: ZONED_SQL, timeZone });
+
+    const answer = await result;
+
+    expect(executor.requests[0]?.parameters).toMatchObject({ dashboard_context_timezone: "UTC" });
+    expect(answer.params).toMatchObject({ dashboard_context_timezone: "UTC" });
+  });
+
+  /** @scenario "TZ20 A zone is bound under the name the store reads" */
+  it.each([
+    ["america/los_angeles", "America/Los_Angeles"],
+    ["utc", "UTC"],
+    ["ACT", "Australia/Darwin"],
+  ])("binds %j as %j", async (timeZone, bound) => {
+    const { executor, result } = run({ sql: ZONED_SQL, timeZone });
+
+    await result;
+
+    expect(executor.requests[0]?.parameters).toMatchObject({ dashboard_context_timezone: bound });
+  });
 });

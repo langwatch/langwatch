@@ -2,6 +2,7 @@ import {
   isLangWatchQLTimeZoneParameterType,
   LWQL_DEFAULT_TIME_ZONE,
   LWQL_TIME_ZONE_PARAMETER,
+  readLangWatchQLTimeZone,
 } from "@langwatch/analytics-contract";
 
 import { bindListParameters, mistypedListParameters } from "./langwatch-ql-reserved-lists.rules.ts";
@@ -26,8 +27,8 @@ export function bindSurfaceParameters({
   return { followsSources, bound: { ...bound, ...bindTimeZone({ declared, timeZone }) } };
 }
 
-/** The zone a statement declaring the time zone is bound to: the surface's, else UTC. */
-export function bindTimeZone({
+/** The zone a statement declaring the time zone is bound to: the surface's when known, else UTC. */
+function bindTimeZone({
   declared,
   timeZone,
 }: {
@@ -38,11 +39,16 @@ export function bindTimeZone({
     (parameter) => parameter.name === LWQL_TIME_ZONE_PARAMETER,
   );
 
-  return declaresTimeZone ? { [LWQL_TIME_ZONE_PARAMETER]: timeZone ?? LWQL_DEFAULT_TIME_ZONE } : {};
+  if (!declaresTimeZone) return {};
+  const zone = readLangWatchQLTimeZone(timeZone ?? LWQL_DEFAULT_TIME_ZONE);
+
+  return {
+    [LWQL_TIME_ZONE_PARAMETER]: zone.kind === "known" ? zone.timeZone : LWQL_DEFAULT_TIME_ZONE,
+  };
 }
 
 /** The declared time-zone name when its type is not `String`. */
-export function mistypedTimeZoneParameter(declared: readonly LangWatchQLParameter[]): string[] {
+function mistypedTimeZoneParameter(declared: readonly LangWatchQLParameter[]): string[] {
   return declared
     .filter(
       (parameter) =>

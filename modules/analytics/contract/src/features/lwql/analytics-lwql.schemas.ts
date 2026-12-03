@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   isLangWatchQLSurfaceParameter,
   isLangWatchQLTimeZone,
+  isLangWatchQLTimeZoneName,
   LWQL_ACCEPTED_GRANULARITY_STEPS,
 } from "./analytics.lwql-time-window.ts";
 import {
@@ -152,13 +153,25 @@ export interface LwqlGranularityStepSchema extends Named<
 export const lwqlGranularityStepSchema: LwqlGranularityStepSchema =
   lwqlGranularityStepSchemaDefinition;
 
-/** An IANA zone name, such as "America/Los_Angeles"; anything else is refused at the door. */
+const TIME_ZONE_REFUSAL = 'timeZone must be an IANA time zone name, such as "Europe/Amsterdam"';
+
+/**
+ * The zone a browser reports, sent on every run whether the statement reads it or not. One this
+ * server's tzdata does not know yet runs as UTC, so a browser ahead of it still gets its rows.
+ */
+const lwqlReaderTimeZoneSchemaDefinition = z
+  .string()
+  .refine(isLangWatchQLTimeZoneName, TIME_ZONE_REFUSAL);
+export interface LwqlReaderTimeZoneSchema extends Named<
+  typeof lwqlReaderTimeZoneSchemaDefinition
+> {}
+export const lwqlReaderTimeZoneSchema: LwqlReaderTimeZoneSchema =
+  lwqlReaderTimeZoneSchemaDefinition;
+
+/** The zone a key's caller chose: a name this server does not know is refused at the door. */
 const lwqlTimeZoneSchemaDefinition = z
   .string()
-  .refine(
-    isLangWatchQLTimeZone,
-    'timeZone must be an IANA time zone name, such as "Europe/Amsterdam"',
-  )
+  .refine(isLangWatchQLTimeZone, TIME_ZONE_REFUSAL)
   .describe(
     "The IANA time zone {dashboard_context_timezone:String} is bound to, such as America/Los_Angeles; UTC when absent.",
   );
@@ -184,7 +197,7 @@ const lwqlStatementSchemaDefinition = z.object({
    */
   granularitySeconds: lwqlGranularityStepSchema.optional(),
   /** The reader's zone, for a statement that declares `{dashboard_context_timezone:String}`. */
-  timeZone: lwqlTimeZoneSchema.optional(),
+  timeZone: lwqlReaderTimeZoneSchema.optional(),
 });
 export interface LwqlStatementSchema extends Named<typeof lwqlStatementSchemaDefinition> {}
 export const lwqlStatementSchema: LwqlStatementSchema = lwqlStatementSchemaDefinition;
@@ -273,6 +286,7 @@ export const lwqlMemberProjectsRequestSchema: LwqlMemberProjectsRequestSchema =
  */
 const lwqlKeyStatementSchemaDefinition = z.object({
   ...lwqlStatementSchema.shape,
+  timeZone: lwqlTimeZoneSchema.optional(),
   projectId: z
     .string()
     .min(1)

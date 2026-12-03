@@ -213,6 +213,8 @@ interface LwApi {
    * e.g. "Nov 25, 4:00 PM". Defaults to day and hour below a one-day grain and
    * to the day at a day or week grain; \`options\` replaces them
    * (\`Intl.DateTimeFormat\` options; the zone stays the reader's unless they name one).
+   * A label that shows only a day is written in UTC when no query declares
+   * \`{dashboard_context_timezone:String}\`: those days start at UTC midnight.
    */
   formatTime: (value: unknown, options?: Intl.DateTimeFormatOptions) => string;
 

@@ -6,7 +6,7 @@
  * @vitest-environment node
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import { lwqlBucketStartSql } from "@langwatch/analytics-contract";
+import { lwqlBucketStartSql, readLangWatchQLTimeZone } from "@langwatch/analytics-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LangWatchQLParameter } from "../../rules/langwatch-ql-validation-shape.rules.ts";
@@ -121,6 +121,30 @@ describe.skipIf(!url)("given traces on both sides of the night the clocks go bac
       b: "2026-11-01 07:00:00",
       c: "2026-11-01 07:00:00",
     });
+  });
+
+  /** @scenario "TZ20 A zone is bound under the name the store reads" */
+  it.each(["america/los_angeles", "ACT", "Asia/Kolkata", "Europe/Kyiv", "Etc/GMT+5"])(
+    "runs a statement for %j",
+    async (timeZone) => {
+      expect(Object.keys(await bucketsIn(timeZone))).toEqual(["a", "b", "c"]);
+    },
+  );
+
+  /** @scenario "TZ20 A zone is bound under the name the store reads" */
+  it("binds only names ClickHouse lists, for every zone Intl offers", async () => {
+    const result = await client.query({
+      query: "SELECT time_zone FROM system.time_zones",
+      format: "JSONEachRow",
+    });
+    const rows = await result.json<{ time_zone: string }>();
+    const read = new Set(rows.map((row) => row.time_zone));
+    const unread = Intl.supportedValuesOf("timeZone").filter((name) => {
+      const zone = readLangWatchQLTimeZone(name);
+      return zone.kind === "unknown" || !read.has(zone.timeZone);
+    });
+
+    expect(unread).toEqual([]);
   });
 
   /** @scenario "TZ09 Day buckets start at the reader's midnight, across a DST change" */
