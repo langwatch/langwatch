@@ -120,6 +120,19 @@ Rule: A picked period scopes a row's tokens and cost
     Then the row's totals come from the metrics inside that exact period
 
   @unit
+  Scenario: A cost the model calls did not carry is filled from the period's metrics
+    Given a session whose model calls inside the period carry tokens but no cost
+    And its metrics carry a cost inside that period
+    When the sessions list is read for that period
+    Then the row keeps the model calls' tokens and takes the cost from the metrics
+
+  @unit
+  Scenario: A failed metrics read for a picked period fails the list
+    Given a session reported only through metrics
+    When the sessions list is read for a period and the metrics read fails
+    Then the list read fails instead of showing zero usage
+
+  @unit
   Scenario: Without a picked period a row carries the session's lifetime totals
     Given a session with stored token totals
     When the sessions list is read with no period
@@ -137,6 +150,13 @@ Rule: A picked period scopes a row's tokens and cost
     When the user picks a period
     Then the list is read again with that period as its totals window
     And the Total tooltip says the totals cover the selected period
+
+  @integration
+  Scenario: The previous period's totals are not shown while the picked one loads
+    Given the Sessions page with sessions listed
+    When the user picks a period and its totals are still loading
+    Then the sessions stay listed
+    And their token total and cost cells show a loading placeholder
 
 Rule: A session row exists once the session says something
 

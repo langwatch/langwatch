@@ -185,6 +185,54 @@ describe("Coding Agent sessions list for a picked period", () => {
     expect(rows[0]).toMatchObject({ costUsd: 4, inputTokens: 1_200 });
   });
 
+  /** @scenario "A cost the model calls did not carry is filled from the period's metrics" */
+  it("keeps the model calls' tokens and takes a missing cost from the metrics", async () => {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({ sessionId: "uncosted", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
+    ];
+    const events = new TestEvents();
+    events.modelTotals = [modelTotal({ sessionId: "uncosted", inputTokens: 500 })];
+    const metricSeries = new TestMetricSeries();
+    metricSeries.totals = [
+      { sessionId: "uncosted", metricName: "claude_code.cost.usage", bucket: "", total: 4 },
+      {
+        sessionId: "uncosted",
+        metricName: "claude_code.token.usage",
+        bucket: "input",
+        total: 1_200,
+      },
+    ];
+    const service = serviceWithEvents({ sessions, events, metricSeries });
+
+    const rows = await service.listForProject({
+      projectId: PROJECT,
+      usageWindow: window,
+      authorization: ownProof({ projectId: PROJECT }),
+    });
+
+    expect(rows[0]).toMatchObject({ costUsd: 4, inputTokens: 500 });
+  });
+
+  /** @scenario "A failed metrics read for a picked period fails the list" */
+  it("fails rather than answering zero when the period's metrics cannot be read", async () => {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({ sessionId: "metric-only", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
+    ];
+    const metricSeries = new TestMetricSeries();
+    metricSeries.findTotalsBySessionIds = () => Promise.reject(new Error("metrics unavailable"));
+    const service = serviceWithEvents({ sessions, events: new TestEvents(), metricSeries });
+
+    await expect(
+      service.listForProject({
+        projectId: PROJECT,
+        usageWindow: window,
+        authorization: ownProof({ projectId: PROJECT }),
+      }),
+    ).rejects.toThrow("metrics unavailable");
+  });
+
   /** @scenario "Without a picked period a row carries the session's lifetime totals" */
   it("keeps the stored totals and reads no model calls without a period", async () => {
     const events = new TestEvents();

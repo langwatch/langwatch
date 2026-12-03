@@ -1,4 +1,5 @@
 import { ListTable } from "@langwatch/design-system/list-table";
+import { Skeleton } from "@langwatch/design-system/primitives";
 import type React from "react";
 
 import type { SessionListRow, SessionPullRequest } from "../../behavior/session-list-row.ts";
@@ -23,6 +24,8 @@ export const SessionRow: React.FC<{
   showProject: boolean;
   /** Whether the tokens and cost count only the picked period's model calls. */
   usageInPeriod: boolean;
+  /** Whether the picked period's totals are still loading. */
+  usagePending: boolean;
   largestTotal: number;
   largestCost: number;
   isOpening: boolean;
@@ -34,6 +37,7 @@ export const SessionRow: React.FC<{
   row,
   showProject,
   usageInPeriod,
+  usagePending,
   largestTotal,
   largestCost,
   isOpening,
@@ -63,7 +67,11 @@ export const SessionRow: React.FC<{
       {formatLastUpdate({ timestampMs: row.lastUpdateAtMs })}
     </ListTable.Cell>
     <ListTable.Cell align="end">
-      <ContextCell row={row} largestTotal={largestTotal} usageInPeriod={usageInPeriod} />
+      {usagePending ? (
+        <UsageSkeleton />
+      ) : (
+        <ContextCell row={row} largestTotal={largestTotal} usageInPeriod={usageInPeriod} />
+      )}
     </ListTable.Cell>
     <ListTable.Cell>
       <CompactionsCell row={row} />
@@ -72,7 +80,7 @@ export const SessionRow: React.FC<{
       <ActiveAndWaitingCell row={row} />
     </ListTable.Cell>
     <ListTable.Cell align="end">
-      <TokenCostCell row={row} largestCost={largestCost} />
+      {usagePending ? <UsageSkeleton /> : <TokenCostCell row={row} largestCost={largestCost} />}
     </ListTable.Cell>
     <ListTable.Cell>
       <PullRequestsCell pullRequests={row.pullRequests} onOpenDetail={onOpenPullRequest} />
@@ -86,3 +94,7 @@ export const SessionRow: React.FC<{
     </ListTable.Cell>
   </ListTable.Row>
 );
+
+function UsageSkeleton() {
+  return <Skeleton data-testid="session-usage-pending" height="32px" width="100%" />;
+}

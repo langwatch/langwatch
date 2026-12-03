@@ -6,6 +6,7 @@ import {
 } from "../attribute/trace-attribute-accumulation.ts";
 import { resolveTraceNameFromSpan } from "../attribute/trace-name-resolution.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
+import { MAX_PROCESSED_SPANS } from "../ingest/trace-storage-anchor.ts";
 import {
   accumulateSpanTokens,
   extractSpanCacheTokens,
@@ -87,9 +88,9 @@ function accumulateReservedTokenSums(
 }
 
 /**
- * A span past MAX_PROCESSED_SPANS: counted, and its usage (tokens, cost, cache and reasoning
- * sums, models) still added, but IO, name, status and attributes stay frozen. Tokens per
- * second reads the frozen duration. Synthetic spans are only counted.
+ * A span past MAX_PROCESSED_SPANS: counted, and its usage and models still added, but IO, name,
+ * status and attributes stay frozen. Tokens per second reads the frozen duration, and the model
+ * lists hold at most MAX_PROCESSED_SPANS names. Synthetic spans are only counted.
  */
 export function foldSpanUsageIntoTrace({
   state,
@@ -119,7 +120,7 @@ export function foldSpanUsageIntoTrace({
   const models = mergeModelsMostRecentFirst({
     existing: state.models,
     incoming: extractSpanModels(span),
-  });
+  }).slice(0, MAX_PROCESSED_SPANS);
   stampTraceModelMetadata({ attributes, models });
 
   return {
@@ -128,7 +129,7 @@ export function foldSpanUsageIntoTrace({
     totalCost: tokens.totalCost,
     nonBilledCost: tokens.nonBilledCost,
     unpricedSpanCount: tokens.unpricedSpanCount,
-    unpricedModels: tokens.unpricedModels,
+    unpricedModels: tokens.unpricedModels.slice(0, MAX_PROCESSED_SPANS),
     totalPromptTokenCount: tokens.totalPromptTokenCount,
     totalCompletionTokenCount: tokens.totalCompletionTokenCount,
     tokensEstimated: tokens.tokensEstimated,

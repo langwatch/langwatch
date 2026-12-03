@@ -232,6 +232,27 @@ describe("trace folds past the processing cap", () => {
       expect(next.tokensPerSecond).toBe(10);
     });
 
+    /** @scenario "The model list stops growing past the cap while usage keeps adding up" */
+    it("keeps the model list at the cap and still adds the span's tokens", () => {
+      const full = Array.from({ length: MAX_PROCESSED_SPANS }, (_, index) => `model-${index}`);
+      const late = createSpanReceivedEvent({
+        eventId: "evt-late-model",
+        traceId: TRACE_ID,
+        spanId: spanId(9_997),
+        attributes: {
+          "langwatch.span.type": "llm",
+          "gen_ai.request.model": "gpt-5-mini",
+          "gen_ai.usage.input_tokens": 10,
+        },
+      });
+
+      const next = summaryFold.handleTraceSpanReceived(late, { ...atCap, models: full });
+
+      expect(next.models).toHaveLength(MAX_PROCESSED_SPANS);
+      expect(next.models[0]).toBe("gpt-5-mini");
+      expect(next.totalPromptTokenCount).toBe(10);
+    });
+
     /** @scenario "An unstorable span past the cap is only counted" */
     it("counts an unstorable span without touching usage", () => {
       const twiceScaled = String(1_700_000_000_500n * 1_000_000n * 1_000_000n);

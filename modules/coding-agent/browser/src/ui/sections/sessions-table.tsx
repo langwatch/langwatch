@@ -92,6 +92,7 @@ export function SessionsTable({
       projectId={projectId}
       projectSlug={projectSlug}
       rows={rows}
+      usagePending={sessionsQuery.isPlaceholderData}
       periodSelection={periodSelection}
       onPeriodSelectionChange={setPeriodSelection}
     />
@@ -114,12 +115,15 @@ const ListedSessions: React.FC<{
   projectId: string;
   projectSlug: string | null;
   rows: SessionListRow[];
+  /** Whether the rows still hold the previous period's totals while the picked one loads. */
+  usagePending: boolean;
   periodSelection: PeriodSelection | null;
   onPeriodSelectionChange: (selection: PeriodSelection | null) => void;
 }> = ({
   projectId,
   projectSlug,
   rows,
+  usagePending,
   periodSelection,
   onPeriodSelectionChange: setPeriodSelection,
 }) => {
@@ -190,6 +194,7 @@ const ListedSessions: React.FC<{
           rows={visibleRows}
           showProject={showProject}
           usageInPeriod={periodSelection !== null}
+          usagePending={usagePending}
           totalCount={sorted.length}
           page={currentPage}
           pageSize={pageSize}
@@ -222,6 +227,7 @@ const OnePageOfSessions: React.FC<{
   showProject: boolean;
   /** Whether the tokens and cost count only the picked period's model calls. */
   usageInPeriod: boolean;
+  usagePending: boolean;
   totalCount: number;
   page: number;
   pageSize: number;
@@ -235,6 +241,7 @@ const OnePageOfSessions: React.FC<{
   rows,
   showProject,
   usageInPeriod,
+  usagePending,
   totalCount,
   page,
   pageSize,
@@ -262,6 +269,7 @@ const OnePageOfSessions: React.FC<{
               row={row}
               showProject={showProject}
               usageInPeriod={usageInPeriod}
+              usagePending={usagePending}
               largestTotal={largestTotal}
               largestCost={largestCost}
               isOpening={replay.isOpening(row)}

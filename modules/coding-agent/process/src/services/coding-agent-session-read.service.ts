@@ -361,30 +361,7 @@ export class CodingAgentSessionReadService {
       return rows;
     }
 
-    const startedAts = needy.map((row) => row.startedAtMs).filter((ms) => ms > 0);
-    const padding = exact
-      ? { beforeMs: 0, afterMs: 0 }
-      : { beforeMs: 60 * 60 * 1000, afterMs: 7 * 24 * 60 * 60 * 1000 };
-    const fromMs =
-      (range?.fromMs ??
-        (startedAts.length > 0 ? Math.min(...startedAts) : this.dependencies.clock.nowMs())) -
-      padding.beforeMs;
-    const toMs =
-      (range?.toMs ??
-        (startedAts.length > 0 ? Math.max(...startedAts) : this.dependencies.clock.nowMs())) +
-      padding.afterMs;
-    let totals: SessionMetricTotal[];
-    try {
-      totals = await this.dependencies.metricSeries.findTotalsBySessionIds({
-        tenantId: projectId,
-        sessionIds: needy.map((row) => row.sessionId),
-        fromMs,
-        toMs,
-      });
-    } catch {
-      return rows;
-    }
-
+    const totals = await this.readMetricTotals({ projectId, needy, range, exact });
     if (totals.length === 0) {
       return rows;
     }
@@ -413,6 +390,46 @@ export class CodingAgentSessionReadService {
         cacheCreationTokens: row.cacheCreationTokens || filled.cacheCreationTokens,
       };
     });
+  }
+
+  /**
+   * A failed read answers none for lifetime rows, which still hold their stored totals, and
+   * fails for an `exact` period, whose rows would otherwise show a zero that was never read.
+   */
+  private async readMetricTotals({
+    projectId,
+    needy,
+    range,
+    exact,
+  }: {
+    projectId: string;
+    needy: CodingAgentSession[];
+    range?: { fromMs: number; toMs: number };
+    exact: boolean;
+  }): Promise<SessionMetricTotal[]> {
+    const startedAts = needy.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    const padding = exact
+      ? { beforeMs: 0, afterMs: 0 }
+      : { beforeMs: 60 * 60 * 1000, afterMs: 7 * 24 * 60 * 60 * 1000 };
+    const fromMs =
+      (range?.fromMs ??
+        (startedAts.length > 0 ? Math.min(...startedAts) : this.dependencies.clock.nowMs())) -
+      padding.beforeMs;
+    const toMs =
+      (range?.toMs ??
+        (startedAts.length > 0 ? Math.max(...startedAts) : this.dependencies.clock.nowMs())) +
+      padding.afterMs;
+    try {
+      return await this.dependencies.metricSeries.findTotalsBySessionIds({
+        tenantId: projectId,
+        sessionIds: needy.map((row) => row.sessionId),
+        fromMs,
+        toMs,
+      });
+    } catch (error) {
+      if (exact) throw error;
+      return [];
+    }
   }
 
   private static readWindowAround(anchorMs: number): { fromMs: number; toMs: number } {

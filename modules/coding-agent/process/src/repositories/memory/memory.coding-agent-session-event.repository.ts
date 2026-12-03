@@ -78,6 +78,7 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     for (const held of this.memory.sessionEvents) {
       if (!input.tenantIds.includes(held.tenantId)) continue;
       if (!input.sessionIds.includes(held.sessionId)) continue;
+      if (held.eventKind !== "model_call") continue;
       if (held.timeUnixMs < input.fromMs) continue;
       if (input.toMs !== undefined && held.timeUnixMs > input.toMs) continue;
 

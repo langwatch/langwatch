@@ -71,6 +71,13 @@ Feature: Oversized traces are processed lighter, never dropped
       And it adds the span's model to the trace's models
 
     @unit
+    Scenario: The model list stops growing past the cap while usage keeps adding up
+      Given a trace that has passed the processing cap and lists as many models as the cap allows
+      When a span from another model arrives for that trace
+      Then the models list keeps its size with the newest model first
+      And the span's tokens are still added
+
+    @unit
     Scenario: The trace analytics row adds up tokens and cost from spans past the cap
       Given a trace that has passed the processing cap
       When more model call spans with tokens and cost arrive for that trace
