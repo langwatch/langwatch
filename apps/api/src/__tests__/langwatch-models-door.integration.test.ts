@@ -7,6 +7,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -37,6 +38,9 @@ class AllowTestQueries extends PrismaQueryGuard {
 }
 
 const stores = liveStoresConfigured;
+if (process.env.LANGWATCH_TEST_LIVE_REQUIRED && !stores) {
+  throw new Error("this job runs the live models suite: set the LANGWATCH_TEST_* store URLs");
+}
 const GATEWAY_SECRET = "synthetic-gateway-internal-secret";
 const GATEWAY_ENVIRONMENT = {
   LW_GATEWAY_INTERNAL_SECRET: GATEWAY_SECRET,
@@ -117,13 +121,15 @@ function codeOf(answer: z.infer<typeof answerBody>): string | undefined {
   return answer.error?.code ?? answer.code;
 }
 
-/** A restricted key bound to the project with exactly `permissions`, as the key drawer mints. */
+/** A restricted key with exactly `permissions`, bound to the project unless `scope` says else. */
 async function seedKey({
   permissions,
   revoked = false,
+  scope = "PROJECT",
 }: {
   permissions: string[];
   revoked?: boolean;
+  scope?: "PROJECT" | "TEAM";
 }): Promise<string> {
   const lookupId = randomBytes(8).toString("hex");
   const secret = randomBytes(24).toString("hex");
@@ -157,8 +163,8 @@ async function seedKey({
       principalId: apiKey.id,
       roleKey: `custom:${roleId}`,
       source: "grants-service",
-      scopeType: "PROJECT",
-      scopeId: projectId,
+      scopeType: scope,
+      scopeId: scope === "TEAM" ? teamId : projectId,
       occurredAt: new Date(),
     },
   });
@@ -328,5 +334,33 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
       expect(codeOf(call.answer)).toBe("pii_price_not_accepted");
       expect(await pricedFactCount()).toBe(chargedBefore);
     });
+    // supports: "A key that reaches more than one project is refused by name"
+    it("refuses a key bound to a whole team as project_required", async () => {
+      const key = await seedKey({ permissions: ["models:call"], scope: "TEAM" });
+
+      const resolved = await resolveKey({ api, key });
+
+      expect(resolved.status).toBe(403);
+      expect(codeOf(resolved.answer)).toBe("project_required");
+    });
+
+    // supports: "A LangWatch key a suspension revoked reaches no model"
+    it("refuses a working key once a suspension revoked the organization's keys", async () => {
+      const key = await seedKey({ permissions: ["models:call"] });
+      expect((await resolveKey({ api, key })).status).toBe(200);
+      const chargedBefore = await pricedFactCount();
+
+      const suspended = await api.application.service(ApiKeyApi).revokeForSuspension({
+        userId: `suspended-${ns}`,
+        organizationIds: [organizationId],
+      });
+      const resolved = await resolveKey({ api, key });
+
+      expect(suspended.revoked).toBeGreaterThan(0);
+      expect(resolved.status).toBe(401);
+      expect(codeOf(resolved.answer)).toBe("invalid_api_key");
+      expect(await prisma.virtualKey.count({ where: { organizationId } })).toBe(1);
+      expect(await pricedFactCount()).toBe(chargedBefore);
+    }, 90_000);
   });
 });
