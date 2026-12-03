@@ -160,7 +160,7 @@ const SHORTEST_DAY_MS = 23 * 60 * 60 * 1000;
 
 /**
  * Axis tick formatter for an XAxis's `dataKey`. Time-like columns render on the
- * reader's clock as "MM-DD" at a day grain or across more than a day, else "HH:mm";
+ * reader's clock as "MM-DD" for day buckets or across more than a day, else "HH:mm";
  * everything else (and unparsable values) falls back to the raw string.
  */
 function axisTickFormatter(key: string, data: Row[]): (value: unknown) => string {
@@ -174,9 +174,10 @@ function axisTickFormatter(key: string, data: Row[]): (value: unknown) => string
       const sorted = [...new Set(times)].toSorted((a, b) => a - b);
       const steps = sorted.slice(1).map((time, index) => time - sorted[index]!);
       const grain = window.LW?.dashboardContext?.granularitySeconds ?? 0;
-      const stepsByDays = steps.length > 0 && Math.min(...steps) >= SHORTEST_DAY_MS;
-      spansMultipleDays =
-        grain * 1000 >= DAY_MS || stepsByDays || sorted.at(-1)! - sorted[0]! > DAY_MS;
+      // The rows' own step wins: a query with fixed hourly buckets ignores the board's grain.
+      const stepsByDays =
+        steps.length > 0 ? Math.min(...steps) >= SHORTEST_DAY_MS : grain * 1000 >= DAY_MS;
+      spansMultipleDays = stepsByDays || sorted.at(-1)! - sorted[0]! > DAY_MS;
     }
   }
   return (value: unknown): string => {

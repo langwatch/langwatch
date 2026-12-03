@@ -41391,8 +41391,8 @@ Inside `code`, a global `LW` object gives the widget everything it needs:
 
 ### Time zones
 
-Each reader sees a widget in their browser's time zone. ClickHouse returns
-times in UTC, so label them with `LW.formatTime` rather than cutting text out
+A widget follows each reader's browser time zone when its queries read that
+zone. ClickHouse returns times in UTC, so label them with `LW.formatTime` rather than cutting text out
 of the value.
 
 To bucket by the reader's day, read `{dashboard_context_timezone:String}` in

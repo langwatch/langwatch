@@ -137,6 +137,24 @@ describe("given a reader in America/Los_Angeles", () => {
   });
 
   /** @scenario "TZ12 The charts library labels axes and tooltips on the reader's clock" */
+  it("keeps the clock on fixed hourly buckets when the board's grain is a day", () => {
+    const hourly = frameWindow("UTC");
+    globals.window = {
+      ...hourly,
+      LW: { dashboardContext: { ...hourly.LW.dashboardContext, granularitySeconds: 86_400 } },
+    };
+    const data = [
+      { bucket: "2026-11-25 10:00:00", n: 1 },
+      { bucket: "2026-11-25 11:00:00", n: 2 },
+    ];
+    const tree = elements(AreaTimeseries({ data, x: "bucket", series: "n" }));
+    const axis = tree.find((element) => element.type === "XAxis");
+    const tick = axis?.props?.tickFormatter as (value: unknown) => string;
+
+    expect(data.map((row) => tick(row.bucket))).toEqual(["10:00", "11:00"]);
+  });
+
+  /** @scenario "TZ12 The charts library labels axes and tooltips on the reader's clock" */
   it("dates the two local midnights around the spring-forward night, 23 hours apart", () => {
     globals.window = frameWindow("America/Los_Angeles");
     const data = [
@@ -179,6 +197,10 @@ describe("given the queries of a widget", () => {
     [["SELECT 1", "SELECT { dashboard_context_timezone : String }"], true],
     [["SELECT toStartOfInterval(OccurredAt, INTERVAL 1 DAY) FROM traces"], false],
     [["SELECT 'dashboard_context_timezone' AS name"], false],
+    [["SELECT 1 -- {dashboard_context_timezone:String}"], false],
+    [["SELECT 1 /* {dashboard_context_timezone:String} */"], false],
+    [["SELECT '{dashboard_context_timezone:String}' AS name"], false],
+    [["SELECT '--', {dashboard_context_timezone:String}"], true],
     [[], false],
   ])("for %j, the host marks the zone bound: %s", (sqls, expected) => {
     expect(declaresTimeZone(sqls.map((sql) => ({ sql })))).toBe(expected);

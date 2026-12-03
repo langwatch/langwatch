@@ -123,6 +123,15 @@ describe.skipIf(!url)("given traces on both sides of the night the clocks go bac
     });
   });
 
+  /** @scenario "TZ21 A day whose midnight the clocks skip keeps its count" */
+  it("starts Mar 8 in Havana, which has no midnight, at 04:00 UTC", async () => {
+    const buckets = await bucketsIn("America/Havana", {
+      timeWindow: { start: "2026-03-08T05:00:00.000Z", end: "2026-03-08T09:00:00.000Z" },
+    });
+
+    expect(buckets).toEqual({ d: "2026-03-08 04:00:00", e: "2026-03-08 04:00:00" });
+  });
+
   /** @scenario "TZ20 A zone is bound under the name the store reads" */
   it.each(["america/los_angeles", "ACT", "Asia/Kolkata", "Europe/Kyiv", "Etc/GMT+5"])(
     "runs a statement for %j",

@@ -100,6 +100,13 @@ Feature: Dashboard widgets bucket and label time on the reader's clock
       Then completeness.buckets start at each local midnight, one of them 25 hours long
 
     @unit @integration
+    Scenario: TZ21 A day whose midnight the clocks skip keeps its count
+      Given the clocks in Havana go from 23:59 on 2026-03-07 to 01:00 on 2026-03-08
+      When a day-grain statement runs with timeZone "America/Havana"
+      Then the traces of Mar 8 fall in the bucket that starts at 2026-03-08 04:00 UTC
+      And completeness.buckets list that same start with their count
+
+    @unit @integration
     Scenario: TZ14 Hourly buckets keep both copies of the hour the clocks go back
       Given traces at 2026-11-01 08:30 UTC and 09:30 UTC, both 01:30 on the clock in Los Angeles
       When an hour-grain statement runs with timeZone "America/Los_Angeles"
@@ -134,6 +141,7 @@ Feature: Dashboard widgets bucket and label time on the reader's clock
       When a chart from @langwatch/charts labels its UTC day bucket "2026-11-26 00:00:00"
       Then the axis reads "00:00" and the tooltip reads "Nov 26", not the evening before
       And LW.dashboardContext.isTimezoneBound is false, true only when a query declares the zone
+      And a declaration inside a comment or a string literal does not count
 
     @unit
     Scenario: TZ18 LW.formatTime names a UTC day bucket as its own day

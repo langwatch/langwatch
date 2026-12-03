@@ -369,11 +369,11 @@ function windowBuckets({
     const instant = Temporal.Instant.fromEpochMilliseconds(wall * 1000)
       .toZonedDateTimeISO("UTC")
       .toPlainDateTime()
-      .toZonedDateTime(timeZone, { disambiguation: "compatible" })
+      .toZonedDateTime(timeZone, { disambiguation: "earlier" })
       .toInstant();
     const seconds = instant.epochMilliseconds / 1000;
     if (seconds >= endSeconds) break;
-    // A wall time the spring-forward night skips lands on a real later time the loop visits too.
+    // ClickHouse puts a midnight the clocks skip on the instant before the gap, as "earlier" does.
     if (seen.has(seconds)) continue;
     seen.add(seconds);
     buckets.push({ start: instant.toString(), n: counts.get(seconds) ?? 0 });

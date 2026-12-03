@@ -136,6 +136,26 @@ describe("given a statement that buckets by {dashboard_context_timezone:String}"
     });
   });
 
+  describe("when the clocks skip the reader's midnight", () => {
+    /** @scenario "TZ21 A day whose midnight the clocks skip keeps its count" */
+    it("starts Mar 8 in Havana where ClickHouse does, with its count", async () => {
+      const { result } = run({
+        sql: ZONED_SQL,
+        timeZone: "America/Havana",
+        timeWindow: { start: "2026-03-07T05:00:00.000Z", end: "2026-03-10T04:00:00.000Z" },
+        answers: [[], [{ bucket: epochSeconds("2026-03-08T04:00:00Z"), n: 7 }]],
+      });
+
+      const { completeness } = await result;
+
+      expect(completeness?.buckets).toEqual([
+        { start: "2026-03-07T05:00:00Z", n: 0 },
+        { start: "2026-03-08T04:00:00Z", n: 7 },
+        { start: "2026-03-09T04:00:00Z", n: 0 },
+      ]);
+    });
+  });
+
   describe("when the reader is ahead of UTC", () => {
     /** @scenario "TZ10 The completeness buckets follow the same zone" */
     it("lists every hour of the window, none dropped by the offset", async () => {
