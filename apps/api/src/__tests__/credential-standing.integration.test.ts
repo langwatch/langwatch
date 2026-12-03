@@ -574,6 +574,32 @@ describe.skipIf(!databaseUrl)("given the credential modules installed over Postg
     });
   });
 
+  describe("given a service key whose person stands", () => {
+    describe("when it creates a model provider", () => {
+      /** @scenario "A model provider made through an API key records that key and its person" */
+      it("records the key and its person on the stored provider", async () => {
+        const serviceKey = await seedKey({
+          label: "liam-service",
+          createdByUserId: people.liam,
+          lineageUserId: people.liam,
+        });
+        const saved = await withBoot((running) =>
+          running.runtime.service(ModelProviderApi).upsertUnattributed({
+            organizationId: STANDING_ORG,
+            provider: "openai",
+            enabled: false,
+            scopes: [{ scopeType: "ORGANIZATION", scopeId: STANDING_ORG }],
+            requestedBy: { apiKeyId: serviceKey.id, userId: null },
+          }),
+        );
+
+        expect(
+          await prisma.modelProvider.findUniqueOrThrow({ where: { id: saved.id } }),
+        ).toMatchObject({ lineageUserId: people.liam, lineageApiKeyId: serviceKey.id });
+      }, 60_000);
+    });
+  });
+
   describe("given virtual keys whose stored lineage differs from a create today", () => {
     /** A key minted through the gateway, its lineage then set as an older row holds it. */
     async function mintStored(
