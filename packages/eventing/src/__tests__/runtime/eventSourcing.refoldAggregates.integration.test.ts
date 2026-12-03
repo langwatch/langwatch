@@ -4,8 +4,10 @@
  * LANGWATCH_TEST_REDIS_URL, else REDIS_URL, else localhost:6379.
  * Spec: packages/eventing/specs/own-event-store.feature
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
+import type { GroupQueueContext, GroupQueueContextMetadata } from "@langwatch/group-queue";
 import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -37,6 +39,19 @@ interface SessionState {
 const tenant = "project-1";
 const tenantId = createTenantId(tenant);
 const KEY_NAMESPACE = "test/refold";
+
+/** The process's log context, as the worker carries it onto a job: it names the refold's list. */
+class JobContext implements GroupQueueContext {
+  readonly storage = new AsyncLocalStorage<GroupQueueContextMetadata>();
+
+  capture(): GroupQueueContextMetadata | undefined {
+    return this.storage.getStore();
+  }
+
+  run<T>(metadata: GroupQueueContextMetadata | undefined, operation: () => Promise<T>): Promise<T> {
+    return this.storage.run(metadata ?? {}, operation);
+  }
+}
 
 /** The durable tier: one row per session, deletable, as a fold row store with delete is. */
 class SessionRows implements FoldProjectionStore<SessionState> {
@@ -123,7 +138,7 @@ describe("rebuilding a fold's aggregate after an erase (real Group Queue)", () =
       eventStore,
       queueName: `${KEY_NAMESPACE}/${randomUUID().slice(0, 8)}`,
       queueFactory: createEventingGroupQueueFactory({
-        dependencies: { redis },
+        dependencies: { redis, context: new JobContext() },
         listedConsumer: true,
       }),
     });

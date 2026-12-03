@@ -24,6 +24,9 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    moves (`APPENDED_RESOURCE_ACTIONS` in the registry), held by the Admin role by default.
    No API key or CLI login can be given it, and no REST route removes traces: only a person signed
    in to the screens does.
+   Every member administers their own personal workspace, so the Data deletion page, its history and
+   a search by person need `traces:delete` on a shared project. A personal workspace is listed only
+   when it holds the person's traces.
 3. **The marker is a read model, the fact is an event.** Archive, restore and an erasure request
    are events on trace's own pipelines. A trace-owned ClickHouse table `trace_removals`, keyed by
    `(TenantId, TraceId, State)` and versioned by `UpdatedAt`, holds each trace's latest archive,
@@ -35,6 +38,8 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    the worker, page by page, in one lane per project. A page that fails is tried again, then the
    request reads Failed and Retry goes on from that page. The status reads Marked for deletion until
    every page of every project is marked, although the first pages are erased meanwhile.
+   All of a request's commands run in one queue lane. Its row skips an event accepted before the last
+   one it folded, so two owners that finished at the same moment would otherwise lose one's progress.
 4. **Hidden at the read side.** The fence's expansion of a trace-bearing marker (`OccurredAt`,
    `StartTime`, `ScheduledAt`) adds an anti-join on `trace_removals` for the fence's tenants, so
    every converted read honours removals without each repository knowing. Rollup tables carry no
