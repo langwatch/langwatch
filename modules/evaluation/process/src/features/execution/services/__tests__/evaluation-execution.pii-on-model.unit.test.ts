@@ -3,13 +3,7 @@
  * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import {
-  type DataPrivacyApi,
-  type PiiEvaluationOnModel,
-  type PiiEvaluationOnModelInput,
-  PiiModelPlanRequiredError,
-  PiiTextTooLongError,
-} from "@langwatch/data-privacy-contract";
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type {
   EvaluatorApi,
   EvaluatorResultAugmentationInput,
@@ -42,25 +36,16 @@ function unused(member: string) {
   };
 }
 
-/** The execution over a scripted model answer and a recording langevals. */
-function executionOver({
-  answer,
+/** The execution over the real data-privacy module, a fake model and a recording langevals. */
+async function executionOver({
   augment = (input) => input.result,
-}: {
-  /** What data-privacy answers, or the error it throws. */
-  answer: PiiEvaluationOnModel | Error;
+  ...organization
+}: Parameters<typeof dataPrivacyOverMemory>[0] & {
   augment?: (input: EvaluatorResultAugmentationInput) => SingleEvaluationResult;
-}) {
-  const asked: PiiEvaluationOnModelInput[] = [];
+} = {}) {
+  const { app: privacy, modelCalls, priced } = await dataPrivacyOverMemory(organization);
   const langevalsCalls: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
   const augmented: EvaluatorResultAugmentationInput[] = [];
-  const privacy = createApiFixture<DataPrivacyApi>({
-    evaluatePiiOnModel: async (input) => {
-      asked.push(input);
-      if (answer instanceof Error) throw answer;
-      return answer;
-    },
-  });
   const deps: EvaluationExecutionDeps = {
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused("authz.authorizeInternal") },
@@ -89,17 +74,9 @@ function executionOver({
     installEnvironment: {},
     privacy,
   };
-  return { service: EvaluationExecutionService.create(deps), asked, langevalsCalls, augmented };
+  const service = EvaluationExecutionService.create(deps);
+  return { service, modelCalls, priced, langevalsCalls, augmented };
 }
-
-const PHONE_AND_EMAIL: PiiEvaluationOnModel = {
-  kind: "answered",
-  findings: [
-    { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },
-    { entity_type: "EMAIL_ADDRESS", score: 1, start: 30, end: 45 },
-  ],
-  anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
-};
 
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
@@ -107,7 +84,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when the model finds a phone number and an email address", () => {
     /** @scenario "A model answer is shaped as the Presidio evaluator's result" */
     it("fails with a score of 2, names each finding and never calls langevals", async () => {
-      const run = executionOver({ answer: PHONE_AND_EMAIL });
+      const run = await executionOver();
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -123,15 +100,19 @@ describe("given the PII evaluator on the PII model", () => {
         passed: false,
         details: "PII detected: PHONE_NUMBER (likelihood: 0.75), EMAIL_ADDRESS (likelihood: 1)",
         raw_response: {
-          results: PHONE_AND_EMAIL.findings,
-          anonymized: PHONE_AND_EMAIL.anonymized,
+          results: [
+            { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },
+            { entity_type: "EMAIL_ADDRESS", score: 1, start: 30, end: 45 },
+          ],
+          anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
         },
       });
       expect(run.langevalsCalls).toEqual([]);
-      expect(run.asked).toEqual([
+      expect(await run.priced()).toHaveLength(1);
+      expect(run.modelCalls()).toMatchObject([
         {
           projectId: PROJECT_ID,
-          text: "call me +31612345678\n\nor mail ana@example.com",
+          texts: ["call me +31612345678\n\nor mail ana@example.com"],
           entities: [
             "credit_card",
             "crypto",
@@ -142,13 +123,12 @@ describe("given the PII evaluator on the PII model", () => {
             "medical_license",
           ],
           minThreshold: 0.5,
-          requestKey: "evaluation-1",
         },
       ]);
     });
 
     it("counts only the findings at or over the evaluator's threshold", async () => {
-      const run = executionOver({ answer: PHONE_AND_EMAIL });
+      const run = await executionOver();
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -158,18 +138,16 @@ describe("given the PII evaluator on the PII model", () => {
       });
 
       expect(result).toMatchObject({ score: 1, passed: false });
-      expect(run.asked[0]).toMatchObject({ minThreshold: 0.8 });
-      expect(run.asked[0]?.entities).toContain("email_address");
-      expect(run.asked[0]?.entities).not.toContain("phone_number");
+      expect(run.modelCalls()[0]).toMatchObject({ minThreshold: 0.8 });
+      expect(run.modelCalls()[0]?.entities).toContain("email_address");
+      expect(run.modelCalls()[0]?.entities).not.toContain("phone_number");
     });
   });
 
   describe("when the model finds nothing", () => {
     /** @scenario "A clean model answer passes with a score of zero" */
     it("passes with a score of zero and no details", async () => {
-      const run = executionOver({
-        answer: { kind: "answered", findings: [], anonymized: DATA.input },
-      });
+      const run = await executionOver();
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -184,7 +162,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when data-privacy answers that the check failed", () => {
     /** @scenario "A failed check ends the evaluation in error status" */
     it("ends in error status naming the reason and never calls langevals", async () => {
-      const run = executionOver({ answer: { kind: "failed", reason: "timeout" } });
+      const run = await executionOver({ failures: ["aborted"] });
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -199,7 +177,7 @@ describe("given the PII evaluator on the PII model", () => {
 
     /** @scenario "A PII guardrail check whose model call failed is an error decision" */
     it("hands the guardrail an error result, so its on-error policy decides", async () => {
-      const run = executionOver({ answer: { kind: "failed", reason: "breaker_open" } });
+      const run = await executionOver({ failures: ["refused"] });
       const check = EvaluationGuardrailCheckService.create({
         runner: { runEvaluation: (input) => run.service.executeForData(input) },
         ledger: { recordCost: async (input) => ({ id: input.id }) },
@@ -222,7 +200,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when data-privacy refuses the check for the organization's plan", () => {
     /** @scenario "The refusal reaches the caller instead of a Presidio result" */
     it("fails with pii_model_plan_required and never calls langevals", async () => {
-      const run = executionOver({ answer: new PiiModelPlanRequiredError({ selfHosted: false }) });
+      const run = await executionOver({ paid: false });
 
       await expect(
         run.service.executeForData({
@@ -239,13 +217,13 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when data-privacy refuses the check for its length", () => {
     /** @scenario "The too long refusal reaches the caller" */
     it("fails with pii_text_too_long and never calls langevals", async () => {
-      const run = executionOver({ answer: new PiiTextTooLongError({ maxCharacters: 1_000_000 }) });
+      const run = await executionOver();
 
       await expect(
         run.service.executeForData({
           projectId: PROJECT_ID,
           evaluatorType: PII,
-          data: { type: "default", data: DATA },
+          data: { type: "default", data: { input: "x".repeat(1_000_001) } },
           settings: {},
         }),
       ).rejects.toMatchObject({ code: "pii_text_too_long", httpStatus: 413 });
@@ -256,7 +234,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when the input and output are both empty", () => {
     /** @scenario "An empty input and output pass without a call" */
     it("passes with a score of zero, asking neither the model nor langevals", async () => {
-      const run = executionOver({ answer: PHONE_AND_EMAIL });
+      const run = await executionOver();
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -265,7 +243,7 @@ describe("given the PII evaluator on the PII model", () => {
       });
 
       expect(result).toMatchObject({ status: "processed", passed: true, score: 0 });
-      expect(run.asked).toEqual([]);
+      expect(run.modelCalls()).toEqual([]);
       expect(run.langevalsCalls).toEqual([]);
     });
   });
@@ -273,8 +251,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when the text holds a PII marker written at ingestion", () => {
     /** @scenario "A model answer still re-fails on values redacted at ingestion" */
     it("hands the model's result to the ingestion augmenter, which re-fails it", async () => {
-      const run = executionOver({
-        answer: { kind: "answered", findings: [], anonymized: "hi [PERSON_1]" },
+      const run = await executionOver({
         augment: ({ result }) =>
           result.status === "processed" ? { ...result, passed: false, score: 1 } : result,
       });
@@ -298,7 +275,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when a PII guardrail is checked", () => {
     /** @scenario "A PII guardrail check runs on the model for a paid organization" */
     it("answers the guardrail from the model, through the same route", async () => {
-      const run = executionOver({ answer: PHONE_AND_EMAIL });
+      const run = await executionOver();
       const check = EvaluationGuardrailCheckService.create({
         runner: { runEvaluation: (input) => run.service.executeForData(input) },
         ledger: { recordCost: async (input) => ({ id: input.id }) },
@@ -317,7 +294,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "evaluated",
         result: { status: "processed", passed: false, score: 2 },
       });
-      expect(run.asked).toHaveLength(1);
+      expect(run.modelCalls()).toHaveLength(1);
       expect(run.langevalsCalls).toEqual([]);
     });
   });

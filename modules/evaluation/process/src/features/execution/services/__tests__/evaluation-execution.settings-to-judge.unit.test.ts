@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
@@ -77,7 +78,7 @@ function buildService(
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
+    privacy: createApiFixture<DataPrivacyApi>(),
   };
 
   return { service: EvaluationExecutionService.create(deps), resolveForEvaluator, evaluate };

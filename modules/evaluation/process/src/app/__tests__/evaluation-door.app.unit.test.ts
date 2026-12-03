@@ -3,7 +3,7 @@
  * What the `evaluations.*` door answers: the evaluator inventory, one re-score
  * and its report, and the warm-up.
  */
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type { EvaluationRunOutcome } from "@langwatch/evaluation-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -136,13 +136,10 @@ describe("given an evaluator this install left out", () => {
 describe("given an organization without a paid plan", () => {
   describe("when the client lists the evaluators", () => {
     it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ paid: false });
       const catalogue = await createEvaluationTestApp({
-        dependencies: {
-          privacy: createApiFixture<DataPrivacyApi>({
-            getPiiEvaluationAccess: async () => ({ kind: "plan_required", selfHosted: false }),
-          }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
 
       expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
         reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
@@ -157,13 +154,10 @@ describe("given an organization without a paid plan", () => {
 describe("given a deployment without the PII model", () => {
   describe("when the client lists the evaluators", () => {
     it("marks PII detection as not set up on this server, with no upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ modelConfigured: false });
       const catalogue = await createEvaluationTestApp({
-        dependencies: {
-          privacy: createApiFixture<DataPrivacyApi>({
-            getPiiEvaluationAccess: async () => ({ kind: "not_configured" }),
-          }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
 
       expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
         reason:

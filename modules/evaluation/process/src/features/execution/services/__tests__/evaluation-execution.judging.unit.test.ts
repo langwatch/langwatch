@@ -3,6 +3,7 @@
  * any provider lookup (ADR-174 decisions 1, 7, 9, 11, 16).
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
@@ -109,7 +110,7 @@ function buildService({
     }),
     judgeRouting: { isRouted: isRoutedSpy, isHostedOff: isHostedOffSpy },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
 
   return {

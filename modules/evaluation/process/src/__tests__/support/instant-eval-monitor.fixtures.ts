@@ -2,6 +2,7 @@
  * A monitor whose judge is on Instant Evals, run through the real command, receipt and
  * execution services. Only the judge leaf's Api and the trace read are doubles.
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
@@ -78,7 +79,7 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
   const costRecorder = new TestCostRecorder();
   const deps = buildExecutionDeps({

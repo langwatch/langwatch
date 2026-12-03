@@ -49,8 +49,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
    timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
    model, so it neither opens nor closes a breaker. Every character is billed. The pieces' findings are shifted
-   into the text's offsets and merged where the overlap repeats them. A check only counts what was
-   found and stores nothing, so it skips the placement guards a clearing needs.
+   into the text's offsets, in code points as a single call answers them, and merged where the
+   overlap repeats them. When a piece may have been unfolded as JSON its offsets are not safe to
+   mask by, so the answer has the findings and no masked text. An HTTP endpoint answers one request
+   at a time (ADR-207 decision 8), so there the pieces are sent one after another.
 5. **An answered check is priced as a Strict batch.** One priced fact per check at 500 nano-USD
    per character, through the same spend pipeline and meter. Its record key is
    `evaluation:<key>`: the evaluation's idempotency key when it has one, so a retry is billed once,

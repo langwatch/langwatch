@@ -3,6 +3,7 @@
  * that checks a guardrail through them (ADR-174 decision 16). Every other dependency throws:
  * a judge on Instant Evals reaches none of them.
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationApi, EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
@@ -45,7 +46,7 @@ export function instantEvalGuardrailCheckOver({
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
   const check = EvaluationGuardrailCheckService.create({
     runner: { runEvaluation: (input) => execution.executeForData(input) },

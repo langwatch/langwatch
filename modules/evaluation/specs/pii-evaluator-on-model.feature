@@ -129,6 +129,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the next check still calls the model
 
     @unit
+    Scenario: An old probe's answer does not close a breaker opened after it
+      Given the breaker opened again while its earlier probe was still running
+      When the earlier probe answers
+      Then the breaker stays open until the next cool-down's own probe answers
+
+    @unit
     Scenario: A deployment without the model fails the check
       Given a deployment that names no PII model
       When the PII evaluator checks a text
@@ -183,6 +189,37 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the PII evaluator checks a text of more than 100,000 characters
       Then the model is sent the text in pieces of at most 4,000 characters
       And one priced fact for every character is recorded
+
+    @unit
+    Scenario: A long text's findings count code points, as a short text's do
+      Given a text over 8,000 characters that holds an emoji before an email address
+      When the PII evaluator checks it
+      Then the finding's offsets count the emoji as one character
+      And the masked text replaces exactly the email address
+
+    @unit
+    Scenario: A long text of only whitespace passes without a call
+      Given a text of more than 8,000 whitespace characters
+      When the PII evaluator checks it
+      Then it is answered with no finding, the model is not called and nothing is recorded
+
+    @unit
+    Scenario: A long text on a model endpoint that takes one request at a time is still checked
+      Given a deployment whose model endpoint takes one request at a time
+      When the PII evaluator checks a text of 12,000 characters
+      Then its pieces are sent one after another and the check is answered
+
+    @unit
+    Scenario: A piece answered without a list of findings fails the whole check
+      Given the model answers one piece of a long text without a list of findings
+      When the PII evaluator checks the text
+      Then data-privacy answers that the check failed and nothing is recorded
+
+    @unit
+    Scenario: A long text whose offsets cannot be trusted has findings and no masked text
+      Given a piece of a long text the model may have unfolded as JSON before it looked
+      When the PII evaluator checks the text
+      Then the findings are answered without a masked text
 
     @unit
     Scenario: A long check waits for a split slot while the process is busy

@@ -8669,6 +8669,9 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
+      '@langwatch/data-privacy-process':
+        specifier: workspace:*
+        version: link:../../data-privacy/process
       '@langwatch/evaluator-process':
         specifier: workspace:*
         version: link:../../evaluator/process

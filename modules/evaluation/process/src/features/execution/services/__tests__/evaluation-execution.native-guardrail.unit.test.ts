@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   API_KEYS_AND_SECRETS_DETECTION,
   type EvaluatorApi,
@@ -70,7 +71,7 @@ function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluat
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     installEnvironment: {},
-    privacy: { evaluatePiiOnModel: async () => ({ kind: "failed", reason: "not_configured" }) },
+    privacy: createApiFixture<DataPrivacyApi>(),
   };
 
   return { service: EvaluationExecutionService.create(deps), executeNative };
