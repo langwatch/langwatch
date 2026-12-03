@@ -377,7 +377,7 @@ interface Body {
   projects?: string[];
   dryRun?: boolean;
 }
-type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:440
+type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:443
 ```
 
 #### `POST /api/staff-access/ops/suspensions` · `suspendStaffAccessAccount`
@@ -387,11 +387,11 @@ Platform permission `opsSuspend:create`. Declared at `src/transport/staff-access
 Answers at `/api/staff-access/ops/suspensions`, `/api/v1/staff-access/ops/suspensions`.
 
 ```typescript
-// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:451
+// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:454
 interface Body {
   userIds: string[];
 }
-type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:453
+type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:456
 ```
 
 ## tRPC transport
