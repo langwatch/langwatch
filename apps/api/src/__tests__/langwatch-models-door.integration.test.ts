@@ -28,6 +28,7 @@ import {
   liveStoresConfigured,
   type LiveApi,
 } from "./api-live.fixture.ts";
+import { startMigratedClickHouse } from "./monitor-performance.fixture.ts";
 
 class AllowTestQueries extends PrismaQueryGuard {
   execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
@@ -42,6 +43,8 @@ const GATEWAY_ENVIRONMENT = {
   LW_GATEWAY_JWT_SECRET: "synthetic-gateway-jwt-secret-synthetic",
 };
 const MODELS_FLAG = "release_langwatch_models_api";
+/** The judge's and data privacy's priced-fact aggregates, as their contracts name them. */
+const PRICED_AGGREGATES = ["instant_eval_judge_spend", "pii_redaction_spend"];
 
 const connection = stores
   ? PrismaConnectionService.create({
@@ -93,6 +96,20 @@ function resolveKey({ api, key }: { api: LiveApi; key: string }) {
     path: "/api/internal/gateway/resolve-key",
     body: { key_presented: key },
   });
+}
+
+/** Priced facts the judge and data privacy appended for this tenant, read from the event log. */
+async function pricedFactCount(): Promise<number> {
+  const clickHouse = await startMigratedClickHouse();
+  const result = await clickHouse.query({
+    query: `SELECT count() AS n FROM event_log
+      WHERE AggregateType IN ({types:Array(String)}) AND TenantId IN ({tenants:Array(String)})`,
+    query_params: { types: PRICED_AGGREGATES, tenants: [projectId, organizationId] },
+    format: "JSONEachRow",
+  });
+  const [row] = z.array(z.object({ n: z.coerce.number() })).parse(await result.json());
+
+  return row?.n ?? 0;
 }
 
 /** The error code wherever the answer carries it (REST refusal or door refusal). */
@@ -272,6 +289,7 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
 
     // supports: "A System One call is charged once as an Instant Evals judgement"
     it("lets the real judge answer System One, refusing it by name off LangWatch cloud", async () => {
+      const chargedBefore = await pricedFactCount();
       const call = await signedPost({
         api,
         path: "/api/internal/gateway/models/systemone",
@@ -289,10 +307,12 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
 
       expect(call.status).toBe(503);
       expect(codeOf(call.answer)).toBe("hosted_service_unavailable");
+      expect(await pricedFactCount()).toBe(chargedBefore);
     });
 
     // supports: "Every PII call runs and is charged once, whatever its Idempotency-Key"
     it("refuses a PII call until an admin accepted the price, and charges nothing", async () => {
+      const chargedBefore = await pricedFactCount();
       const call = await signedPost({
         api,
         path: "/api/internal/gateway/models/pii-detect",
@@ -306,6 +326,7 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
 
       expect(call.status).toBe(403);
       expect(codeOf(call.answer)).toBe("pii_price_not_accepted");
+      expect(await pricedFactCount()).toBe(chargedBefore);
     });
   });
 });

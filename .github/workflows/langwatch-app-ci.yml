@@ -1408,6 +1408,13 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: go run ./cmd/apipostgressuites
 
+      # The api's live LangWatch models suite needs Postgres, Redis and ClickHouse: test-unit has
+      # none and this job skips @langwatch/platform-api, so it runs here by name, once.
+      - name: Run the LangWatch models live api suite
+        if: ${{ matrix.shard == 1 }}
+        timeout-minutes: 10
+        run: pnpm --filter @langwatch/platform-api exec vitest run src/__tests__/langwatch-models-door.integration.test.ts
+
       # The LWQL columns manifest is a dump of the migrated schema. Replaying the
       # migrations into a scratch database must reproduce the committed copy.
       - name: Check the LWQL columns manifest matches the migrations
