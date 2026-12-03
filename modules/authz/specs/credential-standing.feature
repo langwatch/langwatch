@@ -24,6 +24,13 @@ Feature: Authz answers the standing a credential is held to
     Then she is out of standing in that organisation
     And a membership that was disabled before the removal leaves her out of standing too
 
+  @unit @integration
+  Scenario: A removed Developer whose one grant was on their personal team is out of standing there
+    Given Dana held a Developer seat, whose one grant is on her personal team
+    When her membership is removed
+    Then she is out of standing in that organisation
+    And an organisation whose members were all such Developers, all removed, is not in standing
+
   @unit
   Scenario: A person who never belonged to the organisation keeps the standing their account has
     Given Alice never held a membership or a grant in the organisation

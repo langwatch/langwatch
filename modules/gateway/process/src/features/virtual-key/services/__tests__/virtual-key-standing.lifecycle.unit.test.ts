@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryGatewayRepositories } from "../../../../repositories/memory/memory.gateway.repositories.ts";
+import { MemoryGatewayStore } from "../../../../repositories/memory/memory.gateway.store.ts";
 import {
   type GatewayPlatformProviders,
   GatewayScopeResolutionService,
@@ -65,7 +66,8 @@ function harness({ organizationStands = [true] }: { organizationStands?: boolean
       project: { id: "project_1", teamId: "team_1", archivedAt: null, kind: "application" },
     }),
   });
-  const repositories = MemoryGatewayRepositories.create();
+  const store = MemoryGatewayStore.create();
+  const { repositories } = new MemoryGatewayRepositories(store);
   const virtualKeys = VirtualKeyService.create({
     transactions: repositories.transactions,
     keyBudgets: repositories.keyBudgets,
@@ -100,14 +102,14 @@ function harness({ organizationStands = [true] }: { organizationStands?: boolean
     });
   };
 
-  return { virtualKeys, repositories, mintThrough };
+  return { virtualKeys, repositories, store, mintThrough };
 }
 
 describe("VirtualKeyService.create", () => {
   describe("when the organisation stops standing after the first check", () => {
     /** @scenario A virtual key create asks the organisation again inside its write */
-    it("refuses with organization_suspended and writes no key", async () => {
-      const { repositories, mintThrough } = harness({ organizationStands: [true, false] });
+    it("refuses with organization_suspended and writes no key and no audit entry", async () => {
+      const { repositories, store, mintThrough } = harness({ organizationStands: [true, false] });
 
       const refusal = await mintThrough("key_from_ravi").then(
         () => null,
@@ -116,6 +118,7 @@ describe("VirtualKeyService.create", () => {
 
       expect(refusal).toBe("organization_suspended");
       await expect(repositories.virtualKeys.findUnrevokedInOrganization(ORG)).resolves.toEqual([]);
+      expect(store.auditEntries).toEqual([]);
     });
   });
 });

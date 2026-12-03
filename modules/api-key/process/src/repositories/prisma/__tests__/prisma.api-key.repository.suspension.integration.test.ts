@@ -122,7 +122,7 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
       });
 
       /** @scenario A suspension revokes the keys that descend from the person in every organisation */
-      it("revokes a service key that descends from the person in a shared organization", async () => {
+      it("revokes a service key that descends from the person in a shared organisation", async () => {
         const [, shared] = organizationIds as [string, string];
         const descended = `descended-${ns}`;
         const serviceKeyOf = (lineageUserId: string) =>

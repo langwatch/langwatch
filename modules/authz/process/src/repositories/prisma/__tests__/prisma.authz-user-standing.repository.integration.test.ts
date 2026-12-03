@@ -25,12 +25,14 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
   const alone = `org-alone-${ns}`;
   const empty = `org-empty-${ns}`;
   const emptied = `org-emptied-${ns}`;
+  const developers = `org-developers-${ns}`;
   const alice = `alice-${ns}`;
   const bob = `bob-${ns}`;
   const carol = `carol-${ns}`;
   const dave = `dave-${ns}`;
-  const people = [alice, bob, carol, dave];
-  const organizations = [shared, alone, empty, emptied];
+  const dana = `dana-${ns}`;
+  const people = [alice, bob, carol, dave, dana];
+  const organizations = [shared, alone, empty, emptied, developers];
 
   beforeAll(async () => {
     for (const id of people) {
@@ -67,6 +69,22 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
         revokedReason: "organization membership removed",
       },
     });
+    // Dana held a Developer seat in `developers`; her one grant was on her personal team.
+    await prisma.grant.create({
+      data: {
+        id: `grant-${dana}`,
+        organizationId: developers,
+        principalType: "USER",
+        principalId: dana,
+        roleKey: "admin",
+        source: "grants-service",
+        scopeType: "TEAM",
+        scopeId: `personal-team-${dana}`,
+        occurredAt: new Date(),
+        revokedAt: new Date(),
+        revokedReason: "organization membership removed",
+      },
+    });
   });
 
   afterAll(async () => {
@@ -79,7 +97,7 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
     `;
     await prisma.$executeRaw`
       ${skipTenantCheck({
-        // Removes this suite's memberships, which span the three organisations it made.
+        // Removes this suite's memberships, which span the organisations it made.
         SKIP_TENANT_CHECK: true,
       })}
       DELETE FROM "OrganizationUser" WHERE "organizationId" = ANY(${organizations})
@@ -139,5 +157,12 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
     await expect(
       standings.getStanding({ organizationId: shared, userId: dave }),
     ).resolves.toMatchObject({ person: true });
+  });
+
+  /** @scenario A removed Developer whose one grant was on their personal team is out of standing there */
+  it("holds a removed Developer out of standing, and their emptied organisation suspended", async () => {
+    await expect(
+      standings.getStanding({ organizationId: developers, userId: dana }),
+    ).resolves.toEqual({ person: false, organization: false });
   });
 });

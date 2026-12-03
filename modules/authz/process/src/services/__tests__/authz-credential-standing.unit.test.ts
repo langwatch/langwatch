@@ -38,18 +38,26 @@ function harness() {
 
   const leave = ({ userId }: { userId: string }) =>
     memory.memberships.delete(memory.membershipKey(ORGANIZATION_ID, userId));
-  /** A USER grant in the organisation, revoked once the person left, as offboarding marks it. */
-  const grant = ({ userId, revoked = false }: { userId: string; revoked?: boolean }) =>
+  /** A USER grant in the organisation, or on the person's personal team; revoked once they left. */
+  const grant = ({
+    userId,
+    revoked = false,
+    personalTeam = false,
+  }: {
+    userId: string;
+    revoked?: boolean;
+    personalTeam?: boolean;
+  }) =>
     memory.grants.push({
       id: `grant-${userId}`,
       organizationId: ORGANIZATION_ID,
       principalType: "USER",
       principalId: userId,
-      roleKey: "member",
+      roleKey: personalTeam ? "admin" : "member",
       legacyRole: null,
       source: "grants-service",
-      scopeType: "ORGANIZATION",
-      scopeId: ORGANIZATION_ID,
+      scopeType: personalTeam ? "TEAM" : "ORGANIZATION",
+      scopeId: personalTeam ? `personal-team-${userId}` : ORGANIZATION_ID,
       token: null,
       permission: null,
       resourceKind: null,
@@ -166,6 +174,32 @@ describe("the standing a credential is held to", () => {
       });
 
       expect(standing.person).toBe(false);
+    });
+  });
+
+  describe("when a Developer whose one grant was on their personal team is removed", () => {
+    /** @scenario A removed Developer whose one grant was on their personal team is out of standing there */
+    it("answers the person out of standing there", async () => {
+      const { service, join, grant } = harness();
+      join({ userId: "bob" });
+      grant({ userId: "dana", personalTeam: true, revoked: true });
+
+      const standing = await service.getStanding({
+        organizationId: ORGANIZATION_ID,
+        userId: "dana",
+      });
+
+      expect(standing.person).toBe(false);
+    });
+
+    /** @scenario A removed Developer whose one grant was on their personal team is out of standing there */
+    it("answers an organisation of such Developers, all removed, suspended", async () => {
+      const { service, grant } = harness();
+      grant({ userId: "dana", personalTeam: true, revoked: true });
+
+      await expect(
+        service.getStanding({ organizationId: ORGANIZATION_ID, userId: null }),
+      ).resolves.toEqual({ person: true, organization: false });
     });
   });
 
