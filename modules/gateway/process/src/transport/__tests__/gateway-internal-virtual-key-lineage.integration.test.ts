@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * Real Postgres and the real signed resolve-key route (ADR-210): a virtual key stores the person
- * and API key it descends from and stops with that person.
+ * Real Postgres and the signed resolve-key route (ADR-210): a virtual key stores its person and API
+ * key. Standing comes from an authz double, so those cases are wiring (real in apps/api).
  * Spec: modules/gateway/specs/virtual-key-lineage.feature
  */
 import { randomBytes } from "node:crypto";
@@ -134,7 +134,7 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
   }, 60_000);
 
   /** @scenario A virtual key made through an API key records that key and its person */
-  it("stores the requesting key and its person, and stops resolving once that person is out", async () => {
+  it("stores the requesting key and its person, and stops resolving once authz answers that person out", async () => {
     const minted = await service!.create({
       organizationId: ORG_ID,
       name: `through-a-key-${suffix}`,
@@ -146,11 +146,15 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
     expect(row).toMatchObject({ lineageUserId: ALICE, lineageApiKeyId: SERVICE_KEY_ID });
 
     expect((await app!.fetch(signedResolveKey(minted.secret))).status).toBe(200);
-    state.outOfStanding.add(membershipOf({ organizationId: SUSPENDED_ORG_ID, userId: ALICE }));
-    expect((await app!.fetch(signedResolveKey(minted.secret))).status).toBe(200);
-    state.outOfStanding.add(membershipOf({ organizationId: ORG_ID, userId: ALICE }));
-    const refused = await app!.fetch(signedResolveKey(minted.secret));
-    state.outOfStanding.clear();
+    let refused: Response;
+    try {
+      state.outOfStanding.add(membershipOf({ organizationId: SUSPENDED_ORG_ID, userId: ALICE }));
+      expect((await app!.fetch(signedResolveKey(minted.secret))).status).toBe(200);
+      state.outOfStanding.add(membershipOf({ organizationId: ORG_ID, userId: ALICE }));
+      refused = await app!.fetch(signedResolveKey(minted.secret));
+    } finally {
+      state.outOfStanding.clear();
+    }
 
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
@@ -158,8 +162,7 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
     );
   });
 
-  /** @scenario A suspended organisation creates no virtual key by any route */
-  it("refuses a create in a suspended organisation and writes no row", async () => {
+  it("refuses a create once authz answers the organisation suspended, and writes no row", async () => {
     const name = `refused-${suffix}`;
     const code = await service!
       .create({

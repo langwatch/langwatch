@@ -22,7 +22,7 @@ Feature: A model provider records its lineage
     When a service key updates it
     Then its lineage is not written again
 
-  @unit
+  @integration
   Scenario: A suspended organisation creates no model provider by any route
     Given an organisation where no member is in standing
     When anyone creates a model provider there

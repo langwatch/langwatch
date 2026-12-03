@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
- * A virtual key records the person and the API key it descends from, and a suspended organisation
- * mints none (ADR-210). The real virtual key service over memory twins; authz and api-key are
- * peers. Spec: modules/gateway/specs/virtual-key-lineage.feature
+ * A virtual key records the person and API key it descends from (ADR-210), over the real service
+ * and memory twins. Authz is a double, so suspension cases are wiring (real in apps/api).
+ * Spec: modules/gateway/specs/virtual-key-lineage.feature
  */
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
@@ -127,9 +127,8 @@ describe("a virtual key's lineage", () => {
   });
 });
 
-describe("a suspended organisation", () => {
-  describe("when a virtual key is created where nobody stands", () => {
-    /** @scenario A suspended organisation creates no virtual key by any route */
+describe("virtual key creation asking authz whether the organisation stands", () => {
+  describe("when authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
       const { virtualKeys, storedInOrganization, state } = harness();
       state.suspended.add(ORG);
@@ -149,8 +148,7 @@ describe("a suspended organisation", () => {
     });
   });
 
-  describe("when another organisation is suspended", () => {
-    /** @scenario A suspended organisation creates no virtual key by any route */
+  describe("when authz answers only another organisation suspended", () => {
     it("creates the key in this one", async () => {
       const { virtualKeys, storedInOrganization, state } = harness();
       state.suspended.add("org_other");

@@ -1,7 +1,7 @@
 /**
- * A key records the person and the key it descends from, stops with that person, and a
- * suspended organisation mints none (ADR-210).
- * Spec: modules/api-key/specs/credential-lineage.feature
+ * A key records the person and key it descends from (ADR-210). Standing and suspension cases are
+ * wiring over an authz double keyed by organisation and person; apps/api credential-standing runs
+ * them over the real authz module. Spec: modules/api-key/specs/credential-lineage.feature
  */
 import { STAFF_READ_KEY_NAME } from "@langwatch/api-key-contract";
 import type { AuthzApi, AuthzStanding } from "@langwatch/authz-contract";
@@ -230,9 +230,8 @@ describe("a key's lineage", () => {
   });
 });
 
-describe("a key held to its person's standing", () => {
-  describe("when the person a service key descends from is out of standing", () => {
-    /** @scenario A key stops when the person it descends from loses standing */
+describe("key resolution asking authz about the person a key descends from", () => {
+  describe("when authz answers the service key's person out of standing", () => {
     it("refuses the key, and every key it made", async () => {
       const { lifecycle, resolution, putOutOfStanding } = harness();
       const parent = await lifecycle.create({
@@ -258,10 +257,9 @@ describe("a key held to its person's standing", () => {
     });
   });
 
-  describe("when the person a key descends from is in standing", () => {
-    /** @scenario A key whose person is in standing keeps working */
-    it("resolves the key while someone else is out of standing", async () => {
-      const { lifecycle, resolution } = harness({ outOfStanding: ["mallory"] });
+  describe("when authz answers only another person out of standing", () => {
+    it("resolves the key", async () => {
+      const { lifecycle, resolution } = harness({ outOfStanding: ["erin"] });
       const key = await lifecycle.create({
         name: "service",
         userId: null,
@@ -277,9 +275,8 @@ describe("a key held to its person's standing", () => {
     });
   });
 
-  describe("when a key written before lineage has an owner out of standing", () => {
-    /** @scenario A key with no lineage keeps today's behaviour */
-    it("holds the owner to standing in the person's place", async () => {
+  describe("when a key written before lineage has an owner authz answers out of standing", () => {
+    it("asks about the owner in the person's place and refuses the key", async () => {
       const { resolution, repository } = harness({ outOfStanding: ["carol"] });
       const tokens = ApiKeyTokenService.create("test-pepper");
       const generated = tokens.generate();
@@ -304,9 +301,8 @@ describe("a key held to its person's standing", () => {
   });
 });
 
-describe("a suspended organisation", () => {
-  describe("when a key is created in an organisation where nobody stands", () => {
-    /** @scenario A suspended organisation creates no API key by any route */
+describe("key creation asking authz whether the organisation stands", () => {
+  describe("when authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
       const { lifecycle, rows } = harness({ suspended: [ORG_ID] });
 
@@ -326,7 +322,7 @@ describe("a suspended organisation", () => {
     });
   });
 
-  describe("when a platform operator's staff access key is minted there", () => {
+  describe("when a platform operator's staff access key is minted where authz answers suspended", () => {
     /** @scenario A staff access key is still minted in a suspended organisation */
     it("writes the key", async () => {
       const { lifecycle, rows } = harness({ suspended: [ORG_ID] });

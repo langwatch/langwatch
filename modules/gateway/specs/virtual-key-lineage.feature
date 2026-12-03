@@ -34,26 +34,33 @@ Feature: A virtual key records its lineage and stops with its person
     When the caller is an API key, a project-bound access token or a legacy project key
     Then the API key and its owner, the token's person, or nobody is named as the requester
 
-  @unit @integration
+  @integration
   Scenario: A suspended organisation creates no virtual key by any route
     Given an organisation where no member is in standing
     When anyone creates a virtual key there
     Then it is refused with "organization_suspended"
     And no key is written
 
-  @unit
+  @integration
   Scenario: A virtual key stops when the person it descends from loses standing
     Given a virtual key whose person is Alice
     When it is presented to resolve-key while Alice is out of standing
     Then resolve-key refuses it with 403 "virtual_key_disabled" and signs no token
 
-  @unit
+  @integration
+  Scenario: A virtual key answers to its lineage person over its principal
+    Given a virtual key whose lineage person is Alice and whose principal is Bob
+    When it is presented while Alice is out of standing and Bob stands
+    Then resolve-key refuses it with 403 "virtual_key_disabled"
+    And when only Bob is out of standing, it resolves
+
+  @integration
   Scenario: A virtual key written before lineage answers to its principal
     Given a virtual key with no lineage whose principal is Bob
     When it is presented while Bob is out of standing
     Then resolve-key refuses it with 403 "virtual_key_disabled"
 
-  @unit
+  @integration
   Scenario: A virtual key with no person keeps resolving
     Given a virtual key with no lineage and no principal
     When it is presented to resolve-key

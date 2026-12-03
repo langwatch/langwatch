@@ -93,6 +93,10 @@ const people = {
   dana: `usr-dana-${ns}`,
   erin: `usr-erin-${ns}`,
   frank: `usr-frank-${ns}`,
+  ivan: `usr-ivan-${ns}`,
+  judy: `usr-judy-${ns}`,
+  karl: `usr-karl-${ns}`,
+  liam: `usr-liam-${ns}`,
 };
 const STANDING_ORG = `org-standing-${ns}`;
 const SUSPENDED_ORG = `org-suspended-${ns}`;
@@ -244,13 +248,13 @@ async function seedKey({
   label,
   userId = null,
   createdByUserId = null,
-  lineageUserId,
+  lineageUserId = null,
   lineageApiKeyId = null,
 }: {
   label: string;
   userId?: string | null;
   createdByUserId?: string | null;
-  lineageUserId: string;
+  lineageUserId?: string | null;
   lineageApiKeyId?: string | null;
 }) {
   const lookupId = randomBytes(8).toString("hex");
@@ -322,7 +326,17 @@ describe.skipIf(!databaseUrl)("given the credential modules installed over Postg
     for (const id of [STANDING_ORG, SUSPENDED_ORG]) {
       await prisma.organization.create({ data: { id, name: id, slug: `--test-${id}` } });
     }
-    const standingMembers = [people.alice, people.bob, people.grace, people.heidi, people.dana];
+    const standingMembers = [
+      people.alice,
+      people.bob,
+      people.grace,
+      people.heidi,
+      people.dana,
+      people.ivan,
+      people.judy,
+      people.karl,
+      people.liam,
+    ];
     for (const userId of standingMembers) {
       await prisma.organizationUser.create({
         data: { userId, organizationId: STANDING_ORG, role: "ADMIN" },
@@ -388,6 +402,7 @@ describe.skipIf(!databaseUrl)("given the credential modules installed over Postg
     describe("when those people are deactivated, erased or disabled", () => {
       /** @scenario "A key stops when the person it descends from loses standing" */
       /** @scenario "A deactivated, erased or disabled person is out of standing" */
+      /** @scenario "A key whose person is in standing keeps working" */
       it("stops every key descending from them and keeps another person's key", async () => {
         const personal = await seedKey({
           label: "alice-personal",
@@ -439,6 +454,22 @@ describe.skipIf(!databaseUrl)("given the credential modules installed over Postg
           "unusable_credential",
           bystander.id,
         ]);
+      }, 60_000);
+    });
+  });
+
+  describe("given a key written before lineage, owned by a person", () => {
+    describe("when its owner is deactivated", () => {
+      /** @scenario "A key with no lineage keeps today's behaviour" */
+      it("stops the key, its owner standing in for its person", async () => {
+        const older = await seedKey({ label: "ivan-older", userId: people.ivan });
+
+        const before = await withBoot((running) => resolveKey(running, older.token));
+        await recordDeactivated(people.ivan);
+        const after = await withBoot((running) => resolveKey(running, older.token));
+
+        expect(before).toBe(older.id);
+        expect(after).toBe("unusable_credential");
       }, 60_000);
     });
   });
@@ -539,6 +570,69 @@ describe.skipIf(!databaseUrl)("given the credential modules installed over Postg
         expect(row).toMatchObject({ lineageUserId: people.dana, lineageApiKeyId: serviceKey.id });
         expect(before).toMatchObject({ status: 200, keyId: minted.virtualKey.id });
         expect(after).toMatchObject({ status: 403, code: "virtual_key_disabled" });
+      }, 60_000);
+    });
+  });
+
+  describe("given virtual keys whose stored lineage differs from a create today", () => {
+    /** A key minted through the gateway, its lineage then set as an older row holds it. */
+    async function mintStored(
+      running: Booted,
+      {
+        principalUserId,
+        lineageUserId,
+      }: { principalUserId: string | null; lineageUserId: string | null },
+    ) {
+      const created = await running.runtime.service(GatewayApi).createVirtualKey({
+        organizationId: STANDING_ORG,
+        name: `stored-${randomBytes(4).toString("hex")}-${ns}`,
+        scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
+        principalUserId,
+        actorUserId: people.bob,
+        ...(principalUserId === null ? { purpose: "LANGY" as const } : {}),
+      });
+      await prisma.virtualKey.update({
+        where: { id: created.virtualKey.id },
+        data: { lineageUserId, lineageApiKeyId: null },
+      });
+      return created.secret;
+    }
+
+    describe("when the lineage person or the principal of one is deactivated", () => {
+      /** @scenario "A virtual key answers to its lineage person over its principal" */
+      /** @scenario "A virtual key written before lineage answers to its principal" */
+      /** @scenario "A virtual key with no person keeps resolving" */
+      it("follows the lineage person, then the principal, and keeps a key with nobody", async () => {
+        const keys = await withBoot(async (running) => ({
+          lineageJudy: await mintStored(running, {
+            principalUserId: people.bob,
+            lineageUserId: people.judy,
+          }),
+          principalJudy: await mintStored(running, {
+            principalUserId: people.judy,
+            lineageUserId: people.bob,
+          }),
+          beforeLineage: await mintStored(running, {
+            principalUserId: people.karl,
+            lineageUserId: null,
+          }),
+          nobody: await mintStored(running, { principalUserId: null, lineageUserId: null }),
+        }));
+        const resolveAll = (running: Booted) =>
+          Promise.all(Object.values(keys).map((secret) => resolveVirtualKey(running, secret)));
+
+        const before = await withBoot(resolveAll);
+        await recordDeactivated(people.judy);
+        await recordDeactivated(people.karl);
+        const after = await withBoot(resolveAll);
+
+        expect(before.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+        expect(after.map(({ status, code }) => ({ status, code }))).toEqual([
+          { status: 403, code: "virtual_key_disabled" },
+          { status: 200, code: undefined },
+          { status: 403, code: "virtual_key_disabled" },
+          { status: 200, code: undefined },
+        ]);
       }, 60_000);
     });
   });

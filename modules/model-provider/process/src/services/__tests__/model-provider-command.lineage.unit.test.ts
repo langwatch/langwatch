@@ -1,6 +1,6 @@
-// A model provider records, once at creation, the person and API key it descends from, and a
-// suspended organisation creates none (ADR-210). The module is composed as production composes it,
-// over memory repositories; only the authz and API key peers are doubles.
+// A model provider records, once at creation, the person and API key it descends from (ADR-210).
+// The module is composed as production composes it over memory repositories; authz and API key are
+// doubles, so the suspension cases are wiring. apps/api credential-standing covers the real authz.
 // Spec: modules/model-provider/specs/model-provider-lineage.feature
 
 import { HandledError } from "@langwatch/handled-error";
@@ -105,9 +105,8 @@ describe("a model provider's lineage", () => {
   });
 });
 
-describe("a suspended organisation", () => {
-  describe("when a signed-in person creates a model provider where nobody stands", () => {
-    /** @scenario A suspended organisation creates no model provider by any route */
+describe("model provider creation asking authz whether the organisation stands", () => {
+  describe("when a signed-in person creates one where authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
       const { app, database } = harness({ suspendedOrganizationIds: [ORGANIZATION_ID] });
 
@@ -117,8 +116,7 @@ describe("a suspended organisation", () => {
     });
   });
 
-  describe("when an API key creates a model provider where nobody stands", () => {
-    /** @scenario A suspended organisation creates no model provider by any route */
+  describe("when an API key creates one where authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
       const { app, database } = harness({ suspendedOrganizationIds: [ORGANIZATION_ID] });
 

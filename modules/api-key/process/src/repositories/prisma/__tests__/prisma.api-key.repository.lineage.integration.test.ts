@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * A chain of keys on real Postgres (ADR-210): each row stores the person and the requesting key
- * it descends from, and the chain stops with that person.
+ * A chain of keys on real Postgres (ADR-210) stores each row's person and requesting key. Standing
+ * cases are wiring over an authz double; apps/api credential-standing runs the real authz module.
  * Spec: modules/api-key/specs/credential-lineage.feature
  */
 import { randomUUID } from "node:crypto";
@@ -120,8 +120,7 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
     });
   });
 
-  /** @scenario A key stops when the person it descends from loses standing */
-  it("stops the whole chain once its person is out of standing", async () => {
+  it("stops the whole chain once authz answers its person out of standing", async () => {
     const first = await service("stop-first");
     const second = await service("stop-second", first.apiKey.id);
     await expect(resolution.findVerifiedToken({ token: second.token })).resolves.toMatchObject({
@@ -140,7 +139,7 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
     outOfStanding.delete(`${organizationId}/${person}`);
   });
 
-  it("writes no row in a suspended organisation", async () => {
+  it("writes no row once authz answers the organisation suspended", async () => {
     suspended.add(organizationId);
     try {
       await expect(service("suspended")).rejects.toMatchObject({ code: "organization_suspended" });

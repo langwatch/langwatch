@@ -11,27 +11,27 @@ Feature: A browser session answers to its person's standing on every door
     When the session is read on the app's door
     Then it resolves nobody
 
-  @unit @integration
+  @integration
   Scenario: A Better Auth endpoint is not handed a session the session check refuses
     Given Better Auth still holds a copy of a session
     And the session check refuses that session
-    When the browser calls a Better Auth endpoint such as linking a social account
+    When the browser calls a Better Auth endpoint
     Then Better Auth receives the request without the session cookie
 
-  @unit
+  @integration
   Scenario: A Better Auth endpoint keeps a session the session check accepts
     Given a live session the session check accepts
     When the browser calls a Better Auth endpoint
     Then Better Auth receives the session cookie unchanged
 
-  @unit
+  @integration
   Scenario: A session check that cannot answer leaves the session off Better Auth's request
     Given the session check fails while reading a presented session
     When the browser calls a Better Auth endpoint
     Then Better Auth receives the request without the session cookie
     And a sign-in on that request still reaches Better Auth
 
-  @unit
+  @integration
   Scenario: Signing out through Better Auth keeps the cookie so its copies go
     Given the session check refuses a session Better Auth still holds
     When the browser signs out through Better Auth

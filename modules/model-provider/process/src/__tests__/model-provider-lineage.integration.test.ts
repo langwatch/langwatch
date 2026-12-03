@@ -1,6 +1,6 @@
 /**
- * Real Postgres (ADR-210): the module as production composes it stores a provider's lineage once,
- * and a suspended organisation stores no row. Only the authz and API key peers are doubles.
+ * Real Postgres (ADR-210): the module as production composes it stores a provider's lineage once.
+ * Authz and API key are doubles, so the suspension case is wiring (real in apps/api).
  * Spec: modules/model-provider/specs/model-provider-lineage.feature
  * @vitest-environment node
  */
@@ -104,7 +104,7 @@ describe.skipIf(!DB_URL)("a model provider's lineage (real Postgres)", () => {
     });
   });
 
-  it("stores no row where the organisation is suspended", async () => {
+  it("stores no row once authz answers the organisation suspended", async () => {
     const { app } = moduleFor({ suspendedOrganizationIds: [suspended.organizationId] });
 
     const refusal = await app

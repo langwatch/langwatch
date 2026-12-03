@@ -1,3 +1,10 @@
+/**
+ * @vitest-environment node
+ * `GET`/`POST /api/projects`: main's statuses and bodies over the real api-key app. Authz's grant
+ * reach is the double's own ledger, so these prove what the route asks of authz, not its rules.
+ * Spec: specs/projects/projects-management-door.feature
+ */
+
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
@@ -5,12 +12,6 @@ import {
   ForbiddenError,
   UnauthorizedError,
 } from "@langwatch/api/rest";
-/**
- * @vitest-environment node
- * `GET`/`POST /api/projects` at project's path: origin/main's statuses and bodies, over the real
- * api-key application and memory repositories, its peers answering from in-test state.
- * Spec: specs/projects/projects-management-door.feature
- */
 import {
   type AuthzAccessBinding,
   type AuthzApi,

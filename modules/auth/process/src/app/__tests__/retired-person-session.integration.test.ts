@@ -1,6 +1,7 @@
 /**
  * A session answers to its person's standing on Better Auth's endpoints too (ADR-210), over a real
- * Better Auth on Postgres and Redis. Spec: modules/auth/specs/retired-person-session.feature
+ * Better Auth on Postgres and Redis; the user module is a double reading the stored person row.
+ * Spec: modules/auth/specs/retired-person-session.feature
  * @vitest-environment node
  */
 import { randomUUID } from "node:crypto";
