@@ -58,7 +58,7 @@ export const traceRemovalTrpc = defineTrpcContract("traceRemoval")
   .withOutput(traceErasureFiledSchema)
 
   /** Counts only; nothing is hidden or deleted. */
-  .query("findTracesByUser")
+  .query("listTracesByUser")
   .withInput(tracesByUserInputSchema)
   .withOutput(tracesByUserSchema)
 

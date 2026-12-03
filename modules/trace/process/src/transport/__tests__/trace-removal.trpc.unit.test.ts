@@ -31,7 +31,7 @@ function harness({
     requestId: "traceerasure_1",
     traceCount: 1,
   }));
-  const findTracesByUser = vi.fn<TraceApi["findTracesByUser"]>();
+  const listTracesByUser = vi.fn<TraceApi["listTracesByUser"]>();
   const restoreTraces = vi.fn<TraceApi["restoreTraces"]>(async () => ({ restored: 1 }));
   const audited: TrpcRuntimeAuditEntry[] = [];
   const traceRemovalState = vi.fn<TraceApi["traceRemovalState"]>(async () => ({
@@ -46,7 +46,7 @@ function harness({
     restoreTraces,
     requestTraceErasure,
     traceRemovalState,
-    findTracesByUser,
+    listTracesByUser,
   });
   const trpc = initTRPC.context<TestContext>().create();
   const router = createTrpcRuntime<TestContext>({
@@ -70,7 +70,7 @@ function harness({
     archiveTraces,
     requestTraceErasure,
     traceRemovalState,
-    findTracesByUser,
+    listTracesByUser,
     audited,
   };
 }
@@ -147,11 +147,11 @@ describe("given Ana archives a trace and restores it", () => {
 describe("given Ana on Settings, Data deletion", () => {
   /** @scenario An empty user ID cannot be searched */
   it.each(["", "   "])("refuses to find traces by the user ID %j as invalid", async (userId) => {
-    const { caller, findTracesByUser } = harness({ permitted: ADMIN, actorId: "user-ana" });
+    const { caller, listTracesByUser } = harness({ permitted: ADMIN, actorId: "user-ana" });
 
     await expect(
-      caller.findTracesByUser({ organizationId: "organization-1", userId }),
+      caller.listTracesByUser({ organizationId: "organization-1", userId }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(findTracesByUser).not.toHaveBeenCalled();
+    expect(listTracesByUser).not.toHaveBeenCalled();
   });
 });

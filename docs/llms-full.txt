@@ -69827,6 +69827,10 @@ ClickHouse deletes expired rows during its background merges through a TTL expre
 
 Shortening a period without **Apply this change to existing data** leaves stored rows on their old period. Lengthening a period never brings back deleted rows.
 
+Archiving traces, or deleting them on a GDPR request, takes the `traces:delete` permission, which the Admin role has. Only a person signed in to LangWatch can do it. An API key or a CLI login can't archive or delete traces.
+
+When you delete traces on a GDPR request, a cost chart grouped or filtered by user, model or another field stops counting them, so it adds up to less than your total cost, which still includes them.
+
 ## Self-hosted deployments
 
 Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so deleting a trace never deletes its files. LangWatch removes them when the project is deleted. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.

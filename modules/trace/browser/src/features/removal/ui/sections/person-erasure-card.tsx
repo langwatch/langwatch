@@ -38,7 +38,7 @@ export function PersonErasureCard({
   const [confirming, setConfirming] = useState(false);
   const removalUtils = traceRemovalApi.useUtils();
 
-  const found = traceRemovalApi.traceRemoval.findTracesByUser.useQuery(
+  const found = traceRemovalApi.traceRemoval.listTracesByUser.useQuery(
     { organizationId, userId: searched ?? "" },
     { enabled: searched !== null },
   );

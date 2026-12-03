@@ -28,6 +28,11 @@ Feature: Archive traces and delete them forever (GDPR)
     Then "traces:delete" comes after every permission declared before it
     And every earlier permission keeps its index
 
+  @unit
+  Scenario: An API key never carries the permission to remove traces
+    When the permissions an API key or a CLI login can carry are listed
+    Then "traces:delete" is not one of them
+
   @integration
   Scenario: A member cannot archive a trace
     Given Ben opens a trace in "support-agent"

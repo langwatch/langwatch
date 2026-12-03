@@ -4,8 +4,6 @@
  * Spec: modules/trace/specs/trace-removal.feature
  * @vitest-environment node
  */
-import { createHash } from "node:crypto";
-
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,11 +15,12 @@ import {
   type LwqlAccessModelDefinition,
 } from "../../services/langwatch-ql-access-model-definition.service.ts";
 import type { LangWatchQLNames } from "../../services/langwatch-ql-access-model.service.ts";
+import { restrictedReaderCredentials } from "./lwql-clickhouse-harness.ts";
 
 const run = nanoid(8)
   .replace(/[^a-zA-Z0-9]/g, "x")
   .toLowerCase();
-const PASSWORD = `reader-${run}`;
+const READER = restrictedReaderCredentials();
 const NAMES: LangWatchQLNames = {
   database: `lwql_rerun_${run}`,
   restrictedUser: `lwql_rerun_${run}_reader`,
@@ -34,7 +33,7 @@ const DB = NAMES.database;
 const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
 const base = accessModelDefinition.build({
   names: NAMES,
-  passwordSha256Hex: createHash("sha256").update(PASSWORD).digest("hex"),
+  passwordSha256Hex: READER.passwordSha256Hex,
   namedCollection: {
     collection: `lwql_rerun_${run}`,
     host: "postgres.invalid",
@@ -153,7 +152,7 @@ describe("when LangWatchQL provisioning runs again over a reader it already made
     await apply(SECOND);
     const url = new URL(adminUrl);
     url.username = NAMES.restrictedUser;
-    url.password = PASSWORD;
+    url.password = READER.password;
     const reader = createClient({ url: url.toString() });
     try {
       await expect(

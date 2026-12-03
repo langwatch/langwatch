@@ -29,7 +29,7 @@ export type TraceRemovalApi = Readonly<{
   /** Refuses with `trace_deleted` when any named trace was deleted forever. */
   restoreTraces(input: TraceSelectionInput & Caller): Promise<TraceRestoreResult>;
   requestTraceErasure(input: TraceErasureInput & Caller): Promise<TraceErasureFiled>;
-  findTracesByUser(input: TracesByUserInput & Caller): Promise<TracesByUser>;
+  listTracesByUser(input: TracesByUserInput & Caller): Promise<TracesByUser>;
   /** Refuses with `no_matching_traces` when no trace in the kept projects carries the user ID. */
   requestUserErasure(input: UserErasureInput & Caller): Promise<TraceErasureFiled>;
   /** Newest first; only requests touching a project where the caller holds `traces:delete`. */

@@ -85,7 +85,7 @@ export class PrismaTraceErasureRequestRepository extends TraceErasureRequestRepo
     });
   }
 
-  async listByOrganization({
+  async findByOrganization({
     organizationId,
     limit,
   }: {

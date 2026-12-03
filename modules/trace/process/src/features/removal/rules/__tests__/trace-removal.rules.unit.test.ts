@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   chunkTraceIds,
-  erasureFloorMs,
-  earliestEraseAt,
-  eraseAtFor,
+  erasureFloorOf,
+  earliestEraseOf,
+  retentionEraseOf,
   latestRemovalRows,
   removalStateOf,
   type TraceRemovalRow,
@@ -28,7 +28,7 @@ const row = (overrides: Partial<TraceRemovalRow>): TraceRemovalRow => ({
   ...overrides,
 });
 
-describe("erasureFloorMs", () => {
+describe("erasureFloorOf", () => {
   const week = 7 * 24 * 60 * 60 * 1000;
   const firstSeen = new Map([
     ["a", 10 * week],
@@ -36,11 +36,11 @@ describe("erasureFloorMs", () => {
   ]);
 
   it("is a week before the earliest trace was first seen", () => {
-    expect(erasureFloorMs({ traceIds: ["b", "a"], firstSeen })).toBe(9 * week);
+    expect(erasureFloorOf({ traceIds: ["b", "a"], firstSeen })).toEqual({ tracesFromMs: 9 * week });
   });
 
   it("is unknown when one trace's time is, so no owner's read is narrowed", () => {
-    expect(erasureFloorMs({ traceIds: ["a", "gone"], firstSeen })).toBeUndefined();
+    expect(erasureFloorOf({ traceIds: ["a", "gone"], firstSeen })).toEqual({});
   });
 });
 
@@ -57,19 +57,21 @@ describe("chunkTraceIds", () => {
   });
 });
 
-describe("eraseAtFor", () => {
+describe("retentionEraseOf", () => {
   it("adds the retention days to the trace's own time", () => {
     const arrived = Date.UTC(2026, 11, 2);
-    expect(eraseAtFor({ occurredAt: arrived, retentionDays: 90 })).toBe(Date.UTC(2027, 2, 2));
+    expect(retentionEraseOf({ occurredAt: arrived, retentionDays: 90 })).toEqual({
+      eraseAt: Date.UTC(2027, 2, 2),
+    });
   });
 
   it("answers null when traces are kept forever", () => {
-    expect(eraseAtFor({ occurredAt: 1, retentionDays: 0 })).toBeNull();
+    expect(retentionEraseOf({ occurredAt: 1, retentionDays: 0 })).toEqual({ eraseAt: null });
   });
 
   it("takes the earliest erase date of a selection, ignoring the kept-forever ones", () => {
-    expect(earliestEraseAt([null, 30, 20])).toBe(20);
-    expect(earliestEraseAt([null])).toBeNull();
+    expect(earliestEraseOf([null, 30, 20])).toEqual({ eraseAt: 20 });
+    expect(earliestEraseOf([null])).toEqual({ eraseAt: null });
   });
 });
 

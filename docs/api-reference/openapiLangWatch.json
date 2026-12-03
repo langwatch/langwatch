@@ -17751,7 +17751,8 @@
                                           "opsRead:view",
                                           "opsCopy:create",
                                           "opsSuspend:create",
-                                          "opsBanDomain:create"
+                                          "opsBanDomain:create",
+                                          "traces:delete"
                                         ]
                                       }
                                     ]
@@ -17987,7 +17988,8 @@
                                     "opsRead:view",
                                     "opsCopy:create",
                                     "opsSuspend:create",
-                                    "opsBanDomain:create"
+                                    "opsBanDomain:create",
+                                    "traces:delete"
                                   ]
                                 }
                               ]
@@ -18623,7 +18625,8 @@
                                                   "opsRead:view",
                                                   "opsCopy:create",
                                                   "opsSuspend:create",
-                                                  "opsBanDomain:create"
+                                                  "opsBanDomain:create",
+                                                  "traces:delete"
                                                 ]
                                               }
                                             ]
@@ -18859,7 +18862,8 @@
                                             "opsRead:view",
                                             "opsCopy:create",
                                             "opsSuspend:create",
-                                            "opsBanDomain:create"
+                                            "opsBanDomain:create",
+                                            "traces:delete"
                                           ]
                                         }
                                       ]
@@ -19316,7 +19320,8 @@
                                         "opsRead:view",
                                         "opsCopy:create",
                                         "opsSuspend:create",
-                                        "opsBanDomain:create"
+                                        "opsBanDomain:create",
+                                        "traces:delete"
                                       ]
                                     }
                                   ]

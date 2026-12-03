@@ -11,10 +11,10 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import {
   chunkTraceIds,
-  earliestEraseAt,
-  eraseAtFor,
+  earliestEraseOf,
   latestRemovalRows,
   removalStateOf,
+  retentionEraseOf,
   TRACE_REMOVAL_KSUID_RESOURCE,
 } from "../rules/trace-removal.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
@@ -64,7 +64,7 @@ export class TraceRemovalService {
     const now = this.now();
     const traces = archivable.map((traceId) => {
       const occurredAt = occurred.get(traceId) ?? now;
-      return { traceId, occurredAt, eraseAt: eraseAtFor({ occurredAt, retentionDays }) };
+      return { traceId, occurredAt, ...retentionEraseOf({ occurredAt, retentionDays }) };
     });
     for (const chunk of chunkTraceIds(archivable)) {
       const wanted = new Set(chunk);
@@ -78,7 +78,7 @@ export class TraceRemovalService {
     }
     return {
       archived: archivable.length,
-      eraseAt: earliestEraseAt(traces.map((trace) => trace.eraseAt)),
+      ...earliestEraseOf(traces.map((trace) => trace.eraseAt)),
     };
   }
 

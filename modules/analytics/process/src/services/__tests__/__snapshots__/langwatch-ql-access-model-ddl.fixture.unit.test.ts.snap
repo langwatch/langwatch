@@ -33,7 +33,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
            max_threads = 4 CONST,
            max_concurrent_queries_for_user = 10 CONST,
            max_rows_to_read = 1000000000 CONST,
-           max_bytes_to_read = 10000000000 CONST,
+           max_bytes_to_read = 30000000000 CONST,
            read_overflow_mode = 'throw' CONST,
            max_result_rows = 10000 CONST,
            max_result_bytes = 8000000 CONST,

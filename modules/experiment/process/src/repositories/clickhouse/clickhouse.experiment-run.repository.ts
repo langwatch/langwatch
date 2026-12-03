@@ -204,10 +204,12 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
       tenantId,
       table: "experiment_run_items",
       kind: "read",
-      sql:
-        "SELECT DISTINCT ExperimentId AS experimentId, RunId AS runId, RowIndex AS index, " +
-        "TargetId AS targetId FROM experiment_run_items " +
-        "WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+      sql: `
+        SELECT DISTINCT ExperimentId AS experimentId, RunId AS runId, RowIndex AS index,
+          TargetId AS targetId
+        FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}
+      `,
       params: { tenantId, traceIds: [...traceIds] },
     });
     return rows;

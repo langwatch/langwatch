@@ -6,7 +6,7 @@ The server half of [log](../README.md). Logs: receiving OTLP logs, canonicalisin
 
 ## Installation
 
-`defineProcessModule("log").withRepositories(logRepositories).withApi(LogModule).withTransports(otlpLogsRest).withEventing(logEventing).withDoors(…)`, `src/log.module.ts:10`.
+`defineProcessModule("log").withRepositories(logRepositories).withApi(LogModule).withTransports(otlpLogsRest).withEventing(logEventing).withEventing(logTraceErasureEventing).withDoors(…)`, `src/log.module.ts:11`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -78,6 +78,16 @@ None: this module declares no tRPC router.
 None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
+
+### Pipeline `log_trace_erasure` (aggregate `log_trace_erasure`)
+
+Declared at `src/eventing/log-trace-erasure.pipeline.ts:161`. Events: `logTraceRowsErasedEventSchema`, `logTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                      |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------ |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:166` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:167` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/log-trace-erasure.pipeline.ts:168` |
 
 ### Pipeline `log_processing` (aggregate `log`)
 

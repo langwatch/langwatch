@@ -6,7 +6,7 @@ The server half of [gateway](../README.md). The AI Gateway: virtual keys, gatewa
 
 ## Installation
 
-`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayA2aTargetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withTasks(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:49`.
+`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayA2aTargetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withEventing(gatewayTraceErasureEventing).withTasks(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:50`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -1986,11 +1986,12 @@ Declared at `src/eventing/gateway-pulled-usage-ledger.pipeline.ts:32`.
 
 ### Pipeline `gateway_realtime_session_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/gateway-realtime-session.pipeline.ts:41`.
+Declared at `src/eventing/gateway-realtime-session.pipeline.ts:61`.
 
-| Kind            | Name                              | Handles                                                                                                                                           | Declared at                                            |
-| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| process manager | `gatewayRealtimeSessionReconcile` | every 1 min (`GATEWAY_REALTIME_SESSION_RECONCILE_INTERVAL_MS = realtimeSessionReconciliationConfig.tickIntervalMs`); intents `reconcile` (outbox) | `src/eventing/gateway-realtime-session.pipeline.ts:46` |
+| Kind            | Name                                 | Handles                                                                                                                                           | Declared at                                            |
+| --------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| process manager | `gatewayRealtimeSessionReconcile`    | every 1 min (`GATEWAY_REALTIME_SESSION_RECONCILE_INTERVAL_MS = realtimeSessionReconciliationConfig.tickIntervalMs`); intents `reconcile` (outbox) | `src/eventing/gateway-realtime-session.pipeline.ts:66` |
+| process manager | `gatewayRealtimeSessionErasureSweep` | every 1 h (`GATEWAY_REALTIME_SESSION_ERASURE_SWEEP_INTERVAL_MS = realtimeSessionErasureSweepConfig.tickIntervalMs`); intents `sweep` (outbox)     | `src/eventing/gateway-realtime-session.pipeline.ts:83` |
 
 ### Pipeline `gateway_spend_processing` (aggregate `gateway_request`)
 
@@ -2006,6 +2007,16 @@ Declared at `src/eventing/gateway-spend.pipeline.ts:103`. Events: `gatewaySpendA
 | process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:127` |
 | ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:115` |
 
+### Pipeline `gateway_trace_erasure` (aggregate `gateway_trace_erasure`)
+
+Declared at `src/eventing/gateway-trace-erasure.pipeline.ts:160`. Events: `gatewayTraceRowsErasedEventSchema`, `gatewayTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                          |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:165` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:166` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/gateway-trace-erasure.pipeline.ts:167` |
+
 ### Tasks
 
 Run by the tasks process, before serve.
@@ -2018,9 +2029,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1204`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1205`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1206`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1209`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1210`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1211`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:29` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:31` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:33` |

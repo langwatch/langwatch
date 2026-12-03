@@ -75,7 +75,6 @@ const retriedChunkSchema = traceErasureTracesMarkedEventDataSchema.pick({
   chunk: true,
   owners: true,
 });
-type RetriedChunk = z.infer<typeof retriedChunkSchema>;
 export type MarkErasureTracesCommandData = z.infer<typeof markErasureTracesCommandDataSchema>;
 
 export const recordErasingStartedCommandDataSchema = z.object({
@@ -134,7 +133,6 @@ export const traceRestoredEventSchema = event(
 );
 export type TraceArchivedEvent = z.infer<typeof traceArchivedEventSchema>;
 export type TraceRestoredEvent = z.infer<typeof traceRestoredEventSchema>;
-type TraceRemovalEvent = TraceArchivedEvent | TraceRestoredEvent;
 
 export const traceErasureRequestedEventSchema = event(
   TRACE_ERASURE_REQUESTED_EVENT_TYPE,

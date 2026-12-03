@@ -17,10 +17,9 @@ const NONE: ReadonlySet<string> = new Set();
 type TenantAnswer = { hasErasures: Promise<boolean>; checkedAt: number };
 
 /**
- * Which incoming spans belong to a trace a GDPR request erased (ADR-217 §9). A tenant that
- * never erased a trace costs one probe per {@link NO_ERASURES_TTL_MS}; once it has, each batch
- * asks for its own trace ids. A lookup that fails admits the spans: they stay hidden by the
- * read fence, as before this gate.
+ * Which incoming spans belong to an erased trace (ADR-217 §9). A tenant with no erasure costs one
+ * probe per {@link NO_ERASURES_TTL_MS}; once it has one, each batch asks for its own trace ids. A
+ * failed lookup admits the spans: the read fence still hides them.
  */
 export class TraceErasedIngestService extends TraceIngressErasures {
   readonly #removals: TraceRemovalRepository;
@@ -82,12 +81,11 @@ export class TraceErasedIngestService extends TraceIngressErasures {
     if (known && now - known.checkedAt < NO_ERASURES_TTL_MS) return known.hasErasures;
     const hasErasures = this.#removals.hasErasedTraces({ tenantId });
     this.#remember(tenantId, { hasErasures, checkedAt: now });
-    hasErasures.then(
-      (answer) => {
+    hasErasures
+      .then((answer) => {
         if (answer) this.#remember(tenantId, { hasErasures, checkedAt: Number.POSITIVE_INFINITY });
-      },
-      () => this.#tenants.delete(tenantId),
-    );
+      })
+      .catch(() => this.#tenants.delete(tenantId));
     return hasErasures;
   }
 

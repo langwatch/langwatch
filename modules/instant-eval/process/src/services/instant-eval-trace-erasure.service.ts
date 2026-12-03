@@ -21,8 +21,8 @@ const logger = createLogger("langwatch:instant-eval:trace-erasure");
 
 /**
  * Instant Eval's part of a GDPR erasure (ADR-217, ARCHITECTURE §9.1): on trace's marked chunk it
- * erases its own judgments and results of those traces, then records the fact trace folds as its progress.
- * Throws to be retried; the last delivery records the failure instead.
+ * erases its own judgments and results of those traces, then records the fact trace folds as its
+ * progress. Throws to be retried; the last delivery records the failure instead.
  */
 export class InstantEvalTraceErasureService {
   readonly pipeline: InstantEvalTraceErasurePipeline;

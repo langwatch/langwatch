@@ -52,14 +52,14 @@ export const traceRemovalTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof t
       }),
     )
 
-    .procedure("findTracesByUser")
+    .procedure("listTracesByUser")
     .serviceAuthorized({
       reason: `${PER_PROJECT}; nothing is hidden or deleted`,
       permissions: ["traces:delete"],
       enforces: ORGANIZATION_ENFORCED,
     })
     .handle(({ app, input, actor }) =>
-      app.findTracesByUser({
+      app.listTracesByUser({
         organizationId: input.organizationId,
         userId: input.userId,
         callerUserId: actor.id,

@@ -128,6 +128,6 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
       .filter((trace) => trace.tenantId === tenantId && trace.userId === userId)
       .map((trace) => trace.traceId)
       .filter((traceId) => traceId > afterTraceId);
-    return [...new Set(ids)].sort().slice(0, limit);
+    return [...new Set(ids)].toSorted().slice(0, limit);
   }
 }

@@ -1711,8 +1711,8 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#removalComposition().erasure.requestTraceErasure(input);
   }
 
-  findTracesByUser(input: TracesByUserInput & { callerUserId: string }): Promise<TracesByUser> {
-    return this.#removalComposition().erasure.findTracesByUser(input);
+  listTracesByUser(input: TracesByUserInput & { callerUserId: string }): Promise<TracesByUser> {
+    return this.#removalComposition().erasure.listTracesByUser(input);
   }
 
   requestUserErasure(

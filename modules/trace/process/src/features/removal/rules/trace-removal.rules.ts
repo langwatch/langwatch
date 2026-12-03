@@ -41,41 +41,42 @@ export function chunkTraceIds(
 const ERASURE_FLOOR_MARGIN_MS = 7 * DAY_MS;
 
 /**
- * The time before which we received no fact about these traces, a week before the first was seen;
- * undefined when any trace's is unknown, so an owner's read of the log is then not narrowed.
+ * The time before which we received no fact about these traces, a week before the first was seen.
+ * Left out when any trace's is unknown, so an owner's read of the log is then not narrowed.
  */
-export function erasureFloorMs({
+export function erasureFloorOf({
   traceIds,
   firstSeen,
 }: {
   traceIds: readonly string[];
   firstSeen: ReadonlyMap<string, number>;
-}): number | undefined {
+}): { tracesFromMs?: number } {
   let floor = Number.POSITIVE_INFINITY;
   for (const traceId of traceIds) {
     const seen = firstSeen.get(traceId);
-    if (seen === undefined) return undefined;
+    if (seen === undefined) return {};
     floor = Math.min(floor, seen - ERASURE_FLOOR_MARGIN_MS);
   }
-  return Number.isFinite(floor) && floor > 0 ? Math.floor(floor) : undefined;
+  return Number.isFinite(floor) && floor > 0 ? { tracesFromMs: Math.floor(floor) } : {};
 }
 
 /** When retention erases a trace that started at `occurredAt`; null when kept forever (0 days). */
-export function eraseAtFor({
+export function retentionEraseOf({
   occurredAt,
   retentionDays,
 }: {
   occurredAt: number;
   retentionDays: number;
-}): number | null {
-  if (retentionDays <= 0) return null;
-  return occurredAt + retentionDays * DAY_MS;
+}): { eraseAt: number | null } {
+  return { eraseAt: retentionDays <= 0 ? null : occurredAt + retentionDays * DAY_MS };
 }
 
 /** The earliest erase date of a selection, or null when none is ever erased by retention. */
-export function earliestEraseAt(eraseDates: readonly (number | null)[]): number | null {
+export function earliestEraseOf(eraseDates: readonly (number | null)[]): {
+  eraseAt: number | null;
+} {
   const finite = eraseDates.filter((value): value is number => value !== null);
-  return finite.length === 0 ? null : Math.min(...finite);
+  return { eraseAt: finite.length === 0 ? null : Math.min(...finite) };
 }
 
 type TraceRemovalStateOf = {

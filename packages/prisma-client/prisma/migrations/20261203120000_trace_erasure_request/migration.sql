@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS "TraceErasureRequest" (
     "subjectKind" TEXT NOT NULL,
     "subjectUserId" TEXT,
     "source" TEXT NOT NULL,
-    "projectIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "projectIds" TEXT[],
     "traceCount" INTEGER NOT NULL,
     "erasedTraceCount" INTEGER NOT NULL DEFAULT 0,
     "status" TEXT NOT NULL,

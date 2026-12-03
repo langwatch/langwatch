@@ -27,7 +27,7 @@ import {
 } from "../rules/trace-erasure-request.rules.ts";
 import {
   chunkTraceIds,
-  erasureFloorMs,
+  erasureFloorOf,
   TRACE_ERASURE_KSUID_RESOURCE,
 } from "../rules/trace-removal.rules.ts";
 import type { TraceErasureRecoveryService } from "./trace-erasure-recovery.service.ts";
@@ -96,7 +96,7 @@ export class TraceErasureService {
     });
   }
 
-  async findTracesByUser({
+  async listTracesByUser({
     organizationId,
     userId,
     callerUserId,
@@ -167,7 +167,7 @@ export class TraceErasureService {
   }): Promise<ErasureRequestList> {
     const permitted = await this.permittedProjects({ organizationId, callerUserId });
     const permittedIds = new Set(permitted.map((project) => project.id));
-    const records = await this.deps.requests.listByOrganization({
+    const records = await this.deps.requests.findByOrganization({
       organizationId,
       limit: ERASURE_HISTORY_LIMIT,
     });
@@ -265,19 +265,17 @@ export class TraceErasureService {
     userId: string;
   }): Promise<string[]> {
     const traceIds: string[] = [];
-    let afterTraceId = "";
-    for (;;) {
-      const page = await this.deps.removals.findTraceIdsByUserId({
+    let page: string[];
+    do {
+      page = await this.deps.removals.findTraceIdsByUserId({
         tenantId: projectId,
         userId,
-        afterTraceId,
+        afterTraceId: traceIds.at(-1) ?? "",
         limit: TRACE_REMOVAL_EVENT_CHUNK_SIZE,
       });
       traceIds.push(...page);
-      const last = page[page.length - 1];
-      if (page.length < TRACE_REMOVAL_EVENT_CHUNK_SIZE || last === undefined) return traceIds;
-      afterTraceId = last;
-    }
+    } while (page.length === TRACE_REMOVAL_EVENT_CHUNK_SIZE);
+    return traceIds;
   }
 
   /** Records the request, then marks each project's traces chunk by chunk. */
@@ -304,7 +302,7 @@ export class TraceErasureService {
       const chunks = chunkTraceIds(traceIds);
       for (const [index, chunk] of chunks.entries()) {
         // Read before the mark: the erase deletes the rows that hold these times.
-        const tracesFromMs = erasureFloorMs({
+        const floor = erasureFloorOf({
           traceIds: chunk,
           firstSeen: await this.deps.removals.findFirstSeen({
             tenantId: projectId,
@@ -319,7 +317,7 @@ export class TraceErasureService {
           requestedByUserId: filing.requestedByUserId,
           traceIds: chunk,
           chunk: { index, count: chunks.length },
-          ...(tracesFromMs === undefined ? {} : { tracesFromMs }),
+          ...floor,
         });
       }
     }

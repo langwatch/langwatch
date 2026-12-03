@@ -31,7 +31,7 @@ export class MemoryTraceErasureRequestRepository extends TraceErasureRequestRepo
     this.#rows.set(projection.state.requestId, projection);
   }
 
-  async listByOrganization({
+  async findByOrganization({
     organizationId,
     limit,
   }: {
@@ -40,7 +40,7 @@ export class MemoryTraceErasureRequestRepository extends TraceErasureRequestRepo
   }): Promise<TraceErasureRequestRecord[]> {
     return [...this.#rows.values()]
       .filter((projection) => projection.state.organizationId === organizationId)
-      .sort((a, b) => b.state.requestedAt - a.state.requestedAt)
+      .toSorted((a, b) => b.state.requestedAt - a.state.requestedAt)
       .slice(0, limit)
       .map(recordOf);
   }

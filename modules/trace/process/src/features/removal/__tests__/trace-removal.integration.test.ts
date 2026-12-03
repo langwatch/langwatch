@@ -355,7 +355,7 @@ async function billedUsage(organizationId: string): Promise<{ events: number; tr
 const trace = (name: string) => `${name}-${run}-${nanoid(6)}`;
 
 async function requestCount(): Promise<number> {
-  return (await requestsTier.listByOrganization({ organizationId: ORG, limit: 1_000 })).length;
+  return (await requestsTier.findByOrganization({ organizationId: ORG, limit: 1_000 })).length;
 }
 
 const TIERS = ["postgres", "memory"] as const;
@@ -846,7 +846,7 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
         asAdminEverywhere();
         const { erasure, removal } = compose();
 
-        const found = await erasure.findTracesByUser({
+        const found = await erasure.listTracesByUser({
           organizationId: ORG,
           userId,
           callerUserId: ANA,
@@ -874,7 +874,7 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
         await seedTrace({ projectId: SUPPORT, traceId: supportTrace, userId: partialUser });
         await seedTrace({ projectId: TRIAGE, traceId: triageTrace, userId: partialUser });
 
-        const found = await erasure.findTracesByUser({
+        const found = await erasure.listTracesByUser({
           organizationId: ORG,
           userId: partialUser,
           callerUserId: ANA,
@@ -975,7 +975,7 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
         expect(
           await countRows({ table: "trace_summaries", tenantId: SUPPORT, traceIds: [arrived] }),
         ).toBe(1);
-        const found = await erasure.findTracesByUser({
+        const found = await erasure.listTracesByUser({
           organizationId: ORG,
           userId: laterUser,
           callerUserId: ANA,
@@ -1052,7 +1052,7 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
         const before = await requestCount();
 
         await expect(
-          erasure.findTracesByUser({ organizationId: ORG, userId: "cust_8812", callerUserId: BEN }),
+          erasure.listTracesByUser({ organizationId: ORG, userId: "cust_8812", callerUserId: BEN }),
         ).rejects.toMatchObject({ code: "forbidden" });
         await expect(
           erasure.requestUserErasure({

@@ -22,6 +22,8 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    and files an erasure request; a background job erases their rows within a few hours.
 2. **One permission.** `traces:delete`, appended after every existing permission so no bitset index
    moves (`APPENDED_RESOURCE_ACTIONS` in the registry), held by the Admin role by default.
+   No API key or CLI login can be given it, and no REST route removes traces: only a person signed
+   in to the screens does.
 3. **The marker is a read model, the fact is an event.** Archive, restore and an erasure request
    are events on trace's own pipelines. A trace-owned ClickHouse table `trace_removals`, keyed by
    `(TenantId, TraceId)` and versioned by `UpdatedAt`, holds each trace's latest removal state. The

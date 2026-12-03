@@ -62,7 +62,7 @@ vi.mock("../../../behavior/trace-removal-api.ts", async () => {
           reads.listCalls += 1;
         }),
         getErasureRequest: query(undefined),
-        findTracesByUser: query(undefined),
+        listTracesByUser: query(undefined),
         requestUserErasure: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
         retryErasure: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       }),

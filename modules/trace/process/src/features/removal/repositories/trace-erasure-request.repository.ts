@@ -8,7 +8,7 @@ export type TraceErasureRequestRecord = TraceErasureRequestState & { lastApplied
 /** What a service reads of the requests; only the projection writes them. */
 export interface TraceErasureRequestReader {
   /** Newest first. */
-  listByOrganization(params: {
+  findByOrganization(params: {
     organizationId: string;
     limit: number;
   }): Promise<TraceErasureRequestRecord[]>;
@@ -29,7 +29,7 @@ export abstract class TraceErasureRequestRepository implements TraceErasureReque
     projection: StoredProjection<TraceErasureRequestState>;
   }): Promise<void>;
 
-  abstract listByOrganization(params: {
+  abstract findByOrganization(params: {
     organizationId: string;
     limit: number;
   }): Promise<TraceErasureRequestRecord[]>;

@@ -94,6 +94,8 @@ ClickHouse deletes expired rows during its background merges through a TTL expre
 
 Shortening a period without **Apply this change to existing data** leaves stored rows on their old period. Lengthening a period never brings back deleted rows.
 
+Archiving traces, or deleting them on a GDPR request, takes the `traces:delete` permission, which the Admin role has. Only a person signed in to LangWatch can do it. An API key or a CLI login can't archive or delete traces.
+
 When you delete traces on a GDPR request, a cost chart grouped or filtered by user, model or another field stops counting them, so it adds up to less than your total cost, which still includes them.
 
 ## Self-hosted deployments

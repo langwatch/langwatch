@@ -303,14 +303,14 @@ type RegistryPermission =
  * order IS the bitset index (stage F passports depend on indices never
  * moving), enforced by sentinel tests.
  */
-export const ALL_PERMISSIONS: readonly RegistryPermission[] = [
-  ...Object.entries(AUTHZ_RESOURCES).flatMap(([declared, def]) => [
-    ...def.actions.map((action) => `${declared}:${action}` as RegistryPermission),
-    ...APPENDED_RESOURCE_ACTIONS.filter(({ after }) => after === declared).map(
-      ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
-    ),
-  ]),
-];
+export const ALL_PERMISSIONS: readonly RegistryPermission[] = Object.entries(
+  AUTHZ_RESOURCES,
+).flatMap(([declared, def]) => [
+  ...def.actions.map((action) => `${declared}:${action}` as RegistryPermission),
+  ...APPENDED_RESOURCE_ACTIONS.filter(({ after }) => after === declared).map(
+    ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
+  ),
+]);
 
 export const authzPermissionSchema = z.enum(
   ALL_PERMISSIONS as [RegistryPermission, ...RegistryPermission[]],

@@ -78,7 +78,7 @@ export * from "./features/ingest/otlp-ingest.rest.ts";
 export * from "./traces.trpc.ts";
 export * from "./features/export/export-progress.trpc.ts";
 export * from "./features/edit-overlay/trace-edit-overlay.trpc.ts";
-export type { TraceRemovalApi } from "./features/removal/trace-removal.api.ts";
+export type { TraceRemovalApi } from "./features/removal/trace-removal.contract.ts";
 export * from "./features/removal/trace-erasure-owner-recovery.ts";
 export * from "./features/removal/trace-removal.errors.ts";
 export * from "./features/removal/trace-removal.events.ts";

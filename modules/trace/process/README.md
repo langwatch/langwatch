@@ -6,14 +6,14 @@ The server half of [trace](../README.md). Traces: ingestion and canonicalisation
 
 ## Installation
 
-`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:91`.
+`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceRemovalTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withEventing(traceRemovalEventing).withEventing(traceErasureEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:96`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:209`; nothing else in this package is public.
-It extends `TraceOtlpIngestApi`.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:211`; nothing else in this package is public.
+It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
 
@@ -1642,6 +1642,126 @@ type Output = z.infer<typeof traceEditOverlayDtoSchema>; // ../contract/src/trac
 type Input = z.infer<typeof traceScopeSchema>; // ../contract/src/features/edit-overlay/trace-edit-overlay.trpc.ts:12
 ```
 
+### `traceRemoval`
+
+Contract `../contract/src/features/removal/trace-removal.trpc.ts:46`, router `src/transport/trace-removal.trpc.ts:19`.
+
+| Procedure                          | Kind     | Gate                                                                                                                                                                                                                                                                                        | Input                            | Output                       |
+| ---------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------- |
+| `traceRemoval.archive`             | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceSelectionInputSchema`      | `traceArchiveResultSchema`   |
+| `traceRemoval.restore`             | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceSelectionInputSchema`      | `traceRestoreResultSchema`   |
+| `traceRemoval.requestErasure`      | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceErasureInputSchema`        | `traceErasureFiledSchema`    |
+| `traceRemoval.listTracesByUser`    | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; nothing is hidden or deleted                                       | `tracesByUserInputSchema`        | `tracesByUserSchema`         |
+| `traceRemoval.requestUserErasure`  | mutation | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; projects the caller named outside that set are left out            | `userErasureInputSchema`         | `traceErasureFiledSchema`    |
+| `traceRemoval.listErasureRequests` | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; only requests touching one of those projects are listed            | `erasureOrganizationInputSchema` | `erasureRequestListSchema`   |
+| `traceRemoval.getErasureRequest`   | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; a request touching none of those projects is answered as not found | `erasureRequestInputSchema`      | `erasureRequestDetailSchema` |
+| `traceRemoval.retryErasure`        | mutation | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; a request touching none of those projects is answered as not found | `erasureRequestInputSchema`      | `erasureRetryResultSchema`   |
+| `traceRemoval.removalState`        | query    | Permission `traces:view`                                                                                                                                                                                                                                                                    | `traceRemovalStateInputSchema`   | `traceRemovalStateSchema`    |
+
+```typescript
+// traceRemoval.archive
+// Input: traceSelectionInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:54
+interface Input {
+  projectId: string;
+  traceIds: string[];
+}
+// Output: traceArchiveResultSchema, ../contract/src/features/removal/trace-removal.schemas.ts:66
+interface Output {
+  archived: number;
+  eraseAt: number | null;
+}
+
+// traceRemoval.restore
+type Input = z.infer<typeof traceSelectionInputSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:54
+// Output: traceRestoreResultSchema, ../contract/src/features/removal/trace-removal.schemas.ts:76
+interface Output {
+  restored: number;
+}
+
+// traceRemoval.requestErasure
+// Input: traceErasureInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:86
+interface Input {
+  projectId: string;
+  traceIds: string[];
+  reference?: string;
+  source: "drawer" | "table";
+}
+// Output: traceErasureFiledSchema, ../contract/src/features/removal/trace-removal.schemas.ts:94
+interface Output {
+  requestId: string;
+  traceCount: number;
+}
+
+// traceRemoval.listTracesByUser
+// Input: tracesByUserInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:102
+interface Input {
+  organizationId: string;
+  userId: string;
+}
+// Output: tracesByUserSchema, ../contract/src/features/removal/trace-removal.schemas.ts:119
+interface Output {
+  total: number;
+  firstOccurredAt: number | null;
+  lastOccurredAt: number | null;
+  projects: {
+    projectId: string;
+    projectName: string;
+    count: number;
+  }[];
+}
+
+// traceRemoval.requestUserErasure
+// Input: userErasureInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:130
+interface Input {
+  organizationId: string;
+  userId: string;
+  projectIds?: string[];
+  reference?: string;
+}
+type Output = z.infer<typeof traceErasureFiledSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:94
+
+// traceRemoval.listErasureRequests
+// Input: erasureOrganizationInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:138
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:197
+
+// traceRemoval.getErasureRequest
+// Input: erasureRequestInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:149
+interface Input {
+  organizationId: string;
+  requestId: string;
+}
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:226
+
+// traceRemoval.retryErasure
+type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:149
+// Output: erasureRetryResultSchema, ../contract/src/features/removal/trace-removal.schemas.ts:161
+interface Output {
+  requestId: string;
+  retriedChunkCount: number;
+}
+
+// traceRemoval.removalState
+// Input: traceRemovalStateInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:237
+interface Input {
+  projectId: string;
+  traceId: string;
+}
+// Output: traceRemovalStateSchema, ../contract/src/features/removal/trace-removal.schemas.ts:249
+interface Output {
+  state: "visible" | "archived" | "deleted";
+  removedAt: number | null;
+  removedBy: {
+    id: string;
+    name: string | null;
+  } | null;
+  eraseAt: number | null;
+  requestId: string | null;
+}
+```
+
 ### `traces`
 
 Contract `../contract/src/traces.trpc.ts:191`, router `src/transport/traces.trpc.ts:33`.
@@ -2291,6 +2411,39 @@ Declared at `src/features/ingestion/eventing/trace-ingest-source-billing.pipelin
 | Kind            | Name                               | Handles                                                                                                        | Declared at                                                                  |
 | --------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | peer subscriber | `traceIngestSourceBillingRecorded` | `lw.obs.coding_assistant_billing.recorded` from [governance](../../../enterprise/modules/governance/README.md) | `src/features/ingestion/eventing/trace-ingest-source-billing.pipeline.ts:38` |
+
+### Pipeline `trace_removal` (aggregate `trace_removal`)
+
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:66`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
+
+| Kind                      | Name                                             | Handles | Declared at                                                  |
+| ------------------------- | ------------------------------------------------ | ------- | ------------------------------------------------------------ |
+| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:71` |
+| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:72` |
+| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:73` |
+| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:74` |
+
+### Pipeline `trace_erasure` (aggregate `trace_erasure`)
+
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:106`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`.
+
+| Kind                      | Name                                                 | Handles                                                  | Declared at                                                   |
+| ------------------------- | ---------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------- |
+| command                   | `requestErasure`                                     | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:119` |
+| command                   | `markTraces`                                         | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:120` |
+| command                   | `recordErasingStarted`                               | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:121` |
+| command                   | `recordTracesErased`                                 | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:122` |
+| command                   | `completeErasure`                                    | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:123` |
+| command                   | `recordErasureFailed`                                | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:124` |
+| command                   | `retryErasure`                                       | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:125` |
+| subscriber                | `eraseMarkedTraces`                                  | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:128` |
+| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:141` |
+| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:148` |
+| subscriber                | `eraseMarkedTraceMedia`                              | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:158` |
+| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`              | `src/features/removal/eventing/trace-removal.pipeline.ts:174` |
+| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`              | `src/features/removal/eventing/trace-removal.pipeline.ts:179` |
+| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:126` |
+| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:127` |
 
 ## Configuration
 
