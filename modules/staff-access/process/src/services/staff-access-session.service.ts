@@ -372,6 +372,7 @@ export class StaffAccessSessionService {
         userId,
         email: emailOf.get(userId) ?? null,
       })),
+      bannedDomains: row.bannedDomains,
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,

@@ -1660,6 +1660,8 @@ function deviceFlowWorld(
       world.project === null
         ? Promise.reject(new ProjectNotFoundError())
         : Promise.resolve(world.project),
+    listActiveOrganizationIds: () => Promise.resolve([]),
+    findLiveProjectAnywhere: () => Promise.resolve(null),
     getLiveProjectByRef: () =>
       world.project === null
         ? Promise.reject(new ProjectNotFoundError())
@@ -1753,6 +1755,7 @@ function deviceFlowWorld(
     canViewProject: () => Promise.resolve(world.administersProject),
     featureFlags: () =>
       ({ isEnabled: overrides.governanceFlag ?? (() => Promise.resolve(true)) }) as never,
+    audit: () => Promise.resolve(),
     publicBaseUrl: () =>
       "publicBaseUrl" in overrides ? overrides.publicBaseUrl : "https://app.test",
   };

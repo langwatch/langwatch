@@ -144,6 +144,8 @@ export interface ProjectApi {
     includeGovernance?: boolean;
     /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */
     hiddenKinds?: ProjectKind[];
+    /** Leaves out personal workspaces of anyone but this user; absent lists them all. */
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects>;
   listByTeam(input: {
     organizationId: string;

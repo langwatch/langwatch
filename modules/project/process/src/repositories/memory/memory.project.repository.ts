@@ -357,6 +357,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const matching = this.#database
       .projects()
@@ -366,7 +367,10 @@ export class MemoryProjectRepository implements ProjectRepository {
           (input.includeGovernance === true || project.kind !== PROJECT_KIND.INTERNAL_GOVERNANCE) &&
           !input.hiddenKinds?.some((kind) => kind === project.kind) &&
           this.#database.isInOrganization(project, input.organizationId) &&
-          (!input.projectIds || input.projectIds.includes(project.id)),
+          (!input.projectIds || input.projectIds.includes(project.id)) &&
+          (!input.personalWorkspacesOf ||
+            !project.isPersonal ||
+            project.ownerUserId === input.personalWorkspacesOf),
       )
       .toSorted(newestFirst);
     const from = (input.page - 1) * input.limit;

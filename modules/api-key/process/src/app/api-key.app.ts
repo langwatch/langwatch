@@ -92,6 +92,7 @@ import {
   type DocsPlaygroundRevocationPipeline,
 } from "../eventing/docs-playground-revocation.pipeline.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
+import type { ExpiredKeySweepInput } from "../repositories/api-key.repository.ts";
 import { AgentSandboxKeyService } from "../services/agent-sandbox-key.service.ts";
 import { ApiKeyTokenService } from "../services/api-key-token.service.ts";
 import { ApiKeyService } from "../services/api-key.service.ts";
@@ -403,6 +404,14 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
   }
+  /** The module's own hourly sweep, not a contract operation: revokes one name's elapsed keys. */
+  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number> {
+    return this.#service.revokeExpiredByName(input);
+  }
+  /** The same sweep's last step: what recently revoked system keys still hold is released. */
+  releaseRecentlyRevokedGrants(input: { now: Instant }): Promise<void> {
+    return this.#service.releaseRecentlyRevokedGrants(input);
+  }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {
     return buildDocsPlaygroundRevocationPipeline({ docsSessionKeys: this.#docsSessionKeys });
@@ -541,6 +550,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }> {
     return this.#service.mintCliLoginKey(input);
   }
@@ -733,7 +743,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       ingestSourceType: apiKey.ingestSourceType,
       ingestionTemplateId: apiKey.ingestionTemplateId,
       // Human label of the CLI device session that minted this ingestion key
-      // ("Rogerio's MacBook Pro"); null for keys without device provenance.
+      // ("Sam's MacBook Pro"); null for keys without device provenance.
       createdByDeviceLabel: apiKey.createdByDeviceLabel,
       // The CLI login key of the session that minted this ingestion key, so a
       // key with no label of its own can still be shown against the machine

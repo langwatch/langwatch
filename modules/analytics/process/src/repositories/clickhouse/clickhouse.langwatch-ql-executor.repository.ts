@@ -9,6 +9,7 @@ import {
   LangWatchQLParameterInvalidError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLResultTooLargeError,
+  LangWatchQLSourceUnavailableError,
   LangWatchQLUnavailableError,
   LangWatchQLUnknownIdentifierError,
 } from "@langwatch/analytics-contract";
@@ -40,6 +41,7 @@ import {
   isClickHouseKeyMapIncompleteError,
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
+  isClickHousePostgresConnectionError,
   isClickHouseResultTooLargeError,
   isClickHouseTooManyQueriesError,
   isClickHouseUnknownFunctionError,
@@ -172,6 +174,11 @@ function refusalFor({
   // and worth the caller's retry rather than an unknown 500.
   if (isClickHouseTooManyQueriesError(error)) {
     return new LangWatchQLBusyError({ reasons: [toError(error)] });
+  }
+
+  // An engine table gave no connection before the statement read a row: retry, not unknown.
+  if (isClickHousePostgresConnectionError(error)) {
+    return new LangWatchQLSourceUnavailableError({ reasons: [toError(error)] });
   }
 
   // A twin not provisioned yet is read as a table function the server lacks: the

@@ -87,7 +87,7 @@ func Run(ctx context.Context, opts Options) error {
 	)
 
 	httpExec := newHTTPExecutor(cfg.Engine, ssrfOpts)
-	codeExec, err := newCodeExecutor(cfg.Engine, os.Getenv, deps.Logger)
+	codeExec, err := newCodeExecutor(&cfg, os.Getenv, deps.Logger)
 	if err != nil {
 		return err
 	}
@@ -191,8 +191,11 @@ func newEngine(cfg *nlpgo.Config, parts engineParts) *engine.Engine {
 // standing up the whole service.
 //
 // `getenv` is injected so tests don't need to mutate process env.
-func newCodeExecutor(engineCfg nlpgo.EngineConfig, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
-	return codeblock.New(codeExecutorOptions(engineCfg, getenv, logger))
+func newCodeExecutor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
+	options := codeExecutorOptions(cfg.Engine, getenv, logger)
+	// Code blocks use the operator allow-list the HTTP block uses.
+	options.EgressAllowedHosts = resolveAllowedProxyHosts(cfg)
+	return codeblock.New(options)
 }
 
 // codeExecutorOptions maps the operator's engine config to executor options.

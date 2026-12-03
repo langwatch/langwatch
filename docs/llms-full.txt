@@ -16884,7 +16884,9 @@ This is the foundation that SOC 2 Type II, ISO 27001, EU AI Act general-purpose,
 
 ### 2. Retention
 
-Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped. Configuring retention is an Enterprise capability; other plans use the platform default window.
+Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped.
+
+Configuring retention needs a paid plan. The Free plan uses the platform default window, but a policy saved on a paid plan stays in effect after the organization moves to Free.
 
 See [Governance data retention](/ai-gateway/governance/retention) for the full contract, including the fixed 13-month lifetime billing records keep regardless of policy.
 
@@ -35706,6 +35708,110 @@ curl -X POST "https://app.langwatch.ai/api/v1/collector" \
 EOF
 ```
 
+### From Any OpenTelemetry SDK
+
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+
+Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
+
+
+### Log record
+
+
+```python
+import os
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+logger_provider = LoggerProvider()
+logger_provider.add_log_record_processor(
+    BatchLogRecordProcessor(OTLPLogExporter(f"{endpoint}/api/otel/v1/logs", headers=headers))
+)
+
+tracer = tracer_provider.get_tracer("my-app")
+logger = logger_provider.get_logger("my-evaluator")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    evaluated = trace.set_span_in_context(span)
+
+# Later, when the evaluator has finished
+logger.emit(
+    event_name="gen_ai.evaluation.result",
+    context=evaluated,
+    attributes={
+        "gen_ai.evaluation.name": "Relevance",
+        "gen_ai.evaluation.score.value": 0.85,
+        "gen_ai.evaluation.score.label": "relevant",
+        "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+    },
+)
+
+tracer_provider.shutdown()
+logger_provider.shutdown()
+```
+
+
+### Span event
+
+
+```python
+import os
+
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+tracer = tracer_provider.get_tracer("my-app")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    span.add_event(
+        "gen_ai.evaluation.result",
+        attributes={
+            "gen_ai.evaluation.name": "Relevance",
+            "gen_ai.evaluation.score.value": 0.85,
+            "gen_ai.evaluation.score.label": "relevant",
+            "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+        },
+    )
+
+tracer_provider.shutdown()
+```
+
+| OpenTelemetry attribute | Required | In LangWatch |
+|-------------------------|----------|--------------|
+| `gen_ai.evaluation.name` | Yes | The evaluation's name |
+| `gen_ai.evaluation.score.value` | No | `score` |
+| `gen_ai.evaluation.score.label` | No | `label` |
+| `gen_ai.evaluation.explanation` | No | `details` |
+| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `gen_ai.response.id` | No | Kept in the evaluation's inputs |
+
+The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+
+<Note>
+The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
+</Note>
+
 ### In Experiments
 
 Log custom scores during batch evaluation:
@@ -41383,6 +41489,38 @@ Inside `code`, a global `LW` object gives the widget everything it needs:
 - `LW.error(err)`: report an error without throwing.
 - `LW.navigate(target, params?)`: navigate the host to an allowlisted target,
   such as a trace list or a single trace.
+- `LW.formatTime(value, options?)` / `LW.parseTime(value)`: write a time from
+  a query row on the reader's clock, such as "Nov 25, 4:00 PM", or read it as
+  a `Date`.
+
+### Time zones
+
+A widget follows each reader's browser time zone when its queries read that
+zone. ClickHouse returns times in UTC, so label them with `LW.formatTime` rather than cutting text out
+of the value.
+
+To bucket by the reader's day, read `{dashboard_context_timezone:String}` in
+the query. The dashboard fills it with the reader's IANA zone, or `UTC` when
+the browser names none:
+
+```sql
+SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day,
+  count() AS traces
+FROM trace_metrics
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime}
+  AND OccurredAt < {dashboard_context_period_end:DateTime}
+GROUP BY day ORDER BY day
+```
+
+The outer `toTimeZone(..., 'UTC')` keeps the value a UTC time, so
+`LW.formatTime` shows it at the reader's midnight. `POST /api/v1/query` takes
+the zone as `timeZone`; a run without one is bound to `UTC`.
+
+The `@langwatch/charts` components label axes and tooltips on the reader's
+clock when one of the widget's queries reads the zone, and on UTC when none
+does, so a widget that still buckets by UTC days keeps its dates.
+`LW.formatTime` does the same for a label that shows only a day; a label with
+the hour is always on the reader's clock.
 
 ### Missing data: the `completeness` report
 
@@ -51395,6 +51533,16 @@ public class LLMService {
     }
 }
 ```
+
+## Evaluation Results
+
+LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, and shows it as an evaluation on the trace. Send it as a span event, or as a log record with the span's trace and span ids to the logs endpoint:
+
+```text
+https://app.langwatch.ai/api/otel/v1/logs
+```
+
+See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
 
 ## Environment Variables
 
@@ -69722,9 +69870,9 @@ keywords: data retention, retention policy, delete data, ttl, retention period, 
 
 <Note>
   **Available on paid plans.** Configuring retention needs a paid plan. On the Free plan every
-  project keeps data for the platform default of 49 days. Enterprise plans and self-hosted
-  deployments with a license also get the longer presets and a custom period. Retained data over the
-  plan volume is billed per extra GB, see the [pricing page](/pricing).
+  project keeps data for the platform default of 49 days. Every paid plan, and every self-hosted
+  deployment with a license, can set any period from 7 days up, as a preset or a custom value.
+  Retained data over the plan volume is billed per extra GB, see the [pricing page](/pricing).
 </Note>
 
 ## What retention covers
@@ -69758,18 +69906,23 @@ The **Data Retention** panel at the top of the page shows the period that applie
 
 ## Periods
 
-Periods are whole weeks. The presets round up so that the label is always covered:
+Periods are whole weeks, because every retention-managed table is partitioned by week. The presets round up so that the label is always covered. Every paid plan gets the same list, up to its longest period:
 
-| Preset   | Days                                                                                    | Plans                         |
-| -------- | --------------------------------------------------------------------------------------- | ----------------------------- |
-| 1 month  | 35                                                                                      | Paid, Enterprise, self-hosted |
-| 2 months | 63                                                                                      | Paid, Enterprise, self-hosted |
-| 3 months | 91                                                                                      | Paid, Enterprise, self-hosted |
-| 1 year   | 371                                                                                     | Enterprise, self-hosted       |
-| 5 years  | 1827                                                                                    | Enterprise, self-hosted       |
-| Custom   | 49 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks | Enterprise, self-hosted       |
+| Preset   | Days                                                                                  |
+| -------- | ------------------------------------------------------------------------------------- |
+| 7 days   | 7                                                                                     |
+| 14 days  | 14                                                                                    |
+| 30 days  | 35                                                                                    |
+| 60 days  | 63                                                                                    |
+| 90 days  | 91                                                                                    |
+| 180 days | 182                                                                                   |
+| 1 year   | 371                                                                                   |
+| 5 years  | 1827 (Enterprise and self-hosted)                                                     |
+| Custom   | 7 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks |
 
-The longest period is 65,534 days.
+The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
+
+On the Growth plan the 90 days option (91 stored days) is included. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
@@ -69783,7 +69936,7 @@ Open **Settings > Data Retention**. Reading the page needs `project:view`. Writi
     The picker is multi-select. One **Create** writes the same period to every scope you pick.
   </Step>
   <Step title="Pick the retention period">
-    Choose a preset, or **Custom...** on Enterprise and self-hosted, and enter an amount and a unit.
+    Choose a preset, or **Custom...** and enter an amount and a unit.
   </Step>
   <Step title="Decide about existing data">
     **Apply this change to existing data** is off by default. Off: the period applies to data
@@ -69809,7 +69962,7 @@ Shortening a period without **Apply this change to existing data** leaves stored
 
 Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so deleting a trace never deletes its files. LangWatch removes them when the project is deleted. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
 
-Without a license the deployment keeps the platform default of 49 days and cannot add a policy. An Enterprise license opens the same presets and custom period as the Enterprise plan.
+Without a license the deployment keeps the platform default of 49 days and cannot add a policy. A license opens the same presets and custom period as a paid plan, from 7 days up.
 
 **Also check:** [Data Privacy](/platform/data-privacy) for what LangWatch stores in the first place, and [self-hosting](/self-hosting/overview) for the storage setup.
 
@@ -71365,7 +71518,7 @@ For the exact arithmetic per family, what is never billed, and how retries are d
 
 ### What's included
 
-Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** If you need a longer retention window or a higher volume, you can [extend retention](#extending-retention) with an Enterprise plan.
+Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
 
 ## Instant Evals
 
@@ -71394,20 +71547,20 @@ Retention controls how long your events are kept before they're automatically re
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
 | Free | 49 days | None. Trace content older than 14 days is redacted until you upgrade |
-| Accelerate (legacy) | 49 days | 35, 63 or 91 days |
-| Growth | 49 days | 35, 63 or 91 days |
-| Enterprise | 49 days | 35, 63 or 91 days, or any whole number of weeks from 49 days up |
+| Accelerate (legacy) | 49 days | Any whole number of weeks from 7 days up to 1 year |
+| Growth | 49 days | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
+| Enterprise | 49 days | Any whole number of weeks from 7 days up to 65,534 days |
 
-Retention is set in whole weeks.
+Retention is set in whole weeks. 1 year is stored as 371 days.
 
 ### Extending retention
 
-Windows longer than 63 days are available on **Enterprise plans**. Extended storage is priced from **€3 per GB** and configured as part of your agreement, so you only pay for the additional storage you actually use.
+On Growth, a window longer than the included 91 days (the 90 days option) adds the extra storage to your bill, so you only pay for the additional storage you actually use. On Enterprise plans extended storage is priced from **€3 per GB** and configured as part of your agreement.
 
-Self-hosted deployments keep the same 49-day default. An Enterprise license opens the same windows as the Enterprise plan, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
+Self-hosted deployments keep the same 49-day default. A license opens the same windows as a paid plan, from 7 days up, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
 
 <Note>
-  To extend retention beyond 63 days, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
+  For a custom storage agreement, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
 </Note>
 
 ## Frequently asked questions
@@ -71444,7 +71597,7 @@ Self-hosted deployments keep the same 49-day default. An Enterprise license open
 </Accordion>
 
   <Accordion title="Can I customize how long my data is retained?">
-    On LangWatch Cloud every plan keeps events for 49 days by default. Paid plans set 35, 63 or 91 days in **Settings → Data Retention**, per organization, team or project. Enterprise plans set any whole number of weeks from 49 days up, and a higher volume of stored events. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) to set up an Enterprise window or extra volume.
+    On LangWatch Cloud every plan keeps events for 49 days by default. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
 
     Self-hosted, the data is in your own database and keeps the same 49-day default. A license adds per-scope retention policies, covering traces, logs, metrics, scenarios and experiments. Logs and metrics follow the traces window.
   </Accordion>
@@ -71565,7 +71718,7 @@ Your current billing-period count is on **Settings → Usage** in the platform. 
 
 ## Retention
 
-The event count and how long events are kept are separate levers. Each plan includes a default retention window; extending it is available on Enterprise plans or with a self-hosted license. See [Pricing](/pricing#custom-data-retention).
+The event count and how long events are kept are separate levers. Each plan includes a default retention window; any paid plan or self-hosted license can change it, from 7 days up to 1 year on paid cloud plans below Enterprise, and up to 65,534 days on Enterprise and licensed self-hosted installs. See [Pricing](/pricing#custom-data-retention).
 
 ---
 
@@ -75219,9 +75372,10 @@ tamper-evidence, requires an **Enterprise** license.
   default. It is not a period any of these frameworks prescribe.
 
   What you can set instead depends on the plan, per organization, team or
-  project. Paid cloud plans choose 35, 63 or 91 days. Enterprise plans and licensed
-  self-hosted deployments choose those or any whole number of weeks from 49
-  days up, and a self-hosted platform administrator can keep data indefinitely.
+  project. Paid cloud plans choose any whole number of weeks from 7 days up
+  to 1 year, Enterprise up to 65,534 days. Licensed self-hosted deployments
+  choose from 7 up to 65,534 days, and a self-hosted platform administrator
+  can keep data indefinitely.
   The free plan and an unlicensed self-hosted deployment stay on the default.
   See [Data Retention](/platform/data-retention) and
   [Pricing](/pricing#extending-retention).
@@ -75379,7 +75533,7 @@ free to run and free to modify:
   the thing you pay for. Webhook is the only destination type; Slack,
   PagerDuty and email are not implemented, so route through your own
   receiver if you need them.
-- **Extended retention** is Enterprise. The default window is sufficient for
+- **Extended retention** needs a paid plan or a license. The default window is sufficient for
   CC7.2 monitoring + Art. 30 GDPR processing-records-baseline.
 - **OCSF/SIEM export** is Enterprise. Apache 2.0 customers can still
   pull traces from the trace store via the same query API the dashboard
@@ -76395,6 +76549,8 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
 | `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
 
@@ -76416,6 +76572,18 @@ The first administrator on an invite-only install:
 With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
+
+### A human check on sign-up
+
+Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) widget to put a challenge on the sign-up page. A confirmation link is sent only after the person passes it, which covers both email and password sign-up and passkey sign-up, since both start from that link. Add the install's own hostname to the widget in the Cloudflare dashboard.
+
+The challenge is off unless both keys are set, so an install without a Cloudflare account sees no change. With only one of them set, the server logs a warning when it starts.
+
+Every request for a link needs a passed challenge, including one for an address that already has an account, and the server checks it before it looks the address up. A request without one gets the same refusal whatever the address holds, so it cannot be used to find out which addresses have accounts.
+
+If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
+
+Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
 
 ## Network and Access
 
@@ -81077,7 +81245,7 @@ Members, lite members, teams, and projects. Invite your whole organization.
 </Card>
 
 <Card title="Full trace content" icon="clock-rotate-left">
-No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project.
+No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project, from 7 days up.
 </Card>
 
 <Card title="The whole product surface" icon="grid-2">
@@ -83346,7 +83514,7 @@ export ELASTICSEARCH_API_KEY="your-api-key"
 
 LangWatch uses TTL rules to manage data retention and tiered storage in ClickHouse. With cold storage on, data older than 49 days moves to S3. Separately, [data retention](/platform/data-retention) deletes data past its retention period, which defaults to 49 days. When you migrate historical data from Elasticsearch, much of it is older than 49 days, so ClickHouse tries to offload or delete it the moment it lands.
 
-**To keep history older than 49 days**, set a longer retention policy before you import. That needs an Enterprise license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
+**To keep history older than 49 days**, set a longer retention policy before you import. That needs a license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
 
 **With cold storage on**, also raise its TTL before starting the migration, so migrated data stays in hot storage:
 
@@ -84087,7 +84255,7 @@ keywords: usage report, telemetry, self-hosted, dictionary, fields, opt out, pri
 {/* Generated by `bash docs/scripts/generate-usage-report-dictionary.sh` from */}
 {/* modules/ops/contract/src/usage-report.ts. Do not edit by hand. */}
 
-This page is schema version 5 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
+This page is schema version 6 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
 
 Each field has a category, and the category decides what switches it off. The report is one JSON document a day; see [Data and telemetry](/self-hosting/data-and-telemetry) for where it goes and how to read your own copy of it.
 
@@ -84213,6 +84381,9 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judgments` | lifetime | How many judgments those runs produced, which is how much of the install's traffic has been judged. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_7d` | last 7 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last seven days. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_28d` | last 28 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last twenty-eight days. | instant_eval_judgments, counted per organization and added up |
+| `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
 | `langy_turns` | lifetime | How many questions Langy has answered, which says whether the assistant is used or only present. | LangyConversationTurnProjection |
 | `langy_turns_7d` | last 7 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last seven days. | LangyConversationTurnProjection |
 | `langy_turns_28d` | last 28 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last twenty-eight days. | LangyConversationTurnProjection |
@@ -92259,7 +92430,7 @@ Every query reads the dashboard's own period: bound the view's time column with 
 `--queries-file` is a JSON array of named queries: `{ name, sql, parameters?, sources?, projects? }`. A widget's code calls a query by `name` — the two files are one unit.
 
 - `parameters` declares what a `LW.query` call may pass for this query: each entry is `{ name, type, default? }`, where `type` is one of `"string" | "number" | "boolean"` (the JS type of the value, not the SQL type). Any key the widget code passes that is **not** declared here is rejected before any request fires — declare it or don't pass it.
-- The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
+- The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` and `{dashboard_context_timezone:String}` (the reader's time zone, see "Time" below) are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
 - `sources` lists the trace origins `{dashboard_context_sources:Array(String)}` is bound to, from `application`, `simulation`, `evaluation`, `sample`, `coding_agent`, `ai_tool`, `gateway`, `workflow`, `playground`, `langy` and `other` (any origin not listed). A query that names none counts `["application"]`, and a new widget is stored with that. Add an origin when the question is about those traces: `langy` for the user's own conversations with Langy (`TraceName = 'langy.turn'`, Langy's failed or refused requests), `simulation` for scenario runs. Without it, such a widget is always empty. An unknown name is refused.
 - A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}". Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, and `GRANULARITY_COARSENED` means the step ran coarser than asked.
 - `projects` lists the project ids the query reads, bound to `{dashboard_context_projects:Array(String)}`. A query that names none reads its board's project. Name only projects the user can read; a project the writer cannot read, one that does not exist and one of another organization are all refused with `project_not_found` (404) and no id. A widget does not store `"all"` (it is for `langwatch query --projects all` and `run_query`, never in a queries file or `widget add --projects`); name the ids.
@@ -92308,6 +92479,24 @@ The widget runs in a frame on the dashboard, in the reader's light or dark theme
 Never write a hex colour, `white` or a light background such as `#f8fafc`: a stat tile like that is a white block in dark mode. A tile has no background of its own, only a `1px solid var(--chakra-colors-border-muted)` border. `LW.theme` (`"light"` or `"dark"`) is there for anything the variables do not cover.
 
 A new widget lands half the board wide and about 200 px tall inside. Fill that space rather than guessing a height: the outer element is `height: "100%"` and a flex column, at most one row of stat tiles goes on top, and the chart takes the rest (`flex: 1, minHeight: 0`, with `<ResponsiveContainer width="100%" height="100%">`). Never give a chart a fixed pixel height: one taller than the card hides its bars until the reader drags the card bigger.
+
+### Time: bucket and label on the reader's clock
+
+The reader can be in any time zone, and ClickHouse returns times in UTC. Never write "UTC" in a widget, and never cut a label out of a time string (`String(row.bucket).slice(5, 16)`): both show a reader in California data from the future.
+
+- Bucket with `{dashboard_context_timezone:String}`. The dashboard fills it with the reader's IANA zone (UTC when the browser names none), like the period names: never in `parameters`, never passed by you.
+- A fixed day or hour: `toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day`, or `toStartOfHour` the same way. Keep the `toTimeZone(..., 'UTC')` wrapper: without it ClickHouse sends the reader's wall clock with no zone mark, and the label moves by the reader's offset.
+- The board's grain: a day starts at the reader's midnight, and an hour or a minute stays a step of the instant, so the hour the clocks go back counts as two:
+
+```sql
+SELECT if({dashboard_context_granularity_seconds:UInt32} >= 86400, toTimeZone(toDateTime(toString(addSeconds(toStartOfInterval(subtractSeconds(toDateTime(toString(toDateTime(OccurredAt), {dashboard_context_timezone:String}), 'UTC'), 345600), INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND), 345600)), {dashboard_context_timezone:String}), 'UTC'), toDateTime(addSeconds(toStartOfInterval(subtractSeconds(OccurredAt, 345600), INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND), 345600), 'UTC')) AS bucket,
+  count() AS traces
+FROM trace_metrics
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime}
+GROUP BY bucket ORDER BY bucket
+```
+
+- Label with `LW.formatTime(row.bucket)`: the reader's clock, "Nov 25, 4:00 PM" below a one-day grain and "Nov 25" at a day or week grain. Pass `Intl.DateTimeFormat` options to choose the fields, for example `LW.formatTime(row.day, { weekday: "short" })`. `LW.parseTime(row.bucket)` gives a `Date`. The `@langwatch/charts` components already label their axes and tooltips on the reader's clock when a query declares `{dashboard_context_timezone:String}`, and on UTC when none does.
 
 ### Prebuilt charts: `@langwatch/charts`
 
@@ -92398,7 +92587,7 @@ export default function Widget() {
   }
 
   const rows = data.map((row) => ({
-    day: String(row.day).slice(0, 10),
+    day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
     traces: Number(row.traces),
   }));
   const total = rows.reduce((sum, row) => sum + row.traces, 0);
@@ -92430,7 +92619,7 @@ export default function Widget() {
 [
   {
     "name": "daily_traces",
-    "sql": "SELECT toStartOfDay(OccurredAt) AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
+    "sql": "SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
     "parameters": []
   }
 ]
@@ -92452,7 +92641,7 @@ langwatch dashboard widget add <dashboardId> \
 - `custom_chart_playground_not_enabled` — dashboard widgets are not enabled for this project (they need Dashboards and LangWatchQL); do not retry any `langwatch dashboard widget` command, and do not fall back to guessing. Use the `lwql-charts` skill / `langwatch chart` commands for a saved dashboard chart instead.
 - A save that succeeds but a blank or errored widget when opened — the SQL names a column that does not exist, or the component threw at render; re-read the schema (Step 1) and the error panel shown in the widget frame, then update.
 - `dashboard_widget_query_undeclared_param` (shows up in the hook's `error`) — the widget code passed a param the query's `parameters` array doesn't declare; add the declaration or stop passing it.
-- `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, or `dashboard_context_granularity_seconds` directly as a param; these are bound by the executor from the page window, never by the caller.
+- `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, `dashboard_context_granularity_seconds` or `dashboard_context_timezone` directly as a param; these are bound by the executor from the page window, never by the caller.
 - "Cannot import '\<specifier>'" — the widget imported something other than `react`, `react-dom`, `react-dom/client`, `recharts`, or `@langwatch/charts`; use only those, or the corresponding global.
 - A query returning 0 rows over the dashboard's period — the project has no matching data in that window; say so in the widget's empty state rather than widening the window.
 ````

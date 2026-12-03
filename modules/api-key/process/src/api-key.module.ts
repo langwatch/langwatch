@@ -6,12 +6,17 @@ import {
   projectCredentialOfRequest,
 } from "@langwatch/api/rest";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { ApiKeyModule } from "./app/api-key.app.ts";
 import { apiKeyChannels } from "./channels/api-key-channels.registry.ts";
 import { apiKeyEventing } from "./eventing/api-key.pipeline.ts";
 import { docsPlaygroundRevocationEventing } from "./eventing/docs-playground-revocation.pipeline.ts";
 import { apiKeyRepositories } from "./repositories/api-key-repositories.registry.ts";
+import {
+  RevokedSystemKeyGrantSweepService,
+  revokedKeyGrantSweepReportSchema,
+} from "./services/revoked-system-key-grant-sweep.service.ts";
 import { apiKeyDocsSessionRest } from "./transport/api-key-docs-session.rest.ts";
 import { apiKeyOrganizationsRest } from "./transport/api-key-organizations.rest.ts";
 import { apiKeyProjectsRest } from "./transport/api-key-projects.rest.ts";
@@ -62,4 +67,27 @@ export const apiKeyProcessModule: PublishedProcessModule<"api-key", ApiKeyApi> =
       }),
     })
     .withEventing(apiKeyEventing)
-    .withEventing(docsPlaygroundRevocationEventing);
+    .withEventing(docsPlaygroundRevocationEventing)
+    .withMigrations(({ dependencies, repositories }) => [
+      defineMigrationStep({
+        id: "api-key:release-grants-of-revoked-system-keys",
+        kind: "data",
+        mode: "background",
+        description:
+          "Removes the access grants still held by revoked Langy session, agent sandbox and workflow run keys.",
+        // An old worker's hourly sweep still revokes without releasing, so it must be gone first.
+        needsOldWritersGone: true,
+        run: async ({ checkpoint, dryRun, signal }) => {
+          const resumed = revokedKeyGrantSweepReportSchema.safeParse(checkpoint.resumeFrom);
+          return RevokedSystemKeyGrantSweepService.create({
+            repository: repositories.apiKeys,
+            grants: dependencies.authorization,
+          }).releaseLeftGrants({
+            from: resumed.success ? resumed.data : null,
+            dryRun,
+            signal,
+            onPage: (report) => checkpoint.save({ report }),
+          });
+        },
+      }),
+    ]);

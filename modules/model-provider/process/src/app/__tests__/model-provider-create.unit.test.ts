@@ -1,6 +1,7 @@
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import { sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -130,11 +131,15 @@ function createRealModelProviderApp(
     dependencies: {
       projects: createFullModelProviderTestProjects(),
       organizations: createFullModelProviderTestOrganizations(),
-      permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
+      permissions: createApiFixture<AuthzApi>({
+        hasProjectPermission: async () => true,
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       dataPrivacy: createModelProviderTestDataPrivacy(),
       managed: createModelProviderTestManagedProviders(),
       secrets: createModelProviderTestSecrets(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
     },
     config: {
       blockLocalHttpCalls: true,
@@ -187,6 +192,7 @@ describe("ModelProviderModule.create", () => {
           provider: "openai",
           enabled: true,
           customKeys: { OPENAI_API_KEY: "sk-test" },
+          requestedBy: { apiKeyId: null, userId: null },
         }),
       ).resolves.toBeDefined();
     });
@@ -203,6 +209,7 @@ describe("ModelProviderModule.create", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(
@@ -221,6 +228,7 @@ describe("ModelProviderModule.create", () => {
         provider: "bedrock",
         enabled: true,
         customKeys: { AWS_ACCESS_KEY_ID: "AKIATEST" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(
@@ -274,6 +282,7 @@ describe("ModelProviderModule.create", () => {
             provider: "custom",
             enabled: true,
             customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: baseUrl },
+            requestedBy: { apiKeyId: null, userId: null },
           }),
         ).rejects.toMatchObject({ code: "model_provider_invalid" });
       });
@@ -354,6 +363,7 @@ describe("ModelProviderModule.create", () => {
           provider: "openai",
           enabled: true,
           customKeys: { OPENAI_API_KEY: "sk-test" },
+          requestedBy: { apiKeyId: null, userId: null },
         });
 
         const result = await app

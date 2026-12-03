@@ -1,3 +1,4 @@
+import type { AuthzStanding, AuthzStandingInput } from "@langwatch/authz-contract";
 import type { Instant } from "@langwatch/time";
 
 /**
@@ -12,4 +13,6 @@ export abstract class AuthzUserStandingRepository {
   abstract recordErased(input: { userId: string; at: Instant }): Promise<void>;
   /** The users among these who are deactivated or erased. */
   abstract findInactiveUserIds(input: { userIds: readonly string[] }): Promise<string[]>;
+  /** One person in one organisation, and the organisation itself, in one read (ADR-210). */
+  abstract getStanding(input: AuthzStandingInput): Promise<AuthzStanding>;
 }

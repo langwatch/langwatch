@@ -43,6 +43,9 @@ export type CreateGatewayVirtualKeyInput = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId?: string | null;
+  /** Written once, at creation (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   config: unknown;
   externalId?: string | null;
   metadata?: unknown;

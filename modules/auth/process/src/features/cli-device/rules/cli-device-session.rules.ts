@@ -7,10 +7,12 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { CliKeySelection } from "@langwatch/api-key-contract";
-import type { CliTokenRecordEntry } from "@langwatch/auth-contract";
+import type { CliLoginReach, CliTokenRecordEntry } from "@langwatch/auth-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { SharedCredentialAddress } from "@langwatch/secrets/shared-credential";
 import { z } from "zod";
+
+import type { CliLogin, CliLoginPlannedPart } from "./cli-login.rules.ts";
 
 /** Redis key prefix for device-code records. */
 const DEVICE_CODE_PREFIX = "lwcli:device:";
@@ -118,6 +120,11 @@ export interface CliDeviceCodeRecord {
    * none). Consumed by `/exchange`, which mints the user-scoped CLI key from it.
    */
   key_selection?: CliKeySelection;
+  /** The CLI keeps one key per organization, so the approval may reach many (ADR-212). */
+  multi_organization?: boolean;
+  /** For a multi-organization approval: what the person approved, and each part to mint. */
+  reach?: CliLoginReach;
+  login_plan?: CliLoginPlannedPart[];
 }
 
 export interface CliRefreshTokenRecord {
@@ -140,6 +147,10 @@ export interface CliRefreshTokenRecord {
   family_id?: string;
   /** On a forked child: the family it was forked from, whose end is its end. */
   parent_family_id?: string;
+  /** On a child of a login: the login's key there. The child ends with it and never owns it. */
+  parent_api_key_id?: string;
+  /** A login across organizations: one key per organization, carried across rotations. */
+  login?: CliLogin;
 }
 
 export interface CliAccessTokenRecord {
@@ -159,6 +170,10 @@ export interface CliAccessTokenRecord {
   family_id?: string;
   /** Mirror of the refresh record's field; see there. */
   parent_family_id?: string;
+  /** Mirror of the refresh record's field; see there. */
+  parent_api_key_id?: string;
+  /** Mirror of the refresh record's field; see there. */
+  login?: CliLogin;
 }
 
 /** The pair a completed grant — or a rotation — hands the CLI. */
@@ -176,6 +191,8 @@ export const cliRememberedRotationSchema = z.object({
   accessTtlSeconds: z.number(),
   refreshTtlSeconds: z.number(),
   project: z.object({ id: z.string(), slug: z.string(), name: z.string() }).optional(),
+  /** A multi-organization rotation's answer, keys minted at that rotation included. */
+  login: z.record(z.string(), z.unknown()).optional(),
 });
 export type CliRememberedRotation = z.infer<typeof cliRememberedRotationSchema>;
 
@@ -268,6 +285,20 @@ export function toTokenRecordEntry({
     tokenKey,
     organizationId: record.organization_id,
     ...(record.cli_api_key_id ? { cliApiKeyId: record.cli_api_key_id } : {}),
+    ...(record.login
+      ? {
+          login: {
+            reach: record.login.reach.kind,
+            projectCount:
+              record.login.reach.kind === "projects" ? record.login.reach.project_ids.length : null,
+            parts: record.login.parts.map((part) => ({
+              organizationId: part.organization_id,
+              organizationName: part.organization_name,
+              apiKeyId: part.api_key_id,
+            })),
+          },
+        }
+      : {}),
     issuedAtMs: record.issued_at,
     expiresAtMs: record.expires_at,
     ...(info

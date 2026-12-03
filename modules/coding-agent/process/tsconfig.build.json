@@ -95,6 +95,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
+        "@langwatch/data-privacy-contract",
         "@langwatch/group-queue",
         "@langwatch/metric-process",
         "@langwatch/module",

@@ -50,3 +50,18 @@ Feature: Canonical OTLP metric processing
     When the Metric pipeline processes it
     Then the point and its metric projections remain durable
     And no Trace correlation is requested
+
+  @unit
+  Scenario: A cumulative series' usage in a period is what it grew by
+    Given a cumulative series with points before, inside and after a period
+    When its increase inside the period is read
+    Then the last value before the period is subtracted from the last value inside it
+    And a value lower than the one before it counts whole, as the exporter restarted from zero
+    And a point stored twice counts once
+    And a series with no point inside the period is left out
+
+  @integration
+  Scenario: ClickHouse answers the same cumulative increases as the memory store
+    Given cumulative points stored in ClickHouse before, inside and after a period
+    When their increases inside the period are read
+    Then every series reads the increase the memory store answers

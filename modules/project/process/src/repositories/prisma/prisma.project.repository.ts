@@ -658,6 +658,7 @@ export class PrismaProjectRepository
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const where = {
       archivedAt: null,
@@ -669,6 +670,9 @@ export class PrismaProjectRepository
         ],
       },
       ...(input.projectIds ? { id: { in: input.projectIds } } : {}),
+      ...(input.personalWorkspacesOf
+        ? { OR: [{ isPersonal: false }, { ownerUserId: input.personalWorkspacesOf }] }
+        : {}),
     };
     const [rows, total] = await Promise.all([
       this.prisma.project.findMany({
