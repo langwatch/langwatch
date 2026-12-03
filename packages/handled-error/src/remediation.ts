@@ -1587,6 +1587,33 @@ const registry = {
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
   },
+  staff_lease_account_domain_in_use: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_not_recent: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_paying: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_shared: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_suspended_before: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_batch_too_large: {
+    tips: ["Split the call into calls of at most 10"],
+  },
+  staff_lease_cap_reached: {
+    tips: ["Wait for the hour to pass, or ask a person to act in Ops"],
+  },
+  staff_lease_domain_established: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
+  staff_lease_domain_in_use: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],
   },

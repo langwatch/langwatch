@@ -6376,7 +6376,7 @@ function registerOpsCommands(program: Command): void {
       )
       .option(
         "--scope <scope>",
-        "ops:read, org:metadata, org:content or org:support; repeat for more (copies use `ops copy`)",
+        "ops:read, ops:lease, org:metadata, org:content or org:support; repeat for more (copies use `ops copy`)",
         collectScope,
         [],
       )
@@ -6393,6 +6393,10 @@ function registerOpsCommands(program: Command): void {
         "Default project for commands run with --ops-session while the session lives",
       )
       .option(
+        "--duration <time>",
+        "How long a time-boxed operator lease lasts: 1h to 8h (4h, 90m, 1h30m); only with --scope ops:lease. One approval then covers repeated suspend and ban-domain calls",
+      )
+      .option(
         "--wait",
         "Poll until the request is decided and redeem it, instead of answering at once",
       ),
@@ -6405,6 +6409,7 @@ function registerOpsCommands(program: Command): void {
         reason?: string;
         project?: string;
         wait?: boolean;
+        duration?: string;
       }) => opsAccessRequestCommand({ ...options, fn: options.function ?? [] });
     }),
   );
@@ -6539,7 +6544,7 @@ function registerOpsCommands(program: Command): void {
     opsCmd
       .command("suspend <userIds...>")
       .description(
-        "Suspend up to 25 abusive accounts in one step after your passkey approval; asks one approval naming them",
+        "Suspend up to 25 accounts in one step after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
       )
       .option("--reason <text>", "Why; shown to the approver and written to the audit log")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
@@ -6554,7 +6559,7 @@ function registerOpsCommands(program: Command): void {
     opsCmd
       .command("ban-domain <domains...>")
       .description(
-        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them",
+        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
       )
       .option("--reason <text>", "Why; shown to the approver and recorded with each ban")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),

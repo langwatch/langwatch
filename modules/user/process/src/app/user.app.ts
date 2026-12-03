@@ -49,6 +49,7 @@ import type {
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
   UpdateUserProfileInput,
+  UserAccountOnDomain,
   UserUsageCount,
   UserAvatarRestParams,
   UserAvatarUrl,
@@ -720,6 +721,14 @@ export class UserModule implements UserApi {
 
   hasAccountOnDomain(input: { domain: string }): Promise<boolean> {
     return this.#users.hasAccountOnDomain(input);
+  }
+
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]> {
+    return this.#users.findCreatedSince(input);
+  }
+
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]> {
+    return this.#users.findAccountsOnDomain(input);
   }
 
   hasAnyAccount(): Promise<boolean> {

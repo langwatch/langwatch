@@ -5,6 +5,7 @@ class CreateStaffAccessRequestBodyScopesItem(str, Enum):
     ACCOUNTSUSPEND = "account:suspend"
     COPYSOURCE = "copy:source"
     COPYTARGET = "copy:target"
+    OPSLEASE = "ops:lease"
     OPSREAD = "ops:read"
     ORGCONTENT = "org:content"
     ORGMETADATA = "org:metadata"

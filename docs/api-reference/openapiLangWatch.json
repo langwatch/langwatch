@@ -130721,7 +130721,8 @@
                         "org:content",
                         "org:support",
                         "account:suspend",
-                        "signup:ban-domain"
+                        "signup:ban-domain",
+                        "ops:lease"
                       ]
                     }
                   },
@@ -130783,6 +130784,11 @@
                       "minLength": 1,
                       "maxLength": 257
                     }
+                  },
+                  "leaseMinutes": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 480
                   }
                 },
                 "required": [
@@ -130921,7 +130927,8 @@
                           "org:content",
                           "org:support",
                           "account:suspend",
-                          "signup:ban-domain"
+                          "signup:ban-domain",
+                          "ops:lease"
                         ]
                       }
                     },
@@ -132333,11 +132340,35 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "refused": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "domain",
+                          "code",
+                          "message"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
                     "banned",
-                    "alreadyBanned"
+                    "alreadyBanned",
+                    "refused"
                   ],
                   "additionalProperties": false
                 }

@@ -9,7 +9,7 @@ import {
   type AccountSuspensionBatchResult,
 } from "@langwatch/account-suspension-contract";
 import { StaffAccessAuditUnavailableError, StaffAccessRevokedError } from "@langwatch/api";
-import { STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
+import { STAFF_ACCESS_LEASE_SCOPE, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -27,6 +27,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { approvalChallengeOf, approvalFieldsOf } from "../rules/staff-access.rules.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
@@ -43,6 +44,8 @@ type SuspendDeps = Readonly<{
   sessions: Pick<StaffAccessSessionService, "endSession">;
   accountSuspensions: Pick<AccountSuspensionApi, "suspend" | "findSuspensionBases">;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
+  /** A lease's suspensions, many on one approval (ADR-219). */
+  lease: Pick<StaffAccessLeaseService, "suspendAccounts">;
   now: () => Instant;
 }>;
 
@@ -67,6 +70,9 @@ export class StaffAccessSuspendService {
   }): Promise<AccountSuspensionBatchResult> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     const [row] = await this.deps.requests.findById({ id: session.requestId });
+    if (row?.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) {
+      return this.deps.lease.suspendAccounts({ session, row, userIds: body.userIds });
+    }
     if (
       !row ||
       !row.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||

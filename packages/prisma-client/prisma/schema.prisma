@@ -8413,6 +8413,8 @@ model StaffAccessRequest {
   subjectUserIds       String[]  @default([])
   /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
   bannedDomains        String[]  @default([])
+  /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
+  leaseMinutes         Int?
   reason               String
   codeChallenge        String
   machine              String

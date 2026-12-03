@@ -36962,6 +36962,7 @@ const (
 	CreateStaffAccessRequestJSONBodyScopesAccountSuspend  CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
 	CreateStaffAccessRequestJSONBodyScopesCopySource      CreateStaffAccessRequestJSONBodyScopes = "copy:source"
 	CreateStaffAccessRequestJSONBodyScopesCopyTarget      CreateStaffAccessRequestJSONBodyScopes = "copy:target"
+	CreateStaffAccessRequestJSONBodyScopesOpsLease        CreateStaffAccessRequestJSONBodyScopes = "ops:lease"
 	CreateStaffAccessRequestJSONBodyScopesOpsRead         CreateStaffAccessRequestJSONBodyScopes = "ops:read"
 	CreateStaffAccessRequestJSONBodyScopesOrgContent      CreateStaffAccessRequestJSONBodyScopes = "org:content"
 	CreateStaffAccessRequestJSONBodyScopesOrgMetadata     CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
@@ -36977,6 +36978,8 @@ func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	case CreateStaffAccessRequestJSONBodyScopesCopySource:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesCopyTarget:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesOpsLease:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesOpsRead:
 		return true
@@ -37043,6 +37046,7 @@ const (
 	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend  RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsLease        RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:lease"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead         RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent      RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
@@ -37058,6 +37062,8 @@ func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesOpsLease:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead:
 		return true
@@ -61862,6 +61868,7 @@ type CreateStaffAccessRequestJSONBody struct {
 	CodeChallengeMethod     CreateStaffAccessRequestJSONBodyCodeChallengeMethod `json:"codeChallengeMethod"`
 	CounterpartOrganization *string                                             `json:"counterpartOrganization,omitempty"`
 	Functions               *[]string                                           `json:"functions,omitempty"`
+	LeaseMinutes            *int                                                `json:"leaseMinutes,omitempty"`
 	Machine                 string                                              `json:"machine"`
 	Organization            *string                                             `json:"organization,omitempty"`
 	Reason                  string                                              `json:"reason"`
@@ -200534,6 +200541,11 @@ type BanStaffAccessEmailDomainsResponse struct {
 			StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
 			Via                  BanStaffAccessEmailDomains200JSONResponseBodyBannedVia `json:"via"`
 		} `json:"banned"`
+		Refused []struct {
+			Code    string `json:"code"`
+			Domain  string `json:"domain"`
+			Message string `json:"message"`
+		} `json:"refused"`
 	}
 }
 
@@ -240824,6 +240836,11 @@ func ParseBanStaffAccessEmailDomainsResponse(rsp *http.Response) (*BanStaffAcces
 				StaffAccessRequestId *string                                                `json:"staffAccessRequestId"`
 				Via                  BanStaffAccessEmailDomains200JSONResponseBodyBannedVia `json:"via"`
 			} `json:"banned"`
+			Refused []struct {
+				Code    string `json:"code"`
+				Domain  string `json:"domain"`
+				Message string `json:"message"`
+			} `json:"refused"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

@@ -5,7 +5,15 @@ import { commandValidationError } from "../../utils/errorOutput";
 import { sanitizeTerminalText } from "../../utils/formatting";
 import { createPkcePair, describeMachine } from "../../utils/opsSession";
 import type { CommandResult } from "../../utils/output";
-import { refuseUndecided, requireRequesterKey, staffAccessFetch, waitForDecision } from "./_shared";
+import {
+  LEASE_BATCH_MAX,
+  liveLease,
+  postOnLease,
+  refuseUndecided,
+  requireRequesterKey,
+  staffAccessFetch,
+  waitForDecision,
+} from "./_shared";
 
 interface CreatedRequest {
   requestId: string;
@@ -62,6 +70,37 @@ const endQuietly = async ({
   });
 };
 
+/** A live lease: the batch on its ops token, no approval and no end (ADR-219). */
+const suspendOnLease = async ({
+  lease,
+  subjects,
+  reason,
+}: {
+  lease: { opsToken: string; endpoint: string };
+  subjects: string[];
+  reason: string;
+}): Promise<CommandResult> => {
+  if (subjects.length > LEASE_BATCH_MAX) {
+    throw validationError(
+      `Name at most ${LEASE_BATCH_MAX} user ids per call under a lease; split them across calls.`,
+    );
+  }
+  if (reason) {
+    console.error(
+      chalk.gray(
+        "Note: under a lease, the lease's reason is what is recorded; --reason is not sent.",
+      ),
+    );
+  }
+  const result = await postOnLease<Batch>({
+    lease,
+    path: "/api/staff-access/ops/suspensions",
+    body: { userIds: subjects },
+  });
+  if (!isComplete(result)) process.exitCode = 1;
+  return { data: result, table: () => printBatch(result) };
+};
+
 /**
  * `langwatch ops suspend <userId...> --reason <text>`: one `account:suspend` approval naming 1
  * to 25 people, signed by the operator's passkey, then the one batch on its ops token (ADR-209).
@@ -77,6 +116,8 @@ export const opsSuspendCommand = async ({
   const subjects = [...new Set(userIds.map((id) => id.trim()).filter((id) => id.length > 0))];
   const why = reason?.trim() ?? "";
   if (subjects.length === 0) throw validationError("Name the user ids to suspend.");
+  const lease = liveLease();
+  if (lease) return suspendOnLease({ lease, subjects, reason: why });
   if (subjects.length > BATCH_MAX) {
     throw validationError(`Name at most ${BATCH_MAX} user ids in one approval.`);
   }

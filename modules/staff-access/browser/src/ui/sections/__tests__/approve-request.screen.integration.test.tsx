@@ -557,3 +557,41 @@ describe("given a pending ban-domain request naming two domains", () => {
     );
   });
 });
+
+describe("given a pending lease request of 240 minutes", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["ops:lease"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      leaseMinutes: 240,
+      reason: "Review new sign-ups",
+    });
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it("shows the four hour lease and what the lease may and may not do", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-lease-length")).toHaveTextContent(
+      "4 hours, from when the agent starts it",
+    );
+    expect(screen.getByText(/It cannot undo either/)).toBeInTheDocument();
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it.each([
+    ["approved", { status: "approved" as const }, "staff-access-phase-approved"],
+    ["in use", { status: "redeemed" as const }, "staff-access-phase-live"],
+  ])("names the lease length, not one hour, once %s", (_label, overrides, testId) => {
+    backend.approval = {
+      ...backend.approval,
+      ...approvalView({ ...overrides, leaseMinutes: 240 }),
+    };
+    renderPage();
+
+    expect(screen.getByTestId(testId)).toHaveTextContent("lasts 4 hours from pickup");
+    expect(screen.getByTestId(testId)).not.toHaveTextContent("one hour");
+  });
+});

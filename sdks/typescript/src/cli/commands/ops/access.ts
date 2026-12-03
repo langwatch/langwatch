@@ -180,6 +180,23 @@ const redeemInto = async ({
   };
 };
 
+const LEASE_SCOPE = "ops:lease";
+const LEASE_READ_FUNCTIONS = ["signups.recent", "signup.banned_domains", "users.find"];
+const LEASE_MINUTES_MIN = 60;
+const LEASE_MINUTES_MAX = 480;
+
+/** `4h`, `90m` or `1h30m` as whole minutes within the lease's bounds; refused otherwise. */
+const parseLeaseMinutes = ({ duration }: { duration: string }): number => {
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(duration.trim().toLowerCase());
+  const minutes = match && match[0] ? Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) : NaN;
+  if (!Number.isInteger(minutes) || minutes < LEASE_MINUTES_MIN || minutes > LEASE_MINUTES_MAX) {
+    throw validationError(
+      "--duration takes hours or minutes such as 4h, 90m or 1h30m, from 1h to 8h.",
+    );
+  }
+  return minutes;
+};
+
 /**
  * `langwatch ops access request`: answers at once with the request id; `--wait` polls until it
  * is decided. A request waits two hours; `ops access redeem <id>` finishes it later.
@@ -191,7 +208,9 @@ export const opsAccessRequestCommand = async ({
   reason,
   project,
   wait = false,
+  duration,
 }: {
+  duration?: string;
   scope?: string[];
   fn?: string[];
   org?: string;
@@ -200,8 +219,16 @@ export const opsAccessRequestCommand = async ({
   wait?: boolean;
 }): Promise<CommandResult> => {
   const scopes = [...new Set(scope.map((value) => value.trim()).filter(Boolean))];
-  const functions = [...new Set(fn.map((value) => value.trim()).filter(Boolean))];
+  let functions = [...new Set(fn.map((value) => value.trim()).filter(Boolean))];
   if (scopes.length === 0) throw validationError("Pass at least one --scope.");
+  const isLease = scopes.length === 1 && scopes[0] === LEASE_SCOPE;
+  if (duration !== undefined && !isLease) {
+    throw validationError(
+      `--duration only applies to a request for exactly --scope ${LEASE_SCOPE}.`,
+    );
+  }
+  const leaseMinutes = duration === undefined ? undefined : parseLeaseMinutes({ duration });
+  if (isLease && functions.length === 0) functions = LEASE_READ_FUNCTIONS;
   const why = reason?.trim();
   if (!why) throw validationError("Pass --reason with why this access is needed.");
   if (why.length > 500) throw validationError("--reason is limited to 500 characters.");
@@ -221,6 +248,7 @@ export const opsAccessRequestCommand = async ({
       codeChallengeMethod: "S256",
       machine: describeMachine(),
       ...(functions.length > 0 ? { functions } : {}),
+      ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
     },
     endpoint,
   });

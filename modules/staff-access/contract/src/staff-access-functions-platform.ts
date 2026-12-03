@@ -220,6 +220,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "signup.banned_domains": entry({
     title: "The sign-up email domains operators banned, with who, when and how",
     scope: "platform",
+    lease: true,
     answers: "Whether a domain is already banned before asking to ban it (ADR-218).",
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(
@@ -230,6 +231,43 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           bannedByUserId: z.string(),
           via: z.enum(["ops", "agent"]),
           bannedAt: isoTime,
+        })
+        .strict(),
+    ),
+  }),
+  "signups.recent": entry({
+    title: "Accounts created in the last hours, with their organizations and what a lease may do",
+    scope: "platform",
+    lease: true,
+    answers:
+      "Which new accounts a lease may suspend: each with its email, creation time, organizations " +
+      "and the lease's refusal code, null when a lease may act on it (ADR-219).",
+    input: z
+      .object({
+        /** How far back, 1 to 48 hours; 24 when left out. */
+        sinceHours: z.number().int().min(1).max(48).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        cursor: z.string().min(1).max(500).optional(),
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          userId: z.string(),
+          email: z.string().nullable(),
+          createdAt: isoTime,
+          deactivated: z.boolean(),
+          organizations: z.array(
+            z
+              .object({
+                organizationId: z.string(),
+                name: z.string(),
+                /** Other members, enabled or not. */
+                otherMembers: z.number().int(),
+              })
+              .strict(),
+          ),
+          leaseRefusal: z.string().nullable(),
         })
         .strict(),
     ),

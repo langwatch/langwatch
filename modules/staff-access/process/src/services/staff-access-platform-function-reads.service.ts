@@ -41,6 +41,7 @@ import {
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -57,6 +58,8 @@ type PlatformReadsDeps = Readonly<{
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
+  lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -81,6 +84,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
+      "signups.recent": (call) => this.deps.lease.recentSignups(call),
     };
   }
 
