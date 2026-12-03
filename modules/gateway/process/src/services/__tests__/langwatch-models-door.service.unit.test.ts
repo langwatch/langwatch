@@ -453,6 +453,32 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe("when a score question carries no range", () => {
+    /** @scenario "A score question without its range is refused by name" */
+    it("refuses with 400 naming the question, and never reaches the judge", async () => {
+      const { judge, call } = doorOver();
+
+      const answered = await call(
+        "systemone",
+        envelope({
+          payload: systemOne("langwatch/evals-preview", [
+            { id: "q1", kind: "score", question: "How helpful is the reply?" },
+          ]),
+        }),
+      );
+
+      expect(answered?.status).toBe(400);
+      expect(answered?.body).toEqual({
+        error: {
+          type: "invalid_request",
+          code: "invalid_request",
+          message: 'score question "q1" needs min and max',
+        },
+      });
+      expect(judge.judge).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when two projects' keys use the same idempotency key", () => {
     /** @scenario "A call is charged only to the project that owns the key" */
     it("charges the first project's call to the first project alone", async () => {

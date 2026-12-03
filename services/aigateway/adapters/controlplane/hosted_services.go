@@ -85,7 +85,8 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
 	}
 
-	if resp.StatusCode >= http.StatusInternalServerError && !isChargedModelsRefusal(call.Operation, answer) {
+	if resp.StatusCode >= http.StatusInternalServerError && !isChargedModelsRefusal(call.Operation, answer) &&
+		!isModelsDoorRefusal(call.Operation, resp.StatusCode, answer) {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil,
 			fmt.Errorf("control plane returned %d for hosted service %s", resp.StatusCode, call.Operation))
 	}
@@ -144,4 +145,20 @@ func isChargedModelsRefusal(op domain.HostedServiceOperation, answer []byte) boo
 		} `json:"usage"`
 	}
 	return json.Unmarshal(answer, &refusal) == nil && refusal.Usage != nil && refusal.Usage.CostUSD > 0
+}
+
+// isModelsDoorRefusal reports a models door 503 that names its own code and
+// message: the caller reads LangWatch's reason instead of a bare outage.
+func isModelsDoorRefusal(op domain.HostedServiceOperation, status int, answer []byte) bool {
+	if !op.LangWatchModels() || status != http.StatusServiceUnavailable {
+		return false
+	}
+	var refusal struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(answer, &refusal) == nil && refusal.Error != nil &&
+		refusal.Error.Code != "" && refusal.Error.Message != ""
 }

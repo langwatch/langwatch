@@ -159,11 +159,29 @@ func TestCallHostedService_ChargedModels503_IsRelayedWithItsUsage(t *testing.T) 
 	assert.JSONEq(t, charged, string(answer.Body))
 }
 
-// supports: "The gateway names the failure when the LangWatch models door is down"
-func TestCallHostedService_Uncharged503_IsAnOutage(t *testing.T) {
+// @scenario "The gateway keeps the reason LangWatch gives when it refuses a System One call"
+func TestCallHostedService_Uncharged503_RelaysTheDoorsReason(t *testing.T) {
+	refused := `{"error":{"type":"hosted_service_unavailable","code":"hosted_service_unavailable","message":"LangWatch models are not served here"}}`
 	cp, _ := hostedClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"error":{"type":"classifier_failed","code":"classifier_failed","message":"x"}}`))
+		_, _ = w.Write([]byte(refused))
+	})
+
+	answer, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/evals-preview"}`),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusServiceUnavailable, answer.StatusCode)
+	assert.JSONEq(t, refused, string(answer.Body))
+}
+
+// supports: "The gateway names the failure when the LangWatch models door is down"
+func TestCallHostedService_Unreadable503_IsAnOutage(t *testing.T) {
+	cp, _ := hostedClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`<html>upstream unavailable</html>`))
 	})
 
 	_, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{

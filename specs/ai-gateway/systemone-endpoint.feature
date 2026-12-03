@@ -58,6 +58,19 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And nothing is charged
 
   @unit
+  Scenario: A score question without its range is refused by name
+    When the client POSTs /v1/systemone with a score question "q1" that has no "min" or "max"
+    Then the response is 400
+    And the message says score question "q1" needs min and max
+    And nothing is charged
+
+  @unit
+  Scenario: The gateway keeps the reason LangWatch gives when it refuses a System One call
+    Given LangWatch refuses the call with code "hosted_service_unavailable" and a message
+    When the client POSTs /v1/systemone
+    Then the response carries LangWatch's code and message
+
+  @unit
   Scenario: A System One call asking to stream is refused by name
     When the client POSTs /v1/systemone with "stream" true
     Then the call is refused with code "operation_unsupported"

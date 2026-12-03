@@ -333,12 +333,35 @@ type CheckedSystemOne =
       questions: readonly SystemOneQuestion[];
     }>;
 
+const unboundedScoreQuestionSchema = z.object({
+  id: z.string().min(1),
+  kind: z.literal("score"),
+  min: z.number().optional(),
+  max: z.number().optional(),
+});
+
+/** The ids of the score questions missing `min` or `max`, so a refusal can name them. */
+function findUnboundedScoreQuestions(payload: unknown): string[] {
+  const questions = z.object({ questions: z.array(z.unknown()) }).safeParse(payload);
+  if (!questions.success) return [];
+  return questions.data.questions.flatMap((question) => {
+    const score = unboundedScoreQuestionSchema.safeParse(question);
+    const unbounded =
+      score.success && (score.data.min === undefined || score.data.max === undefined);
+    return unbounded ? [score.data.id] : [];
+  });
+}
+
 /** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
 function checkSystemOne(payload: unknown): CheckedSystemOne {
   const invalid = (code: string, message: string): CheckedSystemOne => ({
     outcome: "refused",
     answer: refusal(400, code, message),
   });
+  const [unbounded] = findUnboundedScoreQuestions(payload);
+  if (unbounded !== undefined) {
+    return invalid("invalid_request", `score question "${unbounded}" needs min and max`);
+  }
   const parsed = systemOneSchema.safeParse(payload);
   if (!parsed.success)
     return invalid("invalid_request", "a System One call needs a text and its questions");
