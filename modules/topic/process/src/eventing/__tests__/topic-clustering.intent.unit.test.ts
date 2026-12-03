@@ -157,6 +157,34 @@ describe("createTopicClusteringRunHandler", () => {
     });
   });
 
+  describe("when a later page of a run that recorded topics is dispatched", () => {
+    /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
+    it("hands the run's start and recorded marker to the runner", async () => {
+      const runClusteringPage = vi.fn().mockResolvedValue({
+        mode: "incremental",
+        tracesProcessed: 1,
+        topicsCount: 0,
+        subtopicsCount: 0,
+      });
+      const run = createTopicClusteringRunHandler(
+        makeDeps({ runClusteringPage, commands: makeCommands() }),
+      );
+
+      await run(
+        makePayload({ page: 2, topicsRecorded: true, runStartedAtMs: 1_700_000_000_000 }),
+        makeContext(),
+      );
+
+      expect(runClusteringPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          page: 2,
+          topicsRecorded: true,
+          runStartedAtMs: 1_700_000_000_000,
+        }),
+      );
+    });
+  });
+
   describe("when a page is skipped by a gate", () => {
     it("forwards the skip reason on the completed outcome", async () => {
       const commands = makeCommands();

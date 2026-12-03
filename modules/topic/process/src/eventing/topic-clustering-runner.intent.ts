@@ -41,10 +41,10 @@ export const TOPIC_CLUSTERING_REQUEST_DEADLINE_MS = Math.floor(
   TOPIC_CLUSTERING_OUTBOX_LEASE_DURATION_MS * 0.6,
 );
 
-/** How long a page waits for its run's recorded topics to be stored, as any read-own-write does. */
-export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 10_000;
+/** How long a page waits for its run's recorded topics to be stored; well inside its lease. */
+export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 60_000;
 const RUN_MODEL_POLL_MS = 1_000;
-/** The run starts on one worker and records on another; a topic this much early still counts. */
+/** The run starts on one worker and records on another; a record this much early still counts. */
 const RUN_START_CLOCK_SKEW_MS = 5_000;
 
 const PAYLOAD_KIND = {
@@ -367,7 +367,7 @@ async function findPageTopics({
   };
 }
 
-/** The project's topics once they hold what this run's earlier pages recorded; else a retry. */
+/** The project's topics once its model has folded a record this run made; else a retry. */
 async function findTopicsWithRunModel({
   deps,
   projectId,
@@ -381,8 +381,11 @@ async function findTopicsWithRunModel({
   const recordedSince = runStartedAtMs - RUN_START_CLOCK_SKEW_MS;
   for (let poll = 0; poll <= polls; poll++) {
     if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
-    const topics = await deps.repository.findTopicIndexRows(projectId);
-    if (topics.some((topic) => topic.createdAt.epochMilliseconds >= recordedSince)) return topics;
+    // The store moves its cursor after every topic row, so a folded record means a whole model.
+    const cursor = await deps.repository.findTopicModelCursor(projectId);
+    if (cursor && cursor.occurredAtMs >= recordedSince) {
+      return deps.repository.findTopicIndexRows(projectId);
+    }
   }
   throw new ClusteringError(
     CLUSTERING_ERROR_CODES.INTERNAL,

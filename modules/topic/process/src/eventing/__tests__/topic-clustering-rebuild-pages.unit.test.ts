@@ -2,9 +2,11 @@ import { Temporal } from "@langwatch/time";
 import { CLUSTERING_ERROR_CODES } from "@langwatch/topic-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TopicClusteringManualRunService } from "../../services/topic-clustering-manual-run.service.ts";
 import {
   clusterTopicsForProject,
   TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS,
+  TopicClusteringRunner,
 } from "../topic-clustering-runner.intent.ts";
 import { fakeRunnerDeps, tracePage } from "./topic-clustering-runner.fixture.ts";
 
@@ -15,8 +17,13 @@ const RUN_STARTED_AT_MS = Date.UTC(2026, 11, 3, 10, 0);
 /** Deps whose topic model folds from recordTopics, as the projection does once it catches up. */
 function depsOverAStoredModel({ assigned }: { assigned: number }) {
   const model = new Map<string, StoredTopic>();
+  const cursor = { occurredAtMs: RUN_STARTED_AT_MS - 3_600_000 };
   const deps = fakeRunnerDeps();
   let clock = RUN_STARTED_AT_MS + 1_000;
+  deps.repository.findTopicModelCursor.mockImplementation(async () => ({
+    id: "topicmodel_1",
+    occurredAtMs: cursor.occurredAtMs,
+  }));
   deps.traces.readTopicClusteringCounts.mockResolvedValue({
     totalTracesCount: 4_000,
     recentTracesCount: 4_000,
@@ -40,6 +47,7 @@ function depsOverAStoredModel({ assigned }: { assigned: number }) {
       if (command.mode === "replace") model.clear();
       clock += 1_000;
       for (const topic of command.topics) model.set(topic.id, { ...topic, createdAtMs: clock });
+      cursor.occurredAtMs = clock;
     },
   );
   // Batch mints a fresh set every call; incremental places traces in the topics it is given.
@@ -75,7 +83,7 @@ function depsOverAStoredModel({ assigned }: { assigned: number }) {
       };
     },
   );
-  return { deps, model };
+  return { deps, model, cursor };
 }
 
 describe("a batch rebuild that walks several pages", () => {
@@ -120,7 +128,7 @@ describe("a batch rebuild that walks several pages", () => {
   /** @scenario "A rebuild's later page waits for the run's topics to be stored" */
   it("waits for the run's topics when the stored model still shows an older one", async () => {
     vi.useFakeTimers();
-    const { deps, model } = depsOverAStoredModel({ assigned: 1_100 });
+    const { deps, model, cursor } = depsOverAStoredModel({ assigned: 1_100 });
     model.set("old", {
       id: "old",
       name: "Old",
@@ -135,6 +143,7 @@ describe("a batch rebuild that walks several pages", () => {
         parentId: null,
         createdAtMs: RUN_STARTED_AT_MS + 2_000,
       });
+      cursor.occurredAtMs = RUN_STARTED_AT_MS + 2_000;
     }, 2_500);
 
     const page = clusterTopicsForProject(deps, {
@@ -186,5 +195,136 @@ describe("a batch rebuild that walks several pages", () => {
     expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalled();
     expect(deps.commands.recordTopics).not.toHaveBeenCalled();
     expect(deps.traces.assignTopic).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A rebuild's later page waits for the run's topics to be stored" */
+  it("keeps waiting while the store has written the run's topics but not moved its cursor", async () => {
+    vi.useFakeTimers();
+    const { deps, model } = depsOverAStoredModel({ assigned: 1_100 });
+    model.set("old", {
+      id: "old",
+      name: "Old",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS - 3_600_000,
+    });
+    model.set("billing-1", {
+      id: "billing-1",
+      name: "Billing",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS + 2_000,
+    });
+
+    const failure = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: [1, "trace-1"],
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS + 1_000);
+
+    expect(await failure).toMatchObject({ code: CLUSTERING_ERROR_CODES.INTERNAL });
+    expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "An incremental run's later page waits for the topics its earlier page created" */
+  it("hands an incremental page the topic its run's earlier page created", async () => {
+    vi.useFakeTimers();
+    const { deps, model, cursor } = depsOverAStoredModel({ assigned: 5_000 });
+    model.set("old", {
+      id: "old",
+      name: "Billing",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS - 3_600_000,
+    });
+    setTimeout(() => {
+      model.set("refunds-1", {
+        id: "refunds-1",
+        name: "Refunds",
+        parentId: null,
+        createdAtMs: RUN_STARTED_AT_MS + 2_000,
+      });
+      cursor.occurredAtMs = RUN_STARTED_AT_MS + 2_000;
+    }, 3_500);
+
+    const page = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: [1, "trace-1"],
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(page).resolves.toMatchObject({ mode: "incremental" });
+    expect(deps.evaluations.requestTopicClustering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({
+          topics: expect.arrayContaining([expect.objectContaining({ id: "refunds-1" })]),
+        }),
+      }),
+    );
+  });
+
+  describe("when the run's start reaches the runner from its callers", () => {
+    /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
+    it("the runner forwards it, so a later page clusters into the run's topics", async () => {
+      const { deps } = depsOverAStoredModel({ assigned: 1_100 });
+      const runner = TopicClusteringRunner.create(deps);
+
+      await runner.runClusteringPage({
+        projectId: "proj-1",
+        searchAfter: null,
+        runId: "run-1",
+        page: 1,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      });
+      const second = await runner.runClusteringPage({
+        projectId: "proj-1",
+        searchAfter: [1, "trace-1"],
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      });
+
+      expect(second.mode).toBe("incremental");
+    });
+
+    /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
+    it("the manual run hands every page the same start", async () => {
+      const runClusteringPage = vi
+        .fn()
+        .mockResolvedValueOnce({
+          mode: "batch",
+          tracesProcessed: 20,
+          topicsCount: 2,
+          subtopicsCount: 0,
+          nextSearchAfter: [1, "trace-1"],
+        })
+        .mockResolvedValueOnce({
+          mode: "incremental",
+          tracesProcessed: 20,
+          topicsCount: 0,
+          subtopicsCount: 0,
+        });
+
+      await TopicClusteringManualRunService.create({ runner: { runClusteringPage } }).run({
+        projectId: "proj-1",
+      });
+
+      const [first, second] = runClusteringPage.mock.calls.map(([params]) => params);
+      expect(first.runStartedAtMs).toEqual(expect.any(Number));
+      expect(second).toMatchObject({ topicsRecorded: true, runStartedAtMs: first.runStartedAtMs });
+    });
   });
 });
