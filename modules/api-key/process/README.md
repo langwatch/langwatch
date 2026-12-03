@@ -946,12 +946,12 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `agent_sandbox_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/api-key.pipeline.ts:90`.
+Declared at `src/eventing/api-key.pipeline.ts:88`.
 
 | Kind            | Name                  | Handles                                                                                    | Declared at                            |
 | --------------- | --------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:99`  |
-| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:109` |
+| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:97`  |
+| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:107` |
 
 ### Pipeline `api_key_docs_playground_revocation` (aggregate `global`)
 
