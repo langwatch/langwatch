@@ -160,6 +160,11 @@ an agent that asked twice left two cards with no way to close one.
 - `GET /api/staff-access/functions` lists the registry to a requester key or an ops token, so the
   server, not the CLI build, decides what exists (`langwatch ops functions`).
 - The `ops:read` usage answer names API keys by id and kind, never by their names.
+- `org.evaluator_errors` answers an evaluator type only as one of the product's own words (a
+  built-in type, `custom`, `workflow`, `code`) or `other`, and an evaluator id only when it is one
+  of the project's monitors; any other id answers `other:` and a digest. A monitor's check type and
+  an SDK evaluation's id can hold customer text. Trade-off: the digest is unsalted, so a caller who
+  already holds the session and guesses a slug can confirm it; no text leaves.
 - **Asks.** A request waits 2 hours for a decision. Its requester can withdraw it while it is
   undecided. The owner is emailed when a request arrives, through the same notice path as the
   other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
