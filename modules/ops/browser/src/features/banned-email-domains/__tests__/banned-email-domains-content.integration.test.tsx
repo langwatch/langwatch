@@ -31,13 +31,17 @@ class OrganizationBackend {
   refuseListWith: string | null = null;
   /** Holds every ban until the test releases it. */
   held: Promise<void> | null = null;
+  /** Holds every list read until released; the read answers the list as it was when asked. */
+  heldFind: Promise<void> | null = null;
 
   readonly answer = async ({ path, input }: UiProcedureCall): Promise<unknown> => {
     this.calls.push(path);
     const body = (input ?? {}) as { domain?: string; reason?: string };
     if (path === "bannedEmailDomains.find") {
       if (this.refuseListWith) throw new UiProcedureRefusal(this.refuseListWith, 403);
-      return this.rows;
+      const asked = this.rows;
+      await this.heldFind;
+      return asked;
     }
     if (path === "bannedEmailDomains.ban") {
       await this.held;
@@ -79,7 +83,7 @@ function renderPage({ host = fakeOpsHost() } = {}) {
     </opsApi.Provider>,
     { host },
   );
-  return { host };
+  return { host, queryClient };
 }
 
 const finds = () => backend.calls.filter((path) => path === "bannedEmailDomains.find").length;
@@ -136,6 +140,28 @@ describe("Banned email domains", () => {
       await waitFor(() => expect(screen.queryByText("spam-one.example")).not.toBeInTheDocument());
       expect(screen.getAllByTestId("banned-email-domain-row")).toHaveLength(1);
       expect(finds()).toBe(1);
+    });
+  });
+
+  describe("when a list read is still running as a ban lands", () => {
+    /** @scenario "A list read that was already running does not hide a confirmed ban" */
+    it("keeps the banned domain listed after the older read finishes", async () => {
+      const { queryClient } = renderPage();
+      await screen.findByText("No domain is banned.");
+      let release = () => undefined as void;
+      backend.heldFind = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      void queryClient.refetchQueries();
+      await waitFor(() => expect(finds()).toBe(2));
+
+      await userEvent.type(screen.getByLabelText("Domain to ban"), "spam-two.example");
+      await userEvent.click(screen.getByRole("button", { name: "Ban domain" }));
+      expect(await screen.findByText("spam-two.example")).toBeInTheDocument();
+      release();
+
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.getByText("spam-two.example")).toBeInTheDocument();
     });
   });
 

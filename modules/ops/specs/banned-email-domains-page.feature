@@ -24,6 +24,12 @@ Feature: The Ops page for banned sign-up email domains
     And the page does not read the list again
 
   @integration
+  Scenario: A list read that was already running does not hide a confirmed ban
+    Given a read of the list started before the operator banned "spam-two.example"
+    When the ban is confirmed and that older read finishes afterwards
+    Then the table still lists "spam-two.example"
+
+  @integration
   Scenario: A refused ban shows its reason under the form
     When the server refuses a ban with "banned_email_domain_bare_suffix", "banned_email_domain_duplicate", "banned_email_domain_invalid" or "banned_email_domain_mail_provider"
     Then the form shows the refusal inline and keeps what was typed
