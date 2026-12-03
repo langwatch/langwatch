@@ -14,6 +14,7 @@ import {
   API_KEY_PREFIX,
   INGEST_KEY_PREFIX,
   RESERVED_SYSTEM_KEY_NAMES,
+  isStaffAccessApiKey,
   isSystemApiKey,
 } from "@langwatch/api-key-contract";
 import type { AuthzGrantCaller } from "@langwatch/authz-contract";
@@ -214,7 +215,7 @@ export class ApiKeyLifecycleService {
     if (!parsed.isSystemManaged && RESERVED_NAMES.has(parsed.name)) {
       throw new ApiKeyReservedNameError(parsed.name);
     }
-    await this.lineages.refuseInSuspendedOrganization(parsed);
+    if (!isStaffAccessApiKey(parsed)) await this.lineages.refuseInSuspendedOrganization(parsed);
 
     const bindings = parsed.bindings;
     const permissions = this.grants.findValidatedPermissions({

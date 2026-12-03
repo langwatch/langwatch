@@ -2,11 +2,7 @@
  * What a key descends from (ADR-210): the keys above it, each of which must be live; the person it
  * answers to, who must be in standing; and the lineage a new key records once, at creation.
  */
-import {
-  type createApiKeyInputSchema,
-  isStaffAccessApiKey,
-  lineageInheritedFrom,
-} from "@langwatch/api-key-contract";
+import { type createApiKeyInputSchema, lineageInheritedFrom } from "@langwatch/api-key-contract";
 import { type AuthzApi, OrganizationSuspendedError } from "@langwatch/authz-contract";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -41,9 +37,11 @@ export class ApiKeyLineageService {
   ) {}
 
   /** Every key above must be live; a key minted under a docs key, at any depth, answers to it. */
-  async getParentLiveness(
-    parentApiKeyId: string,
-  ): Promise<{ live: boolean; docsSessionSince: Instant | null }> {
+  async getParentLiveness({
+    parentApiKeyId,
+  }: {
+    parentApiKeyId: string;
+  }): Promise<{ live: boolean; docsSessionSince: Instant | null }> {
     let next: string | null = parentApiKeyId;
     for (let depth = 0; next !== null; depth++) {
       const parent: KeyLiveness | null =
@@ -68,13 +66,13 @@ export class ApiKeyLineageService {
     return standing.person;
   }
 
-  /** No route mints in an organisation where nobody stands, but an operator's staff access key. */
-  async refuseInSuspendedOrganization(parsed: ParsedCreate): Promise<void> {
-    if (isStaffAccessApiKey(parsed)) return;
-    const standing = await this.authz.getStanding({
-      organizationId: parsed.organizationId,
-      userId: null,
-    });
+  /** No route mints in an organisation where nobody stands; callers exempt staff access keys. */
+  async refuseInSuspendedOrganization({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<void> {
+    const standing = await this.authz.getStanding({ organizationId, userId: null });
     if (!standing.organization) throw new OrganizationSuspendedError();
   }
 

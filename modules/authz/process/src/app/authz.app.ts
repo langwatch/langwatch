@@ -22,6 +22,7 @@ import {
   AuthzScopeNotFoundError,
   type AuthzScopeRef,
   PLATFORM_OPERATOR_PERMISSIONS,
+  authzUserDeactivatedInputSchema,
   newAuthzGrantId,
 } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
@@ -624,6 +625,16 @@ export class AuthzModule implements AuthzApi {
       );
     }
     return this.#userStandings.getStanding(a);
+  };
+
+  recordUserDeactivated: AuthzApi["recordUserDeactivated"] = async (a) => {
+    if (!this.#userStandings) {
+      throw new Error(
+        "This AuthzModule was composed from already-built services, so it keeps no standing " +
+          "table: compose it through AuthzModule.create to record one.",
+      );
+    }
+    await this.#userStandings.deactivated(authzUserDeactivatedInputSchema.parse(a));
   };
 
   hasProjectPermission(a: {

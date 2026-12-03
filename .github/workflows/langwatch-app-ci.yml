@@ -1401,6 +1401,13 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: pnpm exec nx run-many -t test:repo --outputStyle=static
 
+      # The api is excluded from the suites above because test-unit runs its suite, and test-unit
+      # starts no datastore. Its suites that read only the test Postgres run here, on the migrated
+      # database (specs/ci/package-suite-integration-lane.feature).
+      - name: Run the api's Postgres suites
+        if: ${{ matrix.shard == 1 }}
+        run: go run ./cmd/apipostgressuites
+
       # The LWQL columns manifest is a dump of the migrated schema. Replaying the
       # migrations into a scratch database must reproduce the committed copy.
       - name: Check the LWQL columns manifest matches the migrations

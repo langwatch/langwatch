@@ -1790,7 +1790,9 @@ operations never take a platform scope (Alex, 2026-10-01).
 Only ops and identity grant or revoke; listing takes no caller, and user reads it to refuse deactivating the last active operator. The
 seed runs once behind a marker, never again because the live list is empty. Authz learns who is
 deactivated or erased from user's and identity's facts into its own table, never from the User table
-(Alex, 2026-10-01). A standing change an old image made without its fact is repaired by user's
+(Alex, 2026-10-01); a deactivation also hands authz the stamp user stored, through
+`AuthzApi.recordUserDeactivated`, before it returns, and the fact folded later repeats it (ADR-210
+decision 11). A standing change an old image made without its fact is repaired by user's
 `user:record-created-facts` step: each deactivated account re-stated at its stored stamp, and each
 active account its own log still holds deactivated recorded reactivated at the run's start
 (Alex, 2026-10-09). The page reaches them through three OpsApi pass-throughs (`listPlatformOperators`,

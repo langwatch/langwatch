@@ -252,7 +252,7 @@ export class ApiKeyTokenResolutionService {
     // one caller's work. A transient failure or a cascade-less revoke path
     // must not leave this key alive, so this checks the parent directly.
     const parent = row.parentApiKeyId
-      ? await this.lineages.getParentLiveness(row.parentApiKeyId)
+      ? await this.lineages.getParentLiveness({ parentApiKeyId: row.parentApiKeyId })
       : null;
     if (parent && !parent.live) return null;
 

@@ -79,6 +79,43 @@ describe("the platform ops functions", () => {
       expect(text).not.toContain("sha256");
     });
 
+    /** @scenario "releases.state names the upgrade steps that are not finished" */
+    it("answers the failed and the waiting step, never their text", async () => {
+      const w = world();
+      const call = await opsRead(w, ["releases.state"]);
+
+      const answered = await call("releases.state");
+
+      expect((answered.output as { unfinishedSteps: unknown }).unfinishedSteps).toEqual({
+        items: [
+          {
+            stepId: "api-key:release-old-grants",
+            mode: "background",
+            state: "pending",
+            attempt: 0,
+            waitingOnProcesses: 1,
+            startedAt: null,
+            updatedAt: "2026-11-02T09:10:00.000Z",
+          },
+          {
+            stepId: "trace:backfill-costs",
+            mode: "blocking",
+            state: "failed",
+            attempt: 2,
+            waitingOnProcesses: 0,
+            startedAt: "2026-11-02T09:00:00.000Z",
+            updatedAt: "2026-11-02T09:10:00.000Z",
+          },
+        ],
+        total: 2,
+        truncated: false,
+        nextCursor: null,
+      });
+      const text = JSON.stringify(answered.output);
+      expect(text).not.toContain("ACME");
+      expect(text).not.toContain("clickhouse_timeout");
+    });
+
     /** @scenario "releases.state answers only allowlisted settings" */
     it("answers the Langy mirror project id as set, and no other setting", async () => {
       const w = world();
