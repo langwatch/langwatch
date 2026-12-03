@@ -85,6 +85,26 @@ describe("resolve-key and the person a virtual key descends from", () => {
     });
   });
 
+  describe("when the key has no principal and its lineage person is out of standing", () => {
+    /** @scenario A virtual key stops when the person it descends from loses standing */
+    it("refuses it as disabled from the lineage alone", async () => {
+      const { virtualKeys, resolve, outOfStanding } = door();
+      const { secret } = await virtualKeys.create({
+        organizationId: ORG,
+        name: "alice's key",
+        scopes: SCOPES,
+        actorUserId: "alice",
+        requestedBy: { apiKeyId: null, userId: "alice" },
+      });
+      outOfStanding(ORG, "alice");
+
+      const answered = await resolve(secret);
+
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({ error: { code: "virtual_key_disabled" } });
+    });
+  });
+
   describe("when the key's person is in standing", () => {
     /** @scenario A virtual key stops when the person it descends from loses standing */
     it("signs its token", async () => {
