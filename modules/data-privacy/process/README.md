@@ -132,7 +132,7 @@ redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionL
 
 #### `evaluatePiiOnModel`
 
-Checks one evaluator or guardrail text on the PII model (ADR-211), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
+Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
 
 ```typescript
 evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
@@ -140,7 +140,7 @@ evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnMod
 
 #### `getPiiEvaluationAccess`
 
-Whether the project's organization can run the PII evaluator, for the picker (ADR-211).
+Whether the project's organization can run the PII evaluator, for the picker (ADR-213).
 
 ```typescript
 getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;

@@ -108,7 +108,7 @@ export class PresidioRedactionService {
   }
 
   /**
-   * The service's raw answer for one evaluator text (ADR-211): its findings and its own masked
+   * The service's raw answer for one evaluator text (ADR-213): its findings and its own masked
    * text, looked for with exactly the entities and threshold given. A refusal throws.
    */
   async answerText(input: {
@@ -155,7 +155,7 @@ export class PresidioRedactionService {
     textOf: (piece: Piece) => string;
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
-    /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
+    /** An evaluator's threshold (ADR-213); a redaction span keeps the exchange's default. */
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;

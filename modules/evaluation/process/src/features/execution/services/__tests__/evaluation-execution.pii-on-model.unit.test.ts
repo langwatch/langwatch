@@ -8,6 +8,7 @@ import {
   type PiiEvaluationOnModel,
   type PiiEvaluationOnModelInput,
   PiiModelPlanRequiredError,
+  PiiTextTooLongError,
 } from "@langwatch/data-privacy-contract";
 import type {
   EvaluatorApi,
@@ -231,6 +232,23 @@ describe("given the PII evaluator on the PII model", () => {
           settings: {},
         }),
       ).rejects.toMatchObject({ code: "pii_model_plan_required" });
+      expect(run.langevalsCalls).toEqual([]);
+    });
+  });
+
+  describe("when data-privacy refuses the check for its length", () => {
+    /** @scenario "The too long refusal reaches the caller" */
+    it("fails with pii_text_too_long and never calls langevals", async () => {
+      const run = executionOver({ answer: new PiiTextTooLongError({ maxCharacters: 1_000_000 }) });
+
+      await expect(
+        run.service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: PII,
+          data: { type: "default", data: DATA },
+          settings: {},
+        }),
+      ).rejects.toMatchObject({ code: "pii_text_too_long", httpStatus: 413 });
       expect(run.langevalsCalls).toEqual([]);
     });
   });

@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * An evaluator text's split calls waiting for split slots (ADR-211): a busy process delays the
+ * An evaluator text's split calls waiting for split slots (ADR-213): a busy process delays the
  * check until the caller's deadline instead of failing it.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */

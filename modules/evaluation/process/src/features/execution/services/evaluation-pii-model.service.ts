@@ -18,7 +18,7 @@ type EvaluationPiiModelDeps = {
 };
 
 /**
- * The PII evaluator, always on the PII model (ADR-211): a failure is an error result, a free
+ * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a free
  * organization's refusal is thrown as the plan error, and no other detector is called.
  */
 export class EvaluationPiiModelService {

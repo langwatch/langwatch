@@ -533,8 +533,8 @@ describe("given the operations kill switch for strict analysis is on", () => {
 });
 
 describe("given a span whose text exceeds the batch budget", () => {
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
-  it("skips the oversized value and records that the pass was partial", async () => {
+  /** @scenario "A span past 1,000,000 characters keeps its first 1,000,000 redacted and the rest truncated" */
+  it("sends the value up to the limit and stores the marker for the rest", async () => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([
       { key: "small", value: { stringValue: "Ana Silva" } },
@@ -552,30 +552,11 @@ describe("given a span whose text exceeds the batch budget", () => {
       tenantId: TENANT,
     });
 
-    expect(transport.presidioCalls[0]!.texts).toEqual(["Ana Silva"]);
-    expect(attributeValue(span, ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS)).toBe("partial");
+    expect(transport.presidioCalls[0]!.texts).toEqual(["Ana Silva", "x".repeat(41)]);
+    expect(attributeValue(span, "huge")).toBe("[PERSON][TRUNCATED]");
   });
 
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
-  it("records none when nothing at all could be collected", async () => {
-    const transport = new FakePiiAnalysis();
-    const span = spanWith([{ key: "huge", value: { stringValue: "x".repeat(200) } }]);
-
-    await serviceWith({
-      transport,
-      nativePolicyEnforced: false,
-      maxAttributeLength: 50,
-    }).redactSpan({
-      span,
-      resource: null,
-      piiRedactionLevel: "STRICT",
-      tenantId: TENANT,
-    });
-
-    expect(attributeValue(span, ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS)).toBe("none");
-  });
-
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
+  /** @scenario "A process that injected no usable limit uses 1,000,000 characters" */
   it("falls back to the platform ceiling when the configured one is not a usable number", async () => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([{ key: "a", value: { stringValue: "Ana Silva" } }]);

@@ -1,10 +1,12 @@
 import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
   type PiiEvaluationAccess,
   type PiiEvaluationFailure,
   type PiiEvaluationOnModel,
   type PiiEvaluationOnModelInput,
   type PiiModelFinding,
   PiiModelPlanRequiredError,
+  PiiTextTooLongError,
 } from "@langwatch/data-privacy-contract";
 import { generate } from "@langwatch/ksuid";
 
@@ -34,7 +36,7 @@ import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 /** The longest a check may wait for slots and run, whatever the caller's deadline. */
 const PII_EVALUATION_DEFAULT_DEADLINE_MS = 5 * 60 * 1000;
 
-/** The line an evaluator check the model did not answer leaves (ADR-211). */
+/** The line an evaluator check the model did not answer leaves (ADR-213). */
 const EVALUATION_FAILED_MESSAGE = "PII evaluation on the PII model failed";
 
 /** An evaluator check's usage line. Counts and ids only: never the text or a finding's value. */
@@ -89,7 +91,7 @@ type EvaluationDependencies = {
 };
 
 /**
- * An evaluator or guardrail text checked on the PII model (ADR-211), sharing the redaction
+ * An evaluator or guardrail text checked on the PII model (ADR-213), sharing the redaction
  * model's channel, split slots and breakers. Never Presidio: a failure is `failed`.
  */
 export class PiiEvaluationModelService {
@@ -118,9 +120,9 @@ export class PiiEvaluationModelService {
   }
 
   /**
-   * One evaluator or guardrail text on the model (ADR-211), for a paid or licensed organization,
-   * else `PiiModelPlanRequiredError`. A text of any length; split calls wait for slots until the
-   * deadline. Priced when answered; any failure is `failed`, unpriced, never Presidio.
+   * One evaluator or guardrail text on the model (ADR-213): `PiiModelPlanRequiredError` unless paid,
+   * licensed or free-listed, `PiiTextTooLongError` over the limit. Split calls wait for slots until
+   * the deadline. Priced as routed when answered; any failure is `failed`, unpriced, no Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
@@ -130,6 +132,9 @@ export class PiiEvaluationModelService {
     }
     if (routing.kind !== "model") {
       return this.#evaluationFailed({ call: { projectId }, reason: routing.kind });
+    }
+    if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
+      throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
     }
 
     const call: EvaluationCall = {

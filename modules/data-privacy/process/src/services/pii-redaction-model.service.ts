@@ -135,7 +135,7 @@ export class PiiRedactionModelService {
 
   /** The model's breakers, per process, shared with evaluator checks. */
   private readonly breakers: PiiRedactionModelBreakersService;
-  /** Evaluator and guardrail checks on the same model (ADR-211). */
+  /** Evaluator and guardrail checks on the same model (ADR-213). */
   private readonly evaluation: PiiEvaluationModelService;
   private readonly model: PresidioRedactionService;
   /** The model's split calls over the process's split slots (ADR-207). */
@@ -267,7 +267,7 @@ export class PiiRedactionModelService {
     return recall.merge(cleared);
   }
 
-  /** One evaluator or guardrail text on the model (ADR-211); see `PiiEvaluationModelService`. */
+  /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
   evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.evaluation.evaluate(input);
   }

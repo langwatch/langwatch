@@ -527,6 +527,12 @@ const registry = {
     ],
     docsPath: "/pricing",
   },
+  pii_text_too_long: {
+    tips: [
+      "PII detection takes at most 1,000,000 characters per text",
+      "Split the text into shorter parts and check each one",
+    ],
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",

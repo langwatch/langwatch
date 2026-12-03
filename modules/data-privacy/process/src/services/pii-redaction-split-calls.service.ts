@@ -28,7 +28,7 @@ type SplitCallsInput = {
   texts: readonly string[];
   piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
-  /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
+  /** An evaluator's threshold (ADR-213); a redaction span keeps the exchange's default. */
   minThreshold?: number | undefined;
   projectId?: string | undefined;
   /** The caller's own deadline or cancel: every call of the span stops with it. */
@@ -39,7 +39,7 @@ type SplitCallsInput = {
 const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
 
 /**
- * Evaluator calls that may wait for a split slot at once (ADR-211). A span never queues: it takes
+ * Evaluator calls that may wait for a split slot at once (ADR-213). A span never queues: it takes
  * free slots or none, and a slot is handed to a waiting call first, so a span sees it as taken.
  */
 const SPLIT_QUEUE = 1_000;
@@ -76,7 +76,7 @@ export class PiiRedactionSplitCallsService {
   }
 
   /**
-   * An evaluator text's calls (ADR-211), each waiting in the slot queue, so a busy process delays
+   * An evaluator text's calls (ADR-213), each waiting in the slot queue, so a busy process delays
    * the check instead of failing it. Resolves at the first failure, or as `deadline` aborts.
    */
   runQueued({

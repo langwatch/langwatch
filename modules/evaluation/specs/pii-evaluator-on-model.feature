@@ -4,10 +4,10 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
   I want the PII evaluator and the PII guardrail to detect with the LangWatch PII model
   So that a check finds what Strict redaction finds, and is billed the same way
 
-  ADR-211. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
+  ADR-213. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
-  on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
-  organization without a paid plan is refused with an upgrade error. Presidio never answers a
+  on Cloud, billed per character at the PII rate (ADR-201), a licensed one self-hosted, or one on
+  the PII redaction free list, at no charge. Every other organization is refused with an upgrade error. Presidio never answers a
   check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
 
   Rule: A paid organization's check runs on the model and is billed
@@ -21,7 +21,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And Presidio is not called
 
     @unit
-    Scenario: No flag, free list or price acceptance is asked for an evaluator check
+    Scenario: No model flag or price acceptance is asked for an evaluator check
       Given a Cloud organization on a paid plan without the model flag and without an accepted price
       When the PII evaluator checks a text
       Then the model answers the check and the call is billed
@@ -45,11 +45,41 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the model answers the check
       And the call is recorded at price zero
 
+  Rule: An organization on the PII redaction free list runs the evaluator at no charge
+
+    Organizations that used the PII evaluator before it moved to the model keep it through the same
+    list that makes Strict redaction free, read once a minute per organization.
+
+    @unit
+    Scenario: A free-listed organization without a paid plan runs the PII evaluator at price zero
+      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
+      When the PII evaluator checks a text of 40 characters
+      Then the model answers the check
+      And the call is recorded with its 40 characters at price zero
+
+    @unit
+    Scenario: A free-listed organization on a paid plan is not charged for the PII evaluator
+      Given a Cloud organization on a paid plan that is on the release_pii_redaction_model_free list
+      When the PII evaluator checks a text
+      Then the call is recorded at price zero
+
+    @unit
+    Scenario: A free-listed organization sees the PII evaluator as available
+      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
+      When the evaluator picker asks whether the PII evaluator runs
+      Then data-privacy answers that it is available
+
+    @unit
+    Scenario: The free list is read once a minute for an organization's evaluator checks
+      Given a Cloud organization on the release_pii_redaction_model_free list
+      When the PII evaluator checks two texts within a minute
+      Then the free list is read once
+
   Rule: An organization without a paid plan is told to upgrade
 
     @unit
     Scenario: A Cloud organization on the free plan is refused with an upgrade error
-      Given a Cloud organization on the free plan
+      Given a Cloud organization on the free plan that is not on the free list
       When the PII evaluator checks a text
       Then the check is refused with the code pii_model_plan_required
       And the model is not called and nothing is recorded
@@ -117,7 +147,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A text over 8,000 characters is split and sent in parallel, however long it is
+  Rule: A text over 8,000 characters is split and sent in parallel, up to 1,000,000 characters
 
     @unit
     Scenario: A long evaluator text is split into pieces and their findings are merged
@@ -128,7 +158,27 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And one priced fact for all 12,000 characters is recorded
 
     @unit
-    Scenario: A text of any length is checked in as many pieces as it needs
+    Scenario: A text over 1,000,000 characters is refused as too long
+      Given a Cloud organization on a paid plan
+      When an evaluator, guardrail or API check sends a text of 1,000,001 characters
+      Then the check is refused with the code pii_text_too_long and the status 413
+      And the model is not called and nothing is recorded
+
+    @unit
+    Scenario: A text of exactly 1,000,000 characters is checked
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 1,000,000 characters
+      Then the model answers the check and every character is billed
+
+    @unit
+    Scenario: The too long refusal reaches the caller
+      Given data-privacy refuses the check with the code pii_text_too_long
+      When the evaluation runs
+      Then the evaluation fails with the code pii_text_too_long
+      And langevals is not called
+
+    @unit
+    Scenario: A long text is checked in as many pieces as it needs
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of more than 100,000 characters
       Then the model is sent the text in pieces of at most 4,000 characters

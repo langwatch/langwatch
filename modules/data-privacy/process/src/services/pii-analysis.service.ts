@@ -3,7 +3,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import type { PiiClearing } from "../rules/pii-analysis.rules.ts";
+import { type PiiClearing, presidioRequestsOf } from "../rules/pii-analysis.rules.ts";
 import type { GoogleDlpRedactionService } from "./google-dlp-redaction.service.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiRedactionModelService } from "./pii-redaction-model.service.ts";
@@ -12,7 +12,7 @@ import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 const logger = createLogger("langwatch:data-privacy:pii-analysis");
 
 /**
- * The stable error line of a Presidio PII call (ADR-211), one per level, so a Strict fallback is
+ * The stable error line of a Presidio PII call (ADR-213), one per level, so a Strict fallback is
  * its own error signature and alert apart from levels that run Presidio by design.
  */
 function presidioCalledMessage(level: string): string {
@@ -97,7 +97,16 @@ export class PiiAnalysisService {
         projectId: input.projectId,
       });
     }
-    return this.deps.presidio.clear(input);
+    const presidioCleared: (string | null)[] = [];
+    for (const { start, end } of presidioRequestsOf(input.texts)) {
+      const part = await this.deps.presidio.clear({
+        ...input,
+        texts: input.texts.slice(start, end),
+        spareNamesAndPlaces: input.spareNamesAndPlaces?.slice(start, end),
+      });
+      presidioCleared.push(...part);
+    }
+    return presidioCleared;
   }
 
   isPresidioConfigured(): Promise<boolean> {

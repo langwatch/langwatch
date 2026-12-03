@@ -93,8 +93,8 @@ export function planSpan({
 }
 
 /**
- * The plan for one evaluator text (ADR-211): one call up to 8,000 characters, else cut as a span
- * text is, with no upper cap: a check waits for slots rather than refusing a long text.
+ * The plan for one evaluator text (ADR-213): one call up to 8,000 characters, else cut as a span
+ * text is, whatever its length: a check waits for slots rather than refusing a long text.
  */
 export function planEvaluationText({
   text,
@@ -322,7 +322,7 @@ export function splitFindingsCount({
 }
 
 /**
- * One evaluator text's findings from its pieces' answers (ADR-211), in the text's offsets, the
+ * One evaluator text's findings from its pieces' answers (ADR-213), in the text's offsets, the
  * overlap's repeats merged, and the text masked as the model masks it. A check counts what was
  * found; nothing is stored from it, so it does not need the placement guards a clearing does.
  */

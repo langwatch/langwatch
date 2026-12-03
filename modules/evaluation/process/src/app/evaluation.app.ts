@@ -281,7 +281,7 @@ export class EvaluationModule implements EvaluationApiContract {
     authz: AuthzApi,
     /** A project's organization, so the judge router flag is read with its organization rule. */
     projects: ProjectApi,
-    /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-211). */
+    /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
     privacy: DataPrivacyApi,
   };
   static readonly secrets = {
@@ -291,7 +291,7 @@ export class EvaluationModule implements EvaluationApiContract {
 
   readonly #service: EvaluationService;
   readonly #azureSafety: AzureSafetyCredentialsService;
-  /** Whether the PII evaluator runs for a project's organization (ADR-211). */
+  /** Whether the PII evaluator runs for a project's organization (ADR-213). */
   readonly #privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   readonly #environment: Pick<EvaluatorEnvironmentService, "read">;
   readonly #customEvaluators: EvaluationCustomEvaluators;

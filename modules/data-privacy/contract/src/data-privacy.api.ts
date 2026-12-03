@@ -149,11 +149,11 @@ export interface DataPrivacyApi {
     tenantId: string;
   }): Promise<void>;
   /**
-   * Checks one evaluator or guardrail text on the PII model (ADR-211), billed on a paid plan.
+   * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
-  /** Whether the project's organization can run the PII evaluator, for the picker (ADR-211). */
+  /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;

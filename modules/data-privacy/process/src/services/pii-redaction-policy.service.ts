@@ -3,7 +3,11 @@
  * the shape being redacted.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
+  type PiiLevel,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
@@ -40,11 +44,10 @@ export type PIICheckOptions = {
 };
 
 /**
- * Cumulative characters per span sent for PII analysis: the budget the app injects, and the one
- * used when the injected value is not a finite non-negative number. The ceiling is the gateway
- * timeout one analysis request must answer inside, not how much of a value gets scanned.
+ * Characters of one span, log record or metric point a Strict pass sends: the first this many are
+ * redacted and everything after is replaced by the truncation marker, never stored as it was.
  */
-export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = 400_000;
+export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
 /** One text to analyse, and whether its name/place findings are dropped. */
 export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
@@ -66,7 +69,7 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   isLangevalsConfigured: () => Promise<boolean>;
   isProduction: boolean;
   nativePolicyEnforced: boolean;
-  /** Maximum attribute value length for PII redaction; values exceeding this are skipped */
+  /** Characters of one record a Strict pass sends; the rest is replaced by the truncation marker. */
   piiRedactionMaxAttributeLength: number;
   /**
    * Resolves the scoped data-privacy policy for the native passes. Optional and
@@ -369,7 +372,7 @@ export class PiiRedactionPolicyService {
     effectivePiiLevel?: PiiLevel | undefined;
   }): Promise<RedactionOptions> {
     const disabled = this.deps.featureFlags
-      ? await this.deps.featureFlags.isEnabled("ops_pii_strict_presidio_redaction_disabled", {
+      ? await this.deps.featureFlags.isEnabled("ops_pii_strict_redaction_disabled", {
           kind: "system",
         })
       : false;

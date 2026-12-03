@@ -34,6 +34,8 @@ const permissions = createApiFixture<AuthzApi>({
   checkScopeLineage: async () => ({ kind: "consistent" }),
 });
 
+const FREE_FLAG = "release_pii_redaction_model_free";
+
 const CHECK = {
   projectId: PROJECT_ID,
   text: TEXT,
@@ -66,6 +68,8 @@ type Organization = {
   /** On Cloud, whether it is on a paid plan; self-hosted, whether it holds the licence. */
   paid?: boolean;
   selfHosted?: boolean;
+  /** Whether it is on the PII redaction free list. */
+  freeListed?: boolean;
   /** Whether the deployment names a PII model at all. */
   modelConfigured?: boolean;
   /** How the first calls fail, in order; later calls are answered by the fake model. */
@@ -76,6 +80,7 @@ type Organization = {
 async function organization({
   paid = true,
   selfHosted = false,
+  freeListed = false,
   modelConfigured = true,
   failures = [],
 }: Organization = {}) {
@@ -109,7 +114,7 @@ async function organization({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key) => {
           flagReads.push(key);
-          return false;
+          return freeListed && key === FREE_FLAG;
         },
       }),
       permissions,
@@ -181,14 +186,14 @@ describe("given an evaluator text checked on the PII model", () => {
       });
     });
 
-    /** @scenario "No flag, free list or price acceptance is asked for an evaluator check" */
-    it("routes and bills without the model flag, the free list or an accepted price", async () => {
+    /** @scenario "No model flag or price acceptance is asked for an evaluator check" */
+    it("routes and bills without the model flag or an accepted price", async () => {
       const org = await organization();
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer.kind).toBe("answered");
-      expect(org.flagReads).toEqual([]);
+      expect(org.flagReads).toEqual([FREE_FLAG]);
       expect((await org.priced())[0]?.priceNanoUsd).toBe(20_000);
     });
 
@@ -243,6 +248,52 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(answer.kind).toBe("answered");
       const [fact] = await org.priced();
       expect(fact).toMatchObject({ characters: 40, priceNanoUsd: 0 });
+    });
+  });
+
+  describe("when a Cloud organization is on the free list", () => {
+    /** @scenario "A free-listed organization without a paid plan runs the PII evaluator at price zero" */
+    it("answers an organization on the free plan and records the call at price zero", async () => {
+      const org = await organization({ paid: false, freeListed: true });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer.kind).toBe("answered");
+      const facts = await org.priced();
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
+    });
+
+    /** @scenario "A free-listed organization on a paid plan is not charged for the PII evaluator" */
+    it("records a paid organization's call at price zero", async () => {
+      const org = await organization({ freeListed: true });
+
+      await org.app.evaluatePiiOnModel(CHECK);
+
+      expect((await org.priced())[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
+    });
+
+    /** @scenario "A free-listed organization sees the PII evaluator as available" */
+    it("tells the picker the evaluator is available, and not without the list", async () => {
+      const listed = await organization({ paid: false, freeListed: true });
+      const unlisted = await organization({ paid: false });
+
+      const access = { projectId: PROJECT_ID };
+      expect(await listed.app.getPiiEvaluationAccess(access)).toEqual({ kind: "available" });
+      expect(await unlisted.app.getPiiEvaluationAccess(access)).toEqual({
+        kind: "plan_required",
+        selfHosted: false,
+      });
+    });
+
+    /** @scenario "The free list is read once a minute for an organization's evaluator checks" */
+    it("reads the free list once for two checks", async () => {
+      const org = await organization({ paid: false, freeListed: true });
+
+      await org.app.evaluatePiiOnModel(CHECK);
+      await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(org.flagReads).toEqual([FREE_FLAG]);
     });
   });
 
@@ -331,6 +382,32 @@ describe("given an evaluator text checked on the PII model", () => {
     });
   });
 
+  describe("when the text reaches 1,000,000 characters", () => {
+    /** @scenario "A text over 1,000,000 characters is refused as too long" */
+    it("refuses one character more, calls nothing and records nothing", async () => {
+      const org = await organization();
+
+      await expect(
+        org.app.evaluatePiiOnModel({ ...CHECK, text: "x".repeat(1_000_001) }),
+      ).rejects.toMatchObject({ code: "pii_text_too_long", httpStatus: 413 });
+      expect(org.modelCalls()).toEqual([]);
+      expect(org.presidioCalls()).toEqual([]);
+      expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "A text of exactly 1,000,000 characters is checked" */
+    it("checks exactly 1,000,000 characters and bills them all", async () => {
+      const org = await organization();
+      const text = "word ".repeat(200_000);
+      expect(text).toHaveLength(1_000_000);
+
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
+
+      expect(answer.kind).toBe("answered");
+      expect((await org.priced())[0]).toMatchObject({ characters: 1_000_000 });
+    });
+  });
+
   describe("when the text is over 8,000 characters", () => {
     /** @scenario "A long evaluator text is split into pieces and their findings are merged" */
     it("sends it in pieces and merges every piece's findings in the text's offsets", async () => {
@@ -363,7 +440,7 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(facts[0]).toMatchObject({ characters: text.length, priceNanoUsd: text.length * 500 });
     });
 
-    /** @scenario "A text of any length is checked in as many pieces as it needs" */
+    /** @scenario "A long text is checked in as many pieces as it needs" */
     it("checks a 100,000-character text in pieces and bills every character", async () => {
       const org = await organization();
       const text = `${"lorem ipsum ".repeat(8_400)}zed@example.com`;

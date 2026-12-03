@@ -23,7 +23,7 @@ function explicitlyDisabled(input: {
 
 /**
  * Why an evaluator cannot run on this install, or undefined when it can. The PII evaluator runs
- * on the PII model, which data-privacy decides per organization (ADR-211), so it is not here.
+ * on the PII model, which data-privacy decides per organization (ADR-213), so it is not here.
  */
 export function findUnavailability(input: {
   evaluatorType: string;

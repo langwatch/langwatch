@@ -25,7 +25,7 @@ const STRICT: ResolvedDataPrivacy = {
 };
 
 /** The redaction service with only the analysis transport doubled; `recordKeys` is its intake. */
-function makeService() {
+function makeService({ limit = 250_000 }: { limit?: number } = {}) {
   const recordKeys: (string | undefined)[] = [];
   const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
     clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
@@ -40,7 +40,7 @@ function makeService() {
     isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
-    piiRedactionMaxAttributeLength: 250_000,
+    piiRedactionMaxAttributeLength: limit,
     dataPrivacy: new DataPrivacyResolutionFake(STRICT),
   });
 
@@ -89,5 +89,35 @@ describe("given a strict tenant and a record key", () => {
     );
 
     expect(recordKeys).toEqual([undefined]);
+  });
+});
+
+describe("given a strict log record or metric point past the limit", () => {
+  /** @scenario "Log records and metric points are truncated the same way" */
+  it("cuts the log at the limit and stores the marker for every value after it", async () => {
+    const { service } = makeService({ limit: 10 });
+    const log = {
+      body: "a quiet afternoon",
+      attributes: { note: "then nothing else" },
+      resourceAttributes: {},
+    };
+
+    await service.redactLog(log, "STRICT", TENANT);
+
+    expect(log.body).toBe("a quiet af[TRUNCATED]");
+    expect(log.attributes.note).toBe("[TRUNCATED]");
+  });
+
+  /** @scenario "Log records and metric points are truncated the same way" */
+  it("cuts a metric point's attributes the same way", async () => {
+    const { service } = makeService({ limit: 10 });
+    const metric = {
+      attributes: { note: "a quiet afternoon", other: "more words" },
+      resourceAttributes: {},
+    };
+
+    await service.redactMetricAttributes(metric, "STRICT", TENANT);
+
+    expect(metric.attributes).toEqual({ note: "a quiet af[TRUNCATED]", other: "[TRUNCATED]" });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The PII evaluator's text, settings and result on the PII model (ADR-211), shaped as langevals'
+ * The PII evaluator's text, settings and result on the PII model (ADR-213), shaped as langevals'
  * Presidio evaluator shaped them.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
@@ -82,7 +82,7 @@ const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
   routing_error: "the organization's plan could not be read",
 };
 
-/** A check the model did not answer, as an error result: never a Presidio one (ADR-211). */
+/** A check the model did not answer, as an error result: never a Presidio one (ADR-213). */
 export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvaluationResult {
   return {
     status: "error",

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * Every redaction batch Presidio analyses is counted and logged at error, one line per level per
- * minute, so an alert can match it (ADR-211).
+ * minute, so an alert can match it (ADR-213).
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,27 @@ describe("given redaction batches the PII model did not clear", () => {
 
       expect(service.presidioLevels).toHaveLength(4);
       expect(service.presidioLines.map((line) => line.fields.batches)).toEqual([1, 3]);
+    });
+  });
+
+  describe("when one holds more characters than a Presidio request carries", () => {
+    /** @scenario "A large batch reaches Presidio in requests of bounded size" */
+    it("sends it in bounded requests and returns every text's result in order", async () => {
+      const service = setup();
+      service.presidio.answerWith(presidioAnswer(2));
+      service.presidio.answerWith({
+        kind: "detected",
+        results: [{ status: "processed", raw_response: { anonymized: "third" } }],
+      });
+      const texts = ["a".repeat(100_000), "b".repeat(240_000), "c".repeat(240_000)];
+
+      const cleared = await service.clear(texts, { effectivePiiLevel: "strict" });
+
+      expect(service.presidioCalls().map((call) => call.texts)).toEqual([
+        [texts[0], texts[1]],
+        [texts[2]],
+      ]);
+      expect(cleared).toEqual([cleared[0], cleared[0], "third"]);
     });
   });
 });

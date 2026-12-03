@@ -1,5 +1,5 @@
 /**
- * How an evaluator's check on the PII redaction model is read and keyed (ADR-211).
+ * How an evaluator's check on the PII redaction model is read and keyed (ADR-213).
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import type { PiiModelFinding } from "@langwatch/data-privacy-contract";

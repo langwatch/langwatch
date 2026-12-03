@@ -104,23 +104,43 @@ Feature: Redacting personal data out of a span at ingestion
     Then the native floor does not run
     And the analysis-service path runs
 
+  # Trace processing never refuses a span for its size: the first 1,000,000
+  # characters of a span, log record or metric point go to the Strict pass, and
+  # whatever is past that is replaced by the truncation marker, never stored raw.
   @unit
-  Scenario: A span past the batch ceiling is recorded as partly scanned
-    Given a span with more text than one analysis batch may carry
+  Scenario: A span past 1,000,000 characters keeps its first 1,000,000 redacted and the rest truncated
+    Given a strict span whose string values hold more than 1,000,000 characters in all
     When a process redacts it
-    Then the oversized value is left out of the batch
-    And the span records whether some or none of it was scanned
+    Then the first 1,000,000 characters are sent for analysis and stored redacted
+    And the value that crosses the limit is stored as its redacted head followed by the truncation marker
+    And every value after it is stored as the truncation marker alone
+    And no character past the limit is stored as it was
 
-  # The batch ceiling is cumulative over every value in one span, and what caps
-  # it is latency: one analysis request must answer before the gateway gives up.
-  # A process that injected no usable number falls back to the same default the
-  # service holds, so the wiring and the fallback cannot drift apart.
   @unit
-  Scenario: A span at the budget is analysed and one character more is not
-    Given a process that injected no usable per-span analysis budget
-    When it redacts a span whose text exactly fills the default budget
-    Then the span is analysed
-    And a span one character larger has that value left out of the batch
+  Scenario: A process that injected no usable limit uses 1,000,000 characters
+    Given a process that injected no usable per-span limit
+    When it redacts a span whose text exactly fills 1,000,000 characters
+    Then the span is analysed whole
+    And a span one character larger is stored with the truncation marker in place of its last character
+
+  @unit
+  Scenario: The span budget never splits a surrogate pair
+    Given a value whose 1,000,000th character is the first half of a surrogate pair
+    When a process redacts the span
+    Then the pair stays out of what is sent, and is replaced by the truncation marker
+
+  @unit
+  Scenario: Log records and metric points are truncated the same way
+    Given a strict log record or metric point whose values hold more than 1,000,000 characters
+    When a process redacts it
+    Then the first 1,000,000 characters are redacted and the rest is replaced by the truncation marker
+
+  @unit
+  Scenario: A large batch reaches Presidio in requests of bounded size
+    Given a strict batch the PII model did not clear, holding more than 400,000 characters
+    When Presidio analyses it
+    Then no request with several texts carries more than 400,000 characters
+    And every text gets its own result, in order
 
   # Fitting the per-span batch is not the same as fitting one analysis pass: a
   # pass reads a bounded prefix of a single text and puts the remainder back

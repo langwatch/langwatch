@@ -20,6 +20,27 @@ export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchange
 /** How much of one text an analysis service reads; the remainder is carried through untouched. */
 export const PII_ANALYSIS_TEXT_BUDGET = 250_000;
 
+/** The most characters one Presidio request carries, so it answers inside the gateway timeout. */
+const PRESIDIO_REQUEST_CHARACTERS = 400_000;
+
+/** A batch's text indexes as [start, end) groups of one Presidio request each, in order. */
+export function presidioRequestsOf(texts: readonly string[]): { start: number; end: number }[] {
+  const requests: { start: number; end: number }[] = [];
+  let characters = 0;
+  texts.forEach((text, index) => {
+    const size = Math.min(text.length, PII_ANALYSIS_TEXT_BUDGET);
+    const current = requests.at(-1);
+    if (current && characters + size <= PRESIDIO_REQUEST_CHARACTERS) {
+      current.end = index + 1;
+      characters += size;
+      return;
+    }
+    requests.push({ start: index, end: index + 1 });
+    characters = size;
+  });
+  return requests;
+}
+
 const STRICT_GOOGLE_DLP_INFO_TYPES = [
   "FIRST_NAME",
   "LAST_NAME",

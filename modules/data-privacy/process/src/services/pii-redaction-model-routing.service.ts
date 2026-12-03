@@ -36,7 +36,7 @@ type PiiRedactionModelRouting =
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>);
 
-/** Where an evaluator or guardrail check goes (ADR-211). */
+/** Where an evaluator or guardrail check goes (ADR-213). */
 export type EvaluationRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
   | Readonly<{ kind: "plan_required"; organizationId: string }>
@@ -126,13 +126,8 @@ export class PiiRedactionModelRoutingService {
   }: {
     organizationId: string;
   }): Promise<PiiRedactionModelRouting> {
-    const free = await this.#free.get(organizationId, () =>
-      this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }),
-    );
-    if (free) return { kind: "model", organizationId, priced: false };
+    if (await this.#isFreeListed({ organizationId }))
+      return { kind: "model", organizationId, priced: false };
 
     let firstInAMinute = false;
     const accepted = await this.#acceptances.get(organizationId, () => {
@@ -145,9 +140,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Where an evaluator or guardrail check goes (ADR-211): the model for a paid organization on
-   * Cloud, priced, or a licensed one self-hosted, unpriced; no flag, free list or acceptance.
-   * Every other organization is refused by plan; a failed read is `routing_error`.
+   * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a free-listed
+   * organization on Cloud or a licensed one self-hosted, priced for a paid one on Cloud. Every
+   * other organization is refused by plan; a failed read is `routing_error`.
    */
   async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
     try {
@@ -158,6 +153,9 @@ export class PiiRedactionModelRoutingService {
         return licensed
           ? { kind: "model", organizationId, priced: false }
           : { kind: "plan_required", organizationId };
+      }
+      if (await this.#isFreeListed({ organizationId })) {
+        return { kind: "model", organizationId, priced: false };
       }
       const paid = await this.#paid.get(organizationId, async () => {
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
@@ -173,6 +171,16 @@ export class PiiRedactionModelRoutingService {
       );
       return { kind: "routing_error" };
     }
+  }
+
+  /** Whether the organization pays nothing for the model, on any plan; Cloud only. */
+  #isFreeListed({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.#free.get(organizationId, () =>
+      this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+        kind: "organization",
+        organizationId,
+      }),
+    );
   }
 
   /** Whether the organization holds an Enterprise licence, and whether this read asked for it. */

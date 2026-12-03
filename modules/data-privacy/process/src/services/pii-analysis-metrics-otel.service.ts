@@ -21,9 +21,9 @@ export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
 export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
 export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model_repeats_held";
-/** Evaluator and guardrail checks the model did not answer, by reason (ADR-211). */
+/** Evaluator and guardrail checks the model did not answer, by reason (ADR-213). */
 export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
-/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-211). */
+/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
 export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
 
 /** Which analysis service answered a batch; each keeps its own label on the shared series. */
