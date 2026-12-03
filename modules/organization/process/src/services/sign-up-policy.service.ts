@@ -4,7 +4,6 @@
  * sign-up-disposable-email.feature and sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { Logger } from "@langwatch/observability";
 import {
   OrganizationCreationRestrictedError,
   type OrganizationCreationVerdict,
@@ -33,7 +32,6 @@ interface SignUpPolicyDependencies {
   repository: SignUpPolicyRepository;
   /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
-  logger: Logger;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
@@ -104,19 +102,11 @@ export class SignUpPolicyService {
     return { allowed: false, reason: "invite_only" };
   }
 
-  /** Whether an operator banned the domain or a parent; a failed read counts as banned. */
+  /** Whether an operator banned the domain or a parent; a failed read fails the sign-up as is. */
   private async isBanned({ domain }: { domain: string }): Promise<boolean> {
     const domains = bannedDomainCandidates({ domain });
     if (domains.length === 0) return false;
-    try {
-      return (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0;
-    } catch (error) {
-      this.dependencies.logger.error(
-        { error, domain },
-        "banned email domains could not be read; the sign-up is refused",
-      );
-      return true;
-    }
+    return (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0;
   }
 
   /**

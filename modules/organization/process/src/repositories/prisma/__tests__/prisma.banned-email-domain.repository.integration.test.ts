@@ -44,6 +44,8 @@ describe.skipIf(!DB_URL)("PrismaBannedEmailDomainRepository", () => {
     batch: `batch-${banned}`,
     beside: `beside-${banned}`,
     deleted: `deleted-${banned}`,
+    raced: `raced-${banned}`,
+    rest: `rest-${banned}`,
   };
 
   afterAll(async () => {
@@ -70,6 +72,20 @@ describe.skipIf(!DB_URL)("PrismaBannedEmailDomainRepository", () => {
       repository.createAll({ rows: [row(fixtures.beside), row(fixtures.batch)] }),
     ).resolves.toEqual({ created: false, duplicate: fixtures.batch });
     await expect(repository.findAnyOf({ domains: [fixtures.beside] })).resolves.toEqual([]);
+  });
+
+  /** @scenario "An Ops ban landing while the agent's ban writes does not spend the approval" */
+  it("skips a domain listed by another writer and writes the rest, in one statement", async () => {
+    const first = row(fixtures.raced);
+    await repository.createAll({ rows: [first] });
+
+    const written = await repository.createUnlisted({
+      rows: [row(fixtures.raced), row(fixtures.rest)],
+    });
+
+    expect(written.map(({ domain }) => domain)).toEqual([fixtures.rest]);
+    const [kept] = await repository.findAnyOf({ domains: [fixtures.raced] });
+    expect(kept?.id).toBe(first.id);
   });
 
   it("deletes a listed domain once", async () => {

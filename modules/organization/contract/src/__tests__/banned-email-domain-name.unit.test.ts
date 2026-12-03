@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { normaliseBannedDomain } from "../banned-email-domains.ts";
+import { canonicalBannedDomain, normaliseBannedDomain } from "../banned-email-domains.ts";
 
 const codeOf = (raw: string): string | undefined => {
   try {
@@ -22,6 +22,23 @@ describe("normaliseBannedDomain", () => {
     expect(normaliseBannedDomain({ raw: ".spam-one.example" })).toBe("spam-one.example");
     expect(normaliseBannedDomain({ raw: "*.spam-one.example" })).toBe("spam-one.example");
     expect(normaliseBannedDomain({ raw: "xn--bcher-kva.example" })).toBe("xn--bcher-kva.example");
+  });
+
+  /** @scenario "A Unicode domain is stored and matched in its ASCII form" */
+  it("stores a Unicode domain as its punycode", () => {
+    expect(normaliseBannedDomain({ raw: "Bücher.example" })).toBe("xn--bcher-kva.example");
+    expect(normaliseBannedDomain({ raw: "mail.münchen.example" })).toBe(
+      "mail.xn--mnchen-3ya.example",
+    );
+    expect(normaliseBannedDomain({ raw: "日本語.example" })).toBe("xn--wgv71a119e.example");
+    expect(normaliseBannedDomain({ raw: "例え.テスト.example" })).toBe(
+      "xn--r8jz45g.xn--zckzah.example",
+    );
+  });
+
+  it("looks a stored domain up without the ban's refusals", () => {
+    expect(canonicalBannedDomain({ raw: " @Gmail.COM. " })).toBe("gmail.com");
+    expect(canonicalBannedDomain({ raw: "*.co.uk" })).toBe("co.uk");
   });
 
   /** @scenario "A malformed domain is refused" */

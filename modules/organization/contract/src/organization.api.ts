@@ -9,7 +9,11 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { OrganizationAdmission } from "./admission-seat.ts";
-import type { BanEmailDomainsActor, BannedEmailDomain } from "./banned-email-domains.ts";
+import type {
+  BanEmailDomainsActor,
+  BannedEmailDomain,
+  BannedEmailDomainOnListed,
+} from "./banned-email-domains.ts";
 import type {
   GroupDetail,
   GroupListItem,
@@ -942,17 +946,22 @@ export interface OrganizationApi {
   getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
   /** Every email domain a platform operator banned from signing up, newest first (ADR-218). */
   findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+  /** Which of these stored domain names are banned now: one indexed read, no operator lookup. */
+  findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
   /**
-   * Bans 1 to 25 domains from signing up, all or none; each bans its subdomains too.
+   * Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none;
+   * `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
    * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
-   * @throws {BannedEmailDomainBareSuffixError} for one label alone, such as `com`
-   * @throws {BannedEmailDomainDuplicateError} for a domain already banned
+   * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
+   * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+   * @throws {BannedEmailDomainDuplicateError} for a domain already banned, unless skipped
    */
   banEmailDomains(
     input: Readonly<{
       domains: readonly string[];
       reason: string | null;
       by: BanEmailDomainsActor;
+      onListed?: BannedEmailDomainOnListed;
     }>,
   ): Promise<BannedEmailDomain[]>;
   /**

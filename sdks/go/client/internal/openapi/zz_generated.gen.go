@@ -200519,7 +200519,8 @@ type BanStaffAccessEmailDomainsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		Banned []struct {
+		AlreadyBanned []string `json:"alreadyBanned"`
+		Banned        []struct {
 			BannedBy struct {
 				Email  *string `json:"email"`
 				UserId string  `json:"userId"`
@@ -240808,7 +240809,8 @@ func ParseBanStaffAccessEmailDomainsResponse(rsp *http.Response) (*BanStaffAcces
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			Banned []struct {
+			AlreadyBanned []string `json:"alreadyBanned"`
+			Banned        []struct {
 				BannedBy struct {
 					Email  *string `json:"email"`
 					UserId string  `json:"userId"`

@@ -24,6 +24,7 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
+import type { UserApi } from "@langwatch/user-contract";
 
 /** The organization module's `OrganizationApi`, booted over `prisma`; stop the runtime after. */
 export function organizationsOver({ prisma }: { prisma: PrismaClient }) {
@@ -75,6 +76,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       identity: createApiFixture(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture(),
+      user: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

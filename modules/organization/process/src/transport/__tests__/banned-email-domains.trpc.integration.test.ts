@@ -9,12 +9,12 @@ import type { Authorize } from "@langwatch/api/access";
 import { SessionReader } from "@langwatch/api/hosting";
 import { composeTrpcRouters, TrpcHost } from "@langwatch/api/trpc";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { describe, expect, it } from "vitest";
 
 import { organizationModuleSetup } from "../../app/__tests__/support/organization-module-setup.ts";
 import { OrganizationModule } from "../../app/organization.app.ts";
-import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { bannedEmailDomainsTrpcTransport } from "../banned-email-domains.trpc.ts";
 
 /** Who holds which platform permission, as authorization would answer the door. */
@@ -27,14 +27,13 @@ const HELD: Record<string, readonly string[]> = {
 type Answer = { code: string; data: unknown };
 
 async function served() {
-  const memory = MemoryOrganizationDatabase.create();
-  memory.users.set("user_operator", {
-    id: "user_operator",
-    name: "Olivia",
-    email: "olivia@acme.example",
-    deactivatedAt: null,
+  const users = createApiFixture<UserApi>({
+    getProfiles: async ({ userIds }) =>
+      userIds.includes("user_operator")
+        ? [{ id: "user_operator", email: "olivia@acme.example" } as UserFullProfile]
+        : [],
   });
-  const organizations = await OrganizationModule.create(organizationModuleSetup({ memory }));
+  const organizations = await OrganizationModule.create(organizationModuleSetup({ users }));
 
   const as = (userId: string) => {
     const trpc = TrpcHost.create({

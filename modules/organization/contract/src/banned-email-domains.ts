@@ -50,13 +50,73 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
   ].flatMap((group) => group.split(" ")),
 );
 
+/** A domain's ASCII form, each non-ASCII label punycoded (RFC 3492), as bans store and match it. */
+export function asciiDomain({ domain }: { domain: string }): string {
+  if (/^[\x20-\x7e]*$/.test(domain)) return domain;
+  return domain
+    .normalize("NFC")
+    .toLowerCase()
+    .split(".")
+    .map((label) => (/^[\x20-\x7e]*$/.test(label) ? label : `xn--${punycode(label)}`))
+    .join(".");
+}
+
+function punycode(label: string): string {
+  const input = Array.from(label, (char) => char.codePointAt(0) ?? 0);
+  const basic = input.filter((code) => code < 0x80);
+  let output = String.fromCodePoint(...basic) + (basic.length > 0 ? "-" : "");
+  let [n, delta, bias, handled] = [0x80, 0, 72, basic.length];
+  while (handled < input.length) {
+    const next = Math.min(...input.filter((code) => code >= n));
+    delta += (next - n) * (handled + 1);
+    n = next;
+    for (const code of input) {
+      if (code < n) delta++;
+      if (code !== n) continue;
+      output += punycodeDelta({ delta, bias });
+      bias = punycodeBias({ delta, points: handled + 1, first: handled === basic.length });
+      delta = 0;
+      handled++;
+    }
+    delta++;
+    n++;
+  }
+  return output;
+}
+
+/** One delta as RFC 3492's variable-length integer. */
+function punycodeDelta({ delta, bias }: { delta: number; bias: number }): string {
+  let output = "";
+  let q = delta;
+  for (let k = 36; ; k += 36) {
+    const t = Math.min(26, Math.max(1, k - bias));
+    if (q < t) break;
+    output += punycodeDigit(t + ((q - t) % (36 - t)));
+    q = Math.floor((q - t) / (36 - t));
+  }
+  return output + punycodeDigit(q);
+}
+
+function punycodeDigit(digit: number): string {
+  return String.fromCharCode(digit < 26 ? 97 + digit : 22 + digit);
+}
+
+function punycodeBias({ delta, points, first }: { delta: number; points: number; first: boolean }) {
+  let scaled = first ? Math.floor(delta / 700) : delta >> 1;
+  scaled += Math.floor(scaled / points);
+  let k = 0;
+  while (scaled > 455) {
+    scaled = Math.floor(scaled / 35);
+    k += 36;
+  }
+  return k + Math.floor((36 * scaled) / (scaled + 38));
+}
+
 /**
- * The domain as stored: trimmed, lowercased, without a leading `@`, `*.` or dot or a trailing dot.
- * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
- * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
- * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+ * The domain as stored, with no policy applied: trimmed, lowercased, in ASCII, without a leading
+ * `@`, `*.` or dot or a trailing dot. Unban finds a row by this, so a later rule never strands it.
  */
-export function normaliseBannedDomain({ raw }: { raw: string }): string {
+export function canonicalBannedDomain({ raw }: { raw: string }): string {
   const domain = raw
     .trim()
     .toLowerCase()
@@ -64,6 +124,17 @@ export function normaliseBannedDomain({ raw }: { raw: string }): string {
     .replace(/^\*\./, "")
     .replace(/^\./, "")
     .replace(/\.$/, "");
+  return asciiDomain({ domain });
+}
+
+/**
+ * The domain as a new ban stores it: {@link canonicalBannedDomain}, then the ban's refusals.
+ * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
+ * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
+ * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+ */
+export function normaliseBannedDomain({ raw }: { raw: string }): string {
+  const domain = canonicalBannedDomain({ raw });
   const labels = domain.split(".");
   if (
     domain.length === 0 ||
@@ -118,6 +189,9 @@ export interface UnbanEmailDomainInputSchema extends Named<
 export const unbanEmailDomainInputSchema: UnbanEmailDomainInputSchema =
   unbanEmailDomainInputSchemaDefinition;
 
+/** What a ban does with a listed domain: refuse the batch, or leave it and write the rest. */
+export type BannedEmailDomainOnListed = "refuse" | "skip";
+
 /** Who asked for a ban: the operator in Ops, or the operator whose agent ran an approved one. */
 export type BanEmailDomainsActor =
   | Readonly<{ kind: "operator"; userId: string }>
@@ -166,7 +240,7 @@ export class BannedEmailDomainMailProviderError extends HandledError {
   }
 }
 
-/** One label alone, such as `com`: banning it would refuse a whole top-level domain. */
+/** One label (`com`) or a common public suffix (`co.uk`): it would refuse a whole registry. */
 export class BannedEmailDomainBareSuffixError extends HandledError {
   declare readonly code: "banned_email_domain_bare_suffix";
 

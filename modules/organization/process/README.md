@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:288`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:292`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -1078,12 +1078,20 @@ Every email domain a platform operator banned from signing up, newest first (ADR
 findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
 ```
 
-#### `banEmailDomains`
+#### `findListedBannedEmailDomains`
 
-Bans 1 to 25 domains from signing up, all or none; each bans its subdomains too.
+Which of these stored domain names are banned now: one indexed read, no operator lookup.
 
 ```typescript
-banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; }>): Promise<BannedEmailDomain[]>;
+findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `banEmailDomains`
+
+Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none; `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
+
+```typescript
+banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; onListed?: BannedEmailDomainOnListed; }>): Promise<BannedEmailDomain[]>;
 ```
 
 #### `unbanEmailDomain`
@@ -1931,7 +1939,7 @@ interface Response {
 
 ### `bannedEmailDomains`
 
-Contract `../contract/src/banned-email-domains.ts:127`, router `src/transport/banned-email-domains.trpc.ts:17`.
+Contract `../contract/src/banned-email-domains.ts:201`, router `src/transport/banned-email-domains.trpc.ts:17`.
 
 | Procedure                  | Kind     | Gate                             | Input                         | Output |
 | -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
@@ -1941,9 +1949,9 @@ Contract `../contract/src/banned-email-domains.ts:127`, router `src/transport/ba
 
 ```typescript
 // bannedEmailDomains.find
-// Input: inline, ../contract/src/banned-email-domains.ts:129
+// Input: inline, ../contract/src/banned-email-domains.ts:203
 type Input = unknown;
-// Output: inline, ../contract/src/banned-email-domains.ts:130
+// Output: inline, ../contract/src/banned-email-domains.ts:204
 type Output = {
   domain: string;
   reason: string | null;
@@ -1957,12 +1965,12 @@ type Output = {
 }[];
 
 // bannedEmailDomains.ban
-// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:112
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:183
 interface Input {
   domain: string;
   reason?: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:133
+// Output: inline, ../contract/src/banned-email-domains.ts:207
 type Output = {
   domain: string;
   reason: string | null;
@@ -1976,11 +1984,11 @@ type Output = {
 }[];
 
 // bannedEmailDomains.unban
-// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:119
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:190
 interface Input {
   domain: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:136
+// Output: inline, ../contract/src/banned-email-domains.ts:210
 interface Output {
   ok: true;
 }
@@ -2877,7 +2885,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:366`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:370`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |

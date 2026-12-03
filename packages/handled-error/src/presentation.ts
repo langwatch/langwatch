@@ -2693,9 +2693,9 @@ const presentations = {
       "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
   },
   banned_email_domain_bare_suffix: {
-    title: "That is a bare suffix",
+    title: "That is a bare or public suffix",
     describe: () =>
-      "Banning one label alone would refuse a whole top-level domain. Enter a domain such as spam-domain.example.",
+      "Banning a top-level domain such as com, or a public suffix such as co.uk, would refuse everyone registered under it. Enter a domain such as spam-domain.example.",
   },
   banned_email_domain_duplicate: {
     title: "That domain is already banned",

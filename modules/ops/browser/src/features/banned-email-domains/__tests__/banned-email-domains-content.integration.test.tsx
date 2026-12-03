@@ -168,7 +168,7 @@ describe("Banned email domains", () => {
   describe("when the server refuses a ban", () => {
     /** @scenario "A refused ban shows its reason under the form" */
     it.each([
-      ["banned_email_domain_bare_suffix", "That is a bare suffix"],
+      ["banned_email_domain_bare_suffix", "That is a bare or public suffix"],
       ["banned_email_domain_duplicate", "That domain is already banned"],
       ["banned_email_domain_invalid", "That is not a valid domain name"],
       ["banned_email_domain_mail_provider", "That is a consumer mail provider"],

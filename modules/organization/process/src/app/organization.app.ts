@@ -131,6 +131,7 @@ import {
   type PendingInvitationsForCaller,
   type SignUpVerdict,
   type BanEmailDomainsActor,
+  type BannedEmailDomainOnListed,
   type BannedEmailDomain,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
@@ -155,6 +156,7 @@ import { PROJECT_KIND, projectKindsHiddenFrom } from "@langwatch/project-contrac
 import { RoleApi } from "@langwatch/role-contract";
 import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
@@ -359,6 +361,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     notifications: NotificationService,
     /** The seat checkout the invite door opens after bounding its invitations (C2 A). */
     billing: BillingApi,
+    /** The operator emails beside each banned email domain; user owns the `User` table. */
+    users: UserApi,
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
@@ -518,7 +522,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       },
       repository: setup.repositories.signUpPolicy,
       bannedDomains: setup.repositories.bannedEmailDomains,
-      logger,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -530,7 +533,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     application.#bannedEmailDomains = BannedEmailDomainService.create({
       repository: setup.repositories.bannedEmailDomains,
-      users: setup.repositories.userDirectory,
+      users: setup.dependencies.users,
       now: nowInstant,
     });
 
@@ -2208,11 +2211,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#bannedEmailDomains.find();
   }
 
+  findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#bannedEmailDomains.findListed({ domains: input.domains });
+  }
+
   banEmailDomains(
     input: Readonly<{
       domains: readonly string[];
       reason: string | null;
       by: BanEmailDomainsActor;
+      onListed?: BannedEmailDomainOnListed;
     }>,
   ): Promise<BannedEmailDomain[]> {
     return this.#bannedEmailDomains.ban(input);

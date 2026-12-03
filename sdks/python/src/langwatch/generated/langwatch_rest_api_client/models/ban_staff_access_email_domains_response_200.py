@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -19,9 +19,11 @@ class BanStaffAccessEmailDomainsResponse200:
     """
     Attributes:
         banned (list[BanStaffAccessEmailDomainsResponse200BannedItem]):
+        already_banned (list[str]):
     """
 
     banned: list[BanStaffAccessEmailDomainsResponse200BannedItem]
+    already_banned: list[str]
 
     def to_dict(self) -> dict[str, Any]:
         banned = []
@@ -29,11 +31,14 @@ class BanStaffAccessEmailDomainsResponse200:
             banned_item = banned_item_data.to_dict()
             banned.append(banned_item)
 
+        already_banned = self.already_banned
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
             {
                 "banned": banned,
+                "alreadyBanned": already_banned,
             }
         )
 
@@ -53,8 +58,11 @@ class BanStaffAccessEmailDomainsResponse200:
 
             banned.append(banned_item)
 
+        already_banned = cast(list[str], d.pop("alreadyBanned"))
+
         ban_staff_access_email_domains_response_200 = cls(
             banned=banned,
+            already_banned=already_banned,
         )
 
         return ban_staff_access_email_domains_response_200

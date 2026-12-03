@@ -2,36 +2,43 @@
  * @vitest-environment node
  * @see modules/organization/specs/banned-email-domains.feature
  */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
-import { MemoryOrganizationUserDirectoryRepository } from "../../repositories/memory/memory.organization-user-directory.repository.ts";
-import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
-import { PrismaOrganizationUserDirectoryRepository } from "../../repositories/prisma/prisma.organization-user-directory.repository.ts";
 import { BannedEmailDomainService } from "../banned-email-domain.service.ts";
-import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 const AT = Temporal.Instant.from("2026-12-02T16:42:00Z");
+
+const OLIVIA: UserFullProfile = {
+  id: "user_olivia",
+  name: "Olivia",
+  email: "olivia@acme.example",
+  emailVerified: true,
+  image: null,
+  pendingSsoSetup: false,
+  createdAt: new Date(AT.epochMilliseconds),
+  updatedAt: new Date(AT.epochMilliseconds),
+  lastLoginAt: null,
+  deactivatedAt: null,
+  lastHomePath: null,
+  tracesExplorerTourDismissedAt: null,
+};
+
+/** The user module as organization asks it: each known operator's profile by id. */
+const users = createApiFixture<UserApi>({
+  getProfiles: async ({ userIds }) => (userIds.includes(OLIVIA.id) ? [OLIVIA] : []),
+});
 
 describe("BannedEmailDomainService", () => {
   let repository: MemoryBannedEmailDomainRepository;
   let service: BannedEmailDomainService;
 
   beforeEach(() => {
-    const memory = MemoryOrganizationDatabase.create();
-    memory.users.set("user_olivia", {
-      id: "user_olivia",
-      name: "Olivia",
-      email: "olivia@acme.example",
-      deactivatedAt: null,
-    });
     repository = MemoryBannedEmailDomainRepository.create();
-    service = BannedEmailDomainService.create({
-      repository,
-      users: MemoryOrganizationUserDirectoryRepository.create({ memory }),
-      now: () => AT,
-    });
+    service = BannedEmailDomainService.create({ repository, users, now: () => AT });
   });
 
   const codeOf = async (promise: Promise<unknown>): Promise<string | undefined> => {
@@ -118,7 +125,9 @@ describe("BannedEmailDomainService", () => {
     it("refuses before writing, so no committed ban answers with a failure", async () => {
       const failing = BannedEmailDomainService.create({
         repository,
-        users: PrismaOrganizationUserDirectoryRepository.create(unreachableDatabase()),
+        users: createApiFixture<UserApi>({
+          getProfiles: () => Promise.reject(new Error("the user module is unreachable")),
+        }),
         now: () => AT,
       });
 
@@ -128,7 +137,7 @@ describe("BannedEmailDomainService", () => {
           reason: null,
           by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
         }),
-      ).rejects.toThrow(/Can't reach database server|connect|ECONNREFUSED/i);
+      ).rejects.toThrow(/unreachable/);
       await expect(repository.findAll()).resolves.toEqual([]);
     });
   });
@@ -147,11 +156,55 @@ describe("BannedEmailDomainService", () => {
       await expect(service.find()).resolves.toEqual([]);
     });
 
+    /** @scenario "A banned domain a later rule refuses can still be unbanned" */
+    it("unbans a stored domain the ban would refuse today", async () => {
+      await repository.createAll({
+        rows: [
+          {
+            id: "bannedemaildomain_old",
+            domain: "gmail.com",
+            reason: null,
+            bannedById: "user_olivia",
+            via: "ops",
+            staffAccessRequestId: null,
+            createdAt: AT,
+          },
+        ],
+      });
+
+      await service.unban({ domain: "Gmail.com" });
+
+      await expect(service.find()).resolves.toEqual([]);
+    });
+
     /** @scenario "Unbanning a domain that is not banned is refused" */
     it("refuses a domain that is not banned", async () => {
       await expect(codeOf(service.unban({ domain: "never-banned.example" }))).resolves.toBe(
         "banned_email_domain_not_found",
       );
+    });
+  });
+
+  describe("when an agent's ban skips listed domains", () => {
+    /** @scenario "An agent's ban skips a domain listed meanwhile and bans the rest" */
+    it("writes only the unlisted domain and answers with it", async () => {
+      await service.ban({
+        domains: ["a.example"],
+        reason: null,
+        by: { kind: "operator", userId: "user_olivia" },
+      });
+
+      const written = await service.ban({
+        domains: ["a.example", "b.example"],
+        reason: "Sign-up wave",
+        by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
+        onListed: "skip",
+      });
+
+      expect(written).toMatchObject([{ domain: "b.example", via: "agent" }]);
+      const listed = await service.find();
+      expect(listed.find(({ domain }) => domain === "a.example")).toMatchObject({ via: "ops" });
+      expect(listed).toHaveLength(2);
     });
   });
 

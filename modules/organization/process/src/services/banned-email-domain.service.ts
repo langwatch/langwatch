@@ -9,19 +9,22 @@ import {
   BannedEmailDomainNotFoundError,
   type BanEmailDomainsActor,
   type BannedEmailDomain,
+  type BannedEmailDomainOnListed,
+  canonicalBannedDomain,
   normaliseBannedDomain,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
 import type {
   BannedEmailDomainRepository,
   BannedEmailDomainRow,
 } from "../repositories/banned-email-domain.repository.ts";
-import type { OrganizationUserDirectoryRepository } from "../repositories/organization-user-directory.repository.ts";
 
 type BannedEmailDomainDependencies = Readonly<{
   repository: BannedEmailDomainRepository;
-  users: Pick<OrganizationUserDirectoryRepository, "findEmailsByIds">;
+  /** The user module answers for each operator's email (it owns the `User` table). */
+  users: Pick<UserApi, "getProfiles">;
   now: () => Instant;
 }>;
 
@@ -38,21 +41,29 @@ export class BannedEmailDomainService {
     return viewsOf({ rows, emailOf: await this.emailsOf({ rows }) });
   }
 
+  /** Which of these stored names are banned now, by exact domain. */
+  async findListed({ domains }: { domains: readonly string[] }): Promise<string[]> {
+    return (await this.deps.repository.findAnyOf({ domains })).map(({ domain }) => domain);
+  }
+
   /**
-   * Validates every domain and reads the operator's email first, then writes them all or none,
-   * so nothing can fail after the write commits.
+   * Validates every domain and reads the operator's email first, then writes, so nothing can fail
+   * after the write commits: all or none, or with `onListed: "skip"` every unlisted one.
    * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
-   * @throws {BannedEmailDomainBareSuffixError} for one label alone
-   * @throws {BannedEmailDomainDuplicateError} for a domain already banned
+   * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix
+   * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider
+   * @throws {BannedEmailDomainDuplicateError} for a domain already banned, unless skipped
    */
   async ban({
     domains,
     reason,
     by,
+    onListed = "refuse",
   }: {
     domains: readonly string[];
     reason: string | null;
     by: BanEmailDomainsActor;
+    onListed?: BannedEmailDomainOnListed;
   }): Promise<BannedEmailDomain[]> {
     const normalised = [...new Set(domains.map((raw) => normaliseBannedDomain({ raw })))];
     const createdAt = this.deps.now();
@@ -66,14 +77,20 @@ export class BannedEmailDomainService {
       createdAt,
     }));
     const emailOf = await this.emailsOf({ rows });
+    if (onListed === "skip") {
+      return viewsOf({ rows: await this.deps.repository.createUnlisted({ rows }), emailOf });
+    }
     const written = await this.deps.repository.createAll({ rows });
     if (!written.created) throw new BannedEmailDomainDuplicateError({ domain: written.duplicate });
     return viewsOf({ rows, emailOf });
   }
 
-  /** @throws {BannedEmailDomainNotFoundError} when the domain is not banned */
+  /**
+   * Looks the row up by its stored name with no ban refusal, so a later rule never strands it.
+   * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
+   */
   async unban({ domain }: { domain: string }): Promise<void> {
-    const normalised = normaliseBannedDomain({ raw: domain });
+    const normalised = canonicalBannedDomain({ raw: domain });
     if (!(await this.deps.repository.deleteByDomain({ domain: normalised }))) {
       throw new BannedEmailDomainNotFoundError({ domain: normalised });
     }
@@ -85,8 +102,9 @@ export class BannedEmailDomainService {
     rows: readonly BannedEmailDomainRow[];
   }): Promise<ReadonlyMap<string, string | null>> {
     const userIds = [...new Set(rows.map((row) => row.bannedById))];
-    const emails = await this.deps.users.findEmailsByIds({ userIds });
-    return new Map(emails.map(({ userId, email }) => [userId, email]));
+    if (userIds.length === 0) return new Map();
+    const profiles = await this.deps.users.getProfiles({ userIds });
+    return new Map(profiles.map(({ id, email }) => [id, email]));
   }
 }
 

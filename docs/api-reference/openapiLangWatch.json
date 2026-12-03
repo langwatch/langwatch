@@ -132323,10 +132323,17 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "alreadyBanned": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
-                    "banned"
+                    "banned",
+                    "alreadyBanned"
                   ],
                   "additionalProperties": false
                 }

@@ -5,7 +5,7 @@
  * @see specs/auth/sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { createTestLogger, type TestLogLines } from "@langwatch/test-harness";
+import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,7 +60,6 @@ describe("SignUpPolicyService", () => {
   let repository: CountingRepository;
   let banned: MemoryBannedEmailDomainRepository;
   let bannedSource: Pick<BannedEmailDomainRepository, "findAnyOf">;
-  let log: TestLogLines;
   let settings: SignUpPolicySettings;
   let accounts: number;
   let operators: Set<string>;
@@ -72,7 +71,6 @@ describe("SignUpPolicyService", () => {
       settings,
       repository,
       bannedDomains: bannedSource,
-      logger,
       authorization: createApiFixture<AuthzApi>({
         can: async ({ principal, permission, scope }) => {
           reads++;
@@ -90,13 +88,10 @@ describe("SignUpPolicyService", () => {
       },
     });
 
-  let logger: ReturnType<typeof createTestLogger>["logger"];
-
   beforeEach(() => {
     repository = new CountingRepository();
     banned = MemoryBannedEmailDomainRepository.create();
     bannedSource = banned;
-    ({ logger, lines: log } = createTestLogger());
     settings = {
       mode: "open",
       allowedDomains: [],
@@ -439,6 +434,15 @@ describe("SignUpPolicyService", () => {
       ).resolves.toEqual({ allowed: true, via: "open" });
     });
 
+    /** @scenario "A Unicode address is matched against its domain's ASCII form" */
+    it("refuses a Unicode address on a domain banned in its ASCII form", async () => {
+      await banOn({ repository: banned, domain: "xn--bcher-kva.example" });
+
+      await expect(
+        policy().checkSignUp({ email: "sam@mail.Bücher.example", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+    });
+
     /** @scenario "A banned domain is refused when the installation allows disposable addresses" */
     it("refuses it whatever SIGN_UP_DISPOSABLE_EMAILS says", async () => {
       expect(settings.refuseDisposableEmails).toBe(false);
@@ -501,12 +505,17 @@ describe("SignUpPolicyService", () => {
       bannedSource = PrismaBannedEmailDomainRepository.create(unreachableDatabase());
     });
 
-    /** @scenario "A sign-up is refused when the banned domains cannot be read" */
-    it("refuses the sign-up and logs the failure as an error", async () => {
-      await expect(
-        policy().checkSignUp({ email: "sam@acme.io", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
-      expect(log.findLine("error", "banned email domains")).toBeDefined();
+    /** @scenario "A sign-up fails as an unknown error when the banned domains cannot be read" */
+    it("fails with the store's own error, never a handled refusal of the address", async () => {
+      const failure = await policy()
+        .checkSignUp({ email: "sam@acme.io", hasAnyAccount: accounts > 0 })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(HandledError.isHandled(failure)).toBe(false);
     });
   });
 });

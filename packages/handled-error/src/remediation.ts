@@ -1571,7 +1571,9 @@ const registry = {
     ],
   },
   banned_email_domain_bare_suffix: {
-    tips: ["Enter a domain with at least two labels, such as spam-domain.example"],
+    tips: [
+      "Enter a registrable domain below the suffix, such as spam-domain.example or spam.co.uk",
+    ],
   },
   banned_email_domain_duplicate: {
     tips: ["The domain and its subdomains are already refused at sign-up"],
