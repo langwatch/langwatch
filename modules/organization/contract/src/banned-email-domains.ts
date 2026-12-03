@@ -50,13 +50,27 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
   ].flatMap((group) => group.split(" ")),
 );
 
+type HostnameOf = new (url: string) => { hostname: string };
+
 /**
- * The domain as stored: trimmed, lowercased, without a leading `@`, `*.` or dot or a trailing dot.
- * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
- * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
- * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+ * A domain's ASCII form through the platform's UTS-46 mapping (`URL`, in Node and the browser), so
+ * `ｓpam-one。example` matches `spam-one.example`. A name with URL syntax in it is left as it is.
  */
-export function normaliseBannedDomain({ raw }: { raw: string }): string {
+export function asciiDomain({ domain }: { domain: string }): string {
+  if (/^[\x20-\x7e]*$/.test(domain) || /[\s/?#@:\\%]/.test(domain)) return domain;
+  const Url = (globalThis as { URL?: HostnameOf }).URL;
+  try {
+    return Url ? new Url(`http://${domain}`).hostname : domain;
+  } catch {
+    return domain;
+  }
+}
+
+/**
+ * The domain as stored, with no policy applied: trimmed, lowercased, in ASCII, without a leading
+ * `@`, `*.` or dot or a trailing dot. Unban finds a row by this, so a later rule never strands it.
+ */
+export function canonicalBannedDomain({ raw }: { raw: string }): string {
   const domain = raw
     .trim()
     .toLowerCase()
@@ -64,6 +78,17 @@ export function normaliseBannedDomain({ raw }: { raw: string }): string {
     .replace(/^\*\./, "")
     .replace(/^\./, "")
     .replace(/\.$/, "");
+  return asciiDomain({ domain });
+}
+
+/**
+ * The domain as a new ban stores it: {@link canonicalBannedDomain}, then the ban's refusals.
+ * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
+ * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
+ * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+ */
+export function normaliseBannedDomain({ raw }: { raw: string }): string {
+  const domain = canonicalBannedDomain({ raw });
   const labels = domain.split(".");
   if (
     domain.length === 0 ||
@@ -118,6 +143,9 @@ export interface UnbanEmailDomainInputSchema extends Named<
 export const unbanEmailDomainInputSchema: UnbanEmailDomainInputSchema =
   unbanEmailDomainInputSchemaDefinition;
 
+/** What a ban does with a listed domain: refuse the batch, or leave it and write the rest. */
+export type BannedEmailDomainOnListed = "refuse" | "skip";
+
 /** Who asked for a ban: the operator in Ops, or the operator whose agent ran an approved one. */
 export type BanEmailDomainsActor =
   | Readonly<{ kind: "operator"; userId: string }>
@@ -166,7 +194,7 @@ export class BannedEmailDomainMailProviderError extends HandledError {
   }
 }
 
-/** One label alone, such as `com`: banning it would refuse a whole top-level domain. */
+/** One label (`com`) or a common public suffix (`co.uk`): it would refuse a whole registry. */
 export class BannedEmailDomainBareSuffixError extends HandledError {
   declare readonly code: "banned_email_domain_bare_suffix";
 

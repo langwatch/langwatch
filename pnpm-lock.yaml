@@ -2567,6 +2567,9 @@ importers:
       '@langwatch/langy-contract':
         specifier: workspace:*
         version: link:../../modules/langy/contract
+      '@langwatch/log-contract':
+        specifier: workspace:*
+        version: link:../../modules/log/contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../packages/module
@@ -7526,6 +7529,9 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/group-queue':
         specifier: workspace:*
         version: link:../../../packages/group-queue
@@ -8603,6 +8609,9 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
+      '@langwatch/log-contract':
+        specifier: workspace:*
+        version: link:../../log/contract
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
@@ -13512,6 +13521,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
@@ -15875,6 +15887,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
@@ -38582,7 +38597,7 @@ snapshots:
 
   babel-plugin-react-compiler@1.0.0:
     dependencies:
-      '@babel/types': 7.29.8
+      '@babel/types': 7.29.15
     optional: true
 
   babel-plugin-transform-typescript-metadata@0.3.2(@babel/core@7.29.7(supports-color@10.2.2))(@babel/traverse@7.29.8(supports-color@10.2.2)):
@@ -41086,8 +41101,8 @@ snapshots:
 
   magicast@0.5.4:
     dependencies:
-      '@babel/parser': 7.29.8
-      '@babel/types': 7.29.8
+      '@babel/parser': 7.29.15
+      '@babel/types': 7.29.15
       source-map-js: 1.2.2
     optional: true
 

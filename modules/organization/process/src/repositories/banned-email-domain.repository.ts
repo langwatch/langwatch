@@ -28,6 +28,10 @@ export abstract class BannedEmailDomainRepository {
   abstract createAll(input: {
     rows: readonly BannedEmailDomainRow[];
   }): Promise<BannedEmailDomainCreated>;
+  /** Inserts each row whose domain is unlisted, skipping the rest; answers the rows it wrote. */
+  abstract createUnlisted(input: {
+    rows: readonly BannedEmailDomainRow[];
+  }): Promise<BannedEmailDomainRow[]>;
   /** False when the domain was not banned. */
   abstract deleteByDomain(input: { domain: string }): Promise<boolean>;
 }

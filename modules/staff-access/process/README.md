@@ -413,7 +413,7 @@ Answers at `/api/staff-access/ops/banned-email-domains`, `/api/v1/staff-access/o
 interface Body {
   domains: string[];
 }
-type Response = z.infer<typeof staffAccessBanDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:511
+type Response = z.infer<typeof staffAccessBanDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:513
 ```
 
 ## tRPC transport

@@ -107,7 +107,10 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
-type BannedDomainsPeer = Pick<OrganizationApi, "findBannedEmailDomains" | "banEmailDomains">;
+type BannedDomainsPeer = Pick<
+  OrganizationApi,
+  "findBannedEmailDomains" | "findListedBannedEmailDomains" | "banEmailDomains"
+>;
 
 export function staffAccessWorld({
   repositories,
@@ -300,6 +303,7 @@ export function staffAccessWorld({
     }),
     listTeams: copy.organizations.listTeams as never,
     findBannedEmailDomains: () => bans.findBannedEmailDomains(),
+    findListedBannedEmailDomains: (input) => bans.findListedBannedEmailDomains(input),
     banEmailDomains: (input) => bans.banEmailDomains(input),
   });
 

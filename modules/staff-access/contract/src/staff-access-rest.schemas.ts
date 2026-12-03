@@ -500,9 +500,11 @@ export const staffAccessBanDomainBodySchema: StaffAccessBanDomainBodySchema =
   staffAccessBanDomainBodySchemaDefinition;
 export type StaffAccessBanDomainBody = z.infer<typeof staffAccessBanDomainBodySchema>;
 
-/** The ban's answer: each domain as now listed, with the approving operator (ADR-218). */
+/** The ban's answer: each domain it wrote, and each signed one already banned (ADR-218). */
 const staffAccessBanDomainAnswerSchemaDefinition = z.object({
   banned: z.array(bannedEmailDomainSchema),
+  /** Signed domains someone banned before this ban wrote; left as they were. */
+  alreadyBanned: z.array(z.string()),
 });
 export interface StaffAccessBanDomainAnswerSchema extends Named<
   typeof staffAccessBanDomainAnswerSchemaDefinition

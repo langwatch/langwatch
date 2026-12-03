@@ -59042,6 +59042,9 @@ type PostApiV1QueryJSONBody struct {
 		End   PostApiV1QueryJSONBody_TimeWindow_End   `json:"end"`
 		Start PostApiV1QueryJSONBody_TimeWindow_Start `json:"start"`
 	} `json:"timeWindow,omitempty"`
+
+	// TimeZone The IANA time zone {dashboard_context_timezone:String} is bound to, such as America/Los_Angeles; UTC when absent.
+	TimeZone *string `json:"timeZone,omitempty"`
 }
 
 // PostApiV1QueryJSONBodyGranularitySeconds0 defines parameters for PostApiV1Query.
@@ -200519,7 +200522,8 @@ type BanStaffAccessEmailDomainsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		Banned []struct {
+		AlreadyBanned []string `json:"alreadyBanned"`
+		Banned        []struct {
 			BannedBy struct {
 				Email  *string `json:"email"`
 				UserId string  `json:"userId"`
@@ -240808,7 +240812,8 @@ func ParseBanStaffAccessEmailDomainsResponse(rsp *http.Response) (*BanStaffAcces
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			Banned []struct {
+			AlreadyBanned []string `json:"alreadyBanned"`
+			Banned        []struct {
 				BannedBy struct {
 					Email  *string `json:"email"`
 					UserId string  `json:"userId"`

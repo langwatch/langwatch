@@ -4,7 +4,6 @@
  * sign-up-disposable-email.feature and sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { Logger } from "@langwatch/observability";
 import {
   OrganizationCreationRestrictedError,
   type OrganizationCreationVerdict,
@@ -33,7 +32,6 @@ interface SignUpPolicyDependencies {
   repository: SignUpPolicyRepository;
   /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
-  logger: Logger;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
@@ -73,7 +71,9 @@ export class SignUpPolicyService {
       !allowedDomains.includes(domain) &&
       isDisposableEmailDomain({ domain });
     // Past the code floor, an operator's ban applies whatever the throwaway setting (ADR-218).
-    const disposable = floor || (allowedDomains.length === 0 && (await this.isBanned({ domain })));
+    // A failed read still lets the exemptions below answer, then fails as the store's own error.
+    const ban = allowedDomains.length === 0 ? await this.readBan({ domain }) : { banned: false };
+    const disposable = floor || ban.banned;
 
     // The default configuration answers a permanent address after the one banned-domain read.
     const inviteOnly = mode === "invite_only";
@@ -91,6 +91,7 @@ export class SignUpPolicyService {
     if (allowedDomains.length > 0 && !allowedDomains.includes(domain)) {
       return { allowed: false, reason: "domain_not_allowed" };
     }
+    if ("failure" in ban && !floor) throw ban.failure;
     if (disposable) {
       return { allowed: false, reason: "disposable_email" };
     }
@@ -104,18 +105,18 @@ export class SignUpPolicyService {
     return { allowed: false, reason: "invite_only" };
   }
 
-  /** Whether an operator banned the domain or a parent; a failed read counts as banned. */
-  private async isBanned({ domain }: { domain: string }): Promise<boolean> {
+  /** Whether an operator banned the domain or a parent; a failed read counts as banned, kept. */
+  private async readBan({
+    domain,
+  }: {
+    domain: string;
+  }): Promise<{ banned: boolean } | { banned: true; failure: unknown }> {
     const domains = bannedDomainCandidates({ domain });
-    if (domains.length === 0) return false;
+    if (domains.length === 0) return { banned: false };
     try {
-      return (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0;
-    } catch (error) {
-      this.dependencies.logger.error(
-        { error, domain },
-        "banned email domains could not be read; the sign-up is refused",
-      );
-      return true;
+      return { banned: (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0 };
+    } catch (failure) {
+      return { banned: true, failure };
     }
   }
 
