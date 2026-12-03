@@ -242,6 +242,8 @@ describe("given a public PII detect call the model answers unreadable findings f
     ["a fractional offset", [{ entity_type: "PERSON", start: 0.5, end: 4, score: 0.9 }]],
     ["an empty entity type", [{ entity_type: "", start: 0, end: 4, score: 0.9 }]],
     ["a negative offset", [{ entity_type: "PERSON", start: -1, end: 4, score: 0.9 }]],
+    ["a range past the text", [{ entity_type: "PERSON", start: 0, end: 500, score: 0.9 }]],
+    ["a range ending before it starts", [{ entity_type: "PERSON", start: 6, end: 2, score: 0.9 }]],
   ])("refuses %s with hosted_service_unavailable and charges nothing", async (_, results) => {
     const text = "Maria Lopez asked about her order.";
     const { app, priced } = await piiCaller({ answer: { anonymized: "x", results } });

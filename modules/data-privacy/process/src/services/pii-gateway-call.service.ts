@@ -46,8 +46,8 @@ type ModelAnswer = { findings: unknown; anonymized: unknown };
 
 const piiEntitiesSchema = z.array(piiEntitySchema);
 
-/** The model's findings as public entities, or no answer when they break the public shape. */
-function entitiesOf(findings: unknown): PiiEntity[] {
+/** The model's findings as entities inside `text`, or no answer when they break the shape. */
+function entitiesOf({ findings, text }: { findings: unknown; text: string }): PiiEntity[] {
   const parsed = presidioFindingsSchema.safeParse(findings);
   if (!parsed.success)
     throw new PiiModelUnansweredError("The PII model answered unreadable findings.");
@@ -57,7 +57,8 @@ function entitiesOf(findings: unknown): PiiEntity[] {
     end,
     score,
   }));
-  if (!piiEntitiesSchema.validate(entities)) {
+  const outside = entities.some(({ start, end }) => start > end || end > text.length);
+  if (!piiEntitiesSchema.validate(entities) || outside) {
     throw new PiiModelUnansweredError("The PII model answered unreadable findings.");
   }
   return entities;
@@ -145,7 +146,7 @@ export class PiiGatewayCallService {
     const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
     const text = readText(answer);
-    const entities = entitiesOf(answer.findings ?? []);
+    const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
 
     await this.deps.spend.record({
       organizationId,
