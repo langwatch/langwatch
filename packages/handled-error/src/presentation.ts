@@ -2902,6 +2902,12 @@ const presentations = {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
   },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
+  },
   scim_sync_not_found: {
     title: "Directory sync not found",
     describe: () => "This connection has not synced anyone yet. Reload to see where it stands.",

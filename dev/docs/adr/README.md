@@ -121,6 +121,7 @@ Reusable framework decisions live with their packages:
 | [207](./207-a-long-strict-span-is-split-across-model-calls-by-the-caller.md)          | A long Strict span is split across PII redaction model calls by the caller                                                 | Accepted                  |
 | [208](./208-a-privacy-rule-may-name-api-keys.md)                                      | A privacy rule may name API keys among who sees its restricted content                                                     | Accepted                  |
 | [209](./209-suspend-an-abusive-account-in-one-step.md)                                | Suspend an abusive account in one step, through each owner's API, and undo it                                              | Accepted                  |
+| [210](./210-credentials-record-their-lineage-and-stop-with-their-person.md)           | Credentials record their lineage and stop with the person they descend from                                                | Accepted                  |
 | [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework

@@ -697,6 +697,7 @@ export const APP_ERROR_CODES = [
   "organization_not_found_for_project",
   "organization_not_found_for_team",
   "organization_slug_taken",
+  "organization_suspended",
   "page_too_deep",
   "passkey_assertion_refused",
   "passkey_required",
