@@ -1,6 +1,6 @@
 /**
  * The one standing question credentials ask (ADR-210), over the memory twin of authz's standing
- * table and memberships. Spec: modules/authz/specs/credential-standing.feature
+ * table, memberships and grants. Spec: modules/authz/specs/credential-standing.feature
  */
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -36,7 +36,35 @@ function harness() {
       createdAt: AT,
     });
 
-  return { service, standings, join };
+  const leave = ({ userId }: { userId: string }) =>
+    memory.memberships.delete(memory.membershipKey(ORGANIZATION_ID, userId));
+  /** A USER grant in the organisation, revoked once the person left, as offboarding marks it. */
+  const grant = ({ userId, revoked = false }: { userId: string; revoked?: boolean }) =>
+    memory.grants.push({
+      id: `grant-${userId}`,
+      organizationId: ORGANIZATION_ID,
+      principalType: "USER",
+      principalId: userId,
+      roleKey: "member",
+      legacyRole: null,
+      source: "grants-service",
+      scopeType: "ORGANIZATION",
+      scopeId: ORGANIZATION_ID,
+      token: null,
+      permission: null,
+      resourceKind: null,
+      projectId: null,
+      createdByUserId: null,
+      expiresAt: null,
+      maxViews: null,
+      occurredAt: AT,
+      createdAt: AT,
+      revokedAt: revoked ? AT : null,
+      revokedReason: revoked ? "organization membership removed" : null,
+      updatedAt: AT,
+    });
+
+  return { service, standings, join, leave, grant };
 }
 
 describe("the standing a credential is held to", () => {
@@ -107,8 +135,42 @@ describe("the standing a credential is held to", () => {
     });
   });
 
-  describe("when the person holds no membership of the organisation", () => {
-    /** @scenario A person removed from the organisation keeps the standing their account has */
+  describe("when the person was removed after holding a grant in the organisation", () => {
+    /** @scenario A person removed from the organisation is out of standing there */
+    it("answers the person out of standing there", async () => {
+      const { service, join, grant } = harness();
+      join({ userId: "bob" });
+      grant({ userId: "alice", revoked: true });
+
+      const standing = await service.getStanding({
+        organizationId: ORGANIZATION_ID,
+        userId: "alice",
+      });
+
+      expect(standing.person).toBe(false);
+    });
+  });
+
+  describe("when a disabled membership is then removed", () => {
+    /** @scenario A person removed from the organisation is out of standing there */
+    it("keeps the person out of standing", async () => {
+      const { service, join, leave, grant } = harness();
+      join({ userId: "bob" });
+      join({ userId: "alice", disabled: true });
+      grant({ userId: "alice" });
+      leave({ userId: "alice" });
+
+      const standing = await service.getStanding({
+        organizationId: ORGANIZATION_ID,
+        userId: "alice",
+      });
+
+      expect(standing.person).toBe(false);
+    });
+  });
+
+  describe("when the person never held a membership or a grant in the organisation", () => {
+    /** @scenario A person who never belonged to the organisation keeps the standing their account has */
     it("answers the person in standing", async () => {
       const { service, join } = harness();
       join({ userId: "bob" });
@@ -123,14 +185,27 @@ describe("the standing a credential is held to", () => {
   });
 
   describe("when no person is asked", () => {
-    describe("and the organisation has no members at all", () => {
-      /** @scenario An organisation with no members yet stands */
+    describe("and the organisation has never had a member", () => {
+      /** @scenario An organisation that never had a member stands */
       it("answers the organisation in standing", async () => {
         const { service } = harness();
 
         await expect(
           service.getStanding({ organizationId: ORGANIZATION_ID, userId: null }),
         ).resolves.toEqual({ person: true, organization: true });
+      });
+    });
+
+    describe("and every member was removed or erased", () => {
+      /** @scenario An organisation whose members were all removed is suspended */
+      it("answers the organisation suspended", async () => {
+        const { service, grant } = harness();
+        grant({ userId: "alice", revoked: true });
+        grant({ userId: "bob" });
+
+        await expect(
+          service.getStanding({ organizationId: ORGANIZATION_ID, userId: null }),
+        ).resolves.toEqual({ person: true, organization: false });
       });
     });
 

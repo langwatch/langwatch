@@ -121,6 +121,35 @@ describe.skipIf(!DB_URL)("revoking keys for a suspension on Postgres", () => {
         expect(neighbour?.revokedAt).toBeNull();
       });
 
+      /** @scenario A suspension revokes the keys that descend from the person in every organisation */
+      it("revokes a service key that descends from the person in a shared organization", async () => {
+        const [, shared] = organizationIds as [string, string];
+        const descended = `descended-${ns}`;
+        const serviceKeyOf = (lineageUserId: string) =>
+          prisma.apiKey.create({
+            data: {
+              name: `service-${lineageUserId}`,
+              lookupId: `lookup-${randomUUID()}`,
+              hashedSecret: `hashed-${randomUUID()}`,
+              organizationId: shared,
+              userId: null,
+              lineageUserId,
+            },
+          });
+        const fromPerson = await serviceKeyOf(descended);
+        const fromNeighbour = await serviceKeyOf(`neighbour-${ns}`);
+
+        const answer = await repository.revokeForSuspension({
+          userId: descended,
+          organizationIds: [],
+          cause: "suspended",
+        });
+
+        expect(answer.map((row) => row.id)).toEqual([fromPerson.id]);
+        const kept = await prisma.apiKey.findUnique({ where: { id: fromNeighbour.id } });
+        expect(kept?.revokedAt).toBeNull();
+      });
+
       /** @scenario "A key being created as the suspension runs is never activated" */
       it("refuses to activate a key written revoked before the suspension reached it", async () => {
         const [, , elsewhere] = organizationIds as [string, string, string];

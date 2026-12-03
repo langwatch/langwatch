@@ -27,6 +27,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ApiKeyLineageService } from "../../services/api-key-lineage.service.ts";
 import { ProjectProvisioningService } from "../../services/project-provisioning.service.ts";
 import { apiKeyProjectsRest, ApiKeyProjectsDoorApi } from "../api-key-projects.rest.ts";
 import { apiKeyRestCredential } from "../api-key.rest.ts";
@@ -123,6 +124,9 @@ function mount(
       "OrganizationApi",
     ),
     projects: createApiFixture<ProjectApi>({ ...options.projects }, "ProjectApi"),
+    lineages: createApiFixture<Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">>({
+      refuseInSuspendedOrganization: async () => undefined,
+    }),
   });
   const door: ApiKeyProjectsDoorApi = {
     listVisibleProjects: (input) => provisioning.listVisibleProjects(input),

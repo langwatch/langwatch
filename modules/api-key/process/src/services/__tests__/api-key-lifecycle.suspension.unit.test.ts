@@ -283,3 +283,41 @@ describe("given a key written to wait for its activation more than a day ago", (
     expect((await repository.findById({ id: pending.id }))?.revocationCause).toBe("suspended");
   });
 });
+
+describe("ApiKeyLifecycleService.revokeForSuspension in an organisation the person shares", () => {
+  describe("when a service key descends from the person and another from someone else", () => {
+    /** @scenario A suspension revokes the keys that descend from the person in every organisation */
+    it("revokes the one that descends from the person, cause suspended, and keeps the other", async () => {
+      const { repository, lifecycle } = harness();
+      const serviceKey = (name: string, lineageUserId: string) =>
+        repository.create({
+          name,
+          description: null,
+          lookupId: `lookup-${name}`,
+          hashedSecret: "hashed",
+          permissionMode: "all",
+          userId: null,
+          createdByUserId: null,
+          lineageUserId,
+          organizationId: SHARED_ORG,
+          expiresAt: null,
+          ingestSourceType: null,
+          ingestionTemplateId: null,
+          startsDisabled: false,
+          grants: [],
+        });
+      const descendsFromSuspended = await serviceKey("from-suspended", SUSPENDED);
+      const descendsFromOther = await serviceKey("from-other", OTHER);
+
+      const answer = await lifecycle.revokeForSuspension({
+        userId: SUSPENDED,
+        organizationIds: [OWN_ORG],
+      });
+
+      expect(answer).toEqual({ revoked: 1 });
+      const revoked = await repository.findById({ id: descendsFromSuspended.id });
+      expect(revoked?.revocationCause).toBe("suspended");
+      expect((await repository.findById({ id: descendsFromOther.id }))?.revokedAt).toBeNull();
+    });
+  });
+});

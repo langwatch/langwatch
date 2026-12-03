@@ -286,3 +286,13 @@ no longer verifies once it finishes. Trade-offs: a person changed before the che
 fails an Ops signature, while a change after it refuses that person only; an approval signed before this
 change no longer matches and is refused, so its agent asks again; no column stores the bases, the
 signed hash pins them.
+
+## Amendment 2026-12-03: what descends from the person goes too
+
+Credentials now record the person they descend from (ADR-210), so a service key the person made in
+a shared organisation, and every key and virtual key made through it, answers to them. Standing
+alone would only pause those while the account is retired, and a lift would give them back, which
+decision 7 rules out. So the `api_keys` step also revokes every key whose lineage person is the
+suspended person, in every organisation, and the `attributed_virtual_keys` step also revokes the
+virtual keys whose lineage person they are, in every organisation they belong to. Keys of the
+organisation that descend from another member stay as they are.

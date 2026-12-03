@@ -61,3 +61,17 @@ Feature: An API key records its lineage and stops with its person
     Given an organisation where no member is in standing
     When a platform operator's approved staff access key is minted there
     Then the key is written
+
+  @unit
+  Scenario: A project provisioned in a suspended organisation is not written
+    Given an organisation where no member is in standing
+    When a key provisions a project there through the projects API
+    Then it is refused with "organization_suspended"
+    And no project is written
+
+  @unit @integration
+  Scenario: A suspension revokes the keys that descend from the person in every organisation
+    Given a service key Sam created in an organisation he shares with Ravi, and a key Ravi created
+    When Sam is suspended
+    Then the key that descends from Sam is revoked with the cause "suspended"
+    And the key Ravi created keeps working

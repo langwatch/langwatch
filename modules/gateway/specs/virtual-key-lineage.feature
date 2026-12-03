@@ -58,3 +58,17 @@ Feature: A virtual key records its lineage and stops with its person
     Given a virtual key with no lineage and no principal
     When it is presented to resolve-key
     Then it resolves and no standing is asked
+
+  @unit
+  Scenario: A virtual key create asks the organisation again inside its write
+    Given an organisation that stops standing after a create has passed its first check
+    When the create reaches its write
+    Then it is refused with "organization_suspended"
+    And no key is written
+
+  @unit
+  Scenario: A suspension revokes the virtual keys that descend from the person
+    Given in an organisation Sam shares with Ravi, a virtual key made through a service key Sam created
+    When Sam is suspended
+    Then that virtual key is revoked
+    And a virtual key that descends from Ravi stays as it was

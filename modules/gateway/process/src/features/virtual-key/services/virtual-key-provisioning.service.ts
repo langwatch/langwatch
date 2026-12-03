@@ -256,6 +256,8 @@ export class VirtualKeyProvisioningService {
       },
       tx,
     );
+    // Asked again just before the commit, so only the commit separates the check from the write.
+    await this.lineages.refuseInSuspendedOrganization({ organizationId: input.organizationId });
 
     return vk;
   }
