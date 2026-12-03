@@ -217,6 +217,15 @@ describe("promptFields", () => {
     expect(fields.prompt).toBe("Answer politely");
     expect(fields.messages).toEqual([{ role: "user", content: "{{question}}" }]);
   });
+
+  it("passes a version with no system message through unchanged", () => {
+    const messages = [{ role: "user" as const, content: "{{question}}" }];
+
+    expect(promptFields(version({ messages }))).toMatchObject({
+      prompt: "Answer politely",
+      messages,
+    });
+  });
 });
 
 describe("failureReason", () => {
