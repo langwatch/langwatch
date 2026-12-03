@@ -145,15 +145,16 @@ describe("resolve-key asking authz about the person a virtual key answers to", (
     });
 
     describe("and authz answers only the principal out of standing", () => {
-      it("signs its token, the lineage person deciding", async () => {
-        const { resolve, outOfStanding, seedKey } = door();
+      it("signs its token for the principal, the lineage person deciding", async () => {
+        const { resolve, outOfStanding, seedKey, jwt } = door();
         const secret = await seedKey({ principalUserId: "bob", lineageUserId: "alice" });
         outOfStanding(ORG, "bob");
 
         const answered = await resolve(secret);
 
         expect(answered.status).toBe(200);
-        expect(answered.body).toHaveProperty("jwt");
+        const signed = (answered.body as { jwt: string }).jwt;
+        expect(jwt.verify(signed)).toMatchObject({ principal_id: "bob", org_id: ORG });
       });
     });
   });

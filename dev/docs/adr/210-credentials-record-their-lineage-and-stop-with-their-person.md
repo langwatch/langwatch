@@ -214,7 +214,8 @@ rows directly; it is a development seed, not a route.
 ## Consequences
 
 - A service key, and every key, virtual key and model provider it made, keeps a person; retiring or
-  disabling that person stops the keys within 5 s and the virtual keys within 15 min.
+  disabling that person stops the keys within 5 s and the virtual keys within 15 min, or up to 6 h
+  more while the control plane is unreachable (`HardGrace`).
 - A personal key of a member whose membership is disabled no longer resolves, where before it
   resolved and every permission was denied.
 - An organisation whose every member is retired or disabled cannot create keys, virtual keys or
