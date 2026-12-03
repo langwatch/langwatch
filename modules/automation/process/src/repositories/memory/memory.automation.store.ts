@@ -14,6 +14,7 @@ interface StoredTriggerSend {
   triggerId: string;
   traceId: string;
   projectId: string;
+  createdAt: Instant;
 }
 
 /** One graph-alert incident, open until it is resolved or the claim is dropped. */
@@ -23,6 +24,7 @@ interface StoredGraphTriggerSent {
   projectId: string;
   customGraphId: string;
   source: AnalyticsMetricSource | undefined;
+  createdAt: Instant;
   resolvedAt: Instant | null;
 }
 

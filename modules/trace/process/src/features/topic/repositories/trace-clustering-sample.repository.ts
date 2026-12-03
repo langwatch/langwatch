@@ -25,7 +25,13 @@ export abstract class TraceClusteringSampleRepository {
   abstract findPageRows(input: {
     tenantId: string;
     windowStartMs: number;
+    /** Exclusive upper bound on OccurredAt; now when absent. */
+    windowEndMs?: number;
     unassignedFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    /** Only traces labelled with a missing topic; takes the place of `unassignedFrom`. */
+    danglingFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    /** Rows per page; 2000 when absent. */
+    limit?: number;
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]>;
 }

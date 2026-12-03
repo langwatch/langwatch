@@ -13,9 +13,19 @@ import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
   ResourceMetadata,
+  VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
 
 import type { GatewayPersistenceTransaction } from "./gateway-transaction.repository.ts";
+
+/** A live key a fleet sweep listed: who it is for and where its traces land, nothing secret. */
+export type GatewayRecentlyUsedKey = Readonly<{
+  id: string;
+  organizationId: string;
+  name: string;
+  principalUserId: string | null;
+  traceProjectId: string | null;
+}>;
 
 /** A CONNECT key with the license facts licensing wrote onto it. */
 export type GatewayLicensedKey = Readonly<{
@@ -33,6 +43,9 @@ export type CreateGatewayVirtualKeyInput = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId?: string | null;
+  /** Written once, at creation (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   config: unknown;
   externalId?: string | null;
   metadata?: unknown;
@@ -103,6 +116,13 @@ export abstract class GatewayVirtualKeyRepository {
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every unrevoked key of the organization, product-managed ones too: a suspension's read. */
+  abstract findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]>;
+  /** Unrevoked keys in these organizations the person created or holds: a suspension's read. */
+  abstract findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<GatewayVirtualKeyRecord[]>;
   /**
    * Live keys held by a person (any person when unnamed), newest first: main's
    * personal-key reads.
@@ -111,6 +131,14 @@ export abstract class GatewayVirtualKeyRepository {
     organizationId?: string;
     principalUserId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /**
+   * Every organization's active, unrevoked keys of one purpose whose `lastUsedAt` is at or after
+   * `since`, oldest id first: the fleet sweeps' only cross-organization read of the key table.
+   */
+  abstract findLiveUsedSince(input: {
+    purpose: VirtualKeyPurpose;
+    since: Instant;
+  }): Promise<GatewayRecentlyUsedKey[]>;
   abstract findAllForScope(
     scope: GatewayVirtualKeyScope,
     transaction?: GatewayPersistenceTransaction,

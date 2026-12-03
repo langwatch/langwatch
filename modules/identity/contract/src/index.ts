@@ -478,6 +478,7 @@ export {
   type JoinCandidateOrganization,
   type JoinLookupDecision,
   type JoinLookupInput,
+  type JoinCompanyOrganization,
   type JoinOffer,
   extractJoinDomain,
   organizationAdmitsDomain,
@@ -877,3 +878,5 @@ export * from "./features/join-request/join-request.trpc.ts";
 export * from "./two-step-verification.ts";
 export * from "./two-step-verification.trpc.ts";
 export * from "./identity.config.ts";
+export * from "./refused-sign-in.ts";
+export * from "./sign-in-idp-names.ts";

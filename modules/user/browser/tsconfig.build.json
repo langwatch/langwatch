@@ -30,6 +30,9 @@
       "path": "../../onboarding/client/tsconfig.build.json"
     },
     {
+      "path": "../../organization/client/tsconfig.build.json"
+    },
+    {
       "path": "../../langy/contract/tsconfig.build.json"
     },
     {
@@ -51,6 +54,9 @@
       "path": "../../../enterprise/modules/governance/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/digest/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../enterprise/modules/enterprise-gateway/contract/tsconfig.build.json"
     },
     {
@@ -70,6 +76,9 @@
     },
     {
       "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../auth/client/tsconfig.build.json"
     },
     {
       "path": "../../api-key/client/tsconfig.build.json"

@@ -70,7 +70,13 @@ export type AnalyticsAlertAuthoring = {
 };
 
 /** One reference riding with a question to Langy, as self-describing text the agent reads. */
-export type AnalyticsLangyContext = { kind: "dashboard"; ref: string; label: string };
+export type AnalyticsLangyContext = {
+  kind: "dashboard";
+  ref: string;
+  label: string;
+  /** What it is apart from its text, so asking about it again lists it once. */
+  key: string;
+};
 
 /** What a Langy draft is about: a board, and a widget on it when the draft names one. */
 export type AnalyticsLangyDraftAbout = { ref: string; itemRef?: string };
@@ -84,6 +90,8 @@ export type AnalyticsLangyAskRequest = {
   /** What the draft is about; left unsent, it is dropped once that leaves the screen. */
   about?: AnalyticsLangyDraftAbout;
   context: readonly AnalyticsLangyContext[];
+  /** Where it was asked (`dashboard:<id>`): the next question there continues the conversation. */
+  askedFrom?: string;
 };
 
 /** The release flags an Analytics screen reads; the mount answers each one. */
@@ -105,6 +113,18 @@ export abstract class AnalyticsHostApi {
   abstract hasPermission(permission: string): boolean;
 
   /**
+   * Whether the reader holds `permission` in another project, by that project's own grants:
+   * false until they land, and for a project they hold nothing in. Asking starts the read.
+   */
+  abstract hasPermissionIn({
+    projectId,
+    permission,
+  }: {
+    projectId: string;
+    permission: string;
+  }): boolean;
+
+  /**
    * Whether the grants have arrived: before then `hasPermission` answers
    * `false` for everything.
    */
@@ -114,6 +134,11 @@ export abstract class AnalyticsHostApi {
   abstract featureFlag(flag: AnalyticsReleaseFlag): boolean | undefined;
 
   abstract route(): AnalyticsRouteReading;
+
+  /** The drawn address with the mount's last query write that no render has drawn yet. */
+  addressNow(): AnalyticsRouteReading {
+    return this.route();
+  }
 
   /** Replaces the WHOLE query, so a screen can remove a key as well as set one. */
   abstract setQuery(

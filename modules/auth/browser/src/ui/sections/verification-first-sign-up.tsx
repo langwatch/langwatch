@@ -1,7 +1,11 @@
-import { isSafeReturnToPath, type SignUpEnrollment } from "@langwatch/auth-contract";
+import {
+  isSafeReturnToPath,
+  isSignUpRefusalCode,
+  type SignUpEnrollment,
+} from "@langwatch/auth-contract";
 import { HStack, Text } from "@langwatch/design-system/primitives";
 import type { RoutingDecision, SignInMethod } from "@langwatch/identity-contract";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { authApi as api } from "../../behavior/auth-api.ts";
 import { signIn, useSession } from "../../behavior/auth-client.tsx";
@@ -17,6 +21,7 @@ import {
 import { usePasskeyCeremony } from "../../behavior/passkey-ceremony.store.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
+import { useSignUpChallenge } from "../../behavior/use-sign-up-challenge.ts";
 import { forgetCarriedEmail, readCarriedEmail } from "../../model/carried-email.ts";
 import type { FrontDoorDepth } from "../../model/ground-palette.ts";
 import { usePublishFrontDoorStage } from "../../model/ground-stage.ts";
@@ -29,6 +34,7 @@ import { CheckYourEmail } from "../elements/check-your-email.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
 import { SecondaryActionLink } from "../elements/secondary-action-link.tsx";
+import { SignUpChallengeWidget } from "../elements/sign-up-challenge-widget.tsx";
 import { SuccessPulse } from "../elements/success-pulse.tsx";
 import { CredentialSignInForm } from "./credential-sign-in-form.tsx";
 import { FrontDoorFinePrint } from "./front-door-fine-print.tsx";
@@ -100,6 +106,7 @@ async function spendSignUpLink({
 async function requestSignUpLink({
   email,
   callbackUrl,
+  challengeInput,
   request,
   decide,
   resolveEnrollment,
@@ -110,6 +117,8 @@ async function requestSignUpLink({
   email: string;
   /** Rides on the emailed link, so a sign-up finished in a fresh tab lands where this one went. */
   callbackUrl: string | undefined;
+  /** The Turnstile token, where the deployment asks for one (ADR-211). */
+  challengeInput: { captchaToken?: string };
   request: RequestSignUpVerification;
   decide: Decide;
   resolveEnrollment: ResolveEnrollment;
@@ -118,7 +127,11 @@ async function requestSignUpLink({
   onAlreadyRegistered: (email: string) => void;
 }): Promise<"link_sent" | "unconfirmed" | null> {
   try {
-    const result = await request({ email, ...(callbackUrl ? { callbackUrl } : {}) });
+    const result = await request({
+      email,
+      ...(callbackUrl ? { callbackUrl } : {}),
+      ...challengeInput,
+    });
     if (!result.sent) {
       // No link can be mailed here, so the password step comes straight away.
       onUnconfirmed();
@@ -235,6 +248,8 @@ export function VerificationFirstSignUp() {
   useEffect(forgetCarriedEmail, []);
 
   const requestVerification = api.auth.requestSignUpVerification.useMutation();
+  // One challenge for whichever address step is showing; each answered request spends its token.
+  const challenge = useSignUpChallenge();
   // Spent against the Better Auth endpoint, which can set a cookie; its refusal is held here.
   const [linkError, setLinkError] = useState<unknown>(null);
   // The address the link signed in, once it has: the card becomes the hand-off into the app.
@@ -309,7 +324,7 @@ export function VerificationFirstSignUp() {
 
   const dialFederated = (method: SignInMethod) => {
     rememberPendingMethod(method);
-    void signIn(method.id, {
+    return signIn(method.id, {
       callbackUrl: callbackUrl ?? JOIN_BEFORE_CREATE_PATH,
       // The routed address prefills the provider's screen as the OIDC login hint.
       loginHint: routedEmail?.trim() || undefined,
@@ -320,13 +335,15 @@ export function VerificationFirstSignUp() {
     requestSignUpLink({
       email,
       callbackUrl,
+      challengeInput: challenge.tokenInput,
       request: requestVerification.mutateAsync,
       decide,
       resolveEnrollment,
       onUnconfirmed: () => setAddressConfirmed(false),
       onSent: setSentTo,
       onAlreadyRegistered: setWelcomeBackEmail,
-    });
+    }).finally(challenge.renew);
+  const challengeWidget = <SignUpChallengeWidget {...challenge.widget} />;
 
   // Told once, from the same state the returns below branch on, so the ground
   // can never be showing a step other than the one drawn over it.
@@ -396,8 +413,10 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={{ error: "identity_verification_used" }}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
+        challenge={challengeWidget}
         onResend={(email) =>
           resendLink({ email, sendTo, onSent: () => setProofRecoveryEmail(null) })
         }
@@ -458,8 +477,10 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={linkError}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
+        challenge={challengeWidget}
         onResend={sendTo}
       />
     );
@@ -504,6 +525,7 @@ export function VerificationFirstSignUp() {
         // No answer is not "no connection": a routing failure stops here, rendered above.
         onSubmit={({ email }) => routeThenSend({ email, decide, onRouted: setRoutedEmail, sendTo })}
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}
+        challenge={challengeWidget}
         alternatives={
           hasAlternativeMethods({ methodSet: instanceMethods }) ? (
             <AlternativeMethods
@@ -631,13 +653,19 @@ function AccountIsReady({
  */
 function LinkNoLongerWorks({
   error,
+  requestError,
   isSending,
   callbackUrl,
+  challenge,
   onResend,
 }: {
   error: unknown;
+  /** Why the new link's request was refused, such as a failed challenge; shown over the link's. */
+  requestError: unknown;
   isSending: boolean;
   callbackUrl?: string;
+  /** Sign-up's human check: a new link is a new account's link. */
+  challenge: ReactNode;
   onResend: (email: string) => undefined | Promise<unknown>;
 }) {
   return (
@@ -645,12 +673,17 @@ function LinkNoLongerWorks({
       title="Create your LangWatch account"
       intro="Enter your email and we will send a new confirmation link."
     >
-      <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      {requestError ? (
+        <HandledErrorAlert error={requestError} fallbackTitle="Couldn't send a new link" />
+      ) : (
+        <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      )}
       <IdentifierStepForm
         submitLabel="Send a new link"
         isSubmitting={isSending}
         onSubmit={({ email }) => onResend(email)}
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}
+        challenge={challenge}
       />
     </AuthCard>
   );
@@ -915,9 +948,13 @@ function PostLinkRoutingFailure({
   error: unknown;
   onRetry: () => Promise<void>;
 }) {
+  // A sign-up refusal is no success, so the card does not lead with the confirmation.
+  const refused = isSignUpRefusalCode(readHandledError(error)?.code);
   return (
     <AuthCard
-      title={addressConfirmed ? "Your email is confirmed" : "Create your LangWatch account"}
+      title={
+        addressConfirmed && !refused ? "Your email is confirmed" : "Create your LangWatch account"
+      }
     >
       <div data-testid="post-link-routing-failure" hidden />
       {error ? (
@@ -925,7 +962,19 @@ function PostLinkRoutingFailure({
       ) : (
         <Text>We couldn't check how this address should sign in.</Text>
       )}
-      <FrontDoorPrimaryButton onClick={() => void onRetry()}>Try again</FrontDoorPrimaryButton>
+      {refused ? (
+        // The same address gets the same refusal, so the way on is a new sign-up.
+        <FrontDoorPrimaryButton
+          onClick={() => {
+            forgetHeldAddressProof();
+            hardRedirect("/auth/signup");
+          }}
+        >
+          Use a different email
+        </FrontDoorPrimaryButton>
+      ) : (
+        <FrontDoorPrimaryButton onClick={() => void onRetry()}>Try again</FrontDoorPrimaryButton>
+      )}
     </AuthCard>
   );
 }

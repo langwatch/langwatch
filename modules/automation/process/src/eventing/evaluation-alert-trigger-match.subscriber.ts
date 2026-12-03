@@ -1,8 +1,14 @@
 import type { TriggerMatchRecordedEventData } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { isTraceOlderThanMaxAge } from "@langwatch/trace-contract";
 
+import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
+import {
+  isStaleEvaluationEvent,
+  isTerminalEvaluationStatus,
+} from "../rules/evaluation-match-dedup.rules.ts";
 import type { AutomationEvaluationTraceSummary } from "../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../services/automation-evaluation-trigger-filter.service.ts";
 
@@ -34,6 +40,7 @@ type EvaluationAlertTriggerMatchDeps = {
   traces: AutomationEvaluationTraceSummary;
   triggerMatches: AutomationTriggerMatchRecorder;
   evaluationFilters: AutomationEvaluationTriggerFilter;
+  metrics: Pick<AutomationMatchRecordMetricsSink, "countRecorded">;
 };
 
 export async function handleEvaluationAlertTriggerMatch(
@@ -41,19 +48,17 @@ export async function handleEvaluationAlertTriggerMatch(
   event: EvaluationEvent,
   context: { tenantId: string; state: EvaluationState },
 ): Promise<void> {
-  // Stale by processing time: a monitor evaluation's occurredAt is its span end (business time)
-  const processedAt = event.createdAt ?? event.occurredAt;
-  if (processedAt < nowInstant().epochMilliseconds - 60 * 60 * 1000) return;
+  const now = nowInstant().epochMilliseconds;
+  if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
-  if (
-    evaluation.status !== "processed" &&
-    evaluation.status !== "error" &&
-    evaluation.status !== "skipped"
-  ) {
-    return;
-  }
+  if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;
+  // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
+  const triggers = (
+    await deps.automation.findActiveTraceTriggersForProject(context.tenantId)
+  ).filter((candidate) => deps.evaluationFilters.readsEvaluations(candidate));
+  if (triggers.length === 0) return;
   const traceSummary = await deps.traces.findSummary({
     projectId: context.tenantId,
     traceId,
@@ -65,10 +70,9 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
-  const triggers = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
-  for (const trigger of triggers.filter((candidate) =>
-    deps.evaluationFilters.readsEvaluations(candidate),
-  )) {
+  if (isTraceOlderThanMaxAge({ trace: traceSummary, now })) return;
+  let recorded = 0;
+  for (const trigger of triggers) {
     // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
     // idempotency-key inputs (triggerId, traceId, occurredAt) derive from
     // the committed event or trigger config — never wall-clock at handling
@@ -83,5 +87,7 @@ export async function handleEvaluationAlertTriggerMatch(
       traceDebounceMs: trigger.traceDebounceMs,
       notificationCadence: trigger.notificationCadence,
     });
+    recorded++;
   }
+  deps.metrics.countRecorded({ path: "evaluation", count: recorded });
 }

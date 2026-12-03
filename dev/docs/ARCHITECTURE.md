@@ -183,6 +183,9 @@ registered under `patchedDependencies` in `pnpm-workspace.yaml` for one exact ve
 or drops it. Each patch has one owning module and a test there that runs the patched path. First:
 `@better-auth/sso@1.7.1`, per-connection IdP-initiated SAML, owned by auth. Second:
 `@better-auth/core@1.7.1`, a clock tolerance on deployment-wide OIDC ID-token verification, owned by auth.
+Third: `better-auth@1.7.28`, `findUserByEmail` without the address re-check 1.7.16 added, so a verified
+secondary address still names its user (ADR-116), owned by identity
+(`identity-storage-adapter-identity.unit.test.ts`).
 
 **Build stamp** (Alex, 2026-10-09). `isReleaseBuild` in `packages/config/src/release-build.ts` is a
 committed `false`; the release image build sets it `true` in its builder stage (`infra/docker/Dockerfile`,
@@ -1120,7 +1123,7 @@ export const billingConfig = Config.define((c) => ({
 - `NODE_ENV` → `nodeEnvironment`, the raw string. The `http` owner **derives** `production` from it,
   because a derived value is not a second claim. A module wanting a boolean derives it the same way.
 - `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` and their lower-case spellings → `outboundProxy`, raw by env
-  name; notification and webhook parse it.
+  name; notification, webhook and identity parse it.
 
 Framework owners (process, observability) pick from the same object.
 
@@ -1708,6 +1711,8 @@ composes (Alex, 2026-10-06, round 4, Q205). One stored event's payload (trace's 
 read through a narrow single-event read seat beside the producer-only store, within main's 2-day
 window; the producer-only rule stands for everything else (Alex, 2026-10-06, round 3, Q209).
 2026-10-10: identity reads one aggregate's history through the read seat; WEB-9103.
+2026-10-19: the read seat also answers one page of aggregate streams at once, for upgrade steps
+that walk many aggregates (user's standing facts); the producer-only rule still holds for writes.
 
 **A lookup by id reads through its table's id index** (Alex, 2026-10-11): each time-partitioned
 table looked up by id alone has an unpartitioned `<table>_id_index` (TenantId, id to its time range),
@@ -1785,7 +1790,9 @@ operations never take a platform scope (Alex, 2026-10-01).
 Only ops and identity grant or revoke; listing takes no caller, and user reads it to refuse deactivating the last active operator. The
 seed runs once behind a marker, never again because the live list is empty. Authz learns who is
 deactivated or erased from user's and identity's facts into its own table, never from the User table
-(Alex, 2026-10-01). A standing change an old image made without its fact is repaired by user's
+(Alex, 2026-10-01); a deactivation also hands authz the stamp user stored, through
+`AuthzApi.recordUserDeactivated`, before it returns, and the fact folded later repeats it (ADR-210
+decision 11). A standing change an old image made without its fact is repaired by user's
 `user:record-created-facts` step: each deactivated account re-stated at its stored stamp, and each
 active account its own log still holds deactivated recorded reactivated at the run's start
 (Alex, 2026-10-09). The page reaches them through three OpsApi pass-throughs (`listPlatformOperators`,
@@ -1799,9 +1806,17 @@ markPaidOutOfBand take `ops:manage`. A view-only operator reads and is refused o
 task). Cloud never bootstraps: staff are seeded at cutover. On a self-hosted install the first user to sign up is recorded as the seed's decision (`first-user`) from user's `lw.user.created` fact, whatever `ADMIN_EMAILS` says, while nobody holds the grant and they are the only user; the seed's one-key record and latch grant at most one (Alex, 2026-10-10).
 A set `ADMIN_EMAILS` never falls back to an org admin: the seed waits, unlatched, until a named verified
 user exists. Users with no organization yet also wait; only a decision latches (Alex, 2026-10-01).
+Where no email is configured no address can be verified, so a named active user is seeded unverified;
+the account must already exist, the seed never creates one (Rogerio, 2026-10-18). An unverified one is
+seeded only as the install's first-created account, as the first user is, since anyone can register a
+named address first on an install that cannot verify it; a deactivated or erased first account never passes that
+place to a later sign-up, so the seed waits. Erasure deletes the row, so user keeps only the erased
+account's creation time (`UserErasure`); erasures before that table existed left no trace (Rogerio, 2026-10-19). There the recovery task
+also grants an unverified active account, since shell access naming it is the check, so a seed that
+waits stays recoverable; the page still grants verified accounts only (Rogerio, 2026-10-19).
 On a deployment LangWatch runs (the seed's `cloud`, a developer's local stack excepted) the page and the
-recovery task grant only an account whose verified address is on `langwatch.ai`; the task, like the page,
-grants verified accounts only, everywhere. `can()` asks nothing more than the live grant (Alex, 2026-10-14).
+recovery task grant only an account whose verified address is on `langwatch.ai`; the page grants
+verified accounts only, everywhere, and the task too wherever email is configured. `can()` asks nothing more than the live grant (Alex, 2026-10-14).
 Deactivating a user ends their sessions and CLI tokens before user's fact is sent, without an outbox;
 user's lifecycle facts carry the database clock. The back office refuses bulk user writes, a deliberate
 difference from main (Alex, 2026-10-01).
@@ -1906,7 +1921,7 @@ office deactivates only through user, so it keeps no picked date (Alex, 2026-10-
 - A minted session key (langy's local-control sessions) authenticates at its own door, which puts the actor and
   project on the request; no handler reads the key's headers (Alex, 2026-09-25).
 - No key, token or secret is minted while the actor carries an impersonator (Alex, 2026-10-01). An endpoint that mints
-  declares `.mintsCredential(permission)` and the tRPC and REST runtime refuses it before the handler; a service
+  declares `.mintsCredential()` and the tRPC and REST runtime refuses it before the handler; a service
   guard per door stays for callers that are not a transport. Door names are the typed snake_case union `api_key`,
   `scim_token`, `internal_secret`, `instance_admin`, `session_key`, `cli_token`, `otlp_ingest` (an OTLP exporter's
   key, bound by trace; verified before the body and handed over as `session`, Alex 2026-10-10 W02-DOOR-SHAPE), `licence_token` (a

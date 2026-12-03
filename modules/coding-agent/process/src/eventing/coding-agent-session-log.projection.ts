@@ -6,6 +6,7 @@ import {
   SESSION_CONTEXT_ATTR,
   SESSION_CONTEXT_EVENT,
   SESSION_NAME_FACT_KEY,
+  SESSION_PLACEHOLDER_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
   type SessionWorkingContext,
@@ -46,6 +47,7 @@ const LANGWATCH = {
     TITLE: SESSION_TITLE_FACT_KEY,
     TITLE_FALLBACK: SESSION_TITLE_FALLBACK_FACT_KEY,
     NAME: SESSION_NAME_FACT_KEY,
+    PLACEHOLDER_NAME: SESSION_PLACEHOLDER_NAME_FACT_KEY,
   },
 } as const;
 const RATE_LIMIT_STATUS = "429";
@@ -103,7 +105,18 @@ export class CodingAgentSessionLogProjection {
     const event = normalizeEventName(this.stateProjection.coerceString(attrs["event.name"]));
     if (event === null) return state;
 
-    const base = this.stateProjection.withIdentity(state, attrs);
+    // A launcher's name (OTEL_RESOURCE_ATTRIBUTES) rides every record and names
+    // an unnamed session; only the context record renames, so a harness rename
+    // is never undone by the next record that still carries the launcher's name.
+    const identified = this.stateProjection.withIdentity(state, attrs);
+    const base =
+      event === LANGWATCH.EVENT.SESSION_CONTEXT || identified.titleSource === "name"
+        ? identified
+        : this.stateProjection.withTitle({
+            state: identified,
+            value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
+            source: "name",
+          });
 
     switch (event) {
       case CLAUDE.EVENT.USER_PROMPT:
@@ -270,6 +283,18 @@ export class CodingAgentSessionLogProjection {
       : withReported;
   }
 
+  /**
+   * Older hooks posted claude's placeholder (`langwatch-81`) as the session's name,
+   * which outranks every title. A record naming the placeholder takes it off a row
+   * still titled exactly that, so the record's title and later ones can land.
+   */
+  private withoutPlaceholderName({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+    const placeholder = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.PLACEHOLDER_NAME]);
+    if (placeholder === null) return base;
+    if (base.titleSource !== "name" || base.title?.trim() !== placeholder.trim()) return base;
+    return { ...base, title: null, titleSource: null };
+  }
+
   private foldSessionContext({ base, attrs }: LogFoldStep): CodingAgentSessionData {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
@@ -284,7 +309,7 @@ export class CodingAgentSessionLogProjection {
     // and the newest name always replaces the title, never the reverse.
     const named = this.stateProjection.withTitle({
       state: this.stateProjection.withTitle({
-        state: base,
+        state: this.withoutPlaceholderName({ base, attrs }),
         value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
         source: "prompt",
       }),
@@ -361,10 +386,11 @@ export class CodingAgentSessionLogProjection {
       decision: this.stateProjection.coerceString(attrs.decision),
       source: this.stateProjection.coerceString(attrs.source),
     });
+    // A REDIRECT (the human answered instead of approving) is not a refusal, so
+    // it counts as neither. An ABORT (they walked away) is a different act from
+    // a refusal, and NONE is a tool that broke: counting them as failures would
+    // report the human's judgement as the agent's fault.
     if (outcome !== "denied" && outcome !== "aborted") return base;
-    // An ABORT (the human walked away from the prompt) is a different act from
-    // a refusal, and NEITHER is a tool that broke. Counting them as failures
-    // would report the human's judgement as the agent's fault.
     return outcome === "aborted"
       ? { ...base, toolsAborted: base.toolsAborted + 1 }
       : { ...base, toolsDenied: base.toolsDenied + 1 };

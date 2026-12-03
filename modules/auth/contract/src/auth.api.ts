@@ -33,6 +33,8 @@ import type {
   SignUpEnrollment,
   SignUpVerificationRequest,
 } from "./front-door.responses.ts";
+import type { PasskeyAssertionOptions, PasskeyAssertionResponse } from "./passkey-assertion.ts";
+import type { SignInFacts } from "./sign-in-facts.ts";
 import type {
   ReleaseHeldAccountResult,
   SaveSignInSecurityInput,
@@ -78,6 +80,16 @@ export type CliTokenRecordEntry = Readonly<{
   organizationId: string;
   /** The login key the session minted at sign-in, where it minted one. */
   cliApiKeyId?: string | undefined;
+  /** A login across organizations (ADR-212): what it reaches and its key in each. */
+  login?: Readonly<{
+    reach: "all" | "organizations" | "projects";
+    projectCount: number | null;
+    parts: readonly Readonly<{
+      organizationId: string;
+      organizationName: string;
+      apiKeyId: string;
+    }>[];
+  }>;
   issuedAtMs: number;
   expiresAtMs: number;
   clientInfo?: Readonly<{
@@ -114,6 +126,11 @@ export interface AuthApi {
    */
   offersTwoStepVerification(): boolean;
   /**
+   * Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is
+   * handed the site key only when it does, so the widget never shows with nothing checking it.
+   */
+  offersSignUpChallenge(): boolean;
+  /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
    */
@@ -142,6 +159,30 @@ export interface AuthApi {
   ): Promise<void>;
   /** Clears the claims, returning the session to its own user without ending it; idempotent. */
   stopImpersonation(input: { sessionId: string }): Promise<void>;
+  /** Whether this person has registered at least one passkey. */
+  hasPasskey(input: { userId: string }): Promise<boolean>;
+  /**
+   * The accounts behind exactly one address, matched the way sign-in matches it: ids, method
+   * codes, counts, flags and times for a staff investigation (ADR-202). Empty when there is none.
+   */
+  findSignInFacts(input: Readonly<{ email: string }>): Promise<SignInFacts[]>;
+  /**
+   * The WebAuthn request options for this person's own passkeys over a caller-chosen base64url
+   * challenge, user verification required. Refuses `unknown_credential` when they hold none.
+   */
+  passkeyAssertionOptions(input: {
+    userId: string;
+    challenge: string;
+  }): Promise<PasskeyAssertionOptions>;
+  /**
+   * Verifies a signature over exactly that challenge by one of this person's passkeys, with user
+   * verification, and advances its counter. Throws `passkey_assertion_refused` otherwise.
+   */
+  verifyPasskeyAssertion(input: {
+    userId: string;
+    challenge: string;
+    response: PasskeyAssertionResponse;
+  }): Promise<{ credentialId: string }>;
   /**
    * Whether Better Auth accepts the token. Carries the RAW auth-session id
    * an impersonation starts/stops against; a process with no sign-in door
@@ -268,9 +309,10 @@ export interface AuthApi {
   /**
    * Mails a sign-up confirmation link, refusing an address that already has an account. Where
    * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
+   * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
    */
   requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
   ): Promise<SignUpVerificationRequest>;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;
@@ -393,6 +435,11 @@ export interface AuthApi {
     memberUserIds: readonly string[];
     at: number;
   }): Promise<AuthUsageCount>;
+  /** Which of these people used a browser session at or after `since` (epoch ms). */
+  findSessionUsersSince(input: {
+    userIds: readonly string[];
+    since: number;
+  }): Promise<readonly string[]>;
 }
 
 /** Which accounts a legacy-access question is about: the connection being

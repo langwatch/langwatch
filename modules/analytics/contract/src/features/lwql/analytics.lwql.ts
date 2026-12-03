@@ -298,6 +298,8 @@ export type LangWatchQLRunContext = Readonly<{
   timeWindow?: LangWatchQLTimeWindow;
   granularitySeconds?: number;
   onBudgetOverflow?: LangWatchQLBudgetOverflowMode;
+  /** The reader's IANA zone for `{dashboard_context_timezone:String}`; UTC when absent. */
+  timeZone?: string;
   /** A widget query's sources (AC200), `null` for its default; the default when absent. */
   sources?: RunSources;
   /** The projects a card names (AC207); absent, the board's project. */
@@ -306,6 +308,37 @@ export type LangWatchQLRunContext = Readonly<{
   userId?: string;
   /** The caller's request, as main's query took it: a hang-up stops judging (eval-functions). */
   signal?: AbortSignal;
+  /**
+   * Who ran it, for its log line and metrics, and the widget its kept eval results name
+   * (ADR-189); it never changes what the query reads.
+   */
+  telemetry?: LangWatchQLRunTelemetry;
+}>;
+
+/**
+ * The door a run came in by, named by the server and never by the browser: the `caller` of its
+ * log line and the one label its metrics split by besides the outcome.
+ * @see modules/dashboard/specs/dashboards-telemetry.feature
+ */
+export const LWQL_TELEMETRY_CALLERS = [
+  "dashboard_widget",
+  "workbench",
+  "rest_api",
+  "cli",
+  "mcp",
+  "langy",
+  "saved_chart",
+  "source_presence",
+] as const;
+/** One door a run can come in by. */
+export type LangWatchQLTelemetryCaller = (typeof LWQL_TELEMETRY_CALLERS)[number];
+
+/** Where a run came from, as its log line records it. The ids never become metric labels. */
+export type LangWatchQLRunTelemetry = Readonly<{
+  caller: LangWatchQLTelemetryCaller;
+  dashboardId?: string;
+  widgetId?: string;
+  templateId?: string;
 }>;
 
 /** Input shared by every restricted LangWatchQL execution surface. */
@@ -461,6 +494,8 @@ export abstract class LangWatchQLService {
     input: { protections: LangWatchQLProtections } & LangWatchQLEvalGate,
   ): LangWatchQLSchema;
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
+  /** For a run about to start: the placement gate, then the route, then the statement on it. */
+  abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

@@ -117,7 +117,12 @@
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
   "nx": {
     "sync": {
-      "ignoredDependencies": ["@langwatch/enterprise-licensing-contract", "@langwatch/test-harness"]
+      "ignoredDependencies": [
+        "@langwatch/api-key-process",
+        "@langwatch/authz-process",
+        "@langwatch/enterprise-licensing-contract",
+        "@langwatch/test-harness"
+      ]
     }
   }
 }

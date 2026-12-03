@@ -3,7 +3,14 @@
   "defaultBase": "origin/main",
   "defaultProject": "workspace",
   "namedInputs": {
-    "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json", "{workspaceRoot}/tsconfig.shared.json"],
+    "tsconfigReads": [],
+    "typeReads": ["production"],
+    "builtReads": [],
+    "sharedGlobals": [
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/tsconfig.shared.json",
+      "{workspaceRoot}/infra/clickhouse-serverless/internal/render/profile-pins.yaml"
+    ],
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "production": [
       "default",
@@ -23,18 +30,23 @@
       "{workspaceRoot}/.oxlintrc.jsonc",
       "{workspaceRoot}/.oxlintrc.*.jsonc",
       "{workspaceRoot}/packages/oxlint-rules/**/*",
+      "{workspaceRoot}/dev/nx/lint.mjs",
+      "{workspaceRoot}/dev/nx/executors/**/*",
       "{workspaceRoot}/packages/architecture-enforcer/oxlint*",
       "{workspaceRoot}/modules/catalogue.json",
-      "{workspaceRoot}/modules/*/*/package.json",
-      "{workspaceRoot}/enterprise/modules/*/*/package.json",
-      "{workspaceRoot}/docs/api-reference/openapiLangWatch.json"
-    ],
-    "jsBuild": [
       {
-        "runtime": "node --version"
+        "json": "{workspaceRoot}/modules/*/*/package.json",
+        "excludeFields": ["dependencies", "devDependencies", "scripts", "description"]
       },
-      "npmDeps"
+      {
+        "json": "{workspaceRoot}/enterprise/modules/*/*/package.json",
+        "excludeFields": ["dependencies", "devDependencies", "scripts", "description"]
+      },
+      {
+        "runtime": "node dev/nx/published-routes.mjs || od -An -N8 -tx8 /dev/urandom"
+      }
     ],
+    "jsBuild": ["nodeMajor", "npmDeps"],
     "go": [
       "{projectRoot}/**/*",
       "{workspaceRoot}/go.work",
@@ -70,7 +82,17 @@
         "externalDependencies": []
       }
     ],
-    "testReads": []
+    "testReads": [],
+    "nodeMajor": [
+      {
+        "runtime": "node -p \"process.versions.node.split('.')[0]\""
+      }
+    ],
+    "testDatastores": [
+      {
+        "runtime": "node dev/nx/test-datastores.mjs"
+      }
+    ]
   },
   "plugins": [
     "./dev/nx/lint-plugin.mjs",
@@ -78,8 +100,10 @@
     "./dev/nx/npm-deps-plugin.mjs",
     "./dev/nx/helm-plugin.mjs",
     "./dev/nx/workspace-plugin.mjs",
+    "./dev/nx/typecheck-plugin.mjs",
     "./dev/nx/test-reads-plugin.mjs",
-    "./dev/nx/haven-plugin.mjs"
+    "./dev/nx/haven-plugin.mjs",
+    "./dev/nx/remote-cache-plugin.mjs"
   ],
   "targetDefaults": {
     "build": [
@@ -101,8 +125,7 @@
         "dependsOn": ["^build"],
         "inputs": [
           "sdkBuild",
-          "!{projectRoot}/src/internal/generated/**/*",
-          "{projectRoot}/src/internal/generated/openapi/api-client.ts",
+          "!{projectRoot}/src/internal/generated/{types,cli,redaction}/**/*",
           "^production",
           "{workspaceRoot}/feature-map.json",
           "{workspaceRoot}/skills/**/*",
@@ -113,6 +136,9 @@
           "{workspaceRoot}/modules/scenario/contract/src/suite-fields.ts",
           "{workspaceRoot}/modules/trace/contract/src/trace-format.schemas.ts",
           "{workspaceRoot}/packages/redaction/src/**/*",
+          {
+            "env": "LANGWATCH_SKILLS_RENDER"
+          },
           "jsBuild"
         ],
         "outputs": [
@@ -124,7 +150,8 @@
           "!{projectRoot}/dist/package.json",
           "!{projectRoot}/dist/tsconfig.typecheck.tsbuildinfo",
           "!{projectRoot}/dist/tsconfig.app.tsbuildinfo",
-          "{projectRoot}/src/internal/generated"
+          "{projectRoot}/src/internal/generated/types/*.ts",
+          "{projectRoot}/src/internal/generated/cli/*.ts"
         ]
       },
       {
@@ -164,7 +191,10 @@
         "cache": true,
         "dependsOn": ["^build"],
         "inputs": ["production", "^production", "jsBuild"],
-        "outputs": ["{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist"]
+        "outputs": [
+          "{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist",
+          "!{workspaceRoot}/tools/thuishaven/adapters/dashboard/web/dist/.gitkeep"
+        ]
       },
       {
         "filter": {
@@ -173,7 +203,10 @@
         "cache": true,
         "dependsOn": ["^build"],
         "inputs": ["production", "^production", "jsBuild"],
-        "outputs": ["{workspaceRoot}/services/sims/simconsole/dist"]
+        "outputs": [
+          "{workspaceRoot}/services/sims/simconsole/dist",
+          "!{workspaceRoot}/services/sims/simconsole/dist/.gitkeep"
+        ]
       },
       {
         "filter": {
@@ -215,15 +248,7 @@
           {
             "externalDependencies": ["vitest"]
           },
-          {
-            "env": "LANGWATCH_TEST_DATABASE_URL"
-          },
-          {
-            "env": "LANGWATCH_TEST_REDIS_URL"
-          },
-          {
-            "env": "LANGWATCH_TEST_CLICKHOUSE_URL"
-          }
+          "testDatastores"
         ],
         "outputs": []
       },
@@ -251,15 +276,7 @@
         {
           "externalDependencies": ["vitest"]
         },
-        {
-          "env": "LANGWATCH_TEST_DATABASE_URL"
-        },
-        {
-          "env": "LANGWATCH_TEST_REDIS_URL"
-        },
-        {
-          "env": "LANGWATCH_TEST_CLICKHOUSE_URL"
-        }
+        "testDatastores"
       ],
       "outputs": []
     },
@@ -290,21 +307,22 @@
     "lint:types": {
       "cache": true,
       "dependsOn": [
-        "^build",
-        "^prisma:generate",
-        {
-          "projects": ["workspace"],
-          "target": "build:types"
-        }
+        "langwatch:build",
+        "@langwatch/mail:build",
+        "@langwatch/mcp-server:build",
+        "@langwatch/prisma-client:prisma:generate"
       ],
       "inputs": [
         "default",
-        "^production",
+        "^typeReads",
+        "builtReads",
+        "tsconfigReads",
         "lintGlobals",
         "npmDeps",
         {
           "externalDependencies": ["oxlint", "oxlint-tsgolint"]
-        }
+        },
+        "nodeMajor"
       ],
       "outputs": []
     },
@@ -323,22 +341,14 @@
         "{workspaceRoot}/infra/docker/Dockerfile.langyagent",
         "{workspaceRoot}/skills/_lib/frontmatter.ts",
         "{workspaceRoot}/skills/_compiled/native/**/*",
-        {
-          "runtime": "node --version"
-        },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": ["{projectRoot}/src/model/shared/langy/langySkills.generated.json"]
     },
     "generate:feature-map": {
       "cache": true,
-      "inputs": [
-        "{projectRoot}/scripts/**/*",
-        "{workspaceRoot}/feature-map.json",
-        {
-          "runtime": "node --version"
-        }
-      ],
+      "inputs": ["{projectRoot}/scripts/**/*", "{workspaceRoot}/feature-map.json", "nodeMajor"],
       "outputs": ["{projectRoot}/src/model/shared/langy/feature-map.generated.json"]
     },
     "generate:setup-skill-bodies": {
@@ -347,9 +357,7 @@
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/skills/_compiled/native/**/*",
         "^production",
-        {
-          "runtime": "node --version"
-        },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": ["{projectRoot}/src/rules/setup-skill-bodies.rules.ts"]
@@ -378,19 +386,24 @@
         "{workspaceRoot}/modules/trace/contract/src/trace-format.schemas.ts",
         "{workspaceRoot}/packages/redaction/src/**/*",
         {
-          "runtime": "node --version"
+          "env": "LANGWATCH_SKILLS_RENDER"
         },
+        "nodeMajor",
         "npmDeps"
       ],
       "outputs": [
-        "{projectRoot}/src/internal/generated/types",
-        "{projectRoot}/src/internal/generated/cli",
-        "{projectRoot}/src/internal/generated/redaction"
+        "{projectRoot}/src/internal/generated/types/*.ts",
+        "{projectRoot}/src/internal/generated/cli/*.ts"
       ]
     },
     "herrgen": {
       "cache": true,
-      "inputs": ["go", "^go", "{workspaceRoot}/packages/handled-error/src/**/*"],
+      "inputs": [
+        "go",
+        "{workspaceRoot}/**/*.go",
+        "{workspaceRoot}/packages/handled-error/src/**/*",
+        "!{workspaceRoot}/packages/handled-error/src/codes.generated.ts"
+      ],
       "outputs": ["{workspaceRoot}/packages/handled-error/src/codes.generated.ts"]
     }
   },

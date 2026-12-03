@@ -7,11 +7,9 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { type Instant, Temporal, nowInstant } from "@langwatch/time";
 import {
-  type BatchClusteringParams,
   CLUSTERING_ERROR_CODES,
   ClusteringError,
   type ClusteringErrorCode,
-  type IncrementalClusteringParams,
   type TopicClusteringResponse,
   type TopicClusteringSubtopic,
   type TopicClusteringTopic,
@@ -20,12 +18,16 @@ import {
 } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
-import type { TopicClusteringRepository } from "../repositories/topic-clustering.repository.ts";
+import type {
+  TopicClusteringRepository,
+  TopicClusteringTopicIndexRow,
+} from "../repositories/topic-clustering.repository.ts";
 import type { EventingTopicClusteringCommandsService } from "../services/topic-clustering-commands.service.ts";
 import {
   TOPIC_CLUSTERING_OUTBOX_LEASE_DURATION_MS,
   type TopicClusteringPageOutcome,
   type TopicClusteringRun,
+  type TopicClusteringRunWindow,
 } from "./topic-clustering.intent.ts";
 
 const logger = createLogger("langwatch:topicClustering");
@@ -39,6 +41,10 @@ export const TOPIC_CLUSTERING_REQUEST_DEADLINE_MS = Math.floor(
   TOPIC_CLUSTERING_OUTBOX_LEASE_DURATION_MS * 0.6,
 );
 
+/** How long a page waits for its run's recorded topics to be stored; well inside its lease. */
+export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 60_000;
+const RUN_MODEL_POLL_MS = 1_000;
+
 const PAYLOAD_KIND = {
   batch: "topic_clustering_batch",
   incremental: "topic_clustering_incremental",
@@ -51,6 +57,10 @@ type ClusteringPageOutcome = TopicClusteringPageOutcome;
 interface ClusteringRunContext {
   runId: string;
   page: number;
+  /** An earlier page of this run recorded topics; absent on a page that predates the marker. */
+  topicsRecorded?: boolean;
+  /** When the latest page of this run that recorded topics was requested; its record is later. */
+  recordedSinceMs?: number;
 }
 
 interface ClusteringStoreSummary {
@@ -111,11 +121,22 @@ export class TopicClusteringRunner implements TopicClusteringRun {
     searchAfter: [number, string] | null;
     runId: string;
     page: number;
+    window?: TopicClusteringRunWindow | null;
+    topicsRecorded?: boolean;
+    recordedSinceMs?: number;
   }): Promise<TopicClusteringPageOutcome> {
     return clusterTopicsForProject(this.deps, {
       projectId: params.projectId,
       searchAfter: params.searchAfter ?? undefined,
-      runContext: { runId: params.runId, page: params.page },
+      runContext: {
+        runId: params.runId,
+        page: params.page,
+        ...(params.topicsRecorded === undefined ? {} : { topicsRecorded: params.topicsRecorded }),
+        ...(params.recordedSinceMs === undefined
+          ? {}
+          : { recordedSinceMs: params.recordedSinceMs }),
+      },
+      ...(params.window ? { window: params.window } : {}),
     });
   }
 }
@@ -144,6 +165,21 @@ function batchCadence({
   };
 }
 
+/** Batch re-clusters the whole hot tier, so only an incremental page starts at the watermark. */
+function pageWindowBounds({
+  window,
+  isIncrementalProcessing,
+}: {
+  window: TopicClusteringRunWindow | undefined;
+  isIncrementalProcessing: boolean;
+}): { occurredSinceMs?: number; occurredBeforeMs?: number } {
+  if (!window) return {};
+  if (!isIncrementalProcessing || window.sinceMs === null) {
+    return { occurredBeforeMs: window.untilMs };
+  }
+  return { occurredSinceMs: window.sinceMs, occurredBeforeMs: window.untilMs };
+}
+
 // Runs one clustering page; cadence gate throttles run STARTS only, not continuation pages.
 // Caller owns continuing the walk; this function never schedules its own next page.
 export const clusterTopicsForProject = async (
@@ -152,10 +188,13 @@ export const clusterTopicsForProject = async (
     projectId,
     searchAfter,
     runContext,
+    window,
   }: {
     projectId: string;
     searchAfter?: [number, string];
     runContext?: ClusteringRunContext;
+    /** The run's OccurredAt range; an incremental page reads only traces past its watermark. */
+    window?: TopicClusteringRunWindow;
   },
 ): Promise<ClusteringPageOutcome> => {
   const project = await deps.repository.findProject(projectId);
@@ -176,7 +215,7 @@ export const clusterTopicsForProject = async (
     "Debug: Project trace counts",
   );
 
-  const topics = await deps.repository.findTopicIndexRows(projectId);
+  const { topics, extendsRunModel } = await findPageTopics({ deps, projectId, runContext });
   const topicIds = topics.filter((topic) => !topic.parentId).map((topic) => topic.id);
   const subtopicIds = topics.filter((topic) => topic.parentId).map((topic) => topic.id);
 
@@ -216,15 +255,17 @@ export const clusterTopicsForProject = async (
     "Starting trace search for topic clustering",
   );
 
-  const { traces, lastSort, returnedCount } = await deps.traces.readTopicClusteringPage({
-    projectId,
-    isIncrementalProcessing,
-    topicIds,
-    subtopicIds,
-    ...(searchAfter ? { searchAfter } : {}),
-  });
+  const { traces, lastSort, returnedCount, occurredAtMsByTraceId, danglingByTraceId } =
+    await deps.traces.readTopicClusteringPage({
+      projectId,
+      isIncrementalProcessing,
+      topicIds,
+      subtopicIds,
+      ...(searchAfter ? { searchAfter } : {}),
+      ...pageWindowBounds({ window, isIncrementalProcessing }),
+    });
 
-  const minimumTraces = isIncrementalProcessing ? 1 : 10;
+  const { mode, minimumTraces } = clusteringModeOf({ isIncrementalProcessing, extendsRunModel });
 
   logger.info(
     {
@@ -235,8 +276,6 @@ export const clusterTopicsForProject = async (
     },
     "Final trace count for clustering",
   );
-
-  const mode = isIncrementalProcessing ? "incremental" : "batch";
 
   // Keep paging while the page returned >10 raw rows (the legacy heuristic,
   // kept bit-identical — NOT "page was full", the CTE's 2000). Progress is
@@ -260,9 +299,17 @@ export const clusterTopicsForProject = async (
     };
   }
 
-  const outcome = isIncrementalProcessing
-    ? await incrementalClustering({ deps, projectId, traces, runContext })
-    : await batchClusterTraces({ deps, projectId, traces, runContext });
+  const outcome =
+    mode === "incremental"
+      ? await incrementalClustering({
+          deps,
+          projectId,
+          traces,
+          runContext,
+          occurredAtMsByTraceId,
+          danglingByTraceId,
+        })
+      : await batchClusterTraces({ deps, projectId, traces, runContext, occurredAtMsByTraceId });
 
   logger.info({ projectId }, "done! project");
 
@@ -286,6 +333,64 @@ export const clusterTopicsForProject = async (
     ...(nextSearchAfter ? { nextSearchAfter } : {}),
   };
 };
+
+/** A page clusters into existing topics when the project has a model or its run recorded one. */
+function clusteringModeOf({
+  isIncrementalProcessing,
+  extendsRunModel,
+}: {
+  isIncrementalProcessing: boolean;
+  extendsRunModel: boolean;
+}): { mode: ClusteringPageOutcome["mode"]; minimumTraces: number } {
+  return isIncrementalProcessing || extendsRunModel
+    ? { mode: "incremental", minimumTraces: 1 }
+    : { mode: "batch", minimumTraces: 10 };
+}
+
+/** A later page of a run that recorded topics places its traces in them, never a second set. */
+async function findPageTopics({
+  deps,
+  projectId,
+  runContext,
+}: {
+  deps: TopicClusteringRunnerDeps;
+  projectId: string;
+  runContext: ClusteringRunContext | undefined;
+}): Promise<{ topics: TopicClusteringTopicIndexRow[]; extendsRunModel: boolean }> {
+  const recordedSinceMs = runContext?.recordedSinceMs;
+  if (recordedSinceMs === undefined) {
+    return { topics: await deps.repository.findTopicIndexRows(projectId), extendsRunModel: false };
+  }
+  return {
+    topics: await findTopicsWithRunModel({ deps, projectId, recordedSinceMs }),
+    extendsRunModel: true,
+  };
+}
+
+/** The project's topics once its model has folded a record this run made; else a retry. */
+async function findTopicsWithRunModel({
+  deps,
+  projectId,
+  recordedSinceMs,
+}: {
+  deps: TopicClusteringRunnerDeps;
+  projectId: string;
+  recordedSinceMs: number;
+}): Promise<TopicClusteringTopicIndexRow[]> {
+  const polls = Math.ceil(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS / RUN_MODEL_POLL_MS);
+  for (let poll = 0; poll <= polls; poll++) {
+    if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
+    // The store moves its cursor after every topic row, so a folded record means a whole model.
+    const cursor = await deps.repository.findTopicModelCursor(projectId);
+    if (cursor && cursor.occurredAtMs >= recordedSinceMs) {
+      return deps.repository.findTopicIndexRows(projectId);
+    }
+  }
+  throw new ClusteringError(
+    CLUSTERING_ERROR_CODES.INTERNAL,
+    `The topics an earlier page of this run recorded are not stored after ${TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS}ms`,
+  );
+}
 
 const getProjectTopicClusteringModelProvider = async (
   deps: TopicClusteringRunnerDeps,
@@ -323,16 +428,31 @@ const getProjectTopicClusteringModelProvider = async (
   return { model: topicClusteringModel, modelProvider };
 };
 
+/** A disabled embeddings provider skips the run, as a disabled clustering provider does. */
+const getProjectEmbeddingsModel = async (deps: TopicClusteringRunnerDeps, projectId: string) => {
+  const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
+  if (!embeddingsModel.modelProvider.enabled) {
+    logger.info(
+      { model: embeddingsModel.model },
+      "topic clustering embeddings provider is not enabled, skipping topic clustering",
+    );
+    return;
+  }
+  return embeddingsModel;
+};
+
 const batchClusterTraces = async ({
   deps,
   projectId,
   traces,
   runContext,
+  occurredAtMsByTraceId,
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
   traces: TopicClusteringTrace[];
   runContext?: ClusteringRunContext;
+  occurredAtMsByTraceId: Readonly<Record<string, number>>;
 }): Promise<ClusteringRunOutcome> => {
   logger.info({ tracesLength: traces.length, projectId }, "batch clustering topics");
 
@@ -340,23 +460,31 @@ const batchClusterTraces = async ({
   if (!topicModel) {
     return { kind: "not_configured" };
   }
-  const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
-  const fetched = await fetchTopicsBatchClustering(deps, projectId, {
-    project_id: projectId,
-    litellm_params: await deps.models.prepareLitellmParams({
-      model: topicModel.model,
-      modelProvider: topicModel.modelProvider,
-      projectId,
-    }),
-    embeddings_litellm_params: {
-      ...(await deps.models.prepareLitellmParams({
-        model: embeddingsModel.model,
-        modelProvider: embeddingsModel.modelProvider,
+  const embeddingsModel = await getProjectEmbeddingsModel(deps, projectId);
+  if (!embeddingsModel) {
+    return { kind: "not_configured" };
+  }
+  const fetched = await requestClustering(deps, {
+    projectId,
+    mode: "batch",
+    ...requestKeyOf(runContext),
+    params: {
+      project_id: projectId,
+      litellm_params: await deps.models.prepareLitellmParams({
+        model: topicModel.model,
+        modelProvider: topicModel.modelProvider,
         projectId,
-      })),
-      dimensions: OPENAI_EMBEDDING_DIMENSION,
+      }),
+      embeddings_litellm_params: {
+        ...(await deps.models.prepareLitellmParams({
+          model: embeddingsModel.model,
+          modelProvider: embeddingsModel.modelProvider,
+          projectId,
+        })),
+        dimensions: OPENAI_EMBEDDING_DIMENSION,
+      },
+      traces,
     },
-    traces,
   });
 
   if (fetched.kind === "not_configured") {
@@ -371,6 +499,7 @@ const batchClusterTraces = async ({
       clusteringResult: fetched.response,
       isIncremental: false,
       runContext,
+      occurredAtMsByTraceId,
     }),
   };
 };
@@ -380,11 +509,15 @@ const incrementalClustering = async ({
   projectId,
   traces,
   runContext,
+  occurredAtMsByTraceId,
+  danglingByTraceId = {},
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
   traces: TopicClusteringTrace[];
   runContext?: ClusteringRunContext;
+  occurredAtMsByTraceId: Readonly<Record<string, number>>;
+  danglingByTraceId?: DanglingLabels;
 }): Promise<ClusteringRunOutcome> => {
   logger.info({ tracesLength: traces.length, projectId }, "incremental topic clustering");
 
@@ -411,25 +544,33 @@ const incrementalClustering = async ({
   if (!topicModel) {
     return { kind: "not_configured" };
   }
-  const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
-  const fetched = await fetchTopicsIncrementalClustering(deps, projectId, {
-    project_id: projectId,
-    litellm_params: await deps.models.prepareLitellmParams({
-      model: topicModel.model,
-      modelProvider: topicModel.modelProvider,
-      projectId,
-    }),
-    embeddings_litellm_params: {
-      ...(await deps.models.prepareLitellmParams({
-        model: embeddingsModel.model,
-        modelProvider: embeddingsModel.modelProvider,
+  const embeddingsModel = await getProjectEmbeddingsModel(deps, projectId);
+  if (!embeddingsModel) {
+    return { kind: "not_configured" };
+  }
+  const fetched = await requestClustering(deps, {
+    projectId,
+    mode: "incremental",
+    ...requestKeyOf(runContext),
+    params: {
+      project_id: projectId,
+      litellm_params: await deps.models.prepareLitellmParams({
+        model: topicModel.model,
+        modelProvider: topicModel.modelProvider,
         projectId,
-      })),
-      dimensions: OPENAI_EMBEDDING_DIMENSION,
+      }),
+      embeddings_litellm_params: {
+        ...(await deps.models.prepareLitellmParams({
+          model: embeddingsModel.model,
+          modelProvider: embeddingsModel.modelProvider,
+          projectId,
+        })),
+        dimensions: OPENAI_EMBEDDING_DIMENSION,
+      },
+      traces,
+      topics,
+      subtopics,
     },
-    traces,
-    topics,
-    subtopics,
   });
 
   if (fetched.kind === "not_configured") {
@@ -444,6 +585,8 @@ const incrementalClustering = async ({
       clusteringResult: fetched.response,
       isIncremental: true,
       runContext,
+      occurredAtMsByTraceId,
+      danglingByTraceId,
     }),
   };
 };
@@ -462,6 +605,8 @@ const recordClusteredTopics = async ({
   runContext?: ClusteringRunContext;
 }): Promise<void> => {
   const { topics, subtopics } = clusteringResult;
+  // The first page that records topics replaces; later pages merge, or they delete earlier ones.
+  const earlierPageRecorded = runContext?.topicsRecorded ?? (runContext?.page ?? 1) > 1;
   const embeddingsModel = await deps.models.resolveEmbeddingsModel(projectId);
   // No clustering topics_recorded may be appended before the project's
   // pre-ownership history is on the stream: per-aggregate log order then
@@ -472,7 +617,7 @@ const recordClusteredTopics = async ({
   await deps.commands.recordTopics({
     tenantId: projectId,
     occurredAt: nowInstant().epochMilliseconds,
-    mode: !isIncremental && topics.length > 0 ? "replace" : "merge",
+    mode: !isIncremental && topics.length > 0 && !earlierPageRecorded ? "replace" : "merge",
     source: "clustering",
     dedupeKey: runContext
       ? `run:${runContext.runId}:page-${runContext.page}`
@@ -506,14 +651,23 @@ export const storeResults = async ({
   clusteringResult,
   isIncremental,
   runContext,
+  occurredAtMsByTraceId = {},
+  danglingByTraceId = {},
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
   clusteringResult: TopicClusteringResponse;
   isIncremental: boolean;
   runContext?: ClusteringRunContext;
+  /** Each trace's own OccurredAt; its assignment folds at that time (now when unknown). */
+  occurredAtMsByTraceId?: Readonly<Record<string, number>>;
+  danglingByTraceId?: DanglingLabels;
 }): Promise<ClusteringStoreSummary> => {
-  const { topics, subtopics, traces: tracesToAssign, cost } = clusteringResult;
+  const { topics, subtopics, cost } = clusteringResult;
+  const tracesToAssign = markTriedRepairs({
+    assignments: mergeAssignmentsPerTrace(clusteringResult.traces),
+    danglingByTraceId,
+  });
 
   logger.info(
     {
@@ -549,7 +703,7 @@ export const storeResults = async ({
             subtopicId: subtopic_id,
             subtopicName: subtopic_id ? (subtopicNameMap.get(subtopic_id) ?? null) : null,
             isIncremental,
-            occurredAt: nowInstant().epochMilliseconds,
+            occurredAt: assignmentOccurredAt(occurredAtMsByTraceId[trace_id]),
           }),
         ),
       );
@@ -581,18 +735,56 @@ export const storeResults = async ({
   };
 };
 
-export const fetchTopicsBatchClustering = (
-  deps: TopicClusteringRunnerDeps,
-  projectId: string,
-  params: BatchClusteringParams,
-): Promise<TopicClusteringFetch> => requestClustering(deps, { projectId, mode: "batch", params });
+type DanglingLabels = Readonly<Record<string, { topic: boolean; subtopic: boolean }>>;
 
-export const fetchTopicsIncrementalClustering = (
-  deps: TopicClusteringRunnerDeps,
-  projectId: string,
-  params: IncrementalClusteringParams,
-): Promise<TopicClusteringFetch> =>
-  requestClustering(deps, { projectId, mode: "incremental", params });
+/**
+ * A repaired trace the service left unassigned keeps its missing label, because a null never
+ * overwrites one. An empty label marks the repair as tried, so later runs skip it.
+ */
+function markTriedRepairs({
+  assignments,
+  danglingByTraceId,
+}: {
+  assignments: TopicClusteringResponse["traces"];
+  danglingByTraceId: DanglingLabels;
+}): TopicClusteringResponse["traces"] {
+  const byTrace = new Map(assignments.map((assignment) => [assignment.trace_id, assignment]));
+  for (const [traceId, missing] of Object.entries(danglingByTraceId)) {
+    const assigned = byTrace.get(traceId);
+    byTrace.set(traceId, {
+      trace_id: traceId,
+      topic_id: assigned?.topic_id ?? (missing.topic ? "" : null),
+      subtopic_id: assigned?.subtopic_id ?? (missing.subtopic ? "" : null),
+    });
+  }
+  return [...byTrace.values()];
+}
+
+/** One assignment per trace: the service lists a trace twice when a new subtopic claims it. */
+function mergeAssignmentsPerTrace(
+  assignments: TopicClusteringResponse["traces"],
+): TopicClusteringResponse["traces"] {
+  const merged = new Map<string, TopicClusteringResponse["traces"][number]>();
+  for (const assignment of assignments) {
+    const previous = merged.get(assignment.trace_id);
+    merged.set(assignment.trace_id, {
+      trace_id: assignment.trace_id,
+      topic_id: assignment.topic_id ?? previous?.topic_id ?? null,
+      subtopic_id: assignment.subtopic_id ?? previous?.subtopic_id ?? null,
+    });
+  }
+  return [...merged.values()];
+}
+
+function assignmentOccurredAt(traceOccurredAtMs: number | undefined): number {
+  return traceOccurredAtMs !== undefined && traceOccurredAtMs > 0
+    ? traceOccurredAtMs
+    : nowInstant().epochMilliseconds;
+}
+
+/** The outbox page a clustering call serves, so a retried page reports its spend once. */
+const requestKeyOf = (runContext: ClusteringRunContext | undefined): { requestKey?: string } =>
+  runContext ? { requestKey: `run:${runContext.runId}:page-${runContext.page}` } : {};
 
 type ClusteringCall = TopicClusteringRequest extends infer R
   ? R extends TopicClusteringRequest
@@ -609,6 +801,7 @@ const CLUSTERING_CODE_OF_LANGEVALS_FAILURE: Partial<
 > = {
   model_not_configured: CLUSTERING_ERROR_CODES.MODEL_NOT_CONFIGURED,
   model_provider_auth_failed: CLUSTERING_ERROR_CODES.MODEL_PROVIDER_AUTH,
+  model_provider_key_missing: CLUSTERING_ERROR_CODES.MODEL_PROVIDER_KEY_MISSING,
   model_provider_rate_limited: CLUSTERING_ERROR_CODES.MODEL_PROVIDER_QUOTA,
 };
 
@@ -617,7 +810,7 @@ const clusteringCodeOfRefusal = (error: LangevalsClusteringError): ClusteringErr
   CLUSTERING_ERROR_CODES.CLUSTERING_SERVICE;
 
 /** The whole exchange, staging upload and body read included, lives inside the deadline. */
-const requestClustering = async (
+export const requestClustering = async (
   deps: TopicClusteringRunnerDeps,
   call: ClusteringCall,
 ): Promise<TopicClusteringFetch> => {

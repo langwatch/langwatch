@@ -9,6 +9,7 @@ import type {
 } from "./coding-agent-trace-pull-request.ts";
 import type { CodingAgentTranscript } from "./coding-agent-transcript.ts";
 import type {
+  CodingAgentSessionLastTurn,
   CodingAgentSessionLookupInput,
   CodingAgentGithubConnection,
   CodingAgentPersonalPullRequestUsage,
@@ -57,14 +58,33 @@ export type CodingAgentPullRequestUsageRead = Readonly<{
 export interface CodingAgentUsageCount {
   readonly sessions: number;
   readonly firstSessionAt?: number;
+  /** The newest session's start, lifetime, whatever `since` says. */
+  readonly lastSessionAt?: number;
+}
+
+/**
+ * One project's coding agent sessions started on one UTC day by one agent, for staff
+ * investigation reads (ADR-202): counts only. `day` is the day's start, epoch milliseconds.
+ */
+export interface CodingAgentDailySessionCount {
+  readonly projectId: string;
+  readonly day: number;
+  readonly agent: string;
+  readonly sessions: number;
+  readonly users: number;
 }
 
 export interface CodingAgentApi {
   findBySessionId(input: CodingAgentSessionLookupInput): Promise<CodingAgentSession | null>;
-  findSessionForTrace(input: {
+  /** The session one trace belongs to, its name blanked unless the viewer may read content. */
+  findSessionForTraceForViewer(
+    input: { projectId: string; traceId: string; authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSession | null>;
+  findLastTurnOfSession(input: {
     projectId: string;
-    traceId: string;
-  }): Promise<CodingAgentSession | null>;
+    sessionId: string;
+  }): Promise<CodingAgentSessionLastTurn | null>;
   readTranscriptForViewer(input: {
     projectId: string;
     traceId: string;
@@ -141,6 +161,15 @@ export interface CodingAgentApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<CodingAgentUsageCount>;
+  /**
+   * Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds.
+   * The projects are one organization's, read as one set.
+   */
+  findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]>;
 }
 
 export const CodingAgentApi = moduleApi<CodingAgentApi>()("coding-agent");

@@ -114,7 +114,11 @@ export class LegacyImportTopicClusteringMigration {
 
     await this.commands.recordTopics({
       tenantId: projectId,
-      occurredAt: nowInstant().epochMilliseconds,
+      // The newest pre-ownership row's time, so the seed never passes a later page's wait.
+      occurredAt: Math.min(
+        Math.max(...rows.map((row) => row.createdAt.epochMilliseconds)),
+        nowInstant().epochMilliseconds,
+      ),
       mode: "replace",
       source: "seed",
       dedupeKey: "seed:v1",

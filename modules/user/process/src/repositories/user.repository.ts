@@ -81,11 +81,15 @@ export type PasswordHolderRow = Readonly<{
 export interface UserRepository {
   findProfiles(userIds: string[]): Promise<UserFullProfile[]>;
   findById(id: string): Promise<UserProfile | null>;
+  /** Accounts whose id, name or address holds the query, case aside, by address. */
+  searchProfiles(input: { query: string; limit: number }): Promise<UserProfile[]>;
   /** The account holding exactly this address; addresses are stored lower-cased. */
   findByEmail(email: string): Promise<UserProfile[]>;
   /** Every account on this address, case aside, oldest first: rows stored before lower-casing. */
   findByEmailAnyCase(email: string): Promise<UserProfile[]>;
   create(input: CreateUserInput): Promise<UserProfile>;
+  /** The created fact for a row written outside these mints, stamped with its stored creation. */
+  appendCreatedFact(id: string): Promise<void>;
   createCredentialUser(input: CreateCredentialUserRow): Promise<CreatedCredentialUser>;
   createPasskeyUser(input: CreatePasskeyUserRow): Promise<CreatedUser>;
   hasPassword(id: string): Promise<boolean>;
@@ -127,6 +131,24 @@ export interface UserRepository {
   /** The database's clock: user's facts are stamped from it, never from one server's. */
   readClock(): Promise<Instant>;
   setDeactivatedAt(input: { id: string; deactivatedAt: Instant | null }): Promise<UserProfile>;
+  /**
+   * Holds the account for `suspensionId`, taking over a hold already set; keeps its moment. With
+   * `from`, only takes over a hold that suspension `from` owns, in one write.
+   */
+  holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void>;
+  /** Clears the hold only while `suspensionId` owns it (ADR-209, decision 19). */
+  releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void>;
+  isSuspensionHeld(id: string): Promise<boolean>;
+  /**
+   * Clears the deactivation in the same write that finds no hold, so a hold set meanwhile wins.
+   * @throws {UserSuspendedError} when a suspension holds the account
+   */
+  reactivateUnlessHeld(input: { id: string }): Promise<UserProfile>;
   /** Deactivates `id` only while one of `others` stays active; two racing never both pass. */
   deactivateWhileOthersActive(input: {
     id: string;
@@ -138,10 +160,17 @@ export interface UserRepository {
   countUsage(): Promise<UserUsageCount>;
   /** The same count, among these people only. */
   countUsageAmong(input: { userIds: readonly string[] }): Promise<UserUsageCount>;
+  /** Which of these people last signed in at or after `since` (epoch ms). */
+  findSignedInSince(input: { userIds: readonly string[]; since: number }): Promise<string[]>;
   /** Whether any account's address is on this domain, install-wide, case aside. */
   hasAccountOnDomain(domain: string): Promise<boolean>;
   /** Whether any account exists, install-wide. */
   hasAnyAccount(): Promise<boolean>;
+  /**
+   * The id of the earliest-created account, deactivated or not; null when there is none, or when
+   * an erased account was created at or before it, since that one came first.
+   */
+  findFirstCreatedId(): Promise<string | null>;
   /** One page of every account, in id order after `afterId`, for user's lifecycle-fact step. */
   findBackfillPage(input: { afterId: string | null; limit: number }): Promise<UserBackfillRow[]>;
   /** One page of accounts whose stored address is not lower-case, in id order after `afterId`. */

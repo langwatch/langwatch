@@ -21,14 +21,21 @@ export class TopicClusteringManualRunService {
     // instead of appending a fresh topics_recorded chain on every re-run.
     const runId = `manual-task-${nowInstant().epochMilliseconds}`;
     let page = 1;
+    let topicsRecorded = false;
+    let recordedSinceMs: number | undefined;
     let searchAfter: TopicClusteringPageOutcome["nextSearchAfter"];
     do {
+      const requestedAtMs = nowInstant().epochMilliseconds;
       const outcome = await this.runner.runClusteringPage({
         projectId,
         searchAfter: searchAfter ?? null,
         runId,
         page,
+        topicsRecorded,
+        ...(recordedSinceMs === undefined ? {} : { recordedSinceMs }),
       });
+      topicsRecorded ||= outcome.topicsCount > 0;
+      if (outcome.topicsCount + outcome.subtopicsCount > 0) recordedSinceMs = requestedAtMs;
       logger.info(
         {
           mode: outcome.mode,

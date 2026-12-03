@@ -640,14 +640,15 @@ const authzResolvedScopeSchema = z
   .strict();
 
 /**
- * The caller's OWN standing at one scope. A scope they have no standing in —
- * or one that does not resolve at all — answers a null scope and the empty
- * set, which is the engine's no-default-access rather than a special case.
+ * The caller's OWN standing at one scope; one with no standing, or no scope at all, answers a
+ * null scope and the empty set (no default access). `organizationPermissions` is the standing at
+ * the scope's organization from the same read; a server that predates it reads as empty.
  */
 const authzOwnStandingSchemaDefinition = z
   .object({
     scope: authzResolvedScopeSchema.nullable(),
     permissions: z.array(z.string()),
+    organizationPermissions: z.array(z.string()).default([]),
   })
   .strict();
 export interface AuthzOwnStandingSchema extends Named<typeof authzOwnStandingSchemaDefinition> {}
@@ -669,3 +670,27 @@ export interface AuthzOwnStandingInputSchema extends Named<
 export const authzOwnStandingInputSchema: AuthzOwnStandingInputSchema =
   authzOwnStandingInputSchemaDefinition;
 export type AuthzOwnStandingInput = z.infer<typeof authzOwnStandingInputSchema>;
+
+/** `AuthzApi.getStanding` (ADR-210): one person in one organisation, or the organisation alone. */
+const authzStandingInputSchemaDefinition = z
+  .object({
+    organizationId: z.string().min(1),
+    userId: z.string().min(1).nullable(),
+  })
+  .strict();
+export interface AuthzStandingInputSchema extends Named<
+  typeof authzStandingInputSchemaDefinition
+> {}
+export const authzStandingInputSchema: AuthzStandingInputSchema =
+  authzStandingInputSchemaDefinition;
+export type AuthzStandingInput = z.infer<typeof authzStandingInputSchema>;
+
+/**
+ * `person`: not deactivated or erased, not holding a disabled membership, and not removed from the
+ * organisation (true when no person was asked). `organization`: never had a member, or has one
+ * enabled member who stands; one where nobody stands is suspended for credential creation.
+ */
+const authzStandingSchemaDefinition = z.object({ person: z.boolean(), organization: z.boolean() });
+export interface AuthzStandingSchema extends Named<typeof authzStandingSchemaDefinition> {}
+export const authzStandingSchema: AuthzStandingSchema = authzStandingSchemaDefinition;
+export type AuthzStanding = Readonly<z.infer<typeof authzStandingSchema>>;

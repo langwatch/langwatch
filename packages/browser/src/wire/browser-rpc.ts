@@ -14,8 +14,18 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { UiFeatureApiTransport } from "./transport";
 
-/** The three lanes this dispatcher uses, so a caller hands the narrowest thing. */
-export type UiRpcTransport = Pick<UiFeatureApiTransport, "query" | "mutation" | "subscription">;
+/**
+ * The three lanes this dispatcher uses, so a caller hands the narrowest thing.
+ * A subscription always opens with a callback: only then does tRPC hand back
+ * an `unsubscribe` rather than an async iterator.
+ */
+export type UiRpcTransport = Pick<UiFeatureApiTransport, "query" | "mutation"> & {
+  subscription(
+    path: string,
+    input: unknown,
+    handlers: UiRpcSubscriptionHandlers & { onData: (value: unknown) => void },
+  ): UiRpcSubscription;
+};
 
 export class BrowserUiRpc extends UiRpc {
   static create(input: { transport: UiRpcTransport; queryClient: QueryClient }): BrowserUiRpc {
@@ -41,7 +51,10 @@ export class BrowserUiRpc extends UiRpc {
   }
 
   subscribe(path: string, input: unknown, handlers: UiRpcSubscriptionHandlers): UiRpcSubscription {
-    return this.transport.subscription(path, input, handlers);
+    return this.transport.subscription(path, input, {
+      ...handlers,
+      onData: handlers.onData ?? (() => {}),
+    });
   }
 
   async mutate(path: string, input: unknown): Promise<unknown> {
@@ -52,5 +65,10 @@ export class BrowserUiRpc extends UiRpc {
     // cache, so the page behind it never refreshed at all.
     await this.queryClient.invalidateQueries();
     return output;
+  }
+
+  /** No read shows what this writes, so nothing is marked stale and the page refetches nothing. */
+  override record(path: string, input: unknown): Promise<unknown> {
+    return this.transport.mutation(path, input);
   }
 }

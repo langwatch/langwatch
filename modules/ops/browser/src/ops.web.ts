@@ -89,6 +89,10 @@ export const opsWeb = defineBrowserModule("ops")
       requires: "ops:manage",
       load: () => import("./ui/sections/ops/ops-operators.screen.tsx"),
     },
+    "pages/ops/banned-email-domains": {
+      requires: "ops:manage",
+      load: () => import("./ui/sections/ops/ops-banned-email-domains.screen.tsx"),
+    },
     "pages/ops/users": {
       requires: "ops:manage",
       load: async () => ({
@@ -142,6 +146,12 @@ export const opsWeb = defineBrowserModule("ops")
       requires: "ops:manage",
       load: async () => ({
         default: (await import("./ui/sections/ops/admin-screens.tsx")).CloudBugReportsScreen,
+      }),
+    },
+    "pages/ops/cloud/seat-use": {
+      requires: "ops:manage",
+      load: async () => ({
+        default: (await import("./ui/sections/ops/admin-screens.tsx")).CloudSeatUseScreen,
       }),
     },
   })

@@ -37,8 +37,10 @@ const RAW_TENANT_COMPARISON_RE =
   /"?\b(?:projectId|organizationId|tenantId)"?\s*(?:=\s*(?:ANY\s*\(\s*)?|IN\s*\(\s*)(?:\?|\$\d+)/i;
 
 // An INSERT ... VALUES writes its own rows, so naming a tenant column in its column list scopes it.
-const RAW_TENANT_INSERT_RE =
-  /^\s*INSERT\s+INTO\s+[^(]+\([^)]*"?\b(?:projectId|organizationId|tenantId)\b"?[^)]*\)\s*VALUES\b/i;
+// Two steps, each quantifier stopping at one delimiter, keep matching linear (CodeQL
+// js/polynomial-redos): `INTO\s+[^(]+` and `[^)]*name[^)]*` both backtrack quadratically.
+const RAW_INSERT_COLUMNS_RE = /^\s*INSERT\s+INTO\s[^(]+\(([^)]*)\)\s*VALUES\b/i;
+const RAW_TENANT_COLUMN_RE = /\b(?:projectId|organizationId|tenantId)\b/i;
 
 // The table a skipped statement names first, for the skip counter's label.
 const RAW_TABLE_RE = /\b(?:FROM|INTO|UPDATE|JOIN)\s+"?([A-Za-z_][\w]*)"?/i;
@@ -68,6 +70,8 @@ const GLOBAL_MODELS = [
   "Account",
   "Session",
   "User",
+  // An erased account's creation time alone, read install-wide as `User` is.
+  "UserErasure",
   "VerificationToken",
   // Identity pipeline projection tables (ADR-101, D01): per-user, not
   // per-project/org, and the D03 router's lookup is by identifier VALUE
@@ -112,6 +116,8 @@ const GLOBAL_MODELS = [
   "InstanceIdentity",
   // Cloud's notices to every self-hosted install (self-hosted-notices.feature): no tenant at all.
   "SelfHostedNotice",
+  // Billing's claim on a paid licence-renewal invoice: keyed by the Stripe invoice id, no tenant.
+  "LicenseRenewalClaim",
   // A person's own browsers for Web Push, per-user like Passkey: read by the
   // person's id when a push goes to them, never by a tenant.
   "WebPushSubscription",
@@ -125,6 +131,27 @@ const GLOBAL_MODELS = [
   // Identity's sign-in switch (sign-in-switch.feature): keyed by userId alone, read on the
   // sign-in path before any tenant is known, like AccountCredential; written in raw SQL only.
   "IdentitySignInSwitch",
+  // Staff access (ADR-202): an operator's enrolled agents and their passkey challenges, keyed by
+  // the operator, never a tenant, like Passkey.
+  "StaffAccessRequester",
+  "StaffAccessChallenge",
+  // A person's opt-out of the weekly digest, keyed by userId alone and honoured in every
+  // organization they belong to, like WebPushSubscription.
+  "DigestSubscription",
+  // The digest's one settings row (the weekly send's switch), like InstanceIdentity.
+  "DigestSettings",
+  // Nurturing's erased accounts, by a hash of the id alone: an erasure spans every organization,
+  // like AuthzUserStanding; written in raw SQL only.
+  "NurturingErasedUser",
+  // The organization copy ledger: one row spans a source and a target organization, written and
+  // read only by the staff-access copy, never by a customer surface.
+  "StaffAccessCopyLedger",
+  // An account suspension (ADR-209): keyed by userId alone and platform-wide, like
+  // AuthzUserStanding; one person's suspension spans every organization they belong to.
+  "AccountSuspension",
+  // The sign-up email domains a platform operator banned (ADR-218): platform-wide, read on the
+  // sign-up path before any tenant exists, like FeatureFlag.
+  "BannedEmailDomain",
 ] as const;
 
 /**
@@ -354,6 +381,25 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
         (clause) =>
           typeof clause.tenantId === "string" ||
           typeof clauseField(clause.tenantId_id, "tenantId") === "string",
+      );
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      const records = createRecords(data);
+      return records.every((record) => typeof record?.tenantId === "string")
+        ? null
+        : "create requires tenantId in the data payload";
+    },
+  },
+  StoredObjectOwner: {
+    validateWhere: (where) => {
+      const reason = "requires a tenantId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(
+        where,
+        (clause) =>
+          typeof clause.tenantId === "string" ||
+          typeof clauseField(clause.tenantId_objectId_ownerKind_ownerId, "tenantId") === "string",
       );
       return ok ? null : reason;
     },
@@ -797,6 +843,27 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
       return null;
     },
   },
+  // data-privacy's daily PII redaction model outcomes (no projectId column): bounded by the
+  // organization; the platform-wide staff read uses the raw-SQL tenancy opt-out.
+  PiiRedactionDailyOutcome: {
+    validateWhere: (where) => {
+      const reason = "requires an organizationId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(
+        where,
+        (c) => typeof c.organizationId === "string" || hasInList(c.organizationId),
+      );
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      for (const d of createRecords(data)) {
+        if (typeof d?.organizationId !== "string") {
+          return "create requires an organizationId in the data payload";
+        }
+      }
+      return null;
+    },
+  },
   // One table, two channels, two tenancy anchors: a platform row belongs to an
   // organization and an endpoint, an automations row to a project and a
   // trigger. A query is scoped if it names either pair's anchor; a create must
@@ -922,7 +989,7 @@ function assertRawTenancy(params: GuardParams, onSkipped: OnSkippedTenantCheck):
     return;
   }
   if (RAW_TENANT_COMPARISON_RE.test(sql)) return;
-  if (RAW_TENANT_INSERT_RE.test(sql)) return;
+  if (insertsTenantColumn(sql)) return;
 
   throw new Error(
     "The raw query compares no tenant column with a bound parameter. Add " +
@@ -930,6 +997,11 @@ function assertRawTenancy(params: GuardParams, onSkipped: OnSkippedTenantCheck):
       "`skipTenantCheck({ SKIP_TENANT_CHECK: true })` under a comment giving the reason " +
       "if the query intentionally spans tenants.",
   );
+}
+
+function insertsTenantColumn(sql: string): boolean {
+  const columns = RAW_INSERT_COLUMNS_RE.exec(sql)?.[1];
+  return columns !== undefined && RAW_TENANT_COLUMN_RE.test(columns);
 }
 
 /** A throwing counter or logger must not refuse a statement the guard already allowed. */

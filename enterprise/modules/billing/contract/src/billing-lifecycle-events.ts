@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { billingPricingModelSchema } from "./billing-types.ts";
 import { currencySchema } from "./pricing.ts";
+import { seatPurchasePurposeSchema } from "./seat-purchase.ts";
 
 /** Billing's lifecycle facts, which peers react to from their own side (§9). */
 export const BILLING_LIFECYCLE_PIPELINE_NAME = "billing_lifecycle" as const;
@@ -19,15 +20,24 @@ export const CHECKOUT_CURRENCY_SELECTED_EVENT_TYPE =
 export const PRICING_MODEL_CHANGED_EVENT_TYPE = "lw.billing.pricing_model_changed" as const;
 export const SEAT_CHECKOUT_PAID_EVENT_TYPE = "lw.billing.seat_checkout_paid" as const;
 export const SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE = "lw.billing.seat_checkouts_abandoned" as const;
+export const SEAT_INVOICE_PAID_EVENT_TYPE = "lw.billing.seat_invoice_paid" as const;
+export const OVER_PLAN_CHANGED_EVENT_TYPE = "lw.billing.over_plan_changed" as const;
 export const BILLING_LIFECYCLE_EVENT_VERSION = "2026-09-30" as const;
 
-/** An organization gained or lost its subscription, with the members who carry the fact. */
+/**
+ * An organization gained or lost its subscription, with the members who carry the fact. A catch-up
+ * fact restates it from billing's own reads, for the customer-io-plan-resync task.
+ */
 const subscriptionChangedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
   occurredAt: z.number().int().nonnegative(),
   organizationId: z.string().min(1),
   memberUserIds: z.array(z.string().min(1)),
   hasSubscription: z.boolean(),
+  /** The active subscription's plan type, FREE when none; absent on facts stored before it. */
+  plan: z.string().min(1).optional(),
+  /** Recorded by the resync from billing's reads, not by a change to a subscription. */
+  fromCatchUp: z.boolean().optional(),
 });
 export interface SubscriptionChangedEventDataSchema extends Named<
   typeof subscriptionChangedEventDataSchemaDefinition
@@ -44,6 +54,8 @@ const subscriptionStartedEventDataSchemaDefinition = z.object({
   subscriptionId: z.string().min(1),
   plan: z.string().min(1),
   memberUserIds: z.array(z.string().min(1)),
+  /** The retention the buyer picked at checkout; absent on checkouts that offered none. */
+  retentionDays: z.number().int().positive().optional(),
 });
 export interface SubscriptionStartedEventDataSchema extends Named<
   typeof subscriptionStartedEventDataSchemaDefinition
@@ -164,6 +176,8 @@ export type PricingModelChangedEventData = z.infer<typeof pricingModelChangedEve
 const seatCheckoutPaidEventDataSchemaDefinition = z.object({
   ...organizationRowFactSchema.shape,
   subscriptionId: z.string().min(1),
+  /** The purpose the purchase kept on its checkout; absent on facts stored before it. */
+  purpose: seatPurchasePurposeSchema.optional(),
 });
 export interface SeatCheckoutPaidEventDataSchema extends Named<
   typeof seatCheckoutPaidEventDataSchemaDefinition
@@ -171,6 +185,22 @@ export interface SeatCheckoutPaidEventDataSchema extends Named<
 export const seatCheckoutPaidEventDataSchema: SeatCheckoutPaidEventDataSchema =
   seatCheckoutPaidEventDataSchemaDefinition;
 export type SeatCheckoutPaidEventData = z.infer<typeof seatCheckoutPaidEventDataSchema>;
+
+/** A seat invoice was paid: a role change waiting on it applies (role-change-seat.feature). */
+const seatInvoicePaidEventDataSchemaDefinition = z.object({
+  ...organizationRowFactSchema.shape,
+  invoiceId: z.string().min(1),
+  /** The full seats the seat invoice bought; absent for a change invoice Stripe held. */
+  seats: z.number().int().positive().optional(),
+  /** The purpose the purchase kept on its invoice; absent on facts stored before it. */
+  purpose: seatPurchasePurposeSchema.optional(),
+});
+export interface SeatInvoicePaidEventDataSchema extends Named<
+  typeof seatInvoicePaidEventDataSchemaDefinition
+> {}
+export const seatInvoicePaidEventDataSchema: SeatInvoicePaidEventDataSchema =
+  seatInvoicePaidEventDataSchemaDefinition;
+export type SeatInvoicePaidEventData = z.infer<typeof seatInvoicePaidEventDataSchema>;
 
 /** Seat checkouts were abandoned: the invitations held for those subscription rows close. */
 const seatCheckoutsAbandonedEventDataSchemaDefinition = z.object({
@@ -183,3 +213,25 @@ export interface SeatCheckoutsAbandonedEventDataSchema extends Named<
 export const seatCheckoutsAbandonedEventDataSchema: SeatCheckoutsAbandonedEventDataSchema =
   seatCheckoutsAbandonedEventDataSchemaDefinition;
 export type SeatCheckoutsAbandonedEventData = z.infer<typeof seatCheckoutsAbandonedEventDataSchema>;
+
+/**
+ * The organization went over its plan (fell to Free holding more members than Free allows) or
+ * came back within it; traces recorded from `since` are withheld while it is over.
+ * Spec: specs/billing/over-plan-trace-withholding.feature
+ */
+const overPlanChangedEventDataSchemaDefinition = z.object({
+  ...organizationRowFactSchema.shape,
+  subscriptionId: z.string().min(1),
+  state: z.enum(["started", "ended"]),
+  reason: z.enum(["cancelled", "payment_recovery", "within_plan"]),
+  /** Epoch ms of the cutoff: traces recorded from it on are withheld while over plan. */
+  since: z.number().int().nonnegative(),
+  members: z.number().int().nonnegative(),
+  maxMembers: z.number().int().nonnegative(),
+});
+export interface OverPlanChangedEventDataSchema extends Named<
+  typeof overPlanChangedEventDataSchemaDefinition
+> {}
+export const overPlanChangedEventDataSchema: OverPlanChangedEventDataSchema =
+  overPlanChangedEventDataSchemaDefinition;
+export type OverPlanChangedEventData = z.infer<typeof overPlanChangedEventDataSchema>;

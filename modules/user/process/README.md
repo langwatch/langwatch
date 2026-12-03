@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:57`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:59`; nothing else in this package is public.
 
 #### `findById`
 
@@ -111,7 +111,7 @@ getNotificationPreference(input: UserNotificationTopicInput): Promise<UserNotifi
 #### `setNotificationPreference`
 
 ```typescript
-setNotificationPreference(input: SetUserNotificationPreferenceInput): Promise<UserNotificationPreference>;
+setNotificationPreference(input: SetUserNotificationPreferenceInput): Promise<UserNotificationPreferenceSaved>;
 ```
 
 #### `isOperator`
@@ -122,6 +122,14 @@ Whether the account behind an id holds the platform-operator grant.
 isOperator(input: { userId: string }): Promise<boolean>;
 ```
 
+#### `searchForOperators`
+
+Accounts whose id, name or address holds the query, for a platform operator's search.
+
+```typescript
+searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]>;
+```
+
 #### `findByEmail`
 
 The account holding an address, matched on its stored lower-cased form, however typed.
@@ -130,12 +138,28 @@ The account holding an address, matched on its stored lower-cased form, however 
 findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
 ```
 
+#### `findSignInAccounts`
+
+The accounts behind one address, matched the way sign-in matches it, as ids, method codes, flags and times only (ADR-202). Empty when there is none or the text is no address.
+
+```typescript
+findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
+```
+
 #### `create`
 
 Mints a directory account with no sign-in method of its own.
 
 ```typescript
 create(input: CreateUserInput): Promise<UserProfile>;
+```
+
+#### `recordCreated`
+
+Commits the created fact for an account Better Auth wrote itself (social and single sign-on sign-up), which never passes a mint here. Keyed by the user, so a repeat records nothing new.
+
+```typescript
+recordCreated(input: UserIdInput): Promise<void>;
 ```
 
 #### `createPasskeyUser`
@@ -274,8 +298,18 @@ recordDeactivated(input: UserLifecycleChangeInput): Promise<void>;
 
 #### `reactivate`
 
+Refuses `user_suspended` while a suspension holds the account (ADR-209).
+
 ```typescript
 reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
+```
+
+#### `setSuspensionHold`
+
+Sets or releases a suspension's hold on the account, so no other path reactivates it. The hold belongs to the suspension that set it last; a release by another clears nothing. With `from`, the hold changes hands only while suspension `from` still holds it.
+
+```typescript
+setSuspensionHold(input: { id: string; held: boolean; suspensionId: string; from?: string; }): Promise<void>;
 ```
 
 #### `reactivateAccount`
@@ -362,6 +396,14 @@ The same figures for one organization, counted over the members the caller names
 countUsageForMembers(input: { memberUserIds: readonly string[] }): Promise<UserUsageCount>;
 ```
 
+#### `findSignedInSince`
+
+Which of these people last signed in at or after `since` (epoch ms).
+
+```typescript
+findSignedInSince(input: { userIds: readonly string[]; since: number; }): Promise<readonly string[]>;
+```
+
 #### `hasAccountOnDomain`
 
 Whether anybody with an address on this domain has an account; no address leaves.
@@ -378,23 +420,31 @@ Whether the installation holds any account at all; false only on a fresh install
 hasAnyAccount(): Promise<boolean>;
 ```
 
+#### `isFirstCreatedAccount`
+
+Whether this account is the install's first-created one, deactivated or not. Once the first account was erased no remaining one is.
+
+```typescript
+isFirstCreatedAccount(input: { userId: string }): Promise<boolean>;
+```
+
 ## REST transport
 
 ### `meRest`
 
-|             |                              |
-| ----------- | ---------------------------- |
-| Declared at | `src/transport/me.rest.ts:8` |
-| Base URL    | `/api/me`, twin `/api/v1/me` |
-| Addressing  | dated                        |
-| Credential  | project                      |
-| Versions    | `2026-08-07`                 |
+|             |                               |
+| ----------- | ----------------------------- |
+| Declared at | `src/transport/me.rest.ts:13` |
+| Base URL    | `/api/me`, twin `/api/v1/me`  |
+| Addressing  | dated                         |
+| Credential  | project                       |
+| Versions    | `2026-08-07`                  |
 
 #### `GET /project` · `getApiMeProject`
 
-Identity of the project the calling API key belongs to: id, name, slug and whether it is a personal workspace project. Lets a client (the CLI's identity notice, a widget) say which project a key targets without any further access.
+Identity of the project the calling API key belongs to: id, name, slug and whether it is a personal workspace project. Answers any API key bound to the project, an ingestion key holding only traces:create included, so a client (the CLI's identity notice, a widget, a traces link) can say which project a key targets without any further access.
 
-Permission `project:view`. Declared at `src/transport/me.rest.ts:12`.
+Authenticated: Any key bound to a project, an ingestion key holding only traces:create included, reads only that project's identity (id, name, slug, isPersonal), which the door resolved from the key itself. Declared at `src/transport/me.rest.ts:17`.
 
 Answers at `/api/me/project`, `/api/v1/me/project`; also, undocumented, `/api/me/2026-08-07/project`, `/api/v1/me/2026-08-07/project`, `/api/me/latest/project`, `/api/v1/me/latest/project`.
 
@@ -437,35 +487,35 @@ type Response = unknown;
 
 ### `user`
 
-Contract `../contract/src/user.trpc.ts:39`, router `src/transport/user.trpc.ts:36`.
+Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:36`.
 
-| Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                 |
-| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------- |
-| `user.getAvatarUrl`                   | query    | No permission: a photo shows wherever a person is shown, across organizations; the object's purpose and owner kind gate it                                     | `userAvatarRestParamsSchema`                  | `userAvatarUrlSchema`                  |
-| `user.getTraceExplorerTourPreference` | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`             |
-| `user.dismissTraceExplorerTour`       | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`             |
-| `user.getNotificationPreference`      | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiNotificationTopicInputSchema`         | `userNotificationPreferenceSchema`     |
-| `user.setNotificationPreference`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiSetNotificationPreferenceInputSchema` | `userNotificationPreferenceSchema`     |
-| `user.isAdmin`                        | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiIsAdminSchema`                 |
-| `user.updateLastLogin`                | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | –                                      |
-| `user.getSsoStatus`                   | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSsoStatusSchema`                  |
-| `user.getAccountInfo`                 | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userAccountInfoSchema`                |
-| `user.getLinkedAccounts`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiLinkedAccountsSchema`          |
-| `user.secureAccountNudge`             | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSecureAccountOfferSchema`         |
-| `user.dismissSecureAccountNudge`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                 |
-| `user.updateName`                     | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiUpdateNameInputSchema`                | `userApiUpdatedNameSchema`             |
-| `user.hasPassword`                    | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiHasPasswordSchema`             |
-| `user.reactivate`                     | mutation | No permission: operator-only for the named account; the application enforces operator standing itself, against the platform operator list rather than a tenant | `userApiUserInputSchema`                      | `userApiSuccessSchema`                 |
-| `user.setAvatar`                      | mutation | Permission `organization:view`                                                                                                                                 | `userApiSetAvatarInputSchema`                 | `userAvatarResultSchema`               |
-| `user.removeAvatar`                   | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                 |
-| `user.requestBudgetIncrease`          | mutation | Permission `organization:view`                                                                                                                                 | `userApiRequestBudgetIncreaseInputSchema`     | `userApiBudgetIncreaseRequestedSchema` |
-| `user.setLastHomePath`                | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiSetLastHomePathInputSchema`           | `userApiOkSchema`                      |
-| `user.homePagePickerState`            | query    | Permission `organization:view`                                                                                                                                 | `userApiOrganizationInputSchema`              | `userApiHomePagePickerStateSchema`     |
+| Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                  |
+| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------- |
+| `user.getAvatarUrl`                   | query    | No permission: a photo shows wherever a person is shown, across organizations; the object's purpose and owner kind gate it                                     | `userAvatarRestParamsSchema`                  | `userAvatarUrlSchema`                   |
+| `user.getTraceExplorerTourPreference` | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`              |
+| `user.dismissTraceExplorerTour`       | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`              |
+| `user.getNotificationPreference`      | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiNotificationTopicInputSchema`         | `userNotificationPreferenceSchema`      |
+| `user.setNotificationPreference`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiSetNotificationPreferenceInputSchema` | `userNotificationPreferenceSavedSchema` |
+| `user.isAdmin`                        | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiIsAdminSchema`                  |
+| `user.updateLastLogin`                | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | –                                       |
+| `user.getSsoStatus`                   | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSsoStatusSchema`                   |
+| `user.getAccountInfo`                 | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userAccountInfoSchema`                 |
+| `user.getLinkedAccounts`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiLinkedAccountsSchema`           |
+| `user.secureAccountNudge`             | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSecureAccountOfferSchema`          |
+| `user.dismissSecureAccountNudge`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                  |
+| `user.updateName`                     | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiUpdateNameInputSchema`                | `userApiUpdatedNameSchema`              |
+| `user.hasPassword`                    | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiHasPasswordSchema`              |
+| `user.reactivate`                     | mutation | No permission: operator-only for the named account; the application enforces operator standing itself, against the platform operator list rather than a tenant | `userApiUserInputSchema`                      | `userApiSuccessSchema`                  |
+| `user.setAvatar`                      | mutation | Permission `organization:view`                                                                                                                                 | `userApiSetAvatarInputSchema`                 | `userAvatarResultSchema`                |
+| `user.removeAvatar`                   | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                  |
+| `user.requestBudgetIncrease`          | mutation | Permission `organization:view`                                                                                                                                 | `userApiRequestBudgetIncreaseInputSchema`     | `userApiBudgetIncreaseRequestedSchema`  |
+| `user.setLastHomePath`                | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiSetLastHomePathInputSchema`           | `userApiOkSchema`                       |
+| `user.homePagePickerState`            | query    | Permission `organization:view`                                                                                                                                 | `userApiOrganizationInputSchema`              | `userApiHomePagePickerStateSchema`      |
 
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:391
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:409
 interface Output {
   url: string;
 }
@@ -486,21 +536,26 @@ type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
-  topic: "langy";
+  topic: "langy" | "staff-access";
 }
 // Output: userNotificationPreferenceSchema, ../contract/src/user.ts:307
 interface Output {
-  topic: "langy";
+  topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
 }
 
 // user.setNotificationPreference
 // Input: userApiSetNotificationPreferenceInputSchema, ../contract/src/user.schemas.ts:39
 interface Input {
-  topic: "langy";
+  topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-type Output = z.infer<typeof userNotificationPreferenceSchema>; // ../contract/src/user.ts:307
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:325
+interface Output {
+  topic: "langy" | "staff-access";
+  choice: "enabled" | "declined";
+  isAnyTopicEnabled: boolean;
+}
 
 // user.isAdmin
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
@@ -537,7 +592,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:519
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:537
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -582,7 +637,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:385
+// Output: userAvatarResultSchema, ../contract/src/user.ts:403
 interface Output {
   image: string;
 }

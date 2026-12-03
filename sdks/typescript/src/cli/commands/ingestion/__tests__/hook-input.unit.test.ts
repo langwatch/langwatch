@@ -57,6 +57,7 @@ describe("parseHookInput", () => {
           sessionId: vscode.sessionStart.session_id,
           cwd: vscode.sessionStart.cwd,
           hookEventName: "SessionStart",
+          transcriptPath: vscode.sessionStart.transcript_path,
         });
       });
     });
@@ -68,6 +69,7 @@ describe("parseHookInput", () => {
           sessionId: vscode.agentStop.session_id,
           cwd: vscode.agentStop.cwd,
           hookEventName: "Stop",
+          transcriptPath: vscode.agentStop.transcript_path,
         });
       });
     });

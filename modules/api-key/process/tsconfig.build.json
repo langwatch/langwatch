@@ -24,6 +24,9 @@
   ],
   "references": [
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
@@ -54,6 +57,9 @@
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {
+      "path": "../../feature-flag/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
@@ -76,6 +82,7 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/authz-process",
         "@langwatch/handled-error",
         "@langwatch/process-stores",
         "@langwatch/test-harness"
