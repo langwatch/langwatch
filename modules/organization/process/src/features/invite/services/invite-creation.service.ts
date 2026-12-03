@@ -34,6 +34,7 @@ import {
   assertAssignmentsWithinInvitedSeat,
   classifyInvitesByMemberType,
   billingOnlyInviteOf,
+  customRoleIdsOfInvites,
 } from "../../../rules/invite-memberships.rules.ts";
 import { assertAdditionsNotHeldForPayment } from "../../../rules/payment-hold.rules.ts";
 import { InviteTeamAssignmentService } from "./invite-team-assignment.service.ts";
@@ -89,9 +90,7 @@ export class InviteCreationService {
     return this.invites.hasOpenInviteForEmail({ email, organizationId });
   }
 
-  /**
-   * Refuses any address that already belongs to a member of this organization.
-   */
+  /** Refuses any address that already belongs to a member of this organization. */
   async assertNotAlreadyMembers({
     emails,
     organizationId,
@@ -137,15 +136,10 @@ export class InviteCreationService {
     const currentFullMembers = await this.deps.seats.getMemberCount(organizationId);
     const currentMembersLite = await this.deps.seats.getMembersLiteCount(organizationId);
 
+    const customRoleIds = customRoleIdsOfInvites(seatInvites);
     const customRoles = await this.invites.findCustomRolePermissions({
       organizationId,
-      customRoleIds: [
-        ...new Set(
-          seatInvites.flatMap((invite) =>
-            (invite.teams ?? []).flatMap((team) => (team.customRoleId ? [team.customRoleId] : [])),
-          ),
-        ),
-      ],
+      customRoleIds,
     });
     const customRoleMap = new Map(
       customRoles.map((r) => [r.id, (r.permissions as string[] | null) ?? []]),
@@ -218,9 +212,7 @@ export class InviteCreationService {
     return { invite: await this.createInviteRow(input), organization };
   }
 
-  /**
-   * The pending invite row itself, with no organization lookup attached.
-   */
+  /** The pending invite row itself, with no organization lookup attached. */
   private async createInviteRow(input: CreateAdminInviteInput): Promise<OrganizationInvite> {
     // Every writer of a pending invite passes through here, including the
     // batch path, so the seat rule is checked here rather than once per
