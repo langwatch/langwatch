@@ -18,6 +18,8 @@ export type CodeStepId =
   | "dashboard:mark-my-dashboards"
   | "data-retention:keep-control-plane-events-forever"
   | "dataset:move-content-to-object-storage"
+  | "dataset:move-remaining-content-to-object-storage"
+  | "dataset:convert-single-file-datasets"
   | "dataset:fill-empty-slugs"
   | "dataset:create-first-versions"
   | "entitlement:materialise-billable-events-ttl"

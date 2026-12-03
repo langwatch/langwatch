@@ -83125,7 +83125,9 @@ New datasets created after the upgrade go straight to the new storage backend. E
 
 ## Running the Migration
 
-You do not start the migration. Once every old-version pod is gone, the workers run the `dataset:move-content-to-object-storage` upgrade step in the background. Run the upgrade off-peak if you can. Its progress and report show on **Ops > Upgrades**.
+You do not start the migration. Once every old-version pod is gone, the workers run two upgrade steps in the background. `dataset:move-content-to-object-storage` moves the datasets that were in the records table when you first upgraded to 3.21 or later. `dataset:move-remaining-content-to-object-storage` then moves the ones 3.21 to 3.23 still created there, and runs even when the first step is already recorded done. Run the upgrade off-peak if you can. Each step's progress and report show on **Ops > Upgrades**.
+
+Upgrading from 3.20.x or older, the step waits 30 minutes before it starts, because those versions cannot report when their pods have stopped. The 30 minutes count from the first upgrade run that succeeded after the installation was set up on this release line or rolled back, or from that set-up or rollback while no such run has finished. See [Steps that wait for older versions to stop](/self-hosting/upgrade#steps-that-wait-for-older-versions-to-stop) to end the wait sooner.
 
 The migration is resilient by design:
 
@@ -83861,6 +83863,23 @@ To follow an upgrade:
 | `npx @langwatch/server doctor` | The same output as `upgrade status`, for a local install |
 
 The installation is in one of seven states: **Up to date**, **Finishing in background** (blocking steps done, background steps still running), **Behind** (this image declares steps the ledger has not run), **Never upgraded** (an empty ledger), **Upgrading**, **Rolled back** (an older version is running beside newer steps) and **Needs attention** (a step or run failed).
+
+### Steps that wait for older versions to stop
+
+Some background steps, such as the dataset moves, run only once no process of an older version can still write. A version from before the serving roster (3.20.x and older) never records itself, so after an upgrade from one of those the upgrade cannot see when its last pod stopped.
+
+Those steps then wait a fixed 30 minutes, counted from the first upgrade run that succeeded after the installation was set up on this release line or rolled back, or from that set-up or rollback itself while no such run has finished. **Ops > Upgrades** shows such a step as **Waiting**, with the reason and the minutes left.
+
+When the 30 minutes end, the step starts whether or not an old pod is still running, and it can miss what that pod writes. Make sure every old app and worker pod has stopped within that time, or end the wait yourself once they have.
+
+To end the wait sooner, once every app and worker runs the new image:
+
+| Deployment | How |
+| --- | --- |
+| Helm | Set `app.migrations.oldWritersGoneHook: true`, and a post-upgrade Job records it after the rollout. Or run `kubectl exec deploy/<release>-app -- sh -c "cd /app/apps/tasks && pnpm -s task upgrade old-writers-gone"` yourself |
+| Docker Compose | `docker compose run --rm app sh -c "cd /app/apps/tasks && pnpm -s task upgrade old-writers-gone"` |
+
+Run it only when the old pods are gone: a step that starts while an old pod still writes can miss that pod's changes.
 
 ### Reading the console
 

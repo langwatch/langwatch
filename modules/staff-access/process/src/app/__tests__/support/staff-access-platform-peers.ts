@@ -54,6 +54,7 @@ function failedStep(): OpsUpgradeStep {
     report: { done: 4 },
     progress: null,
     waitingOn: [],
+    oldWritersGraceEndsAt: null,
     runId: "run_1",
     startedAt: "2026-11-02T09:00:00.000Z",
     finishedAt: "2026-11-02T09:10:00.000Z",

@@ -158,7 +158,9 @@ New datasets created after the upgrade go straight to the new storage backend. E
 
 ## Running the Migration
 
-You do not start the migration. Once every old-version pod is gone, the workers run the `dataset:move-content-to-object-storage` upgrade step in the background. Run the upgrade off-peak if you can. Its progress and report show on **Ops > Upgrades**.
+You do not start the migration. Once every old-version pod is gone, the workers run two upgrade steps in the background. `dataset:move-content-to-object-storage` moves the datasets that were in the records table when you first upgraded to 3.21 or later. `dataset:move-remaining-content-to-object-storage` then moves the ones 3.21 to 3.23 still created there, and runs even when the first step is already recorded done. Run the upgrade off-peak if you can. Each step's progress and report show on **Ops > Upgrades**.
+
+Upgrading from 3.20.x or older, the step waits 30 minutes before it starts, because those versions cannot report when their pods have stopped. The 30 minutes count from the first upgrade run that succeeded after the installation was set up on this release line or rolled back, or from that set-up or rollback while no such run has finished. See [Steps that wait for older versions to stop](/self-hosting/upgrade#steps-that-wait-for-older-versions-to-stop) to end the wait sooner.
 
 The migration is resilient by design:
 

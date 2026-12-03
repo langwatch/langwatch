@@ -302,6 +302,33 @@ Feature: Ops shows an installation's release upgrades, read-only
     And the waiting step names the processes it waits on by role, image and last seen
 
   @integration
+  Scenario: A step held by the grace for writers before the roster says why and how long it waits
+    Given an upgrade from a release that kept no serving roster finished 7 minutes ago
+    And a background step that needs old writers gone, waiting out the grace
+    When an operator opens "Finishing in background" on the Steps tab
+    Then the waiting step says it waits for processes of the older release to stop, about 23 minutes more
+    And it names `pnpm task upgrade old-writers-gone` as the way to end the wait sooner
+
+  @integration
+  Scenario: The wait on the grace for writers before the roster counts down while the page stays open
+    Given a background step waiting out the grace, about 23 minutes more
+    When the operator keeps the Steps tab open for 2 minutes
+    Then the waiting step says about 21 minutes more, without a new read from the server
+
+  @integration
+  Scenario: A grace that ends while the page stays open reads as over
+    Given a background step waiting out the grace, about 1 minute more
+    When the operator keeps the Steps tab open for 2 minutes
+    Then the step says the wait for processes of the older release is over and it starts on the next pass, without a new read from the server
+    And it no longer says that it waits out a grace
+
+  @integration
+  Scenario: A step held by the grace still says why it waits when it kept progress from an earlier run
+    Given a background step waiting out the grace whose checkpoint report holds 40 of 100 done
+    When an operator opens "Finishing in background" on the Steps tab
+    Then the step shows 40% and says it waits about 23 minutes more
+
+  @integration
   Scenario: A failed background step offers Retry to a manager
     Given a background step that failed
     When an operator holding ops:manage opens the list
