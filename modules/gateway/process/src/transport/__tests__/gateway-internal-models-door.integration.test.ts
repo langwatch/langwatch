@@ -62,7 +62,7 @@ describe("the LangWatch models door", () => {
 
   describe("when the judge router charged an Evals call it could not answer", () => {
     // supports: "A System One call the judge could not answer still names what it was charged"
-    it("answers 503 with the charged usage kept through the declared answer", async () => {
+    it("answers 422 with the charged usage kept through the declared answer", async () => {
       const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => ({
         outcome: "judged",
         judgement: {
@@ -97,9 +97,9 @@ describe("the LangWatch models door", () => {
         }),
       );
 
-      expect(response.status).toBe(503);
+      expect(response.status).toBe(422);
       expect(await response.json()).toMatchObject({
-        error: { code: "classifier_failed" },
+        error: { code: "model_call_incomplete" },
         usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 },
       });
     });
