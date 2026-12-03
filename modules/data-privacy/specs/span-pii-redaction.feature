@@ -142,13 +142,18 @@ Feature: Redacting personal data out of a span at ingestion
     Then no request with several texts carries more than 400,000 characters
     And every text gets its own result, in order
 
-  # One pass reads 250,000 characters. A longer value is cut after whitespace, so no word is
-  # split between two passes.
+  # One pass reads 250,000 characters.
   @unit
   Scenario: A value longer than one analysis pass is scanned in several
     Given a span carrying one value longer than a single analysis pass reads
     When a process redacts it
     Then every part of the value is analysed and written back in order
+
+  @unit
+  Scenario: A value at the end of one pass is not split between two
+    Given a text whose 250,000th character falls inside an email address or a name
+    When the text is cut into passes
+    Then the cut falls before the address or the name
 
   @unit
   Scenario: A batch answered with the wrong number of results is refused

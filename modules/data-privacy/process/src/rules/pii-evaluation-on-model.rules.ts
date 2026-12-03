@@ -19,7 +19,7 @@ const findingsSchema = z.array(findingSchema);
 
 /** Whether the model sent a readable list of findings, an empty one included. */
 export function isPiiModelFindings(raw: unknown): boolean {
-  return findingsSchema.safeParse(raw).success;
+  return findingsSchema.validate(raw);
 }
 
 /** The model's findings for one text; throws when the answer holds no list of them. */

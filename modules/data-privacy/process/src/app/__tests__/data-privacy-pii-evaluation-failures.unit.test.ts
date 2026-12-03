@@ -46,9 +46,11 @@ describe("given an evaluator text checked on the PII model", () => {
 
     /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
     it("fails a check past the caller's deadline as a timeout and keeps calling the model", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["aborted"] });
       const cancelled = new AbortController();
-      cancelled.abort();
+      const org = await dataPrivacyOverMemory({
+        failures: ["aborted"],
+        onModelCall: () => cancelled.abort(),
+      });
 
       const first = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
       const next = await org.app.evaluatePiiOnModel(CHECK);
@@ -57,6 +59,28 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(next.kind).toBe("answered");
       expect(org.modelCalls()).toHaveLength(2);
     });
+
+    /** @scenario "A check already past its deadline never reaches the model or the breaker" */
+    it.each([
+      ["a short text", TEXT],
+      ["a split text", "lorem ipsum ".repeat(1_000)],
+    ])(
+      "fails %s as a timeout without a call when its deadline already passed",
+      async (_what, text) => {
+        const org = await dataPrivacyOverMemory();
+
+        const first = await org.app.evaluatePiiOnModel({
+          ...CHECK,
+          text,
+          signal: AbortSignal.abort(),
+        });
+
+        expect(first).toEqual({ kind: "failed", reason: "timeout" });
+        expect(org.modelCalls()).toEqual([]);
+        const next = await org.app.evaluatePiiOnModel({ ...CHECK, text });
+        expect(next.kind).toBe("answered");
+      },
+    );
 
     it("answers failed when the model sends no list of findings", async () => {
       const org = await dataPrivacyOverMemory({ failures: ["unlisted"] });

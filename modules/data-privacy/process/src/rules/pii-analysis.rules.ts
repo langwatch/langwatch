@@ -20,23 +20,36 @@ export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchange
 /** The most of one text an analysis service reads at once; a longer text is read in windows. */
 const PII_ANALYSIS_WINDOW_CHARACTERS = 250_000;
 
-/** How far back from a window's end a cut looks for whitespace, so no word is cut in two. */
+/** How far back from a window's end a cut is looked for. */
 const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
 
-/** `text` as consecutive windows that join back to it, cut after whitespace when one is near. */
+/** Where a window may end, best first: what no name, address or number holds, then any space. */
+const PII_ANALYSIS_CUTS = [/[\n\r"{}[\]<>|;]/g, /[.!?:]\s/g, /\s/g];
+
+/**
+ * `text` as consecutive windows that join back to it. Each ends at the last best cut of its last
+ * 1,000 characters, so a name or a number is not split between two.
+ */
 export function analysisWindowsOf(text: string): string[] {
   const windows: string[] = [];
   let start = 0;
   while (text.length - start > PII_ANALYSIS_WINDOW_CHARACTERS) {
-    const limit = start + PII_ANALYSIS_WINDOW_CHARACTERS;
-    let end = limit;
-    while (end > limit - PII_ANALYSIS_CUT_LOOKBACK && !isPythonSpace(text[end - 1])) end--;
-    if (!isPythonSpace(text[end - 1])) end = isLowSurrogate(text, limit) ? limit - 1 : limit;
+    const end = windowEndOf({ text, limit: start + PII_ANALYSIS_WINDOW_CHARACTERS });
     windows.push(text.slice(start, end));
     start = end;
   }
   windows.push(text.slice(start));
   return windows;
+}
+
+function windowEndOf({ text, limit }: { text: string; limit: number }): number {
+  const from = limit - PII_ANALYSIS_CUT_LOOKBACK;
+  const tail = text.slice(from, limit);
+  for (const cut of PII_ANALYSIS_CUTS) {
+    const last = [...tail.matchAll(cut)].at(-1);
+    if (last) return from + last.index + last[0].length;
+  }
+  return isLowSurrogate(text, limit) ? limit - 1 : limit;
 }
 
 function isLowSurrogate(text: string, at: number): boolean {

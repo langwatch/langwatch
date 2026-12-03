@@ -177,15 +177,9 @@ export class PresidioRedactionService {
       if (!result) throw new Error(`the model returned no result for split text ${i}`);
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
       if (result.status === "error") throw new Error(result.details);
-      const response =
-        result.status === "processed" && typeof result.raw_response === "object"
-          ? (result.raw_response ?? {})
-          : {};
       return {
         piece,
-        // No list is not an empty one: a whole text then keeps the model's own masked text.
-        findings: "results" in response ? response.results : undefined,
-        anonymized: "anonymized" in response ? response.anonymized : null,
+        ...pieceAnswerOf(result.status === "processed" ? result.raw_response : undefined),
       };
     });
   }
@@ -226,6 +220,15 @@ export class PresidioRedactionService {
       outer?.removeEventListener("abort", abort);
     }
   }
+}
+
+/** One piece's findings and masked text. No list is not an empty one: findings stay undefined. */
+function pieceAnswerOf(rawResponse: unknown): { findings: unknown; anonymized: unknown } {
+  const response = typeof rawResponse === "object" && rawResponse !== null ? rawResponse : {};
+  return {
+    findings: "results" in response ? response.results : undefined,
+    anonymized: "anonymized" in response ? response.anonymized : null,
+  };
 }
 
 /** How many findings one answer lists; their values are never read here. */

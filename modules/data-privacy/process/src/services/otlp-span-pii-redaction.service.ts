@@ -19,7 +19,6 @@ import {
   redactStringNative,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
-import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {

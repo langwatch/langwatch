@@ -107,7 +107,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
-      const start = [...before].length;
+      const start = Array.from(before).length;
       expect(answer).toEqual({
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start, end: start + 15 }],

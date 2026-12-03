@@ -148,6 +148,8 @@ export class PiiEvaluationModelService {
     const deadline = input.signal
       ? AbortSignal.any([input.signal, evaluatorTimeout])
       : evaluatorTimeout;
+    // Asked before a breaker, so an expired check never takes its one probe.
+    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
     const plan = planEvaluationText({ text });
     if (plan.kind === "blank") return { kind: "answered", findings: [], anonymized: text };
     const answered =

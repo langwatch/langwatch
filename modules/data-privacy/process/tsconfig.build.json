@@ -34,9 +34,6 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/span-normalisation/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/secrets/tsconfig.build.json"
     },
     {

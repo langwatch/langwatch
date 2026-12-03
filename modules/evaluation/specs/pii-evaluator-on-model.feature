@@ -129,6 +129,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the next check still calls the model
 
     @unit
+    Scenario: A check already past its deadline never reaches the model or the breaker
+      Given the caller's deadline passed before the model is called
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout without a call
+      And the next check calls the model
+
+    @unit
     Scenario: An old probe's answer does not close a breaker opened after it
       Given the breaker opened again while its earlier probe was still running
       When the earlier probe answers

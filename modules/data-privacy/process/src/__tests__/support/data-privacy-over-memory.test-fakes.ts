@@ -40,8 +40,8 @@ function piiFinderAnswer(request: PiiDetectionRequest): PiiDetectionOutcome {
       const results = [...text.matchAll(PII)].map((match) => ({
         entity_type: match.groups?.email ? "EMAIL_ADDRESS" : "PHONE_NUMBER",
         score: match.groups?.email ? 1 : 0.75,
-        start: [...text.slice(0, match.index)].length,
-        end: [...text.slice(0, match.index + match[0].length)].length,
+        start: Array.from(text.slice(0, match.index)).length,
+        end: Array.from(text.slice(0, match.index + match[0].length)).length,
       }));
       const anonymized = text.replace(PII, (found) =>
         found.startsWith("+") ? "<PHONE_NUMBER>" : "<EMAIL_ADDRESS>",
@@ -68,26 +68,27 @@ type DataPrivacyOverMemoryOrganization = {
   splits?: boolean;
   /** How the first calls fail, in order; later calls are answered by the fake model. */
   failures?: ("refused" | "aborted" | "unlisted")[];
+  /** Runs as each model call starts. */
+  onModelCall?: () => void;
 };
 
-/** `project-1` of `organization-1`, and what its checks sent, read and stored. */
-export async function dataPrivacyOverMemory({
-  paid = true,
-  selfHosted = false,
-  freeListed = false,
+/** The model's channel: its scripted failures first, then the fake model's answers. */
+function modelOverMemory({
   modelConfigured = true,
   splits = true,
   failures = [],
-}: DataPrivacyOverMemoryOrganization = {}) {
+  onModelCall = () => undefined,
+}: DataPrivacyOverMemoryOrganization) {
   const sent: PiiDetectionRequest[] = [];
   const pending = [...failures];
   const running = { now: 0, most: 0 };
-  const modelChannel = {
+  const channel = {
     ...(splits ? { splits: true as const } : {}),
     detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => {
       if (!modelConfigured) return { kind: "not_configured" };
       if (request.texts.length === 0) return { kind: "detected", results: [] };
       sent.push(request);
+      onModelCall();
       const failure = pending.shift();
       if (failure === "unlisted") {
         return {
@@ -107,68 +108,48 @@ export async function dataPrivacyOverMemory({
       return piiFinderAnswer(request);
     },
   };
-  const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
+  return { channel, sent, mostCallsAtOnce: () => running.most };
+}
+
+/** What the module asks its peers about the organization, and the flags it read. */
+function peersOf({
+  paid = true,
+  selfHosted = false,
+  freeListed = false,
+}: DataPrivacyOverMemoryOrganization) {
   const flagReads: string[] = [];
-  const app = await DataPrivacyModule.create({
-    repositories: {
-      ...MemoryDataPrivacyRepositories.create(),
-      projectScopes: MemoryDataPrivacyProjectScopeRepository.create({
-        projects: [
-          {
-            projectId: PROJECT_ID,
-            organizationId: ORGANIZATION_ID,
-            teamId: "team-1",
-            isPersonal: false,
-            departmentId: null,
-          },
-        ],
-      }),
-    },
-    dependencies: {
-      featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key) => {
-          flagReads.push(key);
-          return freeListed && key === FREE_FLAG;
-        },
-      }),
-      permissions: createApiFixture<AuthzApi>({
-        checkScopeLineage: async () => ({ kind: "consistent" }),
-      }),
-      entitlements: createApiFixture<EntitlementApi>({
-        getActivePlan: async () =>
-          (selfHosted
-            ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
-            : { type: paid ? "GROWTH" : "FREE", free: !paid }) as never,
-      }),
-      organizations: createApiFixture<OrganizationApi>({
-        isPiiRedactionModelAccepted: async () => false,
-      }),
-    },
-    config: {
-      googleDlpDisabled: undefined,
-      enforcement: undefined,
-      nodeEnvironment: undefined,
-      isSaas: !selfHosted,
-      langevalsEndpoint: "http://langevals:5562",
-      piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
-    },
-    channels: {
-      presidio,
-      piiRedactionModel: modelChannel,
-      dlp: MemoryGoogleDlpChannel.create(),
-      apiKeys: createApiFixture<ApiKeyApi>({ listAll: async () => [] }),
-    },
-    secrets: new ScopedSecrets(async (_handle, build) => build("test-key-pepper")),
-    resources: { own: () => void 0, ownService: () => void 0 },
-  });
+  const dependencies = {
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => {
+        flagReads.push(key);
+        return freeListed && key === FREE_FLAG;
+      },
+    }),
+    permissions: createApiFixture<AuthzApi>({
+      checkScopeLineage: async () => ({ kind: "consistent" }),
+    }),
+    entitlements: createApiFixture<EntitlementApi>({
+      getActivePlan: async () =>
+        (selfHosted
+          ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
+          : { type: paid ? "GROWTH" : "FREE", free: !paid }) as never,
+    }),
+    organizations: createApiFixture<OrganizationApi>({
+      isPiiRedactionModelAccepted: async () => false,
+    }),
+  };
+  return { dependencies, flagReads };
+}
+
+/** Connects the module's spend pipeline to a memory store; reads back its priced facts. */
+function spendOverMemory(app: DataPrivacyModule) {
   const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
     eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
-
-  const priced = async (): Promise<PiiRedactionSpendPricedEventData[]> => {
+  return async (): Promise<PiiRedactionSpendPricedEventData[]> => {
     const events = await eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
       context: { tenantId: createTenantId(ORGANIZATION_ID) },
@@ -176,14 +157,50 @@ export async function dataPrivacyOverMemory({
     });
     return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
   };
-  const presidioCalls = () => presidio.batches.filter((batch) => batch.texts.length > 0);
+}
+
+/** `project-1` of `organization-1`, and what its checks sent, read and stored. */
+export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryOrganization = {}) {
+  const model = modelOverMemory(organization);
+  const peers = peersOf(organization);
+  const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
+  const placement = {
+    projectId: PROJECT_ID,
+    organizationId: ORGANIZATION_ID,
+    teamId: "team-1",
+    isPersonal: false,
+    departmentId: null,
+  };
+  const app = await DataPrivacyModule.create({
+    repositories: {
+      ...MemoryDataPrivacyRepositories.create(),
+      projectScopes: MemoryDataPrivacyProjectScopeRepository.create({ projects: [placement] }),
+    },
+    dependencies: peers.dependencies,
+    config: {
+      googleDlpDisabled: undefined,
+      enforcement: undefined,
+      nodeEnvironment: undefined,
+      isSaas: !organization.selfHosted,
+      langevalsEndpoint: "http://langevals:5562",
+      piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
+    },
+    channels: {
+      presidio,
+      piiRedactionModel: model.channel,
+      dlp: MemoryGoogleDlpChannel.create(),
+      apiKeys: createApiFixture<ApiKeyApi>({ listAll: async () => [] }),
+    },
+    secrets: new ScopedSecrets(async (_handle, build) => build("test-key-pepper")),
+    resources: { own: () => void 0, ownService: () => void 0 },
+  });
   return {
     app,
-    priced,
-    modelCalls: () => sent,
+    priced: spendOverMemory(app),
+    modelCalls: () => model.sent,
     /** The most model calls that ran at the same time. */
-    mostCallsAtOnce: () => running.most,
-    presidioCalls,
-    flagReads,
+    mostCallsAtOnce: model.mostCallsAtOnce,
+    presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
+    flagReads: peers.flagReads,
   };
 }

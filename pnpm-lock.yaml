@@ -7839,9 +7839,6 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
-      '@langwatch/span-normalisation':
-        specifier: workspace:*
-        version: link:../../../packages/span-normalisation
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time

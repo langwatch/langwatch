@@ -12,7 +12,7 @@ type ModelBreaker =
   | Readonly<{ kind: "closed" }>
   | Readonly<{ kind: "open"; until: number; window: number }>;
 
-/** How one call was let through: as usual, or as the one try of the cool-down `window` it opened. */
+/** How a call was let through: as usual, or as the one try of the cool-down `window` it opened. */
 export type BreakerAdmission =
   | Readonly<{ kind: "call" }>
   | Readonly<{ kind: "probe"; window: number }>;

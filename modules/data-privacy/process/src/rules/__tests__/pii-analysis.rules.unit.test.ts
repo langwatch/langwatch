@@ -25,6 +25,18 @@ describe("analysisWindowsOf", () => {
     expect(windows.every((window) => window.length <= 250_000 && window.endsWith(" "))).toBe(true);
   });
 
+  /** @scenario "A value at the end of one pass is not split between two" */
+  it.each([
+    ["an email address in JSON without spaces", '","email":"', "ana@example.com", '"}'],
+    ["a name in prose", "and then he left. ", "Ana Silva", " said so"],
+  ])("keeps %s in one window", (_what, before, value, after) => {
+    const padding = "x".repeat(249_995 - before.length);
+
+    const windows = analysisWindowsOf(`${padding}${before}${value}${after}`);
+
+    expect(windows).toEqual([`${padding}${before}`, `${value}${after}`]);
+  });
+
   it("never cuts a surrogate pair in two", () => {
     const text = `x${"\u{1F600}".repeat(130_000)}`;
 

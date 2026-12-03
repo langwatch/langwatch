@@ -83,11 +83,15 @@ describe("given redaction batches the PII model did not clear", () => {
     /** @scenario "A large batch reaches Presidio in requests of bounded size" */
     it("sends it in bounded requests and returns every text's result in order", async () => {
       const service = setup();
-      service.presidio.answerWith(presidioAnswer(2));
+      const answer = (anonymized: string) => ({
+        status: "processed" as const,
+        raw_response: { anonymized },
+      });
       service.presidio.answerWith({
         kind: "detected",
-        results: [{ status: "processed", raw_response: { anonymized: "third" } }],
+        results: [answer("first"), answer("second")],
       });
+      service.presidio.answerWith({ kind: "detected", results: [answer("third")] });
       const texts = ["a".repeat(100_000), "b".repeat(240_000), "c".repeat(240_000)];
 
       const cleared = await service.clear(texts, { effectivePiiLevel: "strict" });
@@ -96,7 +100,7 @@ describe("given redaction batches the PII model did not clear", () => {
         [texts[0], texts[1]],
         [texts[2]],
       ]);
-      expect(cleared).toEqual([cleared[0], cleared[0], "third"]);
+      expect(cleared).toEqual(["first", "second", "third"]);
     });
   });
 });
