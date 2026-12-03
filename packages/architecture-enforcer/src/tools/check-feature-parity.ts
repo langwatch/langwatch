@@ -263,6 +263,7 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   "tools/ciguard",
   // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
   "tools/waitcontainers",
+  "tools/apipostgres",
   "tools/deployimpact",
   "tools/operatornotes",
   "tools/cachesweep",
