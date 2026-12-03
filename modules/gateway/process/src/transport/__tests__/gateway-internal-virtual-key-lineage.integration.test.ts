@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { PrismaShutdownService } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -128,7 +129,7 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
       await prisma.team.deleteMany({ where: { id: TEAM_ID } });
       await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
     } finally {
-      await prisma.$disconnect();
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
     }
   }, 60_000);
 
