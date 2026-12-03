@@ -2,7 +2,7 @@ import { AGENT_SANDBOX_API_KEY_NAME } from "@langwatch/api-key-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
+import type { ExpiredKeySweep } from "../repositories/api-key.repository.ts";
 
 const logger = createLogger("langwatch:api-key:agent-sandbox");
 
@@ -13,14 +13,14 @@ const logger = createLogger("langwatch:api-key:agent-sandbox");
  */
 export class AgentSandboxKeyReapService {
   static create(options: {
-    repository: ApiKeyRepository;
+    sweep: ExpiredKeySweep;
     now?: () => Instant;
   }): AgentSandboxKeyReapService {
-    return new AgentSandboxKeyReapService(options.repository, options.now ?? nowInstant);
+    return new AgentSandboxKeyReapService(options.sweep, options.now ?? nowInstant);
   }
 
   private constructor(
-    private readonly repository: ApiKeyRepository,
+    private readonly sweep: ExpiredKeySweep,
     private readonly now: () => Instant,
   ) {}
 
@@ -31,7 +31,7 @@ export class AgentSandboxKeyReapService {
    */
   async reap(): Promise<number> {
     const now = this.now();
-    const count = await this.repository.revokeExpiredByName({
+    const count = await this.sweep.revokeExpiredByName({
       name: AGENT_SANDBOX_API_KEY_NAME,
       now,
     });

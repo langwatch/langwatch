@@ -1,37 +1,54 @@
 /**
- * What the workflow-run sweep may touch: the reserved name and the clock, once.
+ * @vitest-environment node
+ * What the workflow-run sweep may touch, on real key rows: a customer key may carry its name.
  * Spec: modules/workflow/specs/workflow-service.feature
  */
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { ApiKeyRepository } from "../../repositories/api-key.repository.ts";
-import { MemoryApiKeyDatabase } from "../../repositories/memory/memory.api-key.database.ts";
-import { MemoryApiKeyRepository } from "../../repositories/memory/memory.api-key.repository.ts";
 import { WorkflowRunKeyReapService } from "../workflow-run-key-reap.service.ts";
+import { type SystemKeysOverMemory, systemKeysOverMemory } from "./system-keys.fixture.ts";
 
-function repositoryDouble(count = 0) {
-  const revokeExpiredByName = vi.fn<ApiKeyRepository["revokeExpiredByName"]>(async () => count);
-  const repository = Object.assign(
-    MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() }),
-    { revokeExpiredByName },
-  );
-  return { repository, revokeExpiredByName };
-}
+const NOW = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
+// Written out rather than read from the constant the service passes: a sweep pointed at another
+// name has to fail here.
+const NAME = "Workflow run";
 
 describe("the workflow run key sweep", () => {
-  /** @scenario "The run's key stops working after the run ends" */
-  it("asks for the reserved run-key name and the instant it read once, and counts the result", async () => {
-    const { repository, revokeExpiredByName } = repositoryDouble(2);
-    const now = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
+  let world: SystemKeysOverMemory;
 
-    const count = await WorkflowRunKeyReapService.create({ repository, now: () => now }).reap();
+  beforeEach(async () => {
+    world = await systemKeysOverMemory();
+  });
+  afterEach(() => world.stop());
+
+  /** @scenario "The run's key stops working after the run ends" */
+  it("revokes its own elapsed keys as of the instant it read once, and counts them", async () => {
+    const elapsed = [
+      await world.key({ name: NAME, expiresAt: NOW.subtract({ hours: 1 }) }),
+      await world.key({ name: NAME, expiresAt: NOW }),
+    ];
+    const left = [
+      await world.key({ name: NAME, expiresAt: NOW.add({ seconds: 1 }) }),
+      await world.key({ name: NAME }),
+      await world.key({ name: "Langy session", expiresAt: NOW.subtract({ hours: 1 }) }),
+      await world.key({
+        name: NAME,
+        expiresAt: NOW.subtract({ hours: 1 }),
+        systemManaged: false,
+      }),
+    ];
+    const ticks = [NOW, NOW.add({ hours: 2 })];
+
+    const count = await WorkflowRunKeyReapService.create({
+      sweep: world.app,
+      now: () => ticks.shift()!,
+    }).reap();
 
     expect(count).toBe(2);
-    expect(revokeExpiredByName).toHaveBeenCalledWith({
-      name: "Workflow run",
-      now,
-      systemManagedOnly: true,
-    });
+    for (const key of elapsed) {
+      expect((await world.revokedAt(key))?.getTime()).toBe(NOW.epochMilliseconds);
+    }
+    for (const key of left) expect(await world.revokedAt(key)).toBeNull();
   });
 });

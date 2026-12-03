@@ -410,33 +410,33 @@ export class ApiKeyLifecycleService {
     return revoked;
   }
 
-  /**
-   * Suspension (ADR-209): one fenced statement revokes the person's keys and every key of the
-   * organizations named, then each key's answer is forgotten and its grants released, as `retire`
-   * does after its row. A grant left behind is logged: the key is already refused.
-   */
+  /** Suspension (ADR-209): revokes the person's keys and the named orgs' keys, then releases. */
   async revokeForSuspension(input: {
     userId: string;
     organizationIds: readonly string[];
   }): Promise<{ revoked: number }> {
     const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
-    for (const key of revoked) {
-      await this.answers.forget({ lookupId: key.lookupId, revoked: true });
-    }
-    for (const key of await this.bindings.attach(revoked)) {
-      try {
-        await this.released.release({ key, callerUserId: null });
-      } catch (err) {
-        logger.error({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
-      }
-    }
+    await this.forgetRevoked(revoked);
+    await this.released.releaseRevoked({ keys: revoked });
     return { revoked: revoked.length };
   }
 
-  /**
-   * Retires the live keys minted under one key and answers how many it retired. Best effort, it
-   * never fails the parent's revoke; `callerIsAdmin` is forced true here.
-   */
+  /** The hourly sweep of one reserved name; `releaseRecent` releases the grants afterwards. */
+  async revokeExpiredByName(
+    input: Parameters<ApiKeyRepository["revokeExpiredByName"]>[0],
+  ): Promise<number> {
+    const revoked = await this.repository.revokeExpiredByName(input);
+    await this.forgetRevoked(revoked);
+    return revoked.length;
+  }
+
+  private async forgetRevoked(revoked: readonly Pick<StoredApiKey, "lookupId">[]): Promise<void> {
+    for (const key of revoked) {
+      await this.answers.forget({ lookupId: key.lookupId, revoked: true });
+    }
+  }
+
+  /** Best effort: retires the live keys minted under one key as an admin and counts them. */
   async revokeChildren({
     parentApiKeyId,
     organizationId,
