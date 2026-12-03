@@ -24,12 +24,12 @@ const PII_ANALYSIS_WINDOW_CHARACTERS = 250_000;
 const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
 
 /**
- * Where a window may end, best first: what no name, address or number holds, the end of a sentence,
+ * Where a window may end, best first: what no name, address or number holds, the end of a clause,
  * a space, then any character an email address or a number does not hold.
  */
 const PII_ANALYSIS_CUTS = [
   /[\n\r"{}[\]<>|;]/g,
-  /[.!?:]\s/g,
+  /[.,!?:]\s/g,
   /\s/g,
   /[^\p{L}\p{M}\p{N}\p{Cs}._%+@-]/gu,
 ];

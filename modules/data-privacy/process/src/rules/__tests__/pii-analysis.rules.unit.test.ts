@@ -29,6 +29,7 @@ describe("analysisWindowsOf", () => {
   it.each([
     ["an email address in JSON without spaces", '","email":"', "ana@example.com", '"}'],
     ["an email address in a list without spaces", ",", "ana@example.com", ",next"],
+    ["a name in a list", "Rui Costa, ", "Ana Silva", ", next"],
     ["a name in prose", "and then he left. ", "Ana Silva", " said so"],
   ])("keeps %s in one window", (_what, before, value, after) => {
     const padding = "x".repeat(249_995 - before.length);
