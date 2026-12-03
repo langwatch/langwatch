@@ -9,7 +9,7 @@ description: Read-only SQL over your traces, spans, evaluations, simulations and
 
 LangWatchQL is the ClickHouse SQL dialect that LangWatch accepts over its analytics views. You send one `SELECT` statement, optionally with a `WITH` clause, and you get back columns and rows. The database runs it with `readonly = 1`, so a statement cannot change your data.
 
-Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`traces` on LangWatch Cloud), but any other prefix is refused.
+Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`langwatch.traces` on LangWatch Cloud), but any other prefix is refused.
 
 A self-hosted deployment serves the database named in its `CLICKHOUSE_URL`. LangWatchQL is unavailable when `CLICKHOUSE_URL` has no database in it. The full list, with every column and the permission it needs, is in the [Query API reference](/api-reference/query/overview#queryable-views), and `GET /api/v1/query/schema` returns the list your key can query today.
 
@@ -21,7 +21,7 @@ For finding individual traces with their spans and evaluations, use the trace fi
 
 ## How do I run a query
 
-You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in, see [MCP](/integration/mcp).
+You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in. See [MCP](/integration/mcp).
 
 <Tabs>
   <Tab title="REST">

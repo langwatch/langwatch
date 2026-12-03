@@ -43181,7 +43181,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 413 | `lwql_result_too_large` | The result is over the result size limit in [Limits](#limits) |
 | 422 | `validation_error` | The request body does not match the expected shape, for example it sends both `projectId` and `projects` |
 | 422 | `projects_required` | The key reaches several projects. Send `projects`, a list of project ids, or `"all"` |
-| 422 | `projects_unreadable` | The key reads no project. Ask an admin to grant it `analytics:view` on one |
+| 422 | `projects_unreadable` | The key reads no project. Ask an administrator to grant it `analytics:view` on one |
 | 422 | `query_scan_limit_exceeded`, `query_memory_exceeded` | The query reads too much data or uses too much memory |
 | 422 | `lwql_too_many_members` | The aggregate project has too many members for one query. `meta.maxMembers` gives the limit |
 | 422 | `lwql_member_grant_closed` | A member project of the aggregate is shared up to an end date, so the query does not run. `meta.projectNames` lists these projects |
@@ -43216,7 +43216,7 @@ description: Read-only SQL over your traces, spans, evaluations, simulations and
 
 LangWatchQL is the ClickHouse SQL dialect that LangWatch accepts over its analytics views. You send one `SELECT` statement, optionally with a `WITH` clause, and you get back columns and rows. The database runs it with `readonly = 1`, so a statement cannot change your data.
 
-Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`traces` on LangWatch Cloud), but any other prefix is refused.
+Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`langwatch.traces` on LangWatch Cloud), but any other prefix is refused.
 
 A self-hosted deployment serves the database named in its `CLICKHOUSE_URL`. LangWatchQL is unavailable when `CLICKHOUSE_URL` has no database in it. The full list, with every column and the permission it needs, is in the [Query API reference](/api-reference/query/overview#queryable-views), and `GET /api/v1/query/schema` returns the list your key can query today.
 
@@ -43228,7 +43228,7 @@ For finding individual traces with their spans and evaluations, use the trace fi
 
 ## How do I run a query
 
-You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in, see [MCP](/integration/mcp).
+You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in. See [MCP](/integration/mcp).
 
 
   ### REST

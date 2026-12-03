@@ -76,7 +76,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 413 | `lwql_result_too_large` | The result is over the result size limit in [Limits](#limits) |
 | 422 | `validation_error` | The request body does not match the expected shape, for example it sends both `projectId` and `projects` |
 | 422 | `projects_required` | The key reaches several projects. Send `projects`, a list of project ids, or `"all"` |
-| 422 | `projects_unreadable` | The key reads no project. Ask an admin to grant it `analytics:view` on one |
+| 422 | `projects_unreadable` | The key reads no project. Ask an administrator to grant it `analytics:view` on one |
 | 422 | `query_scan_limit_exceeded`, `query_memory_exceeded` | The query reads too much data or uses too much memory |
 | 422 | `lwql_too_many_members` | The aggregate project has too many members for one query. `meta.maxMembers` gives the limit |
 | 422 | `lwql_member_grant_closed` | A member project of the aggregate is shared up to an end date, so the query does not run. `meta.projectNames` lists these projects |
