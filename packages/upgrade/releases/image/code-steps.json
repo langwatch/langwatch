@@ -39,14 +39,6 @@
     "needsOldWritersGone": true
   },
   {
-    "id": "api-key:release-grants-of-revoked-system-keys",
-    "kind": "data",
-    "mode": "background",
-    "owner": "api-key",
-    "description": "Removes the access grants still held by revoked Langy session, agent sandbox and workflow run keys.",
-    "needsOldWritersGone": true
-  },
-  {
     "id": "authz:engine",
     "kind": "tenant",
     "mode": "background",

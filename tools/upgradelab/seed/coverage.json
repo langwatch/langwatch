@@ -22,11 +22,6 @@
       "seed": "unplanned",
       "note": "needs a trace id per project; heavy writes none (seed project only, product.go)"
     },
-    "api-key:release-grants-of-revoked-system-keys": {
-      "status": "pending",
-      "seed": "unplanned",
-      "note": "needs revoked Langy session, agent sandbox or workflow run keys that still hold grant rows, as the previous release's hourly sweep left them"
-    },
     "authz:engine": {
       "status": "seeded",
       "seed": "tenancy-sql",

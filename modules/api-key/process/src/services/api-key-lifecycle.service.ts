@@ -400,7 +400,7 @@ export class ApiKeyLifecycleService {
     });
 
     if (input.cascadeToChildren ?? true) {
-      await this.revokeChildren({
+      await this.revokeChildrenOf({
         parentApiKeyId: input.id,
         organizationId: input.organizationId,
         callerUserId: input.callerUserId,
@@ -411,34 +411,41 @@ export class ApiKeyLifecycleService {
     return revoked;
   }
 
-  /** Suspension (ADR-209): revokes the person's keys and the named orgs' keys, then releases. */
+  /**
+   * Suspension (ADR-209): one fenced statement revokes the person's keys and every key of the
+   * organizations named, then each key's answer is forgotten and its grants released, as `retire`
+   * does after its row. A grant left behind is logged: the key is already refused.
+   */
   async revokeForSuspension(input: {
     userId: string;
     organizationIds: readonly string[];
   }): Promise<{ revoked: number }> {
     const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
-    await this.forgetRevoked(revoked);
-    await this.released.releaseRevoked({ keys: revoked });
-    return { revoked: revoked.length };
-  }
-
-  /** The hourly sweep of one reserved name; `releaseRecent` releases the grants afterwards. */
-  async revokeExpiredByName(
-    input: Parameters<ApiKeyRepository["revokeExpiredByName"]>[0],
-  ): Promise<number> {
-    const revoked = await this.repository.revokeExpiredByName(input);
-    await this.forgetRevoked(revoked);
-    return revoked.length;
-  }
-
-  private async forgetRevoked(revoked: readonly Pick<StoredApiKey, "lookupId">[]): Promise<void> {
     for (const key of revoked) {
       await this.answers.forget({ lookupId: key.lookupId, revoked: true });
     }
+    for (const key of await this.bindings.attach(revoked)) {
+      try {
+        await this.released.release({ key, callerUserId: null });
+      } catch (err) {
+        logger.error({ err, apiKeyId: key.id }, "a suspended key's grants could not be released");
+      }
+    }
+    return { revoked: revoked.length };
   }
 
-  /** Best effort: retires the live keys minted under one key as an admin and counts them. */
-  async revokeChildren({
+  /** Retires the live keys minted under one key and answers how many it retired. */
+  revokeChildren(input: {
+    parentApiKeyId: string;
+    organizationId: string;
+    callerUserId: string | null;
+    cause: ApiKeyRevocationCause;
+  }): Promise<number> {
+    return this.revokeChildrenOf(input);
+  }
+
+  /** Best effort, never fails the parent's revoke; `callerIsAdmin` is forced true here. */
+  private async revokeChildrenOf({
     parentApiKeyId,
     organizationId,
     callerUserId,

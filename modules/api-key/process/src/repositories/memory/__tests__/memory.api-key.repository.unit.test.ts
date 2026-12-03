@@ -155,7 +155,7 @@ describe("given the memory API-key repository", () => {
         now: fromDate(new Date()),
       });
 
-      expect(swept.map((key) => key.id)).toEqual([elapsed.id]);
+      expect(swept).toBe(1);
       expect((await keys.findById({ id: elapsed.id }))?.revokedAt).not.toBeNull();
       expect((await keys.findById({ id: live.id }))?.revokedAt).toBeNull();
       expect((await keys.findById({ id: endless.id }))?.revokedAt).toBeNull();
@@ -177,7 +177,7 @@ describe("given the memory API-key repository", () => {
         systemManagedOnly: true,
       });
 
-      expect(swept.map((key) => key.id)).toEqual([minted.id]);
+      expect(swept).toBe(1);
       expect((await keys.findById({ id: minted.id }))?.revokedAt).not.toBeNull();
       expect((await keys.findById({ id: customers.id }))?.revokedAt).toBeNull();
     });
