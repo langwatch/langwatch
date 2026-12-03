@@ -346,4 +346,8 @@ func TestCodeBlock_EgressFollowsTheOperatorsLocalCallsSetting(t *testing.T) {
 	if blocked.EgressAllowLocal {
 		t.Error("BLOCK_LOCAL_HTTP_CALLS=true must refuse private addresses to code blocks too")
 	}
+	strict := codeExecutorOptionsFor(&nlpgo.Config{Engine: nlpgo.EngineConfig{EgressStrictPublicOnly: true}}, os.Getenv, zap.NewNop())
+	if !strict.EgressStrictPublicOnly {
+		t.Error("the operator's strict mode must reach code blocks, whatever BLOCK_LOCAL_HTTP_CALLS says")
+	}
 }
