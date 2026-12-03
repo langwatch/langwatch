@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 /** The pushed key map against a real ClickHouse: dedup, the capped read-back, binding. */
 import type { ClickHouseClient } from "@clickhouse/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { startMigratedClickHouse } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import type { ClickHouseAdminStatements } from "../../langwatch-ql-provisioning.repository.ts";
@@ -55,13 +55,18 @@ describe.skipIf(!enabled)("LwqlPushedKeyMapClickHouseRepository against ClickHou
     ({ client } = await startMigratedClickHouse());
     database = `lwql_pushed_${randomUUID().replaceAll("-", "")}`;
     await client.command({ query: `CREATE DATABASE ${database}` });
+    repository = LwqlPushedKeyMapClickHouseRepository.create({
+      statements: statementsOver(client),
+    });
+  });
+
+  // A fresh table per test, deduplication log included, so no test reads another's rows.
+  beforeEach(async () => {
+    await client.command({ query: `DROP TABLE IF EXISTS ${database}.lwql_project_keys SYNC` });
     await client.command({
       query:
         `CREATE TABLE ${database}.lwql_project_keys (KeyHash String, TenantId String) ` +
         "ENGINE = MergeTree ORDER BY KeyHash SETTINGS non_replicated_deduplication_window = 100",
-    });
-    repository = LwqlPushedKeyMapClickHouseRepository.create({
-      statements: statementsOver(client),
     });
   });
 
@@ -139,8 +144,7 @@ describe.skipIf(!enabled)("LwqlPushedKeyMapClickHouseRepository against ClickHou
       expect(first).toEqual(
         archived.slice(0, LWQL_FOREIGN_TENANT_PAGE_SIZE).map((r) => r.TenantId),
       );
-      expect(second).toContain(archived[LWQL_FOREIGN_TENANT_PAGE_SIZE]?.TenantId);
-      expect(second).toContain("zz_foreign");
+      expect(second).toEqual([archived[LWQL_FOREIGN_TENANT_PAGE_SIZE]?.TenantId, "zz_foreign"]);
     });
   });
 
