@@ -128,6 +128,35 @@ function failedStep(): OpsUpgradeStep {
   };
 }
 
+function waitingStep(): OpsUpgradeStep {
+  return {
+    ...failedStep(),
+    id: "api-key:release-old-grants",
+    mode: "background",
+    status: "pending",
+    statusLabel: "Waiting",
+    owner: "api-key",
+    attempt: 0,
+    lastError: null,
+    report: { cursor: "key_of_ACME" },
+    waitingOn: [
+      {
+        role: "worker",
+        image: "ghcr.io/langwatch/langwatch:3.23.0",
+        release: "3.23.0",
+        lastSeenAt: "2026-11-02T09:59:00.000Z",
+      },
+    ],
+    runId: null,
+    startedAt: null,
+    finishedAt: null,
+  };
+}
+
+function doneStep(): OpsUpgradeStep {
+  return { ...failedStep(), id: "trace:add-cost-column", status: "done", lastError: null };
+}
+
 function status(): OpsUpgradeStatus {
   return {
     state: "failed",
@@ -243,7 +272,9 @@ export const platformPeers = {
     getUpgradeStatus: async () => status(),
     findServingProcesses: async () => serving(),
     listUpgradeSteps: async ({ status: wanted }) => ({
-      items: [failedStep()].filter((step) => wanted === undefined || step.status === wanted),
+      items: [failedStep(), waitingStep(), doneStep()].filter(
+        (step) => wanted === undefined || step.status === wanted,
+      ),
       cursor: null,
     }),
     listUpgradeTenants: async ({ step, state: wanted, cursor, limit = 50 }) => {

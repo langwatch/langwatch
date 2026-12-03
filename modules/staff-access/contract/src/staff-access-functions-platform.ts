@@ -17,9 +17,10 @@ import {
 
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
-    title: "The release each service runs, the upgrade step counts and allowlisted settings",
+    title: "The release each service runs, the upgrade steps not finished and allowlisted settings",
     scope: "platform",
-    answers: "Whether a change is live, which release each role serves, and a few non-secret ids.",
+    answers:
+      "Whether a change is live, which upgrade steps are not finished, which release each role serves, and a few non-secret ids.",
     input: z.object({ ...pageInput }).strict(),
     output: z
       .object({
@@ -28,6 +29,20 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         imageCommit: z.string().nullable(),
         upgradeState: z.string(),
         stepsByStatus: countsByCode,
+        unfinishedSteps: staffAccessPageSchema(
+          z
+            .object({
+              stepId: z.string(),
+              mode: z.string(),
+              state: z.string(),
+              attempt: z.number().int(),
+              /** Serving processes of an older image the step waits on. */
+              waitingOnProcesses: z.number().int(),
+              startedAt: isoTime.nullable(),
+              updatedAt: isoTime.nullable(),
+            })
+            .strict(),
+        ),
         failedTargets: z.number().int(),
         lastRunOutcome: z.string().nullable(),
         lastRunFinishedAt: isoTime.nullable(),
