@@ -24,7 +24,7 @@ import {
   isSamlAssertionConsumerPost,
   samlResponseOutcomeOf,
 } from "../rules/saml-response-status.rules.ts";
-import { presentedSessionCookie } from "../rules/session-cookie.rules.ts";
+import { presentedSessionCookie, withoutSessionCookies } from "../rules/session-cookie.rules.ts";
 import {
   extractRefusalPageConnection,
   isSignInCallbackPath,
@@ -41,6 +41,8 @@ import { RefusedSignInLandingService } from "./refused-sign-in-landing.service.t
 import { SignInHintService } from "./sign-in-hint.service.ts";
 
 const logger = createLogger("langwatch:auth");
+/** Better Auth's own sign-out, which still needs the cookie to delete its copies of a session. */
+const SIGN_OUT_PATH = "/api/auth/sign-out";
 
 /** A provider's refusal code as a log record's cause; a class, so the record's type names it. */
 class SignInRefusal extends Error {
@@ -194,6 +196,38 @@ export class AuthDoorService {
     return new Response(response.body, { status: response.status, headers });
   }
 
+  /**
+   * Whether the presented session is one Better Auth still holds but the one session check
+   * refuses (ADR-210): its row is gone or its person is deactivated. Sign-out is let through; a
+   * check that cannot answer refuses, so a sign-in still reaches Better Auth with no session.
+   */
+  private async sessionRefused(request: Request): Promise<boolean> {
+    if (new URL(request.url).pathname === SIGN_OUT_PATH) return false;
+    if (presentedSessionCookie(request.headers).kind === "absent") return false;
+    try {
+      return await this.sessionCheckRefuses(request);
+    } catch (error) {
+      logger.error(
+        { error },
+        "The session check failed; the session reaches Better Auth without it",
+      );
+      return true;
+    }
+  }
+
+  private async sessionCheckRefuses(request: Request): Promise<boolean> {
+    const verification = await this.deps.verifyBrowserSession({ headers: request.headers });
+    if (verification.kind === "anonymous") return false;
+    const resolution = await this.deps.resolveBrowserSession({ verified: verification.verified });
+    if (resolution.kind === "signed_in") return false;
+
+    logger.warn(
+      { sessionId: verification.verified.session.id, userId: verification.verified.user.id },
+      "Better Auth holds a session the session check refused; it reaches Better Auth without it",
+    );
+    return true;
+  }
+
   /** The 403 for a call from another origin, or undefined when the origin gate lets it through. */
   private refuseForeignOrigin(request: Request): Response | undefined {
     const origin = request.headers.get("origin");
@@ -243,11 +277,13 @@ export class AuthDoorService {
       return this.#refusals.landOnRefusalCard({ request, connectionId: refusedConnectionId });
     }
 
+    const sessionRefused = await this.sessionRefused(request);
     const betterAuth = await this.deps.betterAuth();
     // Better Auth counts the caller the platform resolved, never one a header claims.
     const stated = requestStatingCaller({
       request: withMicrosoftCallbackPath(request),
       caller: ClientAddress.resolvedFor(request),
+      sessionRefused,
     });
 
     const pathname = new URL(request.url).pathname;
@@ -408,19 +444,26 @@ function cookieHeaders(input: { cookie: string | undefined }): Headers {
 
 /**
  * The same request, stating the caller the platform resolved on the one header Better Auth
- * reads, or none when unresolved: a shared bucket is coarse, a caller-chosen one is none.
- * Rebuilt from parts because the Node adapter's lazy request refuses to be copied.
+ * reads, or none when unresolved: a shared bucket is coarse, a caller-chosen one is none. A
+ * refused session's cookies are left off. Rebuilt because the Node adapter's request won't copy.
  */
 function requestStatingCaller({
   request,
   caller,
+  sessionRefused = false,
 }: {
   request: Request;
   caller: string | undefined;
+  sessionRefused?: boolean;
 }): Request {
   const headers = new Headers(request.headers);
   if (caller) headers.set("x-forwarded-for", caller);
   else headers.delete("x-forwarded-for");
+  if (sessionRefused) {
+    const cookie = withoutSessionCookies(headers.get("cookie"));
+    if (cookie) headers.set("cookie", cookie);
+    else headers.delete("cookie");
+  }
   const body = request.method === "GET" || request.method === "HEAD" ? null : request.body;
 
   return new Request(request.url, {

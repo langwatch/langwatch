@@ -4,7 +4,9 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
+import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
   staffCopyGrant,
@@ -65,7 +67,8 @@ export function mintsOpsToken({
     scopes.includes("ops:read") ||
     functions.length > 0 ||
     isCopySide(scopes) ||
-    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)
+    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE)
   );
 }
 
@@ -94,6 +97,9 @@ export function organizationNameMatches({
   return actual !== null && typed !== undefined && typed.trim() === actual.trim();
 }
 
+/** A person's suspension as the suspension module reads it; opaque here, compared whole. */
+export type SubjectBasis = AccountSuspensionBasis;
+
 /** Exactly what the approval page shows and the operator chose, signed by the passkey. */
 export type StaffAccessApprovalFields = Readonly<{
   requestId: string;
@@ -108,6 +114,10 @@ export type StaffAccessApprovalFields = Readonly<{
   copyGrant: readonly string[];
   /** The people a suspend request names (ADR-209); left out of the hash when there are none. */
   subjectUserIds: readonly string[];
+  /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
+  subjectBases: readonly SubjectBasis[];
+  /** The domains a ban-domain request names (ADR-218); left out of the hash when there are none. */
+  bannedDomains: readonly string[];
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -140,8 +150,44 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
     ...(fields.subjectUserIds.length === 0
       ? {}
       : { subjectUserIds: fields.subjectUserIds.toSorted() }),
+    ...(fields.subjectBases.length === 0
+      ? {}
+      : {
+          subjectBases: fields.subjectBases
+            .map(({ userId, basis, liftUnfinished }) => [userId, basis, liftUnfinished] as const)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+        }),
+    ...(fields.bannedDomains.length === 0
+      ? {}
+      : { bannedDomains: fields.bannedDomains.toSorted() }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
+}
+
+/** The mail lines naming the accounts a suspend request suspends. */
+export function namedTargetLines({
+  subjects,
+}: {
+  subjects: readonly string[];
+}): { label: string; value: string }[] {
+  return subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : [];
+}
+
+/** The mail lines naming where a request reaches: its organization, or the domains it bans. */
+export function organizationLines({
+  organizationName,
+  bannedDomains,
+}: Readonly<{ organizationName: string | null; bannedDomains: readonly string[] }>): {
+  label: string;
+  value: string;
+}[] {
+  if (bannedDomains.length === 0) {
+    return [{ label: "Organization", value: organizationName ?? "None (ops read only)" }];
+  }
+  return [
+    { label: "Organization", value: "None. A ban refuses new sign-ups across the installation." },
+    { label: "Sign-up domains to ban", value: bannedDomains.join(", ") },
+  ];
 }
 
 /** The PKCE S256 transform of a verifier. */
@@ -282,6 +328,7 @@ export function pendingRequestRow({
     codeChallenge: string;
     machine: string;
     subjectUserIds?: readonly string[] | undefined;
+    bannedDomains?: readonly string[] | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -301,6 +348,7 @@ export function pendingRequestRow({
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
     subjectUserIds: [...(body.subjectUserIds ?? [])],
+    bannedDomains: [...(body.bannedDomains ?? [])],
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -330,9 +378,11 @@ export function pendingRequestRow({
 export function approvalFieldsOf({
   row,
   spendApproved,
+  subjectBases,
 }: {
   row: StaffAccessRequestRow;
   spendApproved: boolean;
+  subjectBases: readonly SubjectBasis[];
 }): StaffAccessApprovalFields {
   return {
     requestId: row.id,
@@ -344,6 +394,8 @@ export function approvalFieldsOf({
     counterpartOrganizationName: row.counterpartOrganizationName,
     copyGrant: row.copyGrant,
     subjectUserIds: row.subjectUserIds,
+    subjectBases,
+    bannedDomains: row.bannedDomains,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

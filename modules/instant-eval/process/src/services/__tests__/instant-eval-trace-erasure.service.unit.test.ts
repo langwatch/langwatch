@@ -39,6 +39,7 @@ function recorder<Payload>(sent: Payload[]): EventingCommandSender<Payload> {
 
 function serviceWith({ failErase = false }: { failErase?: boolean } = {}) {
   const erasing: { tenantId: string; traceIds: readonly string[] }[] = [];
+  const erasingResults: { tenantId: string; traceIds: readonly string[] }[] = [];
   const sent: RecordInstantEvalTraceRowsErasedCommandData[] = [];
   const failed: RecordInstantEvalTraceRowsEraseFailedCommandData[] = [];
   const service = InstantEvalTraceErasureService.create({
@@ -49,23 +50,30 @@ function serviceWith({ failErase = false }: { failErase?: boolean } = {}) {
         if (failErase) throw new Error("ClickHouse refused the delete");
       },
     },
+    results: {
+      eraseTraces: async (input) => {
+        expect(sent).toEqual([]);
+        erasingResults.push(input);
+      },
+    },
   });
   service.connect({
     recordTraceRowsErased: recorder(sent),
     recordTraceRowsEraseFailed: recorder(failed),
   });
-  return { service, erasing, sent, failed };
+  return { service, erasing, erasingResults, sent, failed };
 }
 
 describe("InstantEvalTraceErasureService", () => {
   describe("when trace marks a chunk of a project's traces", () => {
     /** @scenario The background job erases the trace's rows from storage */
-    it("erases the project's judgments of those traces, then records the chunk", async () => {
-      const { service, erasing, sent } = serviceWith();
+    it("erases the project's judgments and results of those traces, then records the chunk", async () => {
+      const { service, erasing, erasingResults, sent } = serviceWith();
 
       await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
 
       expect(erasing).toEqual([{ tenantId: "project-1", traceIds: ["trace-1"] }]);
+      expect(erasingResults).toEqual(erasing);
       expect(sent).toEqual([
         {
           tenantId: "project-1",

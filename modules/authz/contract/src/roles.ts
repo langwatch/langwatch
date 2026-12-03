@@ -257,6 +257,7 @@ export const PLATFORM_OPERATOR_PERMISSIONS: readonly AuthzPermission[] = [
   "opsRead:view",
   "opsCopy:create",
   "opsSuspend:create",
+  "opsBanDomain:create",
 ];
 
 const ROLE_PERMISSION_SETS: Record<BuiltinRoleKey, ReadonlySet<string>> = {

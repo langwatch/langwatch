@@ -2754,6 +2754,49 @@ model InsightDailyScheduleProjection {
   @@unique([projectId, userId, boardKind, boardId], map: "InsightDailySchedule_projectId_userId_board_key")
 }
 
+/// A daily insights schedule's last run that started, folded from its run events (modules/insight,
+/// ADR-004): in flight until it settles, then the last run: its start and how it ended.
+model InsightRunInFlightProjection {
+  /// The schedule id, which is also its aggregate id.
+  id                      String  @id
+  projectId               String
+  /// The last run that started, its Langy conversation and when. NULL until one started.
+  runId                   String?
+  conversationId          String?
+  startedAt               Float?
+  /// The last run that settled, started or not, and how it ended. NULL until one did.
+  lastSettledRunId        String?
+  lastRunAt               Float?
+  /// filed | nothing | failed | skipped
+  lastRunOutcome          String?
+  lastRunReason           String?
+  lastRunFiled            Int?
+  /// How many insights the run found still true and renewed.
+  lastRunRenewed          Int?
+  lastRunConversationId   String?
+  /// The newest run the row took, started or settled: its id, its slot and when it started
+  /// (NULL on a run that did not carry it). An older run's event leaves the row. NULL until one.
+  newestRunId             String?
+  newestRunSlot           Float?
+  newestRunSince          Float?
+  /// The last settled run's slot and when it started (NULL on a run that did not carry it). An
+  /// outcome of a run older than it leaves the row. NULL until one settled.
+  lastSettledRunSlot      Float?
+  lastSettledRunSince     Float?
+  /// When the last settled run's turn started. NULL on a run that never started.
+  lastSettledRunStartedAt Float?
+  /// The run a newer run's start took the place of before it settled, and when its turn
+  /// started, so its own outcome still reads its start. NULL until a start took one's place.
+  overtakenRunId          String?
+  overtakenRunStartedAt   Float?
+  createdAt               Float
+  updatedAt               Float
+  occurredAt              Float
+  acceptedAt              Float
+  lastEventId             String
+  projectionVersion       String
+}
+
 model SavedView {
   id        String   @id @default(nanoid())
   projectId String
@@ -3352,6 +3395,11 @@ model ModelProvider {
   createdAt  DateTime             @default(now())
   updatedAt  DateTime             @default(now()) @updatedAt
   scopes     ModelProviderScope[]
+
+  // The person and the API key the provider was created through, written once at creation
+  // (ADR-210). Null on rows written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   // Single-organization tenancy anchor (ADR-021). Every scope of a given
   // provider resolves to the same organization, so this column is that org.
@@ -5329,6 +5377,13 @@ model ApiKey {
   /// sign-out filters by the indexed `userId` first.
   createdByBrowserSessionId String?
 
+  /// The person this key descends from, written once at creation: its owner, else the person of
+  /// the key or session that created it. Resolution refuses the key while that person is out of
+  /// standing (ADR-210). NULL on keys written before it and on keys nobody asked for.
+  lineageUserId   String?
+  /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
+  lineageApiKeyId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on
@@ -5895,6 +5950,12 @@ model VirtualKey {
   licenseExpiresAt  DateTime?
   // The licence a CONNECT key serves; gateway finds the key by it before minting one (C3b).
   licenseId         String?
+
+  // The person this key descends from (its principal, else the creating credential's person) and
+  // the API key whose request created it, written once at creation. Resolve-key refuses the key
+  // while that person is out of standing (ADR-210). Null on keys written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
@@ -8386,6 +8447,8 @@ model StaffAccessRequest {
   copyGrant            String[]  @default([])
   /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
   subjectUserIds       String[]  @default([])
+  /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
+  bannedDomains        String[]  @default([])
   reason               String
   codeChallenge        String
   machine              String
@@ -8579,4 +8642,22 @@ model AccountSuspension {
   @@index([userId])
   @@index([suspendedAt])
   @@index([status])
+}
+
+/// A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused
+/// at sign-up as a throwaway address. Platform-wide; owned by the organization module.
+model BannedEmailDomain {
+  id                   String   @id
+  /// Lowercase, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who banned it, or who approved the agent that did.
+  bannedById           String
+  /// `ops` (the Ops screen) or `agent` (an approved staff access session).
+  via                  String   @default("ops")
+  /// The staff access request an agent's ban ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
 }

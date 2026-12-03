@@ -41,6 +41,7 @@
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/instant-eval-contract": "workspace:*",
     "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
@@ -69,7 +70,12 @@
   },
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
+    "@langwatch/evaluator-process": "workspace:*",
+    "@langwatch/monitor-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/sdk-trace-base": "catalog:",
+    "@opentelemetry/sdk-trace-node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

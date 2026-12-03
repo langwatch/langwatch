@@ -247,6 +247,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-218. An approved staff agent banning the sign-up email domains its operator's passkey
+  // signed.
+  opsBanDomain: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {
@@ -269,14 +275,18 @@ export const authzScopeTypeSchema = z.enum(["project", "team", "organization", "
 export type AuthzScopeType = z.infer<typeof authzScopeTypeSchema>;
 
 /**
- * Actions added to a resource after later resources were declared. Appending one to the
- * resource's own `actions` would move every later bitset index, so it is listed here and
- * takes the next index after every resource's actions, in this order.
+ * Actions added to a resource after later resources were declared: appending one to its own
+ * `actions` would move every later bitset index. Its index follows `after`, the last resource
+ * when it was added, so neither it nor a resource declared later ever moves.
  */
 export const APPENDED_RESOURCE_ACTIONS = [
   // Archive and GDPR erasure of traces; Admin by default (ADR-217).
-  { resource: "traces", action: "delete" },
-] as const satisfies readonly { resource: AuthzResource; action: string }[];
+  { resource: "traces", action: "delete", after: "opsBanDomain" },
+] as const satisfies readonly {
+  resource: AuthzResource;
+  action: string;
+  after: AuthzResource;
+}[];
 
 type AppendedPermission =
   `${(typeof APPENDED_RESOURCE_ACTIONS)[number]["resource"]}:${(typeof APPENDED_RESOURCE_ACTIONS)[number]["action"]}`;
@@ -294,12 +304,12 @@ type RegistryPermission =
  * moving), enforced by sentinel tests.
  */
 export const ALL_PERMISSIONS: readonly RegistryPermission[] = [
-  ...Object.entries(AUTHZ_RESOURCES).flatMap(([resource, def]) =>
-    def.actions.map((action) => `${resource}:${action}` as RegistryPermission),
-  ),
-  ...APPENDED_RESOURCE_ACTIONS.map(
-    ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
-  ),
+  ...Object.entries(AUTHZ_RESOURCES).flatMap(([declared, def]) => [
+    ...def.actions.map((action) => `${declared}:${action}` as RegistryPermission),
+    ...APPENDED_RESOURCE_ACTIONS.filter(({ after }) => after === declared).map(
+      ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
+    ),
+  ]),
 ];
 
 export const authzPermissionSchema = z.enum(

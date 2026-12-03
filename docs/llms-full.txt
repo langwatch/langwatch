@@ -4110,7 +4110,7 @@ Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/eva
 
 ## 6. Set Up and Clean Up Test Data
 
-When your scenarios need data to exist first, such as a test customer or organization, create it in a pytest fixture. Everything after `yield` runs when the test ends, so the cleanup runs whether the test passes or fails.
+When your scenarios need data to exist first, such as a test customer, create it in a pytest fixture. Put the cleanup in a `finally` block around `yield`. It runs when the test ends, whether the test passes or fails.
 
 ```python
 import pytest
@@ -4119,31 +4119,16 @@ import pytest
 def seeded_customer():
     # Set up: create the data the scenario needs
     customer = create_test_customer(name="Test Customer", plan="pro")
-    created_order_ids = []
-    customer["created_order_ids"] = created_order_ids
-
-    # your test appends ids the agent creates to created_order_ids
-    yield customer
-
-    # Clean up: delete only what this run created, even if the test failed.
-    # Try every delete, orders before the customer, then report every failure.
-    errors = []
-    for order_id in created_order_ids:
-        try:
-            delete_order(order_id)
-        except Exception as error:
-            errors.append(error)
     try:
+        yield customer
+    finally:
+        # Clean up: delete what this run created
         delete_test_customer(customer["id"])
-    except Exception as error:
-        errors.append(error)
-    if errors:
-        raise RuntimeError("cleanup failed: " + "; ".join(repr(e) for e in errors)) from errors[0]
 ```
 
-`create_test_customer`, `delete_order` and `delete_test_customer` are your own helpers, for example calls to your API or database.
+`create_test_customer` and `delete_test_customer` are your own helpers, for example calls to your API or database.
 
-Pass the seeded ids to your agent, and tell the judge about the seeded state with `additional_context` on the `scenario.judge()` script step. The judge reads it under `<additional_context>`, so your criteria can name the real facts.
+Pass the customer id to your agent. Then tell the judge about the seeded data with `additional_context` on the `scenario.judge()` script step. The judge reads it as extra context, so your criteria can name the real facts.
 
 ```python
 import pytest
@@ -4154,7 +4139,8 @@ import scenario
 async def test_support_agent_knows_the_customer(seeded_customer):
     class SupportAgent(scenario.AgentAdapter):
         async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            # On strict providers, support_agent drops each message's trace_id as in the quickstart
+            # support_agent is your own agent code. If your model provider rejects
+            # the trace_id key on messages, remove it as in step 3 above.
             return support_agent(
                 input.messages,
                 customer_id=seeded_customer["id"],
@@ -4187,28 +4173,35 @@ async def test_support_agent_knows_the_customer(seeded_customer):
 
 ### One test per region
 
-To run the same scenario in several regions, seed once with a session-scoped fixture and use `pytest.mark.parametrize` for one test per region. The fixture deletes only what the run created, and only once, after the last test.
+To run the same scenario in several regions, seed once for the whole test run with a session-scoped fixture. Use `pytest.mark.parametrize` to get one test per region. The cleanup runs once, after the last test.
 
 ```python
 REGIONS = ["eu", "us"]
 
 @pytest.fixture(scope="session")
-def seeded_regions(request):
+def seeded_regions():
     customers = {}
-    for region in REGIONS:
-        customer = create_test_customer(name="Test Customer", region=region)
-        # Register cleanup right after each create, so a later failure still cleans up
-        request.addfinalizer(lambda customer_id=customer["id"]: delete_test_customer(customer_id))
-        customers[region] = customer
-
-    return customers
+    try:
+        for region in REGIONS:
+            customers[region] = create_test_customer(name="Test Customer", region=region)
+        yield customers
+    finally:
+        # Try every delete, even if one fails, then report the failures
+        errors = []
+        for customer in customers.values():
+            try:
+                delete_test_customer(customer["id"])
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("cleanup failed", errors)
 
 @pytest.mark.agent_test
 @pytest.mark.asyncio
 @pytest.mark.parametrize("region", REGIONS)
 async def test_support_agent_per_region(seeded_regions, region):
     customer = seeded_regions[region]
-    ...  # build the adapter and run the scenario as above
+    ...  # build the adapter and run the scenario as above, using customer["id"]
 ```
 
 If your agent is connected to LangWatch and you run scenarios from the platform, use [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) instead.
@@ -16891,7 +16884,9 @@ This is the foundation that SOC 2 Type II, ISO 27001, EU AI Act general-purpose,
 
 ### 2. Retention
 
-Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped. Configuring retention is an Enterprise capability; other plans use the platform default window.
+Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped.
+
+Configuring retention needs a paid plan. The Free plan uses the platform default window, but a policy saved on a paid plan stays in effect after the organization moves to Free.
 
 See [Governance data retention](/ai-gateway/governance/retention) for the full contract, including the fixed 13-month lifetime billing records keep regardless of policy.
 
@@ -43730,141 +43725,34 @@ LangWatch sends the external id on every `AssumeRole` call. A role connection wi
 
 ---
 title: Dashboards on your own ClickHouse (hybrid install)
-description: "Set up the read-only ClickHouse user that dashboards use in a hybrid install, and check that it only sees your projects"
+description: "Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team"
 ---
 
-In a [hybrid setup](/hybrid-setup/overview), LangWatch runs the **control plane**
-and your data stays in the **data plane**: your own ClickHouse, reached over a
-private link. Dashboards query that ClickHouse as a read-only user that can only
-see your projects' rows. This page sets that user up and shows how to check that
-it works.
+In a [hybrid setup](/hybrid-setup/overview), dashboards can query your own
+ClickHouse through a read-only reader. The reader sees only your projects' rows,
+and the LangWatch team sets it up with you.
 
-## Before you start
+## What do I need to provide
 
 - ClickHouse 26.8 or later. See [External ClickHouse](/self-hosting/deployment/kubernetes-helm#external-clickhouse).
-- Query masking rules on every server, so the tenant key never lands in the
+- Query masking rules on every server, so the tenant key is never written to the
   server log, `system.text_log` or `system.query_log`. Use the rules in the
   LangWatchQL note of the [Kubernetes guide](/self-hosting/deployment/kubernetes-helm#1-provide-the-secrets).
 - More than one host? The LangWatch database must use the `Replicated` database
   engine.
 
-<Warning>
-Step 4, the key map, is not available yet for a ClickHouse you run yourself.
-Contact LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai) before
-you start.
-</Warning>
+## How do I enable dashboards on my ClickHouse
 
-## Steps
+Contact the LangWatch team at [support@langwatch.ai](mailto:support@langwatch.ai).
+LangWatch sets up the reader with you and checks with you that dashboards work.
 
-### 1. LangWatch creates the reader password
-
-LangWatch sets a password of at least 32 characters, for your
-organisation only, and keeps it. You never handle the password.
-
-**Check:** LangWatch confirms the password is in place for your organisation.
-
-### 2. LangWatch gives you the reader file
-
-LangWatch renders one ClickHouse users file for your organisation. You do not
-write it. Ask LangWatch for it when you contact support before you start. It defines
-the reader's settings profile, grants and row policy. The file carries only the
-password's sha256 hash, never the password.
-
-The reader's name is `langwatch_lwql_` followed by the first 12 hex characters
-of the sha256 of your organisation id.
-
-**Check:** the file names that user, and holds the hash, not the password.
-
-### 3. Mount the file on every replica
-
-Put the file in ClickHouse's `users.d` directory on each replica, then reload
-the configuration. Do not also define this user anywhere else, such as your own
-`users.d` files or SQL. If the reader is stored in SQL, LangWatch stops
-provisioning. LangWatch does not detect a second definition in another file, so
-remove any duplicate file definition yourself.
-
-**Check:** run this on each replica, one at a time. It must return the user on
-every one.
-
-```sql
-SELECT name FROM system.users WHERE name LIKE 'langwatch_lwql_%';
-```
-
-A replica without the file fails LangWatch's check whenever the load balancer
-picks it.
-
-### 4. Key map
-
-<Warning>
-This step is not available yet for a ClickHouse you run yourself. Contact
-LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai).
-</Warning>
-
-The key map, `lwql_project_keys`, says which projects a caller's key may read.
-The reader's row policy filters every table through it, so without it the
-reader sees no rows. When the key map table exists but holds no rows for
-your projects, dashboards show empty results and do not refuse. A missing
-key map table can make the probe fail and refuse dashboards with
-`lwql_not_provisioned`.
-
-### 5. Provisioning runs by itself
-
-After each LangWatch upgrade, LangWatch connects to your ClickHouse with the
-admin login it holds for the private link and creates the views and tables in
-your LangWatch database. No action is needed on your side.
-
-**Check:** the views exist:
-
-```sql
-SHOW TABLES FROM <database>;
-```
-
-### 6. Open a dashboard
-
-Before the first dashboard loads, LangWatch runs one probe as the reader, with an
-empty tenant key:
-
-```sql
-SELECT 1 AS visible FROM traces LIMIT 1
-```
-
-The reader must log in, see `traces`, carry the tenant setting, and get zero
-rows back. LangWatch remembers the answer for 5 minutes.
-
-**Check:** the dashboard shows data, not an error.
-
-## Prove it
-
-On your ClickHouse, run this on each replica, or across all of them with
-`clusterAllReplicas('<cluster>', system.query_log)`:
-
-```sql
-SELECT event_time, user, exception_code, log_comment, substring(query, 1, 80) AS query
-FROM system.query_log
-WHERE user LIKE 'langwatch_lwql_%'
-  AND type != 'QueryStart'
-ORDER BY event_time DESC
-LIMIT 20;
-```
-
-Good: rows for your reader user, `exception_code` 0, and a `log_comment` of the
-form `lwql:project=<id>`. The probe's row has an empty project list
-(`lwql:project=`).
-
-## If it fails
-
-| Code | Meaning | Do |
-| --- | --- | --- |
-| `lwql_not_provisioned` (403) | A check failed: the login, the `traces` grant, the tenant setting, or the probe returned rows. Usually the reader file is missing on a replica. | Re-check step 3 on every replica. LangWatch remembers the answer for 5 minutes, so wait before you retry. |
-| `lwql_unavailable` (503) | LangWatch has no route to your ClickHouse for your organisation, or cannot decide. | Contact LangWatch. This is not a ClickHouse setup problem. |
-| `projects_required` (422) | An organisation, team or personal key ran a query without naming projects. | Name the projects. This is not a setup problem. |
-| `query_memory_exceeded` (422) | ClickHouse error 241: the query ran out of memory. | Narrow the dashboard with a shorter time range or a filter. Adding replica memory does not raise the reader's memory cap, which LangWatch sets. To change the cap, contact LangWatch. |
-| `lwql_not_permitted` (400) | LangWatch's own query check refused the query: it names a table or column the caller may not see. | Change the query. This is not a ClickHouse problem. |
+If the reader is not set up, dashboards show an error. Contact the LangWatch team.
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
-grant the LangWatch database reads every tenant's rows. To give people and tools
-their own logins, see [ClickHouse access](/self-hosting/configuration/clickhouse-access).
+grant the LangWatch database reads every tenant's rows.
+
+**Also check:** [ClickHouse access](/self-hosting/configuration/clickhouse-access) to give people and tools their own logins.
 </Note>
 
 ---
@@ -43947,7 +43835,7 @@ The hybrid setup requires coordination with our team to configure the secure con
 3. **Configure the connection**: We'll establish a secure link (typically via VPC peering, PrivateLink, or VPN) between LangWatch Cloud and your data plane
 4. **Verify**: Run traces and confirm data flows correctly while staying in your infrastructure
 
-To run dashboards on your data plane's ClickHouse, see [Dashboards on your own ClickHouse](/hybrid-setup/dashboards).
+**Also check:** [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) to run dashboards on your data plane's ClickHouse.
 
 <Card title="Interested in hybrid setup?" icon="envelope" href="mailto:support@langwatch.ai">
   Contact our team to discuss your requirements and get started with a hybrid deployment.
@@ -69819,9 +69707,9 @@ keywords: data retention, retention policy, delete data, ttl, retention period, 
 
 <Note>
   **Available on paid plans.** Configuring retention needs a paid plan. On the Free plan every
-  project keeps data for the platform default of 49 days. Enterprise plans and self-hosted
-  deployments with a license also get the longer presets and a custom period. Retained data over the
-  plan volume is billed per extra GB, see the [pricing page](/pricing).
+  project keeps data for the platform default of 49 days. Every paid plan, and every self-hosted
+  deployment with a license, can set any period from 7 days up, as a preset or a custom value.
+  Retained data over the plan volume is billed per extra GB, see the [pricing page](/pricing).
 </Note>
 
 ## What retention covers
@@ -69855,18 +69743,23 @@ The **Data Retention** panel at the top of the page shows the period that applie
 
 ## Periods
 
-Periods are whole weeks. The presets round up so that the label is always covered:
+Periods are whole weeks, because every retention-managed table is partitioned by week. The presets round up so that the label is always covered. Every paid plan gets the same list, up to its longest period:
 
-| Preset   | Days                                                                                    | Plans                         |
-| -------- | --------------------------------------------------------------------------------------- | ----------------------------- |
-| 1 month  | 35                                                                                      | Paid, Enterprise, self-hosted |
-| 2 months | 63                                                                                      | Paid, Enterprise, self-hosted |
-| 3 months | 91                                                                                      | Paid, Enterprise, self-hosted |
-| 1 year   | 371                                                                                     | Enterprise, self-hosted       |
-| 5 years  | 1827                                                                                    | Enterprise, self-hosted       |
-| Custom   | 49 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks | Enterprise, self-hosted       |
+| Preset   | Days                                                                                  |
+| -------- | ------------------------------------------------------------------------------------- |
+| 7 days   | 7                                                                                     |
+| 14 days  | 14                                                                                    |
+| 30 days  | 35                                                                                    |
+| 60 days  | 63                                                                                    |
+| 90 days  | 91                                                                                    |
+| 180 days | 182                                                                                   |
+| 1 year   | 371                                                                                   |
+| 5 years  | 1827 (Enterprise and self-hosted)                                                     |
+| Custom   | 7 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks |
 
-The longest period is 65,534 days.
+The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
+
+On the Growth plan the 90 days option (91 stored days) is included. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
@@ -69880,7 +69773,7 @@ Open **Settings > Data Retention**. Reading the page needs `project:view`. Writi
     The picker is multi-select. One **Create** writes the same period to every scope you pick.
   </Step>
   <Step title="Pick the retention period">
-    Choose a preset, or **Custom...** on Enterprise and self-hosted, and enter an amount and a unit.
+    Choose a preset, or **Custom...** and enter an amount and a unit.
   </Step>
   <Step title="Decide about existing data">
     **Apply this change to existing data** is off by default. Off: the period applies to data
@@ -69906,7 +69799,7 @@ Shortening a period without **Apply this change to existing data** leaves stored
 
 Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so deleting a trace never deletes its files. LangWatch removes them when the project is deleted. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
 
-Without a license the deployment keeps the platform default of 49 days and cannot add a policy. An Enterprise license opens the same presets and custom period as the Enterprise plan.
+Without a license the deployment keeps the platform default of 49 days and cannot add a policy. A license opens the same presets and custom period as a paid plan, from 7 days up.
 
 **Also check:** [Data Privacy](/platform/data-privacy) for what LangWatch stores in the first place, and [self-hosting](/self-hosting/overview) for the storage setup.
 
@@ -71462,7 +71355,7 @@ For the exact arithmetic per family, what is never billed, and how retries are d
 
 ### What's included
 
-Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** If you need a longer retention window or a higher volume, you can [extend retention](#extending-retention) with an Enterprise plan.
+Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
 
 ## Instant Evals
 
@@ -71491,20 +71384,20 @@ Retention controls how long your events are kept before they're automatically re
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
 | Free | 49 days | None. Trace content older than 14 days is redacted until you upgrade |
-| Accelerate (legacy) | 49 days | 35, 63 or 91 days |
-| Growth | 49 days | 35, 63 or 91 days |
-| Enterprise | 49 days | 35, 63 or 91 days, or any whole number of weeks from 49 days up |
+| Accelerate (legacy) | 49 days | Any whole number of weeks from 7 days up to 1 year |
+| Growth | 49 days | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
+| Enterprise | 49 days | Any whole number of weeks from 7 days up to 65,534 days |
 
-Retention is set in whole weeks.
+Retention is set in whole weeks. 1 year is stored as 371 days.
 
 ### Extending retention
 
-Windows longer than 63 days are available on **Enterprise plans**. Extended storage is priced from **€3 per GB** and configured as part of your agreement, so you only pay for the additional storage you actually use.
+On Growth, a window longer than the included 91 days (the 90 days option) adds the extra storage to your bill, so you only pay for the additional storage you actually use. On Enterprise plans extended storage is priced from **€3 per GB** and configured as part of your agreement.
 
-Self-hosted deployments keep the same 49-day default. An Enterprise license opens the same windows as the Enterprise plan, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
+Self-hosted deployments keep the same 49-day default. A license opens the same windows as a paid plan, from 7 days up, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
 
 <Note>
-  To extend retention beyond 63 days, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
+  For a custom storage agreement, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
 </Note>
 
 ## Frequently asked questions
@@ -71541,7 +71434,7 @@ Self-hosted deployments keep the same 49-day default. An Enterprise license open
 </Accordion>
 
   <Accordion title="Can I customize how long my data is retained?">
-    On LangWatch Cloud every plan keeps events for 49 days by default. Paid plans set 35, 63 or 91 days in **Settings → Data Retention**, per organization, team or project. Enterprise plans set any whole number of weeks from 49 days up, and a higher volume of stored events. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) to set up an Enterprise window or extra volume.
+    On LangWatch Cloud every plan keeps events for 49 days by default. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
 
     Self-hosted, the data is in your own database and keeps the same 49-day default. A license adds per-scope retention policies, covering traces, logs, metrics, scenarios and experiments. Logs and metrics follow the traces window.
   </Accordion>
@@ -71662,7 +71555,7 @@ Your current billing-period count is on **Settings → Usage** in the platform. 
 
 ## Retention
 
-The event count and how long events are kept are separate levers. Each plan includes a default retention window; extending it is available on Enterprise plans or with a self-hosted license. See [Pricing](/pricing#custom-data-retention).
+The event count and how long events are kept are separate levers. Each plan includes a default retention window; any paid plan or self-hosted license can change it, from 7 days up to 1 year on paid cloud plans below Enterprise, and up to 65,534 days on Enterprise and licensed self-hosted installs. See [Pricing](/pricing#custom-data-retention).
 
 ---
 
@@ -75316,9 +75209,10 @@ tamper-evidence, requires an **Enterprise** license.
   default. It is not a period any of these frameworks prescribe.
 
   What you can set instead depends on the plan, per organization, team or
-  project. Paid cloud plans choose 35, 63 or 91 days. Enterprise plans and licensed
-  self-hosted deployments choose those or any whole number of weeks from 49
-  days up, and a self-hosted platform administrator can keep data indefinitely.
+  project. Paid cloud plans choose any whole number of weeks from 7 days up
+  to 1 year, Enterprise up to 65,534 days. Licensed self-hosted deployments
+  choose from 7 up to 65,534 days, and a self-hosted platform administrator
+  can keep data indefinitely.
   The free plan and an unlicensed self-hosted deployment stay on the default.
   See [Data Retention](/platform/data-retention) and
   [Pricing](/pricing#extending-retention).
@@ -75476,7 +75370,7 @@ free to run and free to modify:
   the thing you pay for. Webhook is the only destination type; Slack,
   PagerDuty and email are not implemented, so route through your own
   receiver if you need them.
-- **Extended retention** is Enterprise. The default window is sufficient for
+- **Extended retention** needs a paid plan or a license. The default window is sufficient for
   CC7.2 monitoring + Art. 30 GDPR processing-records-baseline.
 - **OCSF/SIEM export** is Enterprise. Apache 2.0 customers can still
   pull traces from the trace store via the same query API the dashboard
@@ -76492,6 +76386,8 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
 | `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
 
@@ -76513,6 +76409,18 @@ The first administrator on an invite-only install:
 With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
+
+### A human check on sign-up
+
+Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) widget to put a challenge on the sign-up page. A confirmation link is sent only after the person passes it, which covers both email and password sign-up and passkey sign-up, since both start from that link. Add the install's own hostname to the widget in the Cloudflare dashboard.
+
+The challenge is off unless both keys are set, so an install without a Cloudflare account sees no change. With only one of them set, the server logs a warning when it starts.
+
+Every request for a link needs a passed challenge, including one for an address that already has an account, and the server checks it before it looks the address up. A request without one gets the same refusal whatever the address holds, so it cannot be used to find out which addresses have accounts.
+
+If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
+
+Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
 
 ## Network and Access
 
@@ -81173,7 +81081,7 @@ Members, lite members, teams, and projects. Invite your whole organization.
 </Card>
 
 <Card title="Full trace content" icon="clock-rotate-left">
-No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project.
+No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project, from 7 days up.
 </Card>
 
 <Card title="The whole product surface" icon="grid-2">
@@ -83442,7 +83350,7 @@ export ELASTICSEARCH_API_KEY="your-api-key"
 
 LangWatch uses TTL rules to manage data retention and tiered storage in ClickHouse. With cold storage on, data older than 49 days moves to S3. Separately, [data retention](/platform/data-retention) deletes data past its retention period, which defaults to 49 days. When you migrate historical data from Elasticsearch, much of it is older than 49 days, so ClickHouse tries to offload or delete it the moment it lands.
 
-**To keep history older than 49 days**, set a longer retention policy before you import. That needs an Enterprise license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
+**To keep history older than 49 days**, set a longer retention policy before you import. That needs a license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
 
 **With cold storage on**, also raise its TTL before starting the migration, so migrated data stays in hot storage:
 
@@ -84183,7 +84091,7 @@ keywords: usage report, telemetry, self-hosted, dictionary, fields, opt out, pri
 {/* Generated by `bash docs/scripts/generate-usage-report-dictionary.sh` from */}
 {/* modules/ops/contract/src/usage-report.ts. Do not edit by hand. */}
 
-This page is schema version 5 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
+This page is schema version 6 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
 
 Each field has a category, and the category decides what switches it off. The report is one JSON document a day; see [Data and telemetry](/self-hosting/data-and-telemetry) for where it goes and how to read your own copy of it.
 
@@ -84309,6 +84217,9 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judgments` | lifetime | How many judgments those runs produced, which is how much of the install's traffic has been judged. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_7d` | last 7 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last seven days. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_28d` | last 28 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last twenty-eight days. | instant_eval_judgments, counted per organization and added up |
+| `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
 | `langy_turns` | lifetime | How many questions Langy has answered, which says whether the assistant is used or only present. | LangyConversationTurnProjection |
 | `langy_turns_7d` | last 7 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last seven days. | LangyConversationTurnProjection |
 | `langy_turns_28d` | last 28 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last twenty-eight days. | LangyConversationTurnProjection |

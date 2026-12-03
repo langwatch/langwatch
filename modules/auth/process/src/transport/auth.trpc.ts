@@ -32,7 +32,7 @@ export const authRequestHeadersContext = defineMiddlewareContext(
   z
     .record(z.string(), z.union([z.string(), z.array(z.string())]).optional())
     .nullable()
-    .transform((record) => {
+    .transform((record): Headers => {
       const headers = new Headers();
       for (const [name, value] of Object.entries(record ?? {})) {
         for (const one of typeof value === "string" ? [value] : (value ?? [])) {
@@ -142,6 +142,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
     return app.requestNewAccountVerification({
       email: input.email,
       ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
+      ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
     });
   })
 

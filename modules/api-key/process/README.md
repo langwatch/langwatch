@@ -6,13 +6,13 @@ The server half of [api-key](../README.md). API keys: creating and updating them
 
 ## Installation
 
-`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withChannels(apiKeyChannels).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport, signingKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing).withEventing(docsPlaygroundRevocationEventing)`, `src/api-key.module.ts:28`.
+`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withChannels(apiKeyChannels).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport, signingKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing).withEventing(docsPlaygroundRevocationEventing).withMigrations(…)`, `src/api-key.module.ts:33`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:137`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
 
 #### `create`
 
@@ -104,6 +104,14 @@ Revokes a staff access key and forgets its cached answer. Idempotent; silent on 
 
 ```typescript
 revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+```
+
+#### `revokeSystemManagedKey`
+
+Revokes a key the platform minted for itself (a Langy session key) and releases its grants. Answers false for a key already revoked, unknown or not system-managed.
+
+```typescript
+revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
 ```
 
 #### `revokeForSuspension`
@@ -537,7 +545,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 |             |                                             |
 | ----------- | ------------------------------------------- |
-| Declared at | `src/transport/api-key-projects.rest.ts:85` |
+| Declared at | `src/transport/api-key-projects.rest.ts:86` |
 | Base URL    | none: each route's path is its address      |
 | Addressing  | literal                                     |
 | Credential  | organization                                |
@@ -546,7 +554,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 List projects
 
-Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:91`.
+Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:92`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -563,7 +571,7 @@ type Response = z.infer<typeof projectRestPageSchema>; // ../contract/src/api-ke
 
 Create a project
 
-Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:118`.
+Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:119`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -938,12 +946,12 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `agent_sandbox_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/api-key.pipeline.ts:90`.
+Declared at `src/eventing/api-key.pipeline.ts:93`.
 
 | Kind            | Name                  | Handles                                                                                    | Declared at                            |
 | --------------- | --------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:99`  |
-| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:109` |
+| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:102` |
+| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:112` |
 
 ### Pipeline `api_key_docs_playground_revocation` (aggregate `global`)
 
@@ -957,10 +965,10 @@ Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:211`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:212`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:213`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:215`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:214`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:215`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:216`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:218`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

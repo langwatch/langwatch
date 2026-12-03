@@ -70,6 +70,7 @@ function makeService(
   const grantCalls: Record<string, unknown>[] = [];
   const dependencies = {
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async ({ apiKeyIds }: { apiKeyIds: string[] }) =>
         existing.grants.map((binding) => ({ ...binding, apiKeyId: apiKeyIds[0] })),
       hasPermission: async () => true,

@@ -92,6 +92,18 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
@@ -142,6 +154,13 @@ const registry = {
     tips: [
       "Ask someone with subscription:manage in the organization to set this length; it adds a storage line to the subscription",
       "Or pick 90 days or less, which the plan includes",
+    ],
+    docsPath: "/platform/data-retention",
+  },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
     ],
     docsPath: "/platform/data-retention",
   },
@@ -544,6 +563,12 @@ const registry = {
   organization_slug_taken: {
     tips: [
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
+    ],
+  },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
   workflow_result_too_large: {
@@ -1517,7 +1542,10 @@ const registry = {
     tips: ["Check the account in Ops: suspensions"],
   },
   account_suspension_decision_changed: {
-    tips: ["Reload Ops: suspensions, check the account and sign again"],
+    tips: [
+      "Reload Ops: suspensions, check the account and sign again",
+      "An agent asks again with a new request for its operator to approve",
+    ],
   },
   account_suspension_decision_expired: {
     tips: ["Start the suspension again and sign with your passkey"],
@@ -1533,6 +1561,26 @@ const registry = {
   },
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
+  },
+  banned_email_domain_invalid: {
+    tips: ["Enter only the domain, such as spam-domain.example"],
+  },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
+  banned_email_domain_bare_suffix: {
+    tips: ["Enter a domain with at least two labels, such as spam-domain.example"],
+  },
+  banned_email_domain_duplicate: {
+    tips: ["The domain and its subdomains are already refused at sign-up"],
+  },
+  banned_email_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_ban_domain_mismatch: {
+    tips: ["Request a new approval naming these domains"],
   },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],

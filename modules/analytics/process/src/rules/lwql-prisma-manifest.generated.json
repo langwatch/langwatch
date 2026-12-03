@@ -10477,6 +10477,250 @@
       ]
     },
     {
+      "name": "InsightRunInFlightProjection",
+      "tableName": "InsightRunInFlightProjection",
+      "documentation": "A daily insights schedule's last run that started, folded from its run events (modules/insight,\nADR-004): in flight until it settles, then the last run: its start and how it ended.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The schedule id, which is also its aggregate id."
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "runId",
+          "columnName": "runId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last run that started, its Langy conversation and when. NULL until one started."
+        },
+        {
+          "name": "conversationId",
+          "columnName": "conversationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "startedAt",
+          "columnName": "startedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastSettledRunId",
+          "columnName": "lastSettledRunId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last run that settled, started or not, and how it ended. NULL until one did."
+        },
+        {
+          "name": "lastRunAt",
+          "columnName": "lastRunAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastRunOutcome",
+          "columnName": "lastRunOutcome",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "filed | nothing | failed | skipped"
+        },
+        {
+          "name": "lastRunReason",
+          "columnName": "lastRunReason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastRunFiled",
+          "columnName": "lastRunFiled",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastRunRenewed",
+          "columnName": "lastRunRenewed",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How many insights the run found still true and renewed."
+        },
+        {
+          "name": "lastRunConversationId",
+          "columnName": "lastRunConversationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "newestRunId",
+          "columnName": "newestRunId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The newest run the row took, started or settled: its id, its slot and when it started\n(NULL on a run that did not carry it). An older run's event leaves the row. NULL until one."
+        },
+        {
+          "name": "newestRunSlot",
+          "columnName": "newestRunSlot",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "newestRunSince",
+          "columnName": "newestRunSince",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastSettledRunSlot",
+          "columnName": "lastSettledRunSlot",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last settled run's slot and when it started (NULL on a run that did not carry it). An\noutcome of a run older than it leaves the row. NULL until one settled."
+        },
+        {
+          "name": "lastSettledRunSince",
+          "columnName": "lastSettledRunSince",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lastSettledRunStartedAt",
+          "columnName": "lastSettledRunStartedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the last settled run's turn started. NULL on a run that never started."
+        },
+        {
+          "name": "overtakenRunId",
+          "columnName": "overtakenRunId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The run a newer run's start took the place of before it settled, and when its turn\nstarted, so its own outcome still reads its start. NULL until a start took one's place."
+        },
+        {
+          "name": "overtakenRunStartedAt",
+          "columnName": "overtakenRunStartedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "occurredAt",
+          "columnName": "occurredAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "acceptedAt",
+          "columnName": "acceptedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "lastEventId",
+          "columnName": "lastEventId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectionVersion",
+          "columnName": "projectionVersion",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "SavedView",
       "tableName": "SavedView",
       "documentation": "",
@@ -12763,6 +13007,24 @@
             "references": [],
             "to": "ModelProviderScope"
           }
+        },
+        {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         },
         {
           "name": "organizationId",
@@ -21850,6 +22112,24 @@
           "documentation": "The browser session that minted a docs session key (ADR-185), so signing\nout of that session revokes it. NULL for every other key. Unindexed:\nsign-out filters by the indexed `userId` first."
         },
         {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person this key descends from, written once at creation: its owner, else the person of\nthe key or session that created it. Resolution refuses the key while that person is out of\nstanding (ADR-210). NULL on keys written before it and on keys nobody asked for."
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The API key whose request created this one, else the CLI parent; never cascades (ADR-210)."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
@@ -23308,6 +23588,24 @@
         {
           "name": "licenseId",
           "columnName": "licenseId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageUserId",
+          "columnName": "lineageUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "lineageApiKeyId",
+          "columnName": "lineageApiKeyId",
           "type": "String",
           "kind": "scalar",
           "isList": false,
@@ -31418,6 +31716,15 @@
           "documentation": "The people an `account:suspend` request names; the passkey signs them (ADR-209)."
         },
         {
+          "name": "bannedDomains",
+          "columnName": "bannedDomains",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218)."
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",
@@ -32487,6 +32794,79 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209)."
+        }
+      ]
+    },
+    {
+      "name": "BannedEmailDomain",
+      "tableName": "BannedEmailDomain",
+      "documentation": "A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused\nat sign-up as a throwaway address. Platform-wide; owned by the organization module.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "domain",
+          "columnName": "domain",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Lowercase, no leading `@` or dot, at least two labels."
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "bannedById",
+          "columnName": "bannedById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The operator who banned it, or who approved the agent that did."
+        },
+        {
+          "name": "via",
+          "columnName": "via",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`ops` (the Ops screen) or `agent` (an approved staff access session)."
+        },
+        {
+          "name": "staffAccessRequestId",
+          "columnName": "staffAccessRequestId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The staff access request an agent's ban ran under."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     }

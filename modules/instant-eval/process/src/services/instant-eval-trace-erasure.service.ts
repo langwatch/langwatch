@@ -11,6 +11,7 @@ import {
   type InstantEvalTraceErasureDelivery,
   type InstantEvalTraceErasurePipeline,
 } from "../eventing/instant-eval-trace-erasure.pipeline.ts";
+import type { EvalResultsRepository } from "../repositories/eval-results.repository.ts";
 import type { InstantEvalJudgmentsRepository } from "../repositories/instant-eval-judgments.repository.ts";
 
 /** The owner name trace waits for (TRACE_ERASURE_OWNERS). */
@@ -20,7 +21,7 @@ const logger = createLogger("langwatch:instant-eval:trace-erasure");
 
 /**
  * Instant Eval's part of a GDPR erasure (ADR-217, ARCHITECTURE §9.1): on trace's marked chunk it
- * erases its own judgments of those traces, then records the fact trace folds as its progress.
+ * erases its own judgments and results of those traces, then records the fact trace folds as its progress.
  * Throws to be retried; the last delivery records the failure instead.
  */
 export class InstantEvalTraceErasureService {
@@ -29,6 +30,7 @@ export class InstantEvalTraceErasureService {
 
   private constructor(
     private readonly judgments: Pick<InstantEvalJudgmentsRepository, "eraseTraces">,
+    private readonly results: Pick<EvalResultsRepository, "eraseTraces">,
   ) {
     this.pipeline = buildInstantEvalTraceErasurePipeline({
       eraseMarkedTraces: (delivery) => this.eraseMarkedTraces(delivery),
@@ -37,10 +39,12 @@ export class InstantEvalTraceErasureService {
 
   static create({
     judgments,
+    results,
   }: {
     judgments: Pick<InstantEvalJudgmentsRepository, "eraseTraces">;
+    results: Pick<EvalResultsRepository, "eraseTraces">;
   }): InstantEvalTraceErasureService {
-    return new InstantEvalTraceErasureService(judgments);
+    return new InstantEvalTraceErasureService(judgments, results);
   }
 
   /** Binds the pipeline's own senders. */
@@ -58,6 +62,7 @@ export class InstantEvalTraceErasureService {
     const { requestId, organizationId, projectId, traceIds, chunk } = marked;
     try {
       await this.judgments.eraseTraces({ tenantId: projectId, traceIds });
+      await this.results.eraseTraces({ tenantId: projectId, traceIds });
     } catch (error) {
       if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
       logger.error(

@@ -122,9 +122,13 @@ def resolve_model_call_bounds(
     MODEL_TIMEOUT_FLOOR_SECONDS, or an override below one second, and a single
     attempt always fits because it waits for nothing. So a deadline too small
     for the full retry budget buys fewer tries rather than the wrong error,
-    and no configuration can make the budget overrun. A sub-second deadline
-    keeps its fraction rather than the one-second floor, for the same reason:
-    the floor would be the overrun.
+    and no configuration can make the budget overrun. One exception, chosen:
+    a quick transient provider error (rate limit, server error, service
+    unavailable, connection error) earns one more call (`stop_retrying`); an
+    authentication, not-found or answer-parsing failure does not, as a second
+    judge call is billed. If that call then stalls the entry ends as an
+    abandoned batch. A sub-second deadline keeps its fraction rather than the
+    one-second floor, for the same reason: the floor would be the overrun.
 
     `model_timeout` is the `LANGEVALS_MODEL_TIMEOUT` override. The attempts are
     fitted around it, and it is honored up to the deadline itself: an override

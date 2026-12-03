@@ -3,7 +3,7 @@
  * every existing permission and held by the Admin role only.
  * @see modules/trace/specs/trace-removal.feature
  */
-import { ALL_PERMISSIONS, findPermissionIndex } from "@langwatch/authorization";
+import { findPermissionIndex } from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 
 import { builtinRolePermissions } from "../roles.ts";
@@ -18,8 +18,8 @@ describe("traces:delete", () => {
   });
 
   /** @scenario "The new permission moves no existing permission's index" */
-  it("takes the last index, after every resource's own actions", () => {
-    expect(findPermissionIndex("traces:delete")).toBe(ALL_PERMISSIONS.length - 1);
-    expect(findPermissionIndex("opsSuspend:create")).toBe(ALL_PERMISSIONS.length - 2);
+  it("takes the next index after the last permission before it", () => {
+    const before = findPermissionIndex("opsBanDomain:create") ?? 0;
+    expect(findPermissionIndex("traces:delete")).toBe(before + 1);
   });
 });

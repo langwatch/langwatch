@@ -59,10 +59,11 @@ describe("a platform-operator grant", () => {
 
   describe("given the role every grant path writes", () => {
     /** @scenario "A grant names the account and nothing more" */
-    it("confers ops:view, ops:manage, opsRead:view, opsCopy:create and opsSuspend:create only", () => {
+    it("confers ops:view, ops:manage, opsRead:view, opsCopy:create, opsSuspend:create and opsBanDomain:create only", () => {
       const operator = [
         "ops:manage",
         "ops:view",
+        "opsBanDomain:create",
         "opsCopy:create",
         "opsRead:view",
         "opsSuspend:create",

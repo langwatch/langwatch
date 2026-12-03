@@ -256,6 +256,20 @@ Feature: Suspending an abusive account
     And changing the person or the reason changes the challenge
 
   @unit
+  Scenario: An agent approval reads each person's suspension as a passkey signs it
+    Given Sam was never suspended
+    Then his basis reads none
+    When Sam is suspended, a lift of it is claimed, and the lift finishes
+    Then his basis reads that suspension open, then lifted with the lift unfinished, then lifted
+
+  @unit
+  Scenario: An Ops signature over an unfinished lift never suspends anew
+    Given a lift of Sam's suspension is under way
+    And Olivia signs a suspension of Sam in Ops
+    When the lift finishes before she submits it
+    Then her signature is refused and no new suspension is written
+
+  @unit
   Scenario: The Ops passkey signs the whole list of people
     Given the challenge Olivia signed to suspend Sam and Tom
     Then adding or removing a person changes the challenge

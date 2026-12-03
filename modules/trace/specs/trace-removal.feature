@@ -25,7 +25,7 @@ Feature: Archive traces and delete them forever (GDPR)
   @unit
   Scenario: The new permission moves no existing permission's index
     When the permission registry is enumerated
-    Then "traces:delete" comes after every other permission
+    Then "traces:delete" comes after every permission declared before it
     And every earlier permission keeps its index
 
   @integration

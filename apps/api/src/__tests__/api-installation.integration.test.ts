@@ -155,6 +155,7 @@ describe("the api process installation", () => {
         enabled: true,
         customKeys: { ELEVENLABS_API_KEY: "xi-invented" },
         scopes: [{ scopeType: "ORGANIZATION", scopeId: organization.id }],
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(

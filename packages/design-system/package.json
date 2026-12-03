@@ -62,6 +62,10 @@
       "types": "./dist/components/forms/form-error-display.d.ts",
       "default": "./src/components/forms/form-error-display.tsx"
     },
+    "./turnstile-challenge": {
+      "types": "./dist/components/forms/turnstile-challenge.d.ts",
+      "default": "./src/components/forms/turnstile-challenge.tsx"
+    },
     "./use-reduced-motion": {
       "types": "./dist/use-reduced-motion.d.ts",
       "default": "./src/use-reduced-motion.ts"

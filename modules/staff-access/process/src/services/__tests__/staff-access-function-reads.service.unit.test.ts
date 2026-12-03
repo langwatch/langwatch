@@ -85,6 +85,7 @@ function evaluatorErrorsOver({ count }: { count: number }) {
       dataRetention: createApiFixture({}),
       traces: createApiFixture({}),
       evaluations: createApiFixture({}),
+      organizations: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
     experiments: StaffAccessExperimentFunctionReadsService.create({
