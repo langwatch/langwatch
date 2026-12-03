@@ -31508,6 +31508,15 @@
           "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218)."
         },
         {
+          "name": "leaseMinutes",
+          "columnName": "leaseMinutes",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219)."
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",
