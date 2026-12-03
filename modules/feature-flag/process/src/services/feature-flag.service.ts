@@ -367,7 +367,9 @@ export class FeatureFlagService {
     flagKey: string,
     context: RuleEvaluationContext = {},
   ): Promise<boolean | null> {
-    const row = await this.rows.findRow(flagKey);
+    const legacyKey = this.registry.definitions.find(({ key }) => key === flagKey)?.legacyStoredKey;
+    const row =
+      (await this.rows.findRow(flagKey)) ?? (legacyKey ? await this.rows.findRow(legacyKey) : null);
     if (row === null) {
       return null;
     }

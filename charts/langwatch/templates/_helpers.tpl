@@ -803,7 +803,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
+- name: OPS_PII_STRICT_REDACTION_DISABLED
   value: "1"
 {{- end }}
 
