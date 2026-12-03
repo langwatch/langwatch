@@ -211,6 +211,7 @@ const registry = {
   },
   query_scan_limit_exceeded: {
     tips: [
+      "If the query reads captured input or output, leave those columns out until the rows are narrowed",
       "Narrow the time range so fewer partitions are read",
       "Add filters to reduce the amount of data scanned",
       "Aggregate in the query rather than reading raw rows",

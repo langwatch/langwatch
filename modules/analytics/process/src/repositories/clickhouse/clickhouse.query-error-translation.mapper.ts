@@ -64,6 +64,13 @@ const TOO_MANY_SIMULTANEOUS_QUERIES: ServerError = {
   name: "TOO_MANY_SIMULTANEOUS_QUERIES",
 };
 
+// A PostgreSQL-engine table could not get a connection: its pool was exhausted past the wait, or
+// PostgreSQL refused one. Raised before the statement read a row, so a retry is safe.
+const POSTGRESQL_CONNECTION_FAILURE: ServerError = {
+  code: "614",
+  name: "POSTGRESQL_CONNECTION_FAILURE",
+};
+
 const UNKNOWN_FUNCTION: ServerError = { code: "46", name: "UNKNOWN_FUNCTION" };
 
 // The three server-error shapes are grouped deliberately: the two predicates below split
@@ -181,6 +188,15 @@ export function isClickHouseInvalidQueryError(error: unknown): boolean {
 export function isClickHouseResultTooLargeError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return raisedServerError({ error, variants: [TOO_MANY_ROWS_OR_BYTES] });
+}
+
+/**
+ * True when a PostgreSQL-engine table gave no connection (POSTGRESQL_CONNECTION_FAILURE, 614).
+ * Not mapped in {@link translateClickHouseQueryError}: only LangWatchQL reads such tables.
+ */
+export function isClickHousePostgresConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return raisedServerError({ error, variants: [POSTGRESQL_CONNECTION_FAILURE] });
 }
 
 /**
