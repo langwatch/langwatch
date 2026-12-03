@@ -148,3 +148,137 @@ describe("StaffAccessLeaseService guard reads", () => {
     expect(read).toEqual(["acme.example"]);
   });
 });
+
+const LEASE_ROW = {
+  id: "staffrequest_lease",
+  requesterId: "staffrequester_1",
+  ownerUserId: "user_olivia",
+  reason: "Review new sign-ups",
+  scopes: ["ops:lease"],
+  status: "redeemed",
+  revokedAt: null,
+  accessExpiresAt: AT.add({ hours: 4 }),
+} as never;
+const SESSION = { kind: "ops", requestId: "staffrequest_lease", ipAddress: "203.0.113.7" } as never;
+
+/** A live lease whose writes are recorded; `afterGuard` runs between the guard and the write. */
+function leaseOver({ peers, afterGuard }: { peers: Peers; afterGuard?: () => void }) {
+  const suspended: Parameters<Peers["accountSuspensions"]["suspend"]>[0][] = [];
+  let live = true;
+  const findSuspensionBases = peers.accountSuspensions.findSuspensionBases;
+  peers.accountSuspensions.findSuspensionBases = async (input) => {
+    const bases = await findSuspensionBases(input);
+    afterGuard?.();
+    return bases;
+  };
+  peers.accountSuspensions.suspend = async (input) => {
+    suspended.push(input);
+    if (input.userIds[0] === "user_fails") throw new Error("the suspension store is down");
+    return {
+      outcomes: input.userIds.map((userId) => ({ userId, outcome: "suspended" })),
+    } as never;
+  };
+  const lease = StaffAccessLeaseService.create({
+    ...peers,
+    requests: {
+      findById: async () => [live ? LEASE_ROW : { ...(LEASE_ROW as object), revokedAt: AT }],
+    } as never,
+    events: { createWithinCap: async () => true, finish: async () => undefined } as never,
+    requesters: { findByIds: async () => [{ name: "Laptop agent" }] } as never,
+    refusals: { markWritten: () => undefined } as never,
+    now: () => AT,
+  });
+  return { lease, suspended, revoke: () => void (live = false) };
+}
+
+describe("StaffAccessLeaseService writes", () => {
+  /** @scenario "A lease never suspends again an account a person lifted" */
+  it("signs each write with the basis the guard read, so a lift after the read refuses it", async () => {
+    const { lease, suspended } = leaseOver({ peers: peersOf() });
+
+    await lease.suspendAccounts({ session: SESSION, row: LEASE_ROW, userIds: [SAM.id] });
+
+    expect(suspended).toHaveLength(1);
+    expect(suspended[0]?.signedBases).toEqual([
+      { userId: SAM.id, basis: "none", liftUnfinished: false },
+    ]);
+  });
+
+  /** @scenario "A revoke during a call stops the rest of the call" */
+  it("reads the lease again after the guard, so a revoke during the guard stops the write", async () => {
+    let revoke = () => undefined as void;
+    const harness = leaseOver({ peers: peersOf(), afterGuard: () => revoke() });
+    revoke = harness.revoke;
+
+    const result = await harness.lease.suspendAccounts({
+      session: SESSION,
+      row: LEASE_ROW,
+      userIds: [SAM.id],
+    });
+
+    expect(harness.suspended).toEqual([]);
+    expect(result.outcomes).toMatchObject([{ userId: SAM.id, code: "staff_access_revoked" }]);
+  });
+
+  /** @scenario "A refused account does not stop the others in the call" */
+  it("answers every target when one write fails, keeping the ones already written", async () => {
+    const peers = peersOf();
+    peers.users.findById = async ({ id }) => ({ ...SAM, id }) as never;
+    peers.accountSuspensions.previewSuspension = async ({ userIds }) =>
+      ({
+        accounts: userIds.map((userId) => ({
+          userId,
+          outcome: "previewed",
+          preview: { ownOrganizations: [], sharedOrganizations: [] },
+        })),
+      }) as never;
+    peers.accountSuspensions.findSuspensionBases = async ({ userIds }) =>
+      userIds.map((userId) => ({
+        userId,
+        basis: "none",
+        liftUnfinished: false,
+        suspension: "none" as const,
+      }));
+    const { lease } = leaseOver({ peers });
+
+    const result = await lease.suspendAccounts({
+      session: SESSION,
+      row: LEASE_ROW,
+      userIds: [SAM.id, "user_fails", "user_tom"],
+    });
+
+    expect(result.outcomes.map(({ userId, outcome }) => [userId, outcome])).toEqual([
+      [SAM.id, "suspended"],
+      ["user_fails", "refused"],
+      ["user_tom", "suspended"],
+    ]);
+    expect(result.outcomes[1]).toMatchObject({ code: "staff_lease_target_failed" });
+  });
+});
+
+describe("StaffAccessLeaseService signups.recent", () => {
+  /** @scenario "The agent reads recent sign-ups with what a lease may do to each" */
+  it("says its last page is cut when the window held more accounts than one read", async () => {
+    const peers = peersOf();
+    const many = Array.from({ length: 500 }, (_, index) => ({
+      ...SAM,
+      id: `user_${String(index).padStart(3, "0")}`,
+    }));
+    peers.users.findCreatedSince = async () => many as never;
+    const lease = StaffAccessLeaseService.create({
+      ...peers,
+      requests: createApiFixture({}),
+      events: createApiFixture({}),
+      requesters: createApiFixture({}),
+      refusals: createApiFixture({}),
+      now: () => AT,
+    });
+
+    let page = await lease.recentSignups({ input: { limit: 50 }, at: AT });
+    while (page.nextCursor) {
+      page = await lease.recentSignups({ input: { limit: 50, cursor: page.nextCursor }, at: AT });
+    }
+
+    expect(page.truncated).toBe(true);
+  });
+});

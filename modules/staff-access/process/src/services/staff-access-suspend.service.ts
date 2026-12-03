@@ -73,6 +73,19 @@ export class StaffAccessSuspendService {
     if (row?.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) {
       return this.deps.lease.suspendAccounts({ session, row, userIds: body.userIds });
     }
+    return this.suspendOnce({ session, row, body });
+  }
+
+  /** The one-write approval's one suspension (ADR-209): its session ends before the write. */
+  private async suspendOnce({
+    session,
+    row,
+    body,
+  }: {
+    session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
+    row: StaffAccessRequestRow | undefined;
+    body: StaffAccessSuspendBody;
+  }): Promise<AccountSuspensionBatchResult> {
     if (
       !row ||
       !row.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||

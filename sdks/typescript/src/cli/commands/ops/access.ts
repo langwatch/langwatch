@@ -188,7 +188,7 @@ const LEASE_MINUTES_MAX = 480;
 /** `4h`, `90m` or `1h30m` as whole minutes within the lease's bounds; refused otherwise. */
 const parseLeaseMinutes = ({ duration }: { duration: string }): number => {
   const match = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(duration.trim().toLowerCase());
-  const minutes = match && match[0] ? Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) : NaN;
+  const minutes = match?.[0] ? Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) : NaN;
   if (!Number.isInteger(minutes) || minutes < LEASE_MINUTES_MIN || minutes > LEASE_MINUTES_MAX) {
     throw validationError(
       "--duration takes hours or minutes such as 4h, 90m or 1h30m, from 1h to 8h.",

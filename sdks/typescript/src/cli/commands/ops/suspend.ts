@@ -8,6 +8,7 @@ import type { CommandResult } from "../../utils/output";
 import {
   LEASE_BATCH_MAX,
   liveLease,
+  noteLeaseReason,
   postOnLease,
   refuseUndecided,
   requireRequesterKey,
@@ -85,13 +86,7 @@ const suspendOnLease = async ({
       `Name at most ${LEASE_BATCH_MAX} user ids per call under a lease; split them across calls.`,
     );
   }
-  if (reason) {
-    console.error(
-      chalk.gray(
-        "Note: under a lease, the lease's reason is what is recorded; --reason is not sent.",
-      ),
-    );
-  }
+  noteLeaseReason(reason);
   const result = await postOnLease<Batch>({
     lease,
     path: "/api/staff-access/ops/suspensions",

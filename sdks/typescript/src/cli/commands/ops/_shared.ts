@@ -72,6 +72,16 @@ export const postOnLease = async <T>({
   }
 };
 
+/** Under a lease the approved reason is recorded; a --reason given anyway is said to be unused. */
+export const noteLeaseReason = (reason: string | undefined): void => {
+  if (!reason?.trim()) return;
+  console.error(
+    chalk.gray(
+      "Note: under a lease, the lease's reason is what is recorded; --reason is not sent.",
+    ),
+  );
+};
+
 /** One lease call names at most this many subjects (ADR-219). */
 export const LEASE_BATCH_MAX = 10;
 

@@ -8,6 +8,7 @@ import type { CommandResult } from "../../utils/output";
 import {
   LEASE_BATCH_MAX,
   liveLease,
+  noteLeaseReason,
   postOnLease,
   refuseUndecided,
   requireOpsToken,
@@ -196,6 +197,7 @@ export const opsBanDomainCommand = async (input: {
   if (lease) {
     const named = namedDomains(input.domains);
     if (named.length === 0) throw validationError("Name the domains to ban.");
+    noteLeaseReason(input.reason);
     return banOnLease({ lease, named });
   }
   const { named, why } = checkedBan(input);

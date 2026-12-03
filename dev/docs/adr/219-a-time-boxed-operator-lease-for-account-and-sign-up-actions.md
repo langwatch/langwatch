@@ -61,8 +61,11 @@
    trail row with that count, in one short transaction that locks the request row, so two calls
    at once cannot both take the last slot. The lock covers the count and the trail row only,
    never a write. A call over the cap is refused whole with `staff_lease_cap_reached` (429).
-   Before each target the lease is read again: a revoke or the end of the lease stops the rest
-   of the call, and each target not run is answered as refused with the session's own code.
+   Each target is guarded, then the lease is read again, then written: a revoke or the end of
+   the lease stops the rest of the call, and each target not run is answered as refused with
+   the session's own code. A suspension is signed with the basis the guard read, so a lift that
+   lands after the read refuses that write (ADR-209, decision 12). A write that fails is that
+   target's answer (`staff_lease_target_failed` when unhandled); the call answers every target.
 6. **No undo through a lease.** No route, scope or function unsuspends or unbans; both stay a
    person's passkey-signed decision in Ops.
 7. **The record names the lease.** Each call writes its trail row before it runs. A
@@ -98,8 +101,8 @@
 
 ## Rationale
 
-11. **Why 8 hours and these caps.** 8 hours is one working shift: a lease never outlives the
-    day of the person who approved it, and the next shift approves its own. The caps sit well
+11. **Why 8 hours and these caps.** 8 hours is one working shift: a lease lasts at most 8
+    hours from its pickup, and the next shift approves its own. The caps sit well
     above the pace this is for (one account every few minutes, one domain every few) and bound
     the worst a leaked or misused lease can do over its whole life: 240 new, unpaid, sole-member
     accounts and 96 unused domains. Ops gives back sign-in and unbans; the keys a suspension
@@ -150,7 +153,11 @@
   names the lease that did it; a lease never suspends it again.
 - `signups.recent` gives an ops token the emails of the last two days' accounts; only a lease or
   `ops:read` reaches it, both passkey-approved, and every call is trailed. It reads the newest 500
-  of them and reads each domain once per call.
+  of them and reads each domain once per call; a last page cut at 500 still says `truncated`.
+- The guard reads membership, then the suspension writes; nothing holds the organization between
+  the two. A member who joins in that moment does not stop the write. The suspension still leaves
+  every shared organization alone (ADR-209), and Ops lifts it. Closing it fully needs the
+  suspension to refuse a shared account inside its own run.
 - A capped call answers `retryAfterMs` as one hour, the longest wait, not the exact one.
 - A ban the organization module refuses for one domain is answered as refused for that domain;
   the call goes on with the rest.
@@ -181,3 +188,7 @@
 | Every account a lease suspended blocked its domain from the next action  | Yes    | Decision 4: an account suspended now does not count          |
 | A subdomain's account passed beside an established parent domain         | Yes    | Decision 4: the guard reads the widest bannable parent       |
 | `signups.recent` read each busy domain once per account                  | Yes    | Consequences: each domain once per call                      |
+| The lease write did not sign the basis the guard read                    | Yes    | Decision 5: the suspension is signed with it                 |
+| A failed write lost the answers of targets already written               | Yes    | Decision 5: a failed write is that target's answer           |
+| The lease was read before the guard, not before the write                | Yes    | Decision 5: guarded, read again, then written                |
+| A member who joins between the guard and the write is not seen           | No     | Consequences: stated, with what closing it takes             |

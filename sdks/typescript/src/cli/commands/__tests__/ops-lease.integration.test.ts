@@ -285,9 +285,15 @@ describe("langwatch ops suspend and ban-domain on a live lease", () => {
   /** @scenario "The CLI suspends and bans on a live lease without a new approval" */
   it("notes on stderr that the lease's reason is what is recorded when --reason is given", async () => {
     writeLease();
-    const result = await run(["ops", "suspend", "user_sam", "--reason", "my own words"]);
-    expect(result.exitCode).toBe(0);
-    expect(result.stderr).toContain("lease's reason");
+    for (const args of [
+      ["ops", "suspend", "user_sam", "--reason", "my own words"],
+      ["ops", "ban-domain", "a.example", "--reason", "my own words"],
+    ]) {
+      const result = await run(args);
+      expect(result.exitCode, args.join(" ")).toBe(0);
+      expect(result.stderr, args.join(" ")).toContain("lease's reason");
+    }
+    expect(calls.map(({ body }) => body.reason)).toEqual([undefined, undefined]);
   });
 
   /** @scenario "A revoked lease writes nothing" */

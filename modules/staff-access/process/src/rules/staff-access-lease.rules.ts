@@ -3,6 +3,7 @@
  * service reads, so the guard that refuses a call and the one `signups.recent` shows are one.
  * Spec: modules/staff-access/specs/staff-access-lease.feature
  */
+import type { HandledError } from "@langwatch/handled-error";
 import { STAFF_ACCESS_LEASE_LIMITS } from "@langwatch/staff-access-contract";
 import { type Instant, Temporal } from "@langwatch/time";
 
@@ -168,4 +169,12 @@ export function leaseWindowStart({ at }: { at: Instant }): Instant {
 /** The moment `hours` before `at`. */
 export function hoursBefore({ at, hours }: { at: Instant; hours: number }): Instant {
   return Temporal.Instant.fromEpochMilliseconds(at.epochMilliseconds - hours * HOUR_MS);
+}
+
+/** A target a lease left alone: the code and its customer-safe message. */
+export type Refused = { code: string; message: string };
+
+/** A handled refusal as a target's answer. */
+export function refusalOf(error: HandledError): Refused {
+  return { code: error.code, message: error.message };
 }

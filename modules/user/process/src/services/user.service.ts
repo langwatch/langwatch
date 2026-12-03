@@ -1,5 +1,3 @@
-import { domainToASCII, domainToUnicode } from "node:url";
-
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { PersonalWorkspacePendingError } from "@langwatch/organization-contract";
@@ -50,7 +48,6 @@ import {
   type UserNotificationPreferenceSaved,
   type UserNotificationTopicInput,
   type SetUserNotificationPreferenceInput,
-  type UserAccountOnDomain,
   type UserUsageCount,
 } from "@langwatch/user-contract";
 
@@ -155,22 +152,6 @@ export class UserService {
     const normalised = domain.trim().toLowerCase();
     if (!normalised || normalised.includes("%")) return Promise.resolve(false);
     return this.repository.hasAccountOnDomain(normalised);
-  }
-
-  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]> {
-    return this.repository.findCreatedSince({ since: input.since, limit: clampLimit(input.limit) });
-  }
-
-  /** An empty domain, a wildcard or an address matches nobody; both spellings are asked for. */
-  async findAccountsOnDomain(input: {
-    domain: string;
-    limit: number;
-  }): Promise<UserAccountOnDomain[]> {
-    const domain = input.domain.trim().toLowerCase();
-    if (!domain || /[%_@\s]/.test(domain)) return [];
-    const domains = [...new Set([domainToASCII(domain), domainToUnicode(domain)])].filter(Boolean);
-    if (domains.length === 0) return [];
-    return this.repository.findAccountsOnDomain({ domains, limit: clampLimit(input.limit) });
   }
 
   hasAnyAccount(): Promise<boolean> {
@@ -511,8 +492,4 @@ export class UserService {
     const parsed = removeUserAvatarInputSchema.parse(input);
     await this.repository.setAvatar({ id: parsed.userId, image: null });
   }
-}
-
-function clampLimit(limit: number): number {
-  return Math.min(500, Math.max(1, Math.trunc(limit)));
 }

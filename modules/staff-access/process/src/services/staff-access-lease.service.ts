@@ -17,28 +17,17 @@ import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import {
-  BannedEmailDomainMailProviderError,
-  normaliseBannedDomain,
-  type OrganizationApi,
-} from "@langwatch/organization-contract";
+import type { BannedEmailDomain, OrganizationApi } from "@langwatch/organization-contract";
 import {
   STAFF_ACCESS_LEASE_LIMITS,
-  StaffLeaseAccountDomainInUseError,
-  StaffLeaseAccountNotRecentError,
-  StaffLeaseAccountPayingError,
-  StaffLeaseAccountSharedError,
-  StaffLeaseAccountSuspendedBeforeError,
   StaffLeaseBatchTooLargeError,
   StaffLeaseCapReachedError,
-  StaffLeaseDomainEstablishedError,
-  StaffLeaseDomainInUseError,
   type StaffAccessBanDomainAnswer,
   type StaffAccessDoorSession,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
-import { fromDate, type Instant } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type {
@@ -49,19 +38,18 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import { isoOfMs, pageInputOf, pageOf } from "../rules/staff-access-function.rules.ts";
 import {
-  accountLeaseVerdict,
-  domainLeaseVerdict,
-  domainPeerVerdict,
-  guardedDomainOf,
   LEASE_ALLOWED,
   hoursBefore,
   leaseCapOf,
   leaseWindowStart,
-  type LeaseAccountFacts,
-  type LeaseDomainFacts,
-  type LeaseOrganizationFacts,
+  type Refused,
+  refusalOf,
 } from "../rules/staff-access-lease.rules.ts";
 import { hasPassed } from "../rules/staff-access.rules.ts";
+import {
+  type DomainMemo,
+  StaffAccessLeaseGuardService,
+} from "./staff-access-lease-guard.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 
@@ -78,20 +66,9 @@ const BAN = {
   permission: "opsBanDomain:create",
 } as const;
 
-const OPEN_INVITES = new Set(["PENDING", "WAITING_APPROVAL", "PAYMENT_PENDING"]);
 const RECENT_SIGNUPS_READ = 500;
 const DEFAULT_SINCE_HOURS = 24;
 const NEWEST_FIRST_BASE = 10 ** 15;
-
-const REFUSALS: Record<string, () => HandledError> = {
-  staff_lease_account_not_recent: () => new StaffLeaseAccountNotRecentError(),
-  staff_lease_account_suspended_before: () => new StaffLeaseAccountSuspendedBeforeError(),
-  staff_lease_account_shared: () => new StaffLeaseAccountSharedError(),
-  staff_lease_account_paying: () => new StaffLeaseAccountPayingError(),
-  staff_lease_account_domain_in_use: () => new StaffLeaseAccountDomainInUseError(),
-  staff_lease_domain_established: () => new StaffLeaseDomainEstablishedError(),
-  staff_lease_domain_in_use: () => new StaffLeaseDomainInUseError(),
-};
 
 type LeaseDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
@@ -112,27 +89,12 @@ type LeaseDeps = Readonly<{
   now: () => Instant;
 }>;
 
-/** What the guard read about one account, and the organizations `signups.recent` shows. */
-type AccountRead = Readonly<{
-  verdict: string;
-  organizations: { organizationId: string; name: string; otherMembers: number }[];
-}>;
-
-type Refused = { code: string; message: string };
-
-/** One call's domain reads, so `signups.recent` reads each domain once. */
-type DomainMemo = Map<string, Promise<DomainRead>>;
-
-/** The accounts on a domain, each named, before the account being judged is left out. */
-type DomainRead =
-  | Readonly<{
-      accounts: readonly { userId: string; createdAt: Instant; verdict: string }[];
-      more: boolean;
-    }>
-  | "unknown";
-
 export class StaffAccessLeaseService {
-  private constructor(private readonly deps: LeaseDeps) {}
+  private readonly guard: StaffAccessLeaseGuardService;
+
+  private constructor(private readonly deps: LeaseDeps) {
+    this.guard = StaffAccessLeaseGuardService.create(deps);
+  }
 
   static create(deps: LeaseDeps): StaffAccessLeaseService {
     return new StaffAccessLeaseService(deps);
@@ -163,28 +125,9 @@ export class StaffAccessLeaseService {
       run: async () => {
         const outcomes: AccountSuspensionBatchResult["outcomes"] = [];
         for (const userId of targets) {
-          const state = await this.leaseState({ id: row.id });
-          if (state !== "live") {
-            outcomes.push({ userId, outcome: "refused", ...state });
-            continue;
-          }
-          const { verdict } = await this.readAccount({ row, userId, withDomain: true });
-          if (verdict !== LEASE_ALLOWED) {
-            outcomes.push({ userId, outcome: "refused", ...refusedWith(verdict) });
-            continue;
-          }
-          const result = await this.deps.accountSuspensions.suspend({
-            userIds: [userId],
-            reason: row.reason,
-            actor: {
-              kind: "agent",
-              operatorUserId: row.ownerUserId,
-              requesterId: row.requesterId,
-              requesterName: requester?.name ?? "",
-              requestId: row.id,
-            },
-          });
-          outcomes.push(...result.outcomes);
+          outcomes.push(
+            ...(await this.suspendOne({ row, userId, requesterName: requester?.name })),
+          );
         }
         return { outcomes };
       },
@@ -215,25 +158,10 @@ export class StaffAccessLeaseService {
       run: async () => {
         const answer: StaffAccessBanDomainAnswer = { banned: [], alreadyBanned: [], refused: [] };
         for (const raw of targets) {
-          const state = await this.leaseState({ id: row.id });
-          const checked =
-            state === "live" ? await this.checkDomain({ row, raw }) : { refused: state };
-          if ("refused" in checked) {
-            answer.refused.push({ domain: raw, ...checked.refused });
-            continue;
-          }
-          const banned = await this.deps.organizations
-            .banEmailDomains({
-              domains: [checked.domain],
-              reason: row.reason,
-              by: { kind: "agent", operatorUserId: row.ownerUserId, requestId: row.id },
-              onListed: "skip",
-            })
-            .then(([first]) => first ?? null)
-            .catch((error: unknown) => refusalOrThrow(error));
-          if (banned !== null && "code" in banned) answer.refused.push({ domain: raw, ...banned });
-          else if (banned) answer.banned.push(banned);
-          else answer.alreadyBanned.push(checked.domain);
+          const outcome = await this.banOne({ row, raw });
+          if ("code" in outcome) answer.refused.push({ domain: raw, ...outcome });
+          else if (outcome.banned) answer.banned.push(outcome.banned);
+          else answer.alreadyBanned.push(outcome.domain);
         }
         return answer;
       },
@@ -263,7 +191,7 @@ export class StaffAccessLeaseService {
     const items = [];
     const memo: DomainMemo = new Map();
     for (const account of page.items) {
-      const read = await this.readAccount({
+      const read = await this.guard.readAccount({
         row: null,
         userId: account.id,
         withDomain: true,
@@ -279,7 +207,69 @@ export class StaffAccessLeaseService {
         leaseRefusal: read.verdict === LEASE_ALLOWED ? null : read.verdict,
       });
     }
-    return { ...page, items };
+    const capped = accounts.length >= RECENT_SIGNUPS_READ;
+    return { ...page, items, truncated: page.truncated || capped };
+  }
+
+  /**
+   * One target: the guard, then the lease read again, then the write signed with the basis the
+   * guard read. A write that fails is that target's answer, never the call's (ADR-219, decision 4).
+   */
+  private async suspendOne({
+    row,
+    userId,
+    requesterName,
+  }: {
+    row: StaffAccessRequestRow;
+    userId: string;
+    requesterName: string | undefined;
+  }): Promise<AccountSuspensionBatchResult["outcomes"]> {
+    const read = await this.guard.readAccount({ row, userId, withDomain: true });
+    if (read.verdict !== LEASE_ALLOWED) {
+      return [{ userId, outcome: "refused", ...this.guard.refusedWith(read.verdict) }];
+    }
+    const state = await this.leaseState({ id: row.id });
+    if (state !== "live") return [{ userId, outcome: "refused", ...state }];
+    try {
+      const result = await this.deps.accountSuspensions.suspend({
+        userIds: [userId],
+        reason: row.reason,
+        signedBases: read.basis ? [read.basis] : [],
+        actor: {
+          kind: "agent",
+          operatorUserId: row.ownerUserId,
+          requesterId: row.requesterId,
+          requesterName: requesterName ?? "",
+          requestId: row.id,
+        },
+      });
+      return result.outcomes;
+    } catch (error) {
+      return [{ userId, outcome: "refused", ...targetFailure({ error, target: userId }) }];
+    }
+  }
+
+  /** One domain: the guard, then the lease read again, then the ban; a failed ban is its answer. */
+  private async banOne({
+    row,
+    raw,
+  }: {
+    row: StaffAccessRequestRow;
+    raw: string;
+  }): Promise<Refused | { domain: string; banned: BannedEmailDomain | null }> {
+    const checked = await this.guard.checkDomain({ row, raw });
+    if ("refused" in checked) return checked.refused;
+    const state = await this.leaseState({ id: row.id });
+    if (state !== "live") return state;
+    return this.deps.organizations
+      .banEmailDomains({
+        domains: [checked.domain],
+        reason: row.reason,
+        by: { kind: "agent", operatorUserId: row.ownerUserId, requestId: row.id },
+        onListed: "skip",
+      })
+      .then(([banned]) => ({ domain: checked.domain, banned: banned ?? null }))
+      .catch((error: unknown) => targetFailure({ error, target: raw }));
   }
 
   /** The trail row within the cap, then the run; the row is finished with the call's answer. */
@@ -363,242 +353,24 @@ export class StaffAccessLeaseService {
   private async leaseState({ id }: { id: string }): Promise<"live" | Refused> {
     const [row] = await this.deps.requests.findById({ id });
     if (!row || row.revokedAt !== null || row.status !== "redeemed") {
-      return handledOf(new StaffAccessRevokedError());
+      return refusalOf(new StaffAccessRevokedError());
     }
     if (
       row.accessExpiresAt === null ||
       hasPassed({ moment: row.accessExpiresAt, at: this.deps.now() })
     ) {
-      return handledOf(new StaffAccessExpiredError());
+      return refusalOf(new StaffAccessExpiredError());
     }
     return "live";
   }
-
-  /** The domain as the ban stores it, or why a lease leaves it alone. */
-  private async checkDomain({
-    row,
-    raw,
-  }: {
-    row: StaffAccessRequestRow;
-    raw: string;
-  }): Promise<{ domain: string } | { refused: Refused }> {
-    let domain: string;
-    try {
-      domain = normaliseBannedDomain({ raw });
-    } catch (error) {
-      if (HandledError.isHandled(error)) return { refused: handledOf(error) };
-      throw error;
-    }
-    const facts = await this.domainFacts({ row, domain, excluding: null, memo: new Map() });
-    const verdict =
-      facts === "unknown"
-        ? "staff_lease_domain_in_use"
-        : domainLeaseVerdict({ ...facts, at: this.deps.now() });
-    return verdict === LEASE_ALLOWED ? { domain } : { refused: refusedWith(verdict) };
-  }
-
-  /** The accounts on a domain, its parents a ban could name and their subdomains, each judged. */
-  private async domainFacts({
-    row,
-    domain,
-    excluding,
-    memo,
-  }: {
-    row: StaffAccessRequestRow | null;
-    domain: string;
-    excluding: string | null;
-    memo: DomainMemo;
-  }): Promise<LeaseDomainFacts | "unknown"> {
-    const guarded = guardedDomainOf({ domain, bannable: isBannable });
-    const known = memo.get(guarded) ?? this.readDomain({ row, domain: guarded });
-    memo.set(guarded, known);
-    const facts = await known;
-    if (facts === "unknown") return facts;
-    const max = STAFF_ACCESS_LEASE_LIMITS.domainAccountsMax;
-    const accounts = facts.accounts.filter(({ userId }) => userId !== excluding);
-    return { accounts: accounts.slice(0, max), more: facts.more || accounts.length > max };
-  }
-
-  private async readDomain({
-    row,
-    domain,
-  }: {
-    row: StaffAccessRequestRow | null;
-    domain: string;
-  }): Promise<DomainRead> {
-    const max = STAFF_ACCESS_LEASE_LIMITS.domainAccountsMax;
-    try {
-      const found = await this.deps.users.findAccountsOnDomain({ domain, limit: max + 2 });
-      const accounts = await Promise.all(
-        found.slice(0, max + 1).map(async (account) => ({
-          userId: account.id,
-          createdAt: fromDate(account.createdAt),
-          verdict: (await this.readAccount({ row, userId: account.id, withDomain: false })).verdict,
-        })),
-      );
-      return { accounts, more: found.length > max + 1 };
-    } catch (error) {
-      logger.warn({ error, domain }, "a lease could not read the accounts on a domain");
-      return "unknown";
-    }
-  }
-
-  /** Every fact the account guard reads; a read that fails is null, which the guard refuses. */
-  private async readAccount({
-    row,
-    userId,
-    withDomain,
-    at = this.deps.now(),
-    memo = new Map(),
-  }: {
-    row: StaffAccessRequestRow | null;
-    userId: string;
-    withDomain: boolean;
-    at?: Instant;
-    memo?: DomainMemo;
-  }): Promise<AccountRead> {
-    const user = await this.deps.users.findById({ id: userId }).catch(() => null);
-    if (!user) return { verdict: "staff_lease_account_not_recent", organizations: [] };
-    const preview = await this.deps.accountSuspensions
-      .previewSuspension({
-        actor: { type: "user", ...(row ? { id: row.ownerUserId } : {}) },
-        userIds: [userId],
-      })
-      .catch(() => null);
-    const account = preview?.accounts[0];
-    if (account?.outcome === "refused") return { verdict: account.code, organizations: [] };
-    const named =
-      account?.outcome === "previewed"
-        ? [...account.preview.ownOrganizations, ...account.preview.sharedOrganizations]
-        : null;
-    const organizations = named
-      ? await Promise.all(
-          named.map(({ organizationId }) => this.organizationFacts({ organizationId })),
-        )
-      : null;
-    const [basis] = await this.deps.accountSuspensions
-      .findSuspensionBases({ userIds: [userId] })
-      .catch(() => [undefined]);
-    const facts: LeaseAccountFacts = {
-      createdAt: fromDate(user.createdAt),
-      suspension: basis === undefined ? "lifted" : basis.suspension,
-      organizations,
-      invitedElsewhere: user.email ? await this.invitedElsewhere({ email: user.email }) : false,
-      emailDomain:
-        withDomain && user.email
-          ? await this.emailDomainFacts({ row, email: user.email, userId, memo })
-          : "mail_provider",
-    };
-    const verdict = withDomain
-      ? accountLeaseVerdict({ facts, at })
-      : domainPeerVerdict({ facts, at });
-    return {
-      verdict,
-      organizations: (named ?? []).map(({ organizationId, organizationName }, index) => ({
-        organizationId,
-        name: organizationName,
-        otherMembers: organizations?.[index]?.otherMembers ?? 0,
-      })),
-    };
-  }
-
-  private async organizationFacts({
-    organizationId,
-  }: {
-    organizationId: string;
-  }): Promise<LeaseOrganizationFacts> {
-    const [members, invites, billing, plan] = await Promise.all([
-      this.deps.organizations
-        .listMembers({ organizationId, includeDisabled: true, limit: 1 })
-        .then(({ totalCount }) => Math.max(0, totalCount - 1))
-        .catch(unread({ read: "members", organizationId })),
-      this.deps.organizations
-        .findInviteFacts({ organizationId })
-        .then((facts) => facts.filter(({ status }) => OPEN_INVITES.has(status)).length)
-        .catch(unread({ read: "invites", organizationId })),
-      this.deps.billing
-        .getOrganizationBillingFacts({ organizationId })
-        .then(
-          (facts) =>
-            facts.subscriptionsByState.reduce((sum, { count }) => sum + count, 0) +
-            (facts.current === null ? 0 : 1),
-        )
-        .catch(unread({ read: "billing", organizationId })),
-      this.deps.entitlements
-        .getActivePlan({ organizationId })
-        .then(({ free }) => free)
-        .catch(unread({ read: "plan", organizationId })),
-    ]);
-    return {
-      organizationId,
-      otherMembers: members,
-      pendingInvites: invites,
-      subscriptions: billing,
-      planFree: plan,
-    };
-  }
-
-  private async invitedElsewhere({ email }: { email: string }): Promise<boolean | null> {
-    return this.deps.organizations
-      .findPendingInvitesForEmail({ email })
-      .then((invites) => invites.length > 0)
-      .catch(() => null);
-  }
-
-  private async emailDomainFacts({
-    row,
-    email,
-    userId,
-    memo,
-  }: {
-    row: StaffAccessRequestRow | null;
-    email: string;
-    userId: string;
-    memo: DomainMemo;
-  }): Promise<LeaseAccountFacts["emailDomain"]> {
-    const raw = email.slice(email.lastIndexOf("@") + 1);
-    let domain: string;
-    try {
-      domain = normaliseBannedDomain({ raw });
-    } catch (error) {
-      return error instanceof BannedEmailDomainMailProviderError ? "mail_provider" : "unknown";
-    }
-    return this.domainFacts({ row, domain, excluding: userId, memo });
-  }
 }
 
-function isBannable(domain: string): boolean {
-  try {
-    normaliseBannedDomain({ raw: domain });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** A guard read that failed: logged, then null, which the guard refuses (fails closed). */
-function unread({ read, organizationId }: { read: string; organizationId: string }) {
-  return (error: unknown): null => {
-    logger.warn(
-      { error, read, organizationId },
-      "a lease guard read failed; the target is refused",
-    );
-    return null;
+/** A target's write that failed: a handled refusal answers as itself, anything else is logged. */
+function targetFailure({ error, target }: { error: unknown; target: string }): Refused {
+  if (HandledError.isHandled(error) && error.httpStatus < 500) return refusalOf(error);
+  logger.error({ error, target }, "a staff access lease write failed for one target");
+  return {
+    code: "staff_lease_target_failed",
+    message: "This target was not changed; try it again.",
   };
-}
-
-/** A refusal the ban answered for one domain, so the call reports it and goes on; else throws. */
-function refusalOrThrow(error: unknown): Refused {
-  if (HandledError.isHandled(error) && error.httpStatus < 500) return handledOf(error);
-  throw error;
-}
-
-function handledOf(error: HandledError): Refused {
-  return { code: error.code, message: error.message };
-}
-
-/** The code and customer-safe message a guard's refusal answers with. */
-function refusedWith(code: string): Refused {
-  const known = REFUSALS[code];
-  return known ? handledOf(known()) : { code, message: "This account cannot be suspended." };
 }

@@ -241,7 +241,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     lease: true,
     answers:
       "Which new accounts a lease may suspend: each with its email, creation time, organizations " +
-      "and the lease's refusal code, null when a lease may act on it (ADR-219).",
+      "and the lease's refusal code, null when a lease may act on it (ADR-219). It reads the " +
+      "newest 500; a last page that still says truncated was cut there, so narrow sinceHours.",
     input: z
       .object({
         /** How far back, 1 to 48 hours; 24 when left out. */

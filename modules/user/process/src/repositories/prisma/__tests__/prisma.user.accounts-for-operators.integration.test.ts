@@ -78,13 +78,21 @@ describe.skipIf(!databaseUrl)("given accounts on several company domains", () =>
   describe("when accounts are read by creation time", () => {
     it("returns those created since, newest first, up to the limit", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
+      const since = Date.UTC(2031, 0, 1, 0, 3);
+      const mine = new Set(Object.values(ids));
 
-      const found = await users.findCreatedSince({
-        since: Date.UTC(2031, 0, 1, 0, 3),
-        limit: 3,
-      });
+      // The read is install-wide: another run sharing the database may add rows, so only this
+      // run's are compared, and the limit is checked on its own.
+      const found = await users.findCreatedSince({ since, limit: 500 });
+      const one = await users.findCreatedSince({ since, limit: 1 });
 
-      expect(found.map((row) => row.id)).toEqual([ids["unicode"], ids["ascii"], ids["suffixed"]]);
+      expect(found.map((row) => row.id).filter((id) => mine.has(id))).toEqual([
+        ids["unicode"],
+        ids["ascii"],
+        ids["suffixed"],
+        ids["lookalike"],
+      ]);
+      expect(one).toHaveLength(1);
     });
   });
 });
