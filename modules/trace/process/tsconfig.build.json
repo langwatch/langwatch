@@ -10,6 +10,8 @@
   },
   "files": [
     "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/trace-removal-reads-over-memory.test-fakes.ts",
     "./src/repositories/prisma/prisma.trace-edit-overlay.repository.ts",
     "src/eventing/trace-processing-producer.pipeline.ts",
     "./src/rules/trace-read-mappers.rules.ts",
@@ -194,8 +196,10 @@
         "@langwatch/clickhouse-migrations",
         "@langwatch/dataset-contract",
         "@langwatch/monitor-contract",
+        "@langwatch/notification-process",
         "@langwatch/redaction",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/user-process"
       ]
     }
   }

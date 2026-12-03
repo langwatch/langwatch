@@ -1,12 +1,10 @@
 /**
  * How a LangWatchQL view leaves out the traces a person archived or deleted (ADR-217 §4).
- * @see modules/trace/specs/trace-removal.feature
+ * @see specs/lwql/removed-traces.feature
  */
 
 import { removedTraceKeys, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 
-import { LWQL_COLUMNS_MANIFEST } from "../../../rules/lwql-columns-manifest.rules.ts";
-import { LWQL_TRACE_ID_COLUMN } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
@@ -15,45 +13,55 @@ import {
 } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
 import { LWQL_SOURCE_ALIAS } from "../../lwql-catalogue/rules/lwql-source-alias.rules.ts";
+import { LangWatchQLTraceIdColumnsService } from "./langwatch-ql-trace-id-columns.service.ts";
 
+const traceIdColumns = LangWatchQLTraceIdColumnsService.create();
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
-
-/**
- * Spend ledgers and rollups over a trace-bearing source: they keep a removed trace's cost in every
- * total and only blank its `TraceId` (trace-removal.feature, spend totals).
- */
-export const LWQL_SPEND_VIEWS: ReadonlySet<string> = new Set([
-  "gateway_request_spend",
-  "governance_hourly_kpis",
-  "simulation_metric_rollups",
-]);
 
 /** One of the source table's columns, qualified so no projection alias wins. */
 function sourceColumn(name: string): string {
   return `${LWQL_SOURCE_ALIAS}.${sqlText.quotedColumn(name)}`;
 }
 
-/** Whether a ClickHouse source carries `TraceId` in the committed manifest. */
-function sourceCarriesTraceId(view: LangWatchQLViewDefinition): boolean {
-  if (catalogShapes.isPostgresResident(view)) return false;
-  const table = LWQL_COLUMNS_MANIFEST.tables.find((entry) => entry.name === view.sourceTable);
-  return table?.columns.some((column) => column.name === LWQL_TRACE_ID_COLUMN) ?? false;
-}
-
-/** Whether a view's source row is one of a removed trace's, over the source's removals table. */
-function removedTracePredicate({
+/** Whether the trace `id` names in the row's tenant is a removed one, over the removals table. */
+function removalTest({
   view,
   sourceDatabase,
-  negated,
+  id,
+  operator,
 }: {
   view: LangWatchQLViewDefinition;
   sourceDatabase: string;
-  negated: boolean;
+  id: string;
+  operator: "IN" | "NOT IN";
 }): string {
   const removals = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${TRACE_REMOVALS_TABLE}`;
-  const keys = `(${sourceColumn(view.tenantColumn ?? TENANT_COLUMN)}, ifNull(${sourceColumn(LWQL_TRACE_ID_COLUMN)}, ''))`;
-  return `${keys} ${negated ? "NOT IN" : "IN"} (${removedTraceKeys({ table: removals })})`;
+  const tenant = sourceColumn(view.tenantColumn ?? TENANT_COLUMN);
+  return `(${tenant}, ${id}) ${operator} (${removedTraceKeys({ table: removals })})`;
+}
+
+/** A trace-id column, empty where the row names no trace: no removal is keyed by ''. */
+function scalarId(name: string): string {
+  return `ifNull(${sourceColumn(name)}, '')`;
+}
+
+/** The source columns a view body may read: a mapped PostgreSQL table carries the view's own. */
+function readableSourceColumns(view: LangWatchQLViewDefinition): readonly string[] {
+  return catalogShapes.isPostgresResident(view)
+    ? view.columns.map((column) => column.name)
+    : catalogShapes.viewSourceColumns(view);
+}
+
+/** The source columns a projected column is built from. */
+function projectedSources({
+  view,
+  column,
+}: {
+  view: LangWatchQLViewDefinition;
+  column: LangWatchQLViewColumn;
+}): readonly string[] {
+  return catalogShapes.isPostgresResident(view) ? [column.name] : column.sourceColumns;
 }
 
 export class LangWatchQLRemovedTracesService {
@@ -63,14 +71,16 @@ export class LangWatchQLRemovedTracesService {
 
   private constructor() {}
 
-  /** Whether a view reads the removals table: its source carries `TraceId` (ADR-217 §4). */
+  /** Whether a view reads the removals table: its source names a trace (ADR-217 §4). */
   readsTraceRemovals(view: LangWatchQLViewDefinition): boolean {
-    return sourceCarriesTraceId(view);
+    const { scalars, lists } = traceIdColumns.columnsOf(view);
+    return scalars.length + lists.length > 0;
   }
 
   /**
-   * The removed-trace anti-join (ADR-217 §4) of a trace-level view, opening the clause when nothing
-   * before it did; a spend view keeps its rows. The invoker's row policy bounds the removals table.
+   * The removed-trace anti-join (ADR-217 §4), opening the clause when nothing before it did: a
+   * row naming any removed trace is left out. A view that keeps its rows gets none. The invoker's
+   * row policy bounds the removals table.
    */
   clause({
     view,
@@ -81,18 +91,33 @@ export class LangWatchQLRemovedTracesService {
     sourceDatabase: string;
     opened: boolean;
   }): string {
-    if (!sourceCarriesTraceId(view) || LWQL_SPEND_VIEWS.has(view.name)) return "";
-    if (!catalogShapes.viewSourceColumns(view).includes(LWQL_TRACE_ID_COLUMN)) {
+    const ids = traceIdColumns.columnsOf(view);
+    if (ids.scalars.length + ids.lists.length === 0) return "";
+    const readable = readableSourceColumns(view);
+    const unread = [...ids.scalars, ...ids.lists].find((name) => !readable.includes(name));
+    if (unread !== undefined) {
       throw new Error(
-        `LangWatchQL view ${view.name} reads ${view.sourceTable} but not its ${LWQL_TRACE_ID_COLUMN}, ` +
+        `LangWatchQL view ${view.name} reads ${view.sourceTable} but not its ${unread}, ` +
           `so it cannot leave archived and deleted traces out`,
       );
     }
-    const predicate = removedTracePredicate({ view, sourceDatabase, negated: true });
-    return opened ? `\n  AND ${predicate}` : `\nWHERE ${predicate}`;
+    if (ids.keepsRows) return "";
+    const predicates = [
+      ...ids.scalars.map((name) =>
+        removalTest({ view, sourceDatabase, id: scalarId(name), operator: "NOT IN" }),
+      ),
+      ...ids.lists.map((name) => {
+        const removed = removalTest({ view, sourceDatabase, id: "trace_id", operator: "IN" });
+        return `NOT arrayExists(trace_id -> ${removed}, ${sourceColumn(name)})`;
+      }),
+    ];
+    return `${opened ? "\n  AND " : "\nWHERE "}${predicates.join("\n  AND ")}`;
   }
 
-  /** A spend view's `TraceId`, empty for a removed trace so its cost stays without naming it. */
+  /**
+   * A trace-id column of a view that keeps a removed trace's row: empty for a removed trace, or
+   * without it in a list, so the row stays and names no removed trace.
+   */
   maskedTraceId({
     view,
     column,
@@ -104,12 +129,15 @@ export class LangWatchQLRemovedTracesService {
     expression: string;
     sourceDatabase: string;
   }): string {
-    if (!LWQL_SPEND_VIEWS.has(view.name) || column.name !== LWQL_TRACE_ID_COLUMN) return expression;
-    if (!sourceCarriesTraceId(view)) {
-      throw new Error(
-        `LangWatchQL spend view ${view.name} reads ${view.sourceTable}, which carries no ${LWQL_TRACE_ID_COLUMN}`,
-      );
+    const ids = traceIdColumns.columnsOf(view);
+    const [source, ...others] = projectedSources({ view, column });
+    if (!ids.keepsRows || source === undefined || others.length > 0) return expression;
+    if (ids.lists.includes(source)) {
+      const kept = removalTest({ view, sourceDatabase, id: "trace_id", operator: "NOT IN" });
+      return `arrayFilter(trace_id -> ${kept}, ${expression})`;
     }
-    return `if(${removedTracePredicate({ view, sourceDatabase, negated: false })}, '', ${expression})`;
+    if (!ids.scalars.includes(source)) return expression;
+    const removed = removalTest({ view, sourceDatabase, id: scalarId(source), operator: "IN" });
+    return `if(${removed}, '', ${expression})`;
   }
 }

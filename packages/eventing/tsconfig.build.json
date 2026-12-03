@@ -12,6 +12,7 @@
     "./src/index.ts",
     "./src/testing.ts",
     "./src/server/index.ts",
+    "src/services/__tests__/memoryEventing.ts",
     "src/services/__tests__/testHelpers.ts"
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],

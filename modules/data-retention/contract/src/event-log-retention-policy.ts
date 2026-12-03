@@ -32,6 +32,8 @@ export const INDEFINITE_EVENT_TYPES = [
   "lw.obs.ingestion_pull.disabled",
   "lw.experiment.trace_rows_erased",
   "lw.experiment.trace_rows_erase_failed",
+  "lw.evaluation.trace_rows_erased",
+  "lw.evaluation.trace_rows_erase_failed",
 ] as const;
 
 /**

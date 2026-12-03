@@ -26,8 +26,8 @@ export const TENANT_SCOPE_BUCKET_WIDTH_MS: Readonly<
 
 /**
  * Whether every table a column's marker fences carries `TraceId`, so the fence also hides the
- * traces an admin archived or deleted (ADR-217 §4). Logs, coding-agent sessions and the minute
- * rollups carry none; a new column does not compile until someone chooses.
+ * traces an admin archived or deleted (ADR-217 §4). Coding-agent sessions and the minute rollups
+ * carry none, and a log read writes {@link withoutLogsOfRemovedTraces} itself.
  */
 export const TENANT_SCOPE_HIDES_REMOVED_TRACES = {
   OccurredAt: true,
@@ -84,8 +84,9 @@ export const TRACE_REMOVALS_TABLE = "trace_removals";
 export const TRACE_REMOVAL_READ_COLUMNS = ["TenantId", "TraceId", "State", "UpdatedAt"] as const;
 
 /**
- * `(TenantId, TraceId)` of every trace whose latest removal is not a restore. `table` qualifies
- * the removals table; a read with no `tenantPredicate` relies on the reader's row policy.
+ * `(TenantId, TraceId)` of every trace deleted forever, whatever came later, or whose latest
+ * removal is not a restore. `table` qualifies the removals table; a read with no
+ * `tenantPredicate` relies on the reader's row policy.
  */
 export function removedTraceKeys({
   table = TRACE_REMOVALS_TABLE,
@@ -97,7 +98,8 @@ export function removedTraceKeys({
   const where = tenantPredicate === undefined ? "" : ` WHERE ${tenantPredicate}`;
   return (
     `SELECT TenantId, TraceId FROM ${table}${where}` +
-    ` GROUP BY TenantId, TraceId HAVING argMax(State, UpdatedAt) != 'restored'`
+    ` GROUP BY TenantId, TraceId` +
+    ` HAVING argMax(State, (State = 'deleted', UpdatedAt)) != 'restored'`
   );
 }
 
@@ -108,6 +110,20 @@ export function removedTraceKeys({
  */
 export function withoutRemovedTraces(tenantPredicate: string): string {
   return `(TenantId, ifNull(TraceId, '')) NOT IN (${removedTraceKeys({ tenantPredicate })})`;
+}
+
+/** The `log_records` columns that name a log's trace: the one it is read under and its own. */
+export const LOG_RECORD_TRACE_ID_COLUMNS = ["CorrelationTraceId", "WireTraceId"] as const;
+
+/**
+ * The removed-trace anti-join of `log_records` (ADR-217 §4), which has no `TraceId`: a log that
+ * names a removed trace in either column is left out, and one that names no trace stays. No fence
+ * adds it, so every read of the table writes it beside its own tenant predicate.
+ */
+export function withoutLogsOfRemovedTraces(tenantPredicate: string): string {
+  return LOG_RECORD_TRACE_ID_COLUMNS.map(
+    (column) => `(TenantId, ${column}) NOT IN (${removedTraceKeys({ tenantPredicate })})`,
+  ).join(" AND ");
 }
 
 /**

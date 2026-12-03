@@ -23,7 +23,7 @@ import type { AnnotationRepository, EraseTracesInput } from "../annotation.repos
 export class MemoryAnnotationRepository implements AnnotationRepository {
   #annotations = new Map<string, Annotation>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryAnnotationRepository {
     return new MemoryAnnotationRepository();

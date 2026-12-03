@@ -27,6 +27,9 @@
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../trace/process/tsconfig.build.json"
     }
   ],
   "exclude": ["src/app/__tests__/analytics.fixture.ts"]

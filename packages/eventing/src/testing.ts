@@ -1,3 +1,4 @@
+export { MemoryEventing } from "./services/__tests__/memoryEventing.ts";
 export {
   createMockAppendStore,
   createMockEventStore,

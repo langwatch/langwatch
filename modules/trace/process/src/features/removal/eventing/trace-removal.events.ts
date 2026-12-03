@@ -4,6 +4,8 @@ import {
   TRACE_ERASURE_COMPLETED_EVENT_TYPE,
   TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
   TRACE_ERASURE_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
   TRACE_ERASURE_REQUESTED_EVENT_TYPE,
   TRACE_ERASURE_RETRIED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
@@ -13,6 +15,8 @@ import {
   traceErasureCompletedEventDataSchema,
   traceErasureErasingStartedEventDataSchema,
   traceErasureFailedEventDataSchema,
+  traceErasureMarkingFailedEventDataSchema,
+  traceErasureMarkingFinishedEventDataSchema,
   traceErasureRequestedEventDataSchema,
   traceErasureRetriedEventDataSchema,
   traceErasureTracesErasedEventDataSchema,
@@ -39,13 +43,19 @@ export const RECORD_TRACES_ERASED_COMMAND_TYPE = "lw.trace_erasure.record_traces
 export const COMPLETE_TRACE_ERASURE_COMMAND_TYPE = "lw.trace_erasure.complete" as const;
 export const RECORD_ERASURE_FAILED_COMMAND_TYPE = "lw.trace_erasure.record_failed" as const;
 export const RETRY_TRACE_ERASURE_COMMAND_TYPE = "lw.trace_erasure.retry" as const;
+export const FINISH_ERASURE_MARKING_COMMAND_TYPE = "lw.trace_erasure.finish_marking" as const;
+export const RECORD_MARKING_FAILED_COMMAND_TYPE = "lw.trace_erasure.record_marking_failed" as const;
 
 const tenantShape = { tenantId: z.string().min(1) };
 
-/** A removal command names its batch, which is the event's aggregate. */
+/**
+ * A removal command names its batch, which is the event's aggregate, and when the admin acted: an
+ * archive and its Undo may be handled in either order, and the later act wins.
+ */
 export const recordTracesArchivedCommandDataSchema = z.object({
   ...tenantShape,
   removalId: z.string().min(1),
+  actedAt: z.number().int().positive(),
   ...traceArchivedEventDataSchema.shape,
 });
 export type RecordTracesArchivedCommandData = z.infer<typeof recordTracesArchivedCommandDataSchema>;
@@ -53,13 +63,23 @@ export type RecordTracesArchivedCommandData = z.infer<typeof recordTracesArchive
 export const recordTracesRestoredCommandDataSchema = z.object({
   ...tenantShape,
   removalId: z.string().min(1),
+  actedAt: z.number().int().positive(),
   ...traceRestoredEventDataSchema.shape,
 });
 export type RecordTracesRestoredCommandData = z.infer<typeof recordTracesRestoredCommandDataSchema>;
 
+/** Selected traces, marked in the same commit as the request: both are recorded or neither. */
+const selectedChunkSchema = traceErasureTracesMarkedEventDataSchema.pick({
+  projectId: true,
+  traceIds: true,
+  chunk: true,
+  tracesFromMs: true,
+});
 export const requestTraceErasureCommandDataSchema = z.object({
   ...tenantShape,
   ...traceErasureRequestedEventDataSchema.shape,
+  /** Empty for a person's request, whose traces the worker marks page by page. */
+  selected: z.array(selectedChunkSchema),
 });
 export type RequestTraceErasureCommandData = z.infer<typeof requestTraceErasureCommandDataSchema>;
 
@@ -111,9 +131,24 @@ export const retryTraceErasureCommandDataSchema = z.object({
   requestedByUserId: z.string().min(1),
   retriedByUserId: z.string().min(1),
   retry: z.number().int().positive(),
-  chunks: z.array(retriedChunkSchema).min(1),
+  chunks: z.array(retriedChunkSchema),
+  markings: traceErasureRetriedEventDataSchema.shape.markings,
 });
 export type RetryTraceErasureCommandData = z.infer<typeof retryTraceErasureCommandDataSchema>;
+
+export const finishErasureMarkingCommandDataSchema = z.object({
+  ...tenantShape,
+  ...traceErasureMarkingFinishedEventDataSchema.shape,
+});
+export type FinishErasureMarkingCommandData = z.infer<typeof finishErasureMarkingCommandDataSchema>;
+
+export const recordMarkingFailedCommandDataSchema = z.object({
+  ...tenantShape,
+  ...traceErasureMarkingFailedEventDataSchema.shape,
+  /** The event whose marking step failed; a retried step may fail again. */
+  causeEventId: z.string().min(1),
+});
+export type RecordMarkingFailedCommandData = z.infer<typeof recordMarkingFailedCommandDataSchema>;
 
 const event = <Type extends string, Data extends z.ZodTypeAny>(type: Type, data: Data) =>
   z.object({
@@ -162,6 +197,18 @@ export const traceErasureRetriedEventSchema = event(
   TRACE_ERASURE_RETRIED_EVENT_TYPE,
   traceErasureRetriedEventDataSchema,
 );
+export const traceErasureMarkingFinishedEventSchema = event(
+  TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
+  traceErasureMarkingFinishedEventDataSchema,
+);
+export const traceErasureMarkingFailedEventSchema = event(
+  TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+  traceErasureMarkingFailedEventDataSchema,
+);
+export type TraceErasureMarkingFinishedEvent = z.infer<
+  typeof traceErasureMarkingFinishedEventSchema
+>;
+export type TraceErasureMarkingFailedEvent = z.infer<typeof traceErasureMarkingFailedEventSchema>;
 export type TraceErasureRequestedEvent = z.infer<typeof traceErasureRequestedEventSchema>;
 export type TraceErasureTracesMarkedEvent = z.infer<typeof traceErasureTracesMarkedEventSchema>;
 export type TraceErasureErasingStartedEvent = z.infer<typeof traceErasureErasingStartedEventSchema>;
@@ -176,4 +223,6 @@ export type TraceErasureEvent =
   | TraceErasureTracesErasedEvent
   | TraceErasureCompletedEvent
   | TraceErasureFailedEvent
-  | TraceErasureRetriedEvent;
+  | TraceErasureRetriedEvent
+  | TraceErasureMarkingFinishedEvent
+  | TraceErasureMarkingFailedEvent;

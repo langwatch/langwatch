@@ -21,6 +21,8 @@ import {
   traceErasureCompletedEventSchema,
   traceErasureErasingStartedEventSchema,
   traceErasureFailedEventSchema,
+  traceErasureMarkingFailedEventSchema,
+  traceErasureMarkingFinishedEventSchema,
   traceErasureRequestedEventSchema,
   traceErasureRetriedEventSchema,
   traceErasureTracesErasedEventSchema,
@@ -37,7 +39,7 @@ const TRACE_ERASURE_MARKS_PROJECTION_NAME = "traceErasureMarks";
 const removalEvents = [traceArchivedEventSchema, traceRestoredEventSchema] as const;
 const erasureMarkEvents = [traceErasureTracesMarkedEventSchema] as const;
 
-/** `trace_removals` rows for archive and restore: one row per trace, the latest state wins. */
+/** `trace_removals` rows for archive and restore: the later act wins, never over a delete. */
 export class TraceRemovalsMapProjection
   extends AbstractMapProjection<TraceRemovalRecord, typeof removalEvents>
   implements MapEventHandlers<typeof removalEvents, TraceRemovalRecord>
@@ -143,6 +145,8 @@ const erasureEventTypes = [
   traceErasureCompletedEventSchema,
   traceErasureFailedEventSchema,
   traceErasureRetriedEventSchema,
+  traceErasureMarkingFinishedEventSchema,
+  traceErasureMarkingFailedEventSchema,
 ].map((schema) => schema.shape.type.value);
 
 /** The `TraceErasureRequest` row: the request's record, folded from its own events. */

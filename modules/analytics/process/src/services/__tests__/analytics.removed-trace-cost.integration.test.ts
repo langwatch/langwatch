@@ -13,6 +13,7 @@ import {
 } from "@langwatch/analytics-contract";
 import { tenantScopeKeepingArchivedTraces } from "@langwatch/clickhouse-client";
 import { InProcessTenantStatementLimiter } from "@langwatch/limiter";
+import { traceRemovalReadsOverMemory } from "@langwatch/trace-process/testing";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -151,6 +152,9 @@ async function centsByUserOf(project: string): Promise<{ label: string; value: n
 
 beforeAll(async () => {
   ch = (await startMigratedClickHouse()).client;
+  const removals = traceRemovalReadsOverMemory();
+  await removals.record({ projectId: archiving, traceId: REMOVED, state: "archived" });
+  await removals.record({ projectId: deleting, traceId: REMOVED, state: "deleted" });
   analytics = AnalyticsService.create({
     repository: ClickHouseAnalyticsRepository.create({ clickhouse: clickHouseQueryClientOver(ch) }),
     evaluationRepository: NullAnalyticsEvaluationRepository.create(),
@@ -162,10 +166,7 @@ beforeAll(async () => {
       metricsInstance: "analytics-removed-trace-cost-test",
       overloadErrorFactory: { create: ({ cause }: { cause: unknown }) => cause },
     }),
-    removedTraceHolders: {
-      findProjectsHoldingRemovedTraces: async ({ projectIds }) =>
-        projectIds.filter((projectId) => PROJECTS.some((project) => project === projectId)),
-    },
+    removedTraceHolders: removals.api,
   });
   await ch.insert({
     table: "trace_analytics",

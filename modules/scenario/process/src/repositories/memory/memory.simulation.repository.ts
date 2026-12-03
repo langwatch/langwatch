@@ -416,7 +416,7 @@ export class MemorySimulationRepository extends SimulationRepository {
     return new MemorySimulationRepository(runs);
   }
 
-  private constructor(
+  protected constructor(
     private readonly runs: MemorySimulationRunStateRepository<SimulationRunState>,
   ) {
     super();

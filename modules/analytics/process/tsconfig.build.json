@@ -129,7 +129,8 @@
         "@langwatch/coding-agent-contract",
         "@langwatch/model-provider-contract",
         "@langwatch/span-normalisation",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/trace-process"
       ]
     }
   }

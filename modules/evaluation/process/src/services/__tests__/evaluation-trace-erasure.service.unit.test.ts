@@ -1,20 +1,31 @@
 /**
- * Evaluation's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1).
+ * Evaluation's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1), over its memory
+ * runs, in-memory object storage, its own lifecycle pipeline and an in-memory event log.
  * @see modules/trace/specs/trace-removal.feature
  */
 import {
+  EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+  EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
+} from "@langwatch/evaluation-contract";
+import { MemoryEventing } from "@langwatch/eventing/testing";
+import { memoryObjectStorage } from "@langwatch/process-stores";
+import type { ObjectStorage } from "@langwatch/process-stores/members";
+import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   type TraceErasureTracesMarkedEventData,
-  type TraceRowsErasedEventData,
-  type TraceRowsEraseFailedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import type { OffloadedInputObject } from "../../repositories/evaluation.repository.ts";
-import { evaluationInputKey } from "../../rules/evaluation-input-object.rules.ts";
+import { MemoryEvaluationRunRepository } from "../../repositories/memory/memory.evaluation-run.repository.ts";
+import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
+import {
+  legacyEvaluationInputKey,
+  OFFLOADED_INPUTS_MARKER_KEY,
+} from "../../rules/evaluation-input-object.rules.ts";
+import { EvaluationLifecycleService } from "../evaluation-lifecycle.service.ts";
 import { EvaluationTraceErasureService } from "../evaluation-trace-erasure.service.ts";
 
-const SHA = "a".repeat(64);
 const LEGACY_SHA = "b".repeat(64);
 
 const marked: TraceErasureTracesMarkedEventData = {
@@ -25,125 +36,249 @@ const marked: TraceErasureTracesMarkedEventData = {
   traceIds: ["trace-1", "trace-2"],
   chunk: { index: 2, count: 3 },
 };
+const delivery = { marked, markedEventId: "event-1", deliveryAttempt: 1 };
 
-function serviceWith({
-  failErase = false,
-  objects = [],
-}: { failErase?: boolean; objects?: OffloadedInputObject[] } = {}) {
-  const steps: string[] = [];
-  const recorded: TraceRowsErasedEventData[] = [];
-  const failed: TraceRowsEraseFailedEventData[] = [];
-  const service = EvaluationTraceErasureService.create({
-    runs: {
-      findInputObjectsOnlyOfTraces: async ({ tenantId, traceIds }) => {
-        steps.push(`find ${tenantId} ${traceIds.join(",")}`);
-        return objects;
-      },
-      eraseTraces: async ({ tenantId, traceIds }) => {
-        steps.push(`erase ${tenantId} ${traceIds.join(",")}`);
-        if (failErase) throw new Error("ClickHouse refused the delete");
-      },
-    },
-    inputs: {
-      remove: async ({ key }) => {
-        steps.push(`remove ${key}`);
-      },
-    },
-    record: async (fact) => {
-      steps.push("record");
-      recorded.push(fact);
-    },
-    recordFailed: async (fact) => {
-      failed.push(fact);
-    },
-  });
-  return { service, steps, recorded, failed };
+const ALL = {
+  runs: [
+    "project-1/large",
+    "project-1/legacy",
+    "project-1/preview-only",
+    "project-1/shares",
+    "project-1/kept",
+    "project-2/large",
+  ],
+  objects: ["project-1 large", "project-1 legacy", "project-1 shared", "project-2 large"],
+};
+const LEFT_AFTER_ERASURE = {
+  runs: ["project-1/kept", "project-2/large"],
+  objects: ["project-1 shared", "project-2 large"],
+};
+
+/** The runs while they refuse deletes, as an unreachable ClickHouse does. */
+class RefusingRuns extends MemoryEvaluationRunRepository {
+  refuses = true;
+
+  static override create(): RefusingRuns {
+    return new RefusingRuns();
+  }
+
+  override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
+    if (this.refuses) throw new Error("ClickHouse refused the delete");
+    await super.eraseTraces(input);
+  }
 }
+
+async function evaluated({
+  runs = MemoryEvaluationRunRepository.create(),
+  objectStorage = memoryObjectStorage(),
+}: { runs?: MemoryEvaluationRunRepository; objectStorage?: ObjectStorage } = {}) {
+  const inputs = ObjectStorageEvaluationInputRepository.create({ objectStorage });
+  const offload = (tenantId: string, text: string) =>
+    inputs.store({ tenantId, retentionClass: "r90", bytes: new TextEncoder().encode(text) });
+  const evaluate = ({
+    tenantId = "project-1",
+    evaluationId,
+    traceId,
+    marker,
+  }: {
+    tenantId?: string;
+    evaluationId: string;
+    traceId: string;
+    marker: { key?: string; sha256?: string };
+  }) =>
+    runs.upsert({
+      tenantId,
+      data: {
+        evaluationId,
+        evaluatorId: "evaluator-1",
+        evaluatorType: "langevals/exact_match",
+        evaluatorName: "Exact match",
+        traceId,
+        isGuardrail: false,
+        status: "processed",
+        score: 1,
+        passed: true,
+        label: null,
+        details: "personal data",
+        inputs: { [OFFLOADED_INPUTS_MARKER_KEY]: marker },
+        error: null,
+        errorDetails: null,
+        createdAt: 1,
+        updatedAt: 2,
+        LastEventOccurredAt: 2,
+        archivedAt: null,
+        scheduledAt: 1,
+        startedAt: 1,
+        completedAt: 2,
+        costId: null,
+      },
+    });
+
+  const large = await offload("project-1", "a large input");
+  const shared = await offload("project-1", "an input both traces have");
+  const otherProjects = await offload("project-2", "a large input");
+  const legacyKey = legacyEvaluationInputKey({ tenantId: "project-1", sha256: LEGACY_SHA });
+  const legacyBody = new TextEncoder().encode("an input of an older release");
+  await objectStorage.write(
+    { projectId: "project-1", key: legacyKey },
+    (async function* () {
+      yield legacyBody;
+    })(),
+    { contentType: "application/json", byteLength: legacyBody.byteLength },
+  );
+
+  await evaluate({ evaluationId: "large", traceId: "trace-1", marker: large });
+  await evaluate({ evaluationId: "legacy", traceId: "trace-2", marker: { sha256: LEGACY_SHA } });
+  await evaluate({ evaluationId: "preview-only", traceId: "trace-2", marker: {} });
+  await evaluate({ evaluationId: "shares", traceId: "trace-1", marker: shared });
+  await evaluate({ evaluationId: "kept", traceId: "trace-kept", marker: shared });
+  await evaluate({
+    tenantId: "project-2",
+    evaluationId: "large",
+    traceId: "trace-1",
+    marker: otherProjects,
+  });
+
+  const eventing = MemoryEventing.create();
+  const lifecycle = EvaluationLifecycleService.create();
+  lifecycle.connect(eventing.runtime.register(lifecycle.pipeline).commands);
+  const service = EvaluationTraceErasureService.create({
+    runs,
+    inputs,
+    record: (fact) => lifecycle.traceRowsErased(fact),
+    recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
+  });
+
+  const left = async () => {
+    const objects = await Promise.all(
+      [
+        { name: "project-1 large", projectId: "project-1", key: large.key },
+        { name: "project-1 legacy", projectId: "project-1", key: legacyKey },
+        { name: "project-1 shared", projectId: "project-1", key: shared.key },
+        { name: "project-2 large", projectId: "project-2", key: otherProjects.key },
+      ].map(async ({ name, ...at }) => ((await objectStorage.exists(at)) ? [name] : [])),
+    );
+    return {
+      runs: runs.findEveryRun().map(({ tenantId, run }) => `${tenantId}/${run.evaluationId}`),
+      objects: objects.flat(),
+    };
+  };
+  const facts = () =>
+    eventing.eventsOf({
+      tenantId: "project-1",
+      aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+      aggregateId: "request-1",
+    });
+  return { service, left, facts };
+}
+
+const erasedFact = {
+  type: EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
+  data: {
+    requestId: "request-1",
+    organizationId: "org-1",
+    projectId: "project-1",
+    chunkIndex: 2,
+    erasedTraceCount: 2,
+  },
+};
 
 describe("EvaluationTraceErasureService", () => {
   describe("when trace marks a chunk of a project's traces", () => {
     /** @scenario The background job erases the trace's rows from storage */
-    it("removes their offloaded inputs, erases their runs, then records the chunk", async () => {
-      const key = evaluationInputKey({
-        retentionClass: "r90",
-        tenantId: "project-1",
-        sha256: SHA,
-      });
-      const { service, steps, recorded } = serviceWith({
-        objects: [
-          { key, sha256: SHA },
-          { key: "", sha256: LEGACY_SHA },
-          { key: "", sha256: "" },
-        ],
-      });
+    it("leaves no run of them, nor an offloaded input only they name, then records the chunk", async () => {
+      const { service, left, facts } = await evaluated();
+      expect(await left()).toEqual(ALL);
 
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
+      await service.eraseMarkedTraces(delivery);
 
-      expect(steps).toEqual([
-        "find project-1 trace-1,trace-2",
-        `remove ${key}`,
-        `remove project-1/${LEGACY_SHA}`,
-        "erase project-1 trace-1,trace-2",
-        "record",
-      ]);
-      expect(recorded).toEqual([
-        {
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 2,
-          erasedTraceCount: 2,
-        },
-      ]);
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    it("changes nothing and records no second fact when the chunk is delivered again", async () => {
+      const { service, left, facts } = await evaluated();
+      await service.eraseMarkedTraces(delivery);
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
   describe("when a retry marks the chunk for other owners only", () => {
-    it("does nothing", async () => {
-      const { service, steps } = serviceWith();
+    it("erases nothing and records nothing", async () => {
+      const { service, left, facts } = await evaluated();
 
       await service.eraseMarkedTraces({
+        ...delivery,
         marked: { ...marked, owners: ["analytics"] },
-        markedEventId: "event-2",
       });
 
-      expect(steps).toEqual([]);
+      expect(await left()).toEqual(ALL);
+      expect(await facts()).toEqual([]);
+    });
+  });
+
+  describe("when the object storage refuses to remove an offloaded input", () => {
+    it("throws and keeps the runs, so a retry still finds the inputs to remove", async () => {
+      const objectStorage: ObjectStorage = {
+        ...memoryObjectStorage(),
+        remove: () => Promise.reject(new Error("The bucket refused the delete")),
+      };
+      const { service, left, facts } = await evaluated({ objectStorage });
+
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
+        "The bucket refused the delete",
+      );
+
+      expect(await left()).toEqual(ALL);
+      expect(await facts()).toEqual([]);
     });
   });
 
   describe("when the delete fails before the last delivery", () => {
-    it("throws for a retry and records nothing", async () => {
-      const { service, recorded, failed } = serviceWith({ failErase: true });
+    it("throws and records nothing, and the retry finishes the chunk", async () => {
+      const runs = RefusingRuns.create();
+      const { service, left, facts } = await evaluated({ runs });
 
-      await expect(
-        service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 3 }),
-      ).rejects.toThrow("ClickHouse refused the delete");
-      expect(recorded).toEqual([]);
-      expect(failed).toEqual([]);
+      await expect(service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 3 })).rejects.toThrow(
+        "ClickHouse refused the delete",
+      );
+      expect(await left()).toEqual({ ...LEFT_AFTER_ERASURE, runs: ALL.runs });
+      expect(await facts()).toEqual([]);
+
+      runs.refuses = false;
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 4 });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
   describe("when the delete fails on the last delivery", () => {
     /** @scenario An owner that keeps failing marks the request failed, naming the owner */
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, recorded, failed } = serviceWith({ failErase: true });
+      const { service, facts } = await evaluated({ runs: RefusingRuns.create() });
 
       await service.eraseMarkedTraces({
-        marked,
-        markedEventId: "event-1",
+        ...delivery,
         deliveryAttempt: TRACE_ERASURE_CHUNK_ATTEMPTS,
       });
 
-      expect(recorded).toEqual([]);
-      expect(failed).toEqual([
+      expect(await facts()).toMatchObject([
         {
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 2,
-          traceIds: ["trace-1", "trace-2"],
-          markedEventId: "event-1",
-          reason: "ClickHouse refused the delete",
+          type: EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+          data: {
+            requestId: "request-1",
+            organizationId: "org-1",
+            projectId: "project-1",
+            chunkIndex: 2,
+            traceIds: ["trace-1", "trace-2"],
+            markedEventId: "event-1",
+            reason: "ClickHouse refused the delete",
+          },
         },
       ]);
     });

@@ -2,10 +2,11 @@
  * How an erasure request reads in the history, the record drawer and its exports.
  */
 
-import type {
-  ErasureRequestDetail,
-  ErasureRequestRow,
-  TraceErasureStatus,
+import {
+  ERASURE_MARKING_STEP,
+  type ErasureRequestDetail,
+  type ErasureRequestRow,
+  type TraceErasureStatus,
 } from "@langwatch/trace-contract";
 
 import { formatDayTime, requestLabel, tracesCount } from "./removal-copy.ts";
@@ -62,16 +63,18 @@ export function describeTimelineEntry({
     case "project_erased":
       return `Erased in ${projectName(entry.projectId)}${entry.detail ? `. ${entry.detail}` : ""}`;
     case "done":
-      return detail.subject.kind === "user_id"
-        ? `Erased. ${tracesCount({ count: detail.remainingTraceCount ?? 0 })} with this user ID remain.`
-        : "Erased.";
+      return `Erased ${tracesCount({ count: detail.traceCount })}.`;
     case "failed": {
+      if (entry.owner === ERASURE_MARKING_STEP) {
+        const because = entry.detail ? `: ${entry.detail}` : "";
+        return `Marking stopped in ${projectName(entry.projectId)}${because}. The traces not marked yet stay visible until it is retried.`;
+      }
       const what = entry.owner ? ` ${erasureOwnerLabel(entry.owner)}` : "";
       const where = entry.projectId ? ` in ${projectName(entry.projectId)}` : "";
       return `Erasing${what} failed${where}${entry.detail ? `: ${entry.detail}` : ""}. The traces stay hidden until it is retried.`;
     }
     case "retried":
-      return "Retried. The failed traces are being erased again.";
+      return "Retried. The traces left are being erased.";
   }
 }
 

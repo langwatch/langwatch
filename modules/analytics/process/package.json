@@ -78,6 +78,7 @@
   },
   "devDependencies": {
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-process": "workspace:*",
     "@testcontainers/clickhouse": "catalog:",
     "@testcontainers/postgresql": "^12.1.0",
     "@types/js-yaml": "catalog:",

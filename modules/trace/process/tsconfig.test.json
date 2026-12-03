@@ -31,8 +31,18 @@
       "path": "../../dataset/contract/tsconfig.build.json"
     },
     {
+      "path": "../../notification/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/process/tsconfig.build.json"
     }
   ],
-  "exclude": ["src/repositories/clickhouse/__tests__/stored-span-row.test-fakes.ts"]
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/trace-removal-reads-over-memory.test-fakes.ts",
+    "src/repositories/clickhouse/__tests__/stored-span-row.test-fakes.ts"
+  ]
 }

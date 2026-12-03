@@ -106,8 +106,6 @@ describe("classifyEventLogRowRetention", () => {
       ["governance_subject", "lw.governance.budget_crossing"],
       ["ingestion_pull", "lw.obs.ingestion_pull.configured"],
       ["ingestion_pull", "lw.obs.ingestion_pull.disabled"],
-      ["experiment_trace_erasure", "lw.experiment.trace_rows_erased"],
-      ["experiment_trace_erasure", "lw.experiment.trace_rows_erase_failed"],
       ["trace_project_milestone", "lw.trace.first_trace_recorded"],
       ["trace_project_milestone", "lw.trace.project_traced"],
       ["evaluation_lifecycle", "lw.evaluation.ran"],
@@ -158,6 +156,72 @@ describe("classifyEventLogRowRetention", () => {
         ).toBe(expected);
       },
     );
+  });
+
+  describe("given an owner's erased and failed facts of traces deleted forever", () => {
+    /** @scenario "An erasure's facts outlive the project's retention, whichever module recorded them" */
+    it.each([
+      ["trace_erasure", "lw.trace_erasure.traces_erased", "lw.trace_erasure.failed"],
+      [
+        "evaluation_lifecycle",
+        "lw.evaluation.trace_rows_erased",
+        "lw.evaluation.trace_rows_erase_failed",
+      ],
+      [
+        "experiment_trace_erasure",
+        "lw.experiment.trace_rows_erased",
+        "lw.experiment.trace_rows_erase_failed",
+      ],
+      ["annotation", "lw.annotation.trace_rows_erased", "lw.annotation.trace_rows_erase_failed"],
+      [
+        "data_retention_project",
+        "lw.data_retention.trace_rows_erased",
+        "lw.data_retention.trace_rows_erase_failed",
+      ],
+      [
+        "analytics_trace_erasure",
+        "lw.analytics.trace_rows_erased",
+        "lw.analytics.trace_rows_erase_failed",
+      ],
+      [
+        "instant_eval_trace_erasure",
+        "lw.instant_eval.trace_rows_erased",
+        "lw.instant_eval.trace_rows_erase_failed",
+      ],
+      ["log_trace_erasure", "lw.log.trace_rows_erased", "lw.log.trace_rows_erase_failed"],
+      [
+        "coding_agent_trace_erasure",
+        "lw.coding_agent.trace_rows_erased",
+        "lw.coding_agent.trace_rows_erase_failed",
+      ],
+      [
+        "scenario_trace_erasure",
+        "lw.scenario.trace_rows_erased",
+        "lw.scenario.trace_rows_erase_failed",
+      ],
+      [
+        "governance_trace_erasure",
+        "lw.governance.trace_rows_erased",
+        "lw.governance.trace_rows_erase_failed",
+      ],
+      [
+        "automation_trace_erasure",
+        "lw.automation.trace_rows_erased",
+        "lw.automation.trace_rows_erase_failed",
+      ],
+      [
+        "gateway_trace_erasure",
+        "lw.gateway.trace_rows_erased",
+        "lw.gateway.trace_rows_erase_failed",
+      ],
+    ])("keeps both of %s forever", (aggregateType, erased, failed) => {
+      for (const eventType of [erased, failed]) {
+        expect(
+          classifyEventLogRowRetention({ AggregateType: aggregateType, EventType: eventType }),
+          eventType,
+        ).toBe("indefinite");
+      }
+    });
   });
 
   /** @scenario "Customer telemetry event families remain policy-bound" */

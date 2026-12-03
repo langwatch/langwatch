@@ -291,6 +291,7 @@ exports[`the @langwatch/eventing public surface > given the ./testing entry > ex
   "EventStoreMemory: class [postProcessEvents, seed]",
   "IDLE_REPLAY_CLAIMS_INDEX: object",
   "InMemoryProcessStore: class [appendIntents, commit, countPendingMessages, deleteConsumedInboxBatch, deleteDeadOutboxBatch, deleteDispatchedBefore, deleteDispatchedOutboxBatch, deleteMessage, deleteOutboxBatch, findByRef, findDueWakes, findFailedAttempts, findInstances, findMessagesByRef, findProcessKeys, hasConsumedSource, insertMessages, leaseDueMessages, leaseDueWakes, markDispatched, markFailed, recordFailedAttempt, releaseLease, releaseWakeClaim, renewLease, requeueDeadMessages, transact]",
+  "MemoryEventing: class [eventsOf, ownEventStore, seedEvent]",
   "QueueManager: class [buildCommandJobLane, buildGroupKey, buildPreflightGroupKey, close, createDefaultDeduplicationId, createFacade, getCommandQueue, getCommandQueues, getHandlerQueue, getProjectionSubscriberQueue, getRebuildQueue, getRefoldQueue, getStateProjectionQueue, getSubscriberQueue, hasHandlerQueues, hasProjectionSubscriberQueues, hasStateProjectionQueues, hasSubscriberQueues, initializeCommandQueues, initializeEventConsumerQueues, initializeProjectionSubscriberQueues, initializeSubscriberQueues, key, queueCount, registerCommandHandlerEntry, registerCommandQueueEntry, registerJob, registerPreflightAggregateTargets, registerRebuildQueue, registerRefoldQueue, registryKey, waitUntilReady]",
   "TEST_CONSTANTS: object",
   "createMockAppendStore: function",

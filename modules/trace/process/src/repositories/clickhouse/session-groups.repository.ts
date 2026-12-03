@@ -1,5 +1,10 @@
 import type { Authorization } from "@langwatch/authorization";
-import { type AuthorizedClickHouse, tenantScope, tenantSet } from "@langwatch/clickhouse-client";
+import {
+  type AuthorizedClickHouse,
+  tenantScope,
+  tenantSet,
+  withoutLogsOfRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { latestTraceVersionOnly } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -293,6 +298,7 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
               AND TimeUnixMs >= fromUnixTimestamp64Milli({logTimeFrom:Int64})
               ${upperBound}
               AND ProviderSessionId != ''
+              AND ${withoutLogsOfRemovedTraces(tenantSet())}
               AND ${termPredicates}`);
     }
 

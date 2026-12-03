@@ -45,7 +45,7 @@ export class MemoryAnalyticsEvaluationRepository extends AnalyticsEvaluationRepo
 
   readonly #table: MemoryEvaluationAnalyticsTable;
 
-  private constructor(table: MemoryEvaluationAnalyticsTable) {
+  protected constructor(table: MemoryEvaluationAnalyticsTable) {
     super();
     this.#table = table;
   }

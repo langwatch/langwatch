@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 /**
- * Governance's erasure facts (ADR-217): it erases its OCSF events and KPI rows of traces deleted forever and records
- * these facts on its own pipeline; trace folds them as the owner's progress or failure.
+ * Governance's erasure facts (ADR-217): it erases its OCSF events of traces deleted forever and
+ * records these facts on its own pipeline; trace folds them as the owner's progress or failure.
  */
 export const GOVERNANCE_TRACE_ERASURE_PIPELINE_NAME = "governance_trace_erasure" as const;
 export const GOVERNANCE_TRACE_ERASURE_AGGREGATE_TYPE = "governance_trace_erasure" as const;

@@ -27,7 +27,7 @@ const EMPTY_TEMPLATES = {
 };
 
 export class MemoryTriggerRepository extends TriggerRepository {
-  private constructor(private readonly memory: MemoryAutomationStore) {
+  protected constructor(private readonly memory: MemoryAutomationStore) {
     super();
   }
 

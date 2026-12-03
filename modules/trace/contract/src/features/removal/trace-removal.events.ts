@@ -43,6 +43,9 @@ export const TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE = "lw.trace_erasure.traces_e
 export const TRACE_ERASURE_COMPLETED_EVENT_TYPE = "lw.trace_erasure.completed" as const;
 export const TRACE_ERASURE_FAILED_EVENT_TYPE = "lw.trace_erasure.failed" as const;
 export const TRACE_ERASURE_RETRIED_EVENT_TYPE = "lw.trace_erasure.retried" as const;
+export const TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE =
+  "lw.trace_erasure.marking_finished" as const;
+export const TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE = "lw.trace_erasure.marking_failed" as const;
 
 /** The longest failure reason a `failed` event keeps; longer messages are cut. */
 export const TRACE_ERASURE_FAILURE_REASON_MAX_LENGTH = 500;
@@ -113,8 +116,13 @@ const traceErasureTracesMarkedEventDataSchemaDefinition = z.object({
   projectId: z.string().min(1),
   requestedByUserId: z.string().min(1),
   traceIds: chunkTraceIdsSchema,
-  /** This chunk's place among the project's chunks, so a fold knows when a project is whole. */
-  chunk: z.object({ index: z.number().int().nonnegative(), count: z.number().int().positive() }),
+  /** This chunk's place in its project; the count is absent while more may follow. */
+  chunk: z.object({
+    index: z.number().int().nonnegative(),
+    count: z.number().int().positive().optional(),
+  }),
+  /** Set while a person's traces are marked page by page: the next page follows this one. */
+  forUserId: z.string().min(1).optional(),
   /** The owners a retry marks the chunk again for, those that failed; absent means all. */
   owners: z.array(z.string().min(1)).min(1).optional(),
   /** Epoch ms before which we received no fact about these traces; a log read starts there. */
@@ -230,15 +238,56 @@ export const traceErasureFailedEventDataSchema: TraceErasureFailedEventDataSchem
   traceErasureFailedEventDataSchemaDefinition;
 export type TraceErasureFailedEventData = z.infer<typeof traceErasureFailedEventDataSchema>;
 
+/** Where the marking of one project's traces goes on: after this trace id, as this chunk. */
+const markingCursorSchema = z.object({
+  projectId: z.string().min(1),
+  nextChunkIndex: z.number().int().nonnegative(),
+  afterTraceId: z.string(),
+});
+export type TraceErasureMarkingCursor = z.infer<typeof markingCursorSchema>;
+
+/** Every trace of one project that carries the request's user ID is marked. */
+const traceErasureMarkingFinishedEventDataSchemaDefinition = z.object({
+  requestId: z.string().min(1),
+  projectId: z.string().min(1),
+  /** 0 when the project held none of them any more. */
+  chunkCount: z.number().int().nonnegative(),
+});
+export interface TraceErasureMarkingFinishedEventDataSchema extends Named<
+  typeof traceErasureMarkingFinishedEventDataSchemaDefinition
+> {}
+export const traceErasureMarkingFinishedEventDataSchema: TraceErasureMarkingFinishedEventDataSchema =
+  traceErasureMarkingFinishedEventDataSchemaDefinition;
+export type TraceErasureMarkingFinishedEventData = z.infer<
+  typeof traceErasureMarkingFinishedEventDataSchema
+>;
+
+/** Marking one project's traces ran out of retries; a retry goes on from the cursor. */
+const traceErasureMarkingFailedEventDataSchemaDefinition = z.object({
+  requestId: z.string().min(1),
+  ...markingCursorSchema.shape,
+  reason: z.string().max(TRACE_ERASURE_FAILURE_REASON_MAX_LENGTH),
+});
+export interface TraceErasureMarkingFailedEventDataSchema extends Named<
+  typeof traceErasureMarkingFailedEventDataSchemaDefinition
+> {}
+export const traceErasureMarkingFailedEventDataSchema: TraceErasureMarkingFailedEventDataSchema =
+  traceErasureMarkingFailedEventDataSchemaDefinition;
+export type TraceErasureMarkingFailedEventData = z.infer<
+  typeof traceErasureMarkingFailedEventDataSchema
+>;
+
 /** A project admin retried a failed request; its failed chunks are marked again with it. */
 const traceErasureRetriedEventDataSchemaDefinition = z.object({
   requestId: z.string().min(1),
   retriedByUserId: z.string().min(1),
   /** The request's retries so far, this one included. */
   retry: z.number().int().positive(),
-  chunks: z
-    .array(z.object({ projectId: z.string().min(1), chunkIndex: z.number().int().nonnegative() }))
-    .min(1),
+  chunks: z.array(
+    z.object({ projectId: z.string().min(1), chunkIndex: z.number().int().nonnegative() }),
+  ),
+  /** The projects whose marking stopped, and where each goes on. */
+  markings: z.array(markingCursorSchema).optional(),
 });
 export interface TraceErasureRetriedEventDataSchema extends Named<
   typeof traceErasureRetriedEventDataSchemaDefinition

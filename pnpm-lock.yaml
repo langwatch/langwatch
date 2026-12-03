@@ -5774,6 +5774,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/trace-process':
+        specifier: workspace:*
+        version: link:../../trace/process
       '@testcontainers/clickhouse':
         specifier: 'catalog:'
         version: 12.1.0(supports-color@10.2.2)
@@ -17033,9 +17036,15 @@ importers:
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../../dataset/contract
+      '@langwatch/notification-process':
+        specifier: workspace:*
+        version: link:../../notification/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@types/papaparse':
         specifier: 'catalog:'
         version: 5.5.2

@@ -17,13 +17,16 @@ import {
   TRACE_ERASURE_OWNER_FACTS,
 } from "../rules/trace-erasure-owners.rules.ts";
 import type { TraceErasureJobService } from "../services/trace-erasure-job.service.ts";
+import type { TraceErasureMarkingService } from "../services/trace-erasure-marking.service.ts";
 import type { TraceErasureNotificationService } from "../services/trace-erasure-notification.service.ts";
 import type { TraceErasureRecoveryService } from "../services/trace-erasure-recovery.service.ts";
 import {
   CompleteTraceErasureCommand,
+  FinishErasureMarkingCommand,
   MarkErasureTracesCommand,
   RecordErasingStartedCommand,
   RecordErasureFailedCommand,
+  RecordMarkingFailedCommand,
   RecordTracesArchivedCommand,
   RecordTracesErasedCommand,
   RecordTracesRestoredCommand,
@@ -39,6 +42,8 @@ import {
   traceErasureCompletedEventSchema,
   traceErasureErasingStartedEventSchema,
   traceErasureFailedEventSchema,
+  traceErasureMarkingFailedEventSchema,
+  traceErasureMarkingFinishedEventSchema,
   traceErasureRequestedEventSchema,
   traceErasureRetriedEventSchema,
   traceErasureTracesErasedEventSchema,
@@ -55,6 +60,8 @@ import type { TraceRemovalsStore } from "./trace-removals.store.ts";
 const ERASE_MARKED_TRACES_SUBSCRIBER = "eraseMarkedTraces";
 const COMPLETE_ERASED_REQUEST_SUBSCRIBER = "completeErasedRequest";
 const ERASE_MARKED_TRACE_MEDIA_SUBSCRIBER = "eraseMarkedTraceMedia";
+const MARK_PERSONS_TRACES_SUBSCRIBER = "markPersonsTraces";
+const COMPLETE_MARKED_REQUEST_SUBSCRIBER = "completeMarkedRequest";
 const NOTIFY_ERASURE_COMPLETED_SUBSCRIBER = "notifyErasureCompleted";
 
 type TraceRemovalPipelineDeps = {
@@ -90,9 +97,14 @@ type TraceErasurePipelineDeps = {
   requests: TraceErasureRequestRepository;
   job: Pick<
     TraceErasureJobService,
-    "completeWhenErased" | "eraseMarkedMedia" | "recordOwnerErased" | "recordOwnerFailed"
+    | "completeWhenErased"
+    | "completeWhenMarked"
+    | "eraseMarkedMedia"
+    | "recordOwnerErased"
+    | "recordOwnerFailed"
   >;
   recovery: Pick<TraceErasureRecoveryService, "eraseMarkedChunk">;
+  marking: Pick<TraceErasureMarkingService, "markRequested" | "markAfter" | "markRetried">;
   notifications: Pick<TraceErasureNotificationService, "notifyRequester">;
 };
 
@@ -101,6 +113,7 @@ function erasurePipeline({
   requests,
   job,
   recovery,
+  marking,
   notifications,
 }: TraceErasurePipelineDeps) {
   const pipeline = definePipeline({
@@ -115,6 +128,8 @@ function erasurePipeline({
       traceErasureCompletedEventSchema,
       traceErasureFailedEventSchema,
       traceErasureRetriedEventSchema,
+      traceErasureMarkingFinishedEventSchema,
+      traceErasureMarkingFailedEventSchema,
     ])
     .withCommand("requestErasure", RequestTraceErasureCommand)
     .withCommand("markTraces", MarkErasureTracesCommand)
@@ -123,8 +138,39 @@ function erasurePipeline({
     .withCommand("completeErasure", CompleteTraceErasureCommand)
     .withCommand("recordErasureFailed", RecordErasureFailedCommand)
     .withCommand("retryErasure", RetryTraceErasureCommand)
+    .withCommand("finishMarking", FinishErasureMarkingCommand)
+    .withCommand("recordMarkingFailed", RecordMarkingFailedCommand)
     .withClickHouseMapProjection(TraceErasureMarksMapProjection.create({ store }))
     .withPostgresProjection(traceErasureRequestProjection({ requests }))
+    .withEventSubscriber(MARK_PERSONS_TRACES_SUBSCRIBER, {
+      name: MARK_PERSONS_TRACES_SUBSCRIBER,
+      eventTypes: [
+        traceErasureRequestedEventSchema.shape.type.value,
+        traceErasureTracesMarkedEventSchema.shape.type.value,
+        traceErasureRetriedEventSchema.shape.type.value,
+      ],
+      handle: async (event, context) => {
+        const delivery = {
+          causeEventId: event.id,
+          deliveryAttempt: context.deliveryAttempt,
+        };
+        if (event.type === traceErasureRequestedEventSchema.shape.type.value) {
+          await marking.markRequested({ requested: event.data, delivery });
+        } else if (event.type === traceErasureTracesMarkedEventSchema.shape.type.value) {
+          await marking.markAfter({ marked: event.data, delivery });
+        } else if (event.type === traceErasureRetriedEventSchema.shape.type.value) {
+          const organizationId = context.tenantId;
+          await marking.markRetried({ organizationId, retried: event.data, delivery });
+        }
+      },
+    })
+    .withEventSubscriber(COMPLETE_MARKED_REQUEST_SUBSCRIBER, {
+      events: [traceErasureMarkingFinishedEventSchema.shape.type.value],
+      handler: async (event, context) => {
+        if (event.type !== traceErasureMarkingFinishedEventSchema.shape.type.value) return;
+        await job.completeWhenMarked({ organizationId: context.tenantId, finished: event.data });
+      },
+    })
     .withEventSubscriber(ERASE_MARKED_TRACES_SUBSCRIBER, {
       name: ERASE_MARKED_TRACES_SUBSCRIBER,
       eventTypes: [traceErasureTracesMarkedEventSchema.shape.type.value],

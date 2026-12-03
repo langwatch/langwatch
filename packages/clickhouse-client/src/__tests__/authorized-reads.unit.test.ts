@@ -86,7 +86,7 @@ function hidingFence(column: string): string {
   return (
     `(${windowedFence(column)} AND (TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId` +
     ` FROM trace_removals WHERE TenantId IN ({tenantScope_removals:Array(String)})` +
-    ` GROUP BY TenantId, TraceId HAVING argMax(State, UpdatedAt) != 'restored'))`
+    ` GROUP BY TenantId, TraceId HAVING argMax(State, (State = 'deleted', UpdatedAt)) != 'restored'))`
   );
 }
 

@@ -312,6 +312,7 @@ export {
   removedTraceKeys,
   TRACE_REMOVAL_READ_COLUMNS,
   TRACE_REMOVALS_TABLE,
+  withoutLogsOfRemovedTraces,
   withoutRemovedTraces,
 } from "@langwatch/clickhouse-markers";
 export { refuseOverBudget, STATEMENT_BYTE_BUDGET } from "./statementBudget.ts";

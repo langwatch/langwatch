@@ -25,7 +25,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
   /** Tombstones of sessions whose trace was erased; the sweep deletes them (ADR-217 §10). */
   readonly erasurePending = new Set<string>();
 
-  private constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
+  protected constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
     super();
   }
 

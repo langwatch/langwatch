@@ -19,7 +19,7 @@ import type {
 export class MemoryEvalResultsRepository implements EvalResultsRepository {
   private readonly records = new Map<string, EvalResultRecord>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryEvalResultsRepository {
     return new MemoryEvalResultsRepository();

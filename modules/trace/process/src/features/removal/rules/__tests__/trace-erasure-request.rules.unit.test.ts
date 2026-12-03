@@ -24,7 +24,6 @@ import {
   erasureProgressPercent,
   initialErasureRequestState,
   isErasureComplete,
-  countRemainingTraces,
   type TraceErasureRequestState,
 } from "../trace-erasure-request.rules.ts";
 
@@ -136,7 +135,6 @@ describe("given an erasure request over two projects, one of them in two chunks"
       const state = fold([...filed, erased("support-agent", 0, 1), erased("triage", 0, 1)]);
       expect(isErasureComplete(state)).toBe(false);
       expect(erasureProgressPercent(state)).toBe(66);
-      expect(countRemainingTraces(state)).toBe(1);
     });
   });
 

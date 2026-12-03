@@ -17,7 +17,7 @@ export class MemoryExperimentRunFoldRepository extends ExperimentRunFoldReposito
   private readonly progress = new Map<string, ExperimentRunProgressState>();
   private readonly starts = new Map<string, ExperimentRunStartRecord>();
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 

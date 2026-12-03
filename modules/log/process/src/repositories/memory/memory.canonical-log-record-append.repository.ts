@@ -6,7 +6,7 @@ import { CanonicalLogRecordAppendRepository } from "../canonical-log-record-appe
 export class MemoryCanonicalLogRecordAppendRepository extends CanonicalLogRecordAppendRepository {
   readonly #records = new Map<string, CanonicalLogRecord>();
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 

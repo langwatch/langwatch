@@ -1,106 +1,86 @@
 /**
  * Settings, Data deletion: an admin finds a person's traces and sees the history; a member is
- * told to ask an admin and sees no history.
+ * told to ask an admin and sees no history. The reads run on the real tRPC clients over a fetch
+ * the test answers. Spec: modules/trace/specs/trace-removal.feature
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { erasureRequestListSchema } from "@langwatch/trace-contract";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";
+import { httpLink } from "@trpc/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
+import { traceApi } from "../../../../../behavior/trace-api.ts";
 import { type TraceHostApi, TraceHostProvider } from "../../../../../behavior/trace-host.ts";
+import { traceRemovalApi } from "../../../behavior/trace-removal-api.ts";
 import { BILLING_LINE_PAGE } from "../../../model/removal-copy.ts";
+import DataDeletionScreen from "../data-deletion.screen.tsx";
 
-const { reads, DONE_REQUEST } = vi.hoisted(() => {
-  const doneRequest = {
-    id: "erasure_000000abcd0042",
-    requestedAt: Date.UTC(2026, 10, 14, 10, 42),
-    requestedBy: { id: "user-ana", name: "Ana Ruiz", email: "ana@acme.com" },
-    subject: { kind: "user_id" as const, userId: "cust_3391", source: "settings" as const },
-    reference: "DSR-2177",
-    traceCount: 212,
-    status: "done" as const,
-    progressPercent: 100,
-    finishedAt: Date.UTC(2026, 10, 14, 12, 51),
-    projects: [{ id: "project-support", name: "support-agent" }],
-  };
-  return { reads: { listCalls: 0, listRefused: false }, DONE_REQUEST: doneRequest };
-});
+const TRPC_URL = "http://ui.test/api/trpc";
+const LIST = "traceRemoval.listErasureRequests";
+const SCOPE_GRAPH = "organization.getScopeGraph";
 
-vi.mock("../../../behavior/trace-removal-api.ts", async () => {
-  const { createApiFixture: fixture } = await import("@langwatch/test-harness/api-fixture");
-  const query = (data: unknown, count?: () => void) => ({
-    useQuery: (_input: unknown, options?: { enabled?: boolean }) => {
-      if (options?.enabled === false) {
-        return { data: undefined, isLoading: false, isSuccess: false, isError: false };
-      }
-      count?.();
-      if (reads.listRefused) {
-        return { data: undefined, isLoading: false, isSuccess: false, isError: true };
-      }
-      return {
-        data,
-        isLoading: false,
-        isSuccess: true,
-        isError: false,
-        isFetching: false,
-        refetch: vi.fn(),
-      };
+const REQUESTS = erasureRequestListSchema.parse({
+  requests: [
+    {
+      id: "erasure_000000abcd0042",
+      requestedAt: Date.UTC(2026, 10, 14, 10, 42),
+      requestedBy: { id: "user-ana", name: "Ana Ruiz", email: "ana@acme.com" },
+      subject: { kind: "user_id", userId: "cust_3391", source: "settings" },
+      reference: "DSR-2177",
+      traceCount: 212,
+      status: "done",
+      progressPercent: 100,
+      finishedAt: Date.UTC(2026, 10, 14, 12, 51),
+      projects: [{ id: "project-support", name: "support-agent" }],
     },
-  });
-  return {
-    traceRemovalApi: fixture({
-      useUtils: () => ({
-        traceRemoval: {
-          listErasureRequests: { invalidate: vi.fn() },
-          getErasureRequest: { invalidate: vi.fn() },
-        },
-      }),
-      traceRemoval: fixture({
-        listErasureRequests: query({ requests: [DONE_REQUEST] }, () => {
-          reads.listCalls += 1;
-        }),
-        getErasureRequest: query(undefined),
-        listTracesByUser: query(undefined),
-        requestUserErasure: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-        retryErasure: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      }),
-    }),
-  };
+  ],
 });
 
-vi.mock("../../../../../behavior/trace-api.ts", async () => {
-  const { createApiFixture: fixture } = await import("@langwatch/test-harness/api-fixture");
-  return {
-    api: fixture({
-      organization: fixture({
-        getScopeGraph: {
-          useQuery: () => ({
-            data: [
-              {
-                id: "org-acme",
-                presenceEnabled: true,
-                teams: [
-                  {
-                    id: "team-1",
-                    projects: [
-                      { id: "project-support", name: "support-agent", presenceEnabled: true },
-                      { id: "project-triage", name: "triage", presenceEnabled: true },
-                      { id: "project-content", name: "content", presenceEnabled: true },
-                    ],
-                  },
-                ],
-              },
-            ],
-          }),
-        },
-      }),
-    }),
-  };
-});
+const ORGANIZATIONS = [
+  {
+    id: "org-acme",
+    presenceEnabled: true,
+    teams: [
+      {
+        id: "team-1",
+        projects: [
+          { id: "project-support", name: "support-agent", presenceEnabled: true },
+          { id: "project-triage", name: "triage", presenceEnabled: true },
+          { id: "project-content", name: "content", presenceEnabled: true },
+        ],
+      },
+    ],
+  },
+];
 
-const { default: DataDeletionScreen } = await import("../data-deletion.screen.tsx");
+const answered = (data: unknown) => Response.json({ result: { data } });
+const forbidden = () =>
+  Response.json(
+    { error: { message: "forbidden", code: -32003, data: { code: "FORBIDDEN", httpStatus: 403 } } },
+    { status: 403 },
+  );
+
+/** The server as the page reaches it, and the procedure and input of each call it received. */
+function server({ list }: { list: () => Response | Promise<Response> }) {
+  const calls: { path: string; input: unknown }[] = [];
+  const answers: Record<string, () => Response | Promise<Response>> = {
+    [LIST]: list,
+    [SCOPE_GRAPH]: () => answered(ORGANIZATIONS),
+  };
+  const fetch: typeof globalThis.fetch = async (request) => {
+    const url = new URL(request instanceof Request ? request.url : String(request));
+    const path = url.pathname.slice(new URL(TRPC_URL).pathname.length + 1);
+    calls.push({ path, input: JSON.parse(url.searchParams.get("input") ?? "null") });
+    const answer = answers[path];
+    if (!answer) throw new Error(`the page called ${path}, which this test does not answer`);
+    return answer();
+  };
+  return { calls, links: [httpLink({ url: TRPC_URL, fetch })] };
+}
 
 function hostFor({
   canRemove,
@@ -123,53 +103,65 @@ function hostFor({
 }
 
 function renderPage({
-  canRemove,
-  organizationRole,
+  list = () => answered(REQUESTS),
+  ...reader
 }: {
   canRemove: boolean;
   organizationRole?: "ADMIN" | "MEMBER";
+  list?: () => Response | Promise<Response>;
 }) {
+  const { calls, links } = server({ list });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderWithDesignSystem(
-    <TraceHostProvider value={hostFor({ canRemove, organizationRole })}>
-      <DataDeletionScreen />
-    </TraceHostProvider>,
+    <traceApi.Provider client={traceApi.createClient({ links })} queryClient={queryClient}>
+      <traceRemovalApi.Provider
+        client={traceRemovalApi.createClient({ links })}
+        queryClient={queryClient}
+      >
+        <QueryClientProvider client={queryClient}>
+          <TraceHostProvider value={hostFor(reader)}>
+            <DataDeletionScreen />
+          </TraceHostProvider>
+        </QueryClientProvider>
+      </traceRemovalApi.Provider>
+    </traceApi.Provider>,
   );
+  return { calls };
 }
 
-afterEach(() => {
-  cleanup();
-  reads.listCalls = 0;
-  reads.listRefused = false;
-});
+afterEach(cleanup);
 
 describe("given Ana, an admin, opens Settings, Data deletion", () => {
-  it("offers to find a person's traces across all projects, and lists the requests", () => {
-    renderPage({ canRemove: true });
+  it("offers to find a person's traces across all projects, and lists the requests", async () => {
+    const { calls } = renderPage({ canRemove: true });
 
+    expect(await screen.findByText("DSR-2177")).toBeInTheDocument();
+    expect(screen.getAllByTestId("erasure-request-row")).toHaveLength(1);
     expect(screen.getByText("Delete a person's data")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("e.g. cust_8812")).toBeInTheDocument();
-    expect(screen.getByText("All projects (3)")).toBeInTheDocument();
+    expect(await screen.findByText("All projects (3)")).toBeInTheDocument();
     expect(
       screen.getByText("Every GDPR erasure request in ACME, newest first."),
     ).toBeInTheDocument();
-    expect(screen.getAllByTestId("erasure-request-row")).toHaveLength(1);
-    expect(screen.getByText("DSR-2177")).toBeInTheDocument();
+    expect(calls).toContainEqual({ path: LIST, input: { organizationId: "org-acme" } });
   });
 
   /** @scenario "Every remove dialog says removed traces stay on usage and the invoice" */
-  it("says deleted traces stay on usage and the invoice", () => {
+  it("says deleted traces stay on usage and the invoice", async () => {
     renderPage({ canRemove: true });
-    expect(screen.getByText(BILLING_LINE_PAGE)).toBeInTheDocument();
+
+    expect(await screen.findByText(BILLING_LINE_PAGE)).toBeInTheDocument();
   });
 });
 
 describe("given Ben, a member, opens Settings, Data deletion", () => {
   /** @scenario "A member's Data deletion page asks them to ask an admin" */
-  it("says only project admins can delete a person's data and shows no history", () => {
-    reads.listRefused = true;
-    renderPage({ canRemove: false });
+  it("says only project admins can delete a person's data and shows no history", async () => {
+    renderPage({ canRemove: false, list: forbidden });
 
-    expect(screen.getByText("Only project admins can delete a person's data")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Only project admins can delete a person's data"),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Ask an admin of your organization/)).toBeInTheDocument();
     expect(screen.queryByText("Delete a person's data")).not.toBeInTheDocument();
     expect(screen.queryByTestId("erasure-request-row")).not.toBeInTheDocument();
@@ -177,16 +169,21 @@ describe("given Ben, a member, opens Settings, Data deletion", () => {
 });
 
 describe("given an admin whose current project is not one they may remove traces from", () => {
-  it("opens the page for an organization admin without asking the server first", () => {
-    renderPage({ canRemove: false, organizationRole: "ADMIN" });
+  it("opens the page for an organization admin before the server answers", () => {
+    renderPage({
+      canRemove: false,
+      organizationRole: "ADMIN",
+      list: () => new Promise<Response>(() => void 0),
+    });
 
     expect(screen.getByText("Delete a person's data")).toBeInTheDocument();
   });
 
-  it("opens the page when the server answers for a project admin elsewhere in the organization", () => {
+  it("opens the page once the server answers for a project admin elsewhere in the organization", async () => {
     renderPage({ canRemove: false });
+    expect(screen.queryByText("Delete a person's data")).not.toBeInTheDocument();
 
-    expect(screen.getByText("Delete a person's data")).toBeInTheDocument();
-    expect(screen.getAllByTestId("erasure-request-row")).toHaveLength(1);
+    expect(await screen.findByText("Delete a person's data")).toBeInTheDocument();
+    expect(await screen.findAllByTestId("erasure-request-row")).toHaveLength(1);
   });
 });

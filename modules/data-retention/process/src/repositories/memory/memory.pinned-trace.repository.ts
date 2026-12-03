@@ -19,7 +19,7 @@ function pinKey(input: UnpinTraceInput): string {
 export class MemoryPinnedTraceRepository implements PinnedTraceRepository {
   #pins = new Map<string, PinnedTrace>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryPinnedTraceRepository {
     return new MemoryPinnedTraceRepository();

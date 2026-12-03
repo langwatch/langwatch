@@ -1,8 +1,10 @@
 /**
- * ADR-217 §4: a LangWatchQL view whose source carries `TraceId` leaves removed traces out, and the
+ * ADR-217 §4: a LangWatchQL view whose source names a trace leaves removed traces out, and the
  * access model grants and polices the removals table it reads. Pinned as text.
+ * Spec: specs/lwql/removed-traces.feature
  * @see ../../../../langwatch-ql/__tests__/lwql-removed-traces.integration.test.ts (over ClickHouse)
  */
+import { removedTraceKeys } from "@langwatch/clickhouse-markers";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,11 +13,12 @@ import {
 } from "../../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLAccessModelDefinitionService } from "../../../../services/langwatch-ql-access-model-definition.service.ts";
 import type { LangWatchQLNames } from "../../../../services/langwatch-ql-access-model.service.ts";
-import type { LangWatchQLViewDefinition } from "../../../../services/langwatch-ql-catalog-shapes.service.ts";
 import {
-  LangWatchQLRemovedTracesService,
-  LWQL_SPEND_VIEWS,
-} from "../langwatch-ql-removed-traces.service.ts";
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "../../../../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLRemovedTracesService } from "../langwatch-ql-removed-traces.service.ts";
+import { LangWatchQLTraceIdColumnsService } from "../langwatch-ql-trace-id-columns.service.ts";
 import { LangWatchQLViewProvisioningService } from "../langwatch-ql-view-provisioning.service.ts";
 import {
   LangWatchQLViewStatementsService,
@@ -23,6 +26,8 @@ import {
 } from "../langwatch-ql-view-statements.service.ts";
 import { LangWatchQLViewTwinStatementsService } from "../langwatch-ql-view-twin-statements.service.ts";
 
+const traceIdColumns = LangWatchQLTraceIdColumnsService.create();
+const catalogShapes = LangWatchQLCatalogShapesService.create();
 const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 const twinStatements = LangWatchQLViewTwinStatementsService.create();
@@ -37,9 +42,14 @@ const NAMES: LangWatchQLNames = {
   keyMapTable: "api_key_tenants",
   tenantSetting: "custom_api_key_hash",
 };
-const REMOVED_KEYS =
-  "SELECT TenantId, TraceId FROM langwatch.trace_removals GROUP BY TenantId, TraceId " +
-  "HAVING argMax(State, UpdatedAt) != 'restored'";
+/** Views that keep a removed trace's spend and blank its `TraceId`. */
+const SPEND_VIEWS = [
+  "gateway_request_spend",
+  "governance_hourly_kpis",
+  "simulation_metric_rollups",
+  "gateway_realtime_sessions",
+];
+const REMOVED_KEYS = removedTraceKeys({ table: "langwatch.trace_removals" });
 const ANTI_JOIN = `(src.\`TenantId\`, ifNull(src.\`TraceId\`, '')) NOT IN (${REMOVED_KEYS})`;
 const MASKED_TRACE_ID =
   `if((src.\`TenantId\`, ifNull(src.\`TraceId\`, '')) IN (${REMOVED_KEYS}), '', src.\`TraceId\`) ` +
@@ -115,8 +125,8 @@ describe("given the shipped views over trace-bearing tables", () => {
     for (const twin of twins) expect(twin).toContain(ANTI_JOIN);
   });
 
-  it("renders a view over a source without TraceId unchanged", () => {
-    for (const name of ["logs", "trace_metrics_by_minute", "billing_events"]) {
+  it("renders a view whose source names no trace unchanged", () => {
+    for (const name of ["trace_metrics_by_minute", "billing_events", "datasets"]) {
       expect(statementOf(shipped(name)), name).not.toContain("trace_removals");
     }
   });
@@ -138,7 +148,7 @@ describe("given the shipped views over trace-bearing tables", () => {
 describe("given the shipped spend views over trace-bearing tables", () => {
   /** @scenario "LangWatch SQL spend totals keep an archived trace's cost without naming the trace" */
   it("keeps every row and blanks the TraceId of a removed trace", () => {
-    for (const name of LWQL_SPEND_VIEWS) {
+    for (const name of SPEND_VIEWS) {
       const sql = statementOf(shipped(name));
 
       expect(sql, name).toContain(MASKED_TRACE_ID);
@@ -146,9 +156,59 @@ describe("given the shipped spend views over trace-bearing tables", () => {
     }
   });
 
-  it("names only views the catalogue ships over a source carrying TraceId", () => {
-    for (const name of LWQL_SPEND_VIEWS) {
-      expect(removedTraces.readsTraceRemovals(shipped(name)), name).toBe(true);
+  it("keeps a trace check's cost and blanks the trace it names by another column", () => {
+    const sql = statementOf(shipped("costs"));
+
+    expect(sql).toContain(`ifNull(src.\`ReferenceId\`, '')) IN (${REMOVED_KEYS}), ''`);
+    expect(sql).not.toContain("NOT IN (");
+  });
+});
+
+/** A catalogue column that names a trace: `TraceId`, `WireTraceId`, `TraceIds`. */
+const NAMES_A_TRACE = /trace_?ids?$/i;
+/** Columns that match by spelling and hold another id: the pin's own row, not its trace. */
+const NOT_A_TRACE = new Set(["pinned_traces.PinnedTraceId"]);
+
+describe("given every view of the shipped catalogue", () => {
+  /** @scenario "No view exposes a trace id the removals do not reach" */
+  it("covers each exposed column that names a trace", () => {
+    const named = LWQL_VIEW_CATALOG.flatMap((view) =>
+      view.columns
+        .filter((column) => NAMES_A_TRACE.test(column.name))
+        .filter((column) => !NOT_A_TRACE.has(`${view.name}.${column.name}`))
+        .map((column) => ({ view, column })),
+    );
+    const uncovered = named.filter(({ view, column }) => {
+      const { scalars, lists } = traceIdColumns.columnsOf(view);
+      const covered = [...scalars, ...lists];
+      const sources = catalogShapes.isPostgresResident(view) ? [column.name] : column.sourceColumns;
+      return !sources.every((source) => covered.includes(source));
+    });
+
+    expect(named.length).toBeGreaterThan(20);
+    expect(uncovered.map(({ view, column }) => `${view.name}.${column.name}`)).toEqual([]);
+  });
+
+  /** @scenario "No view exposes a trace id the removals do not reach" */
+  it("renders the removals into each of those views", () => {
+    for (const view of LWQL_VIEW_CATALOG.filter((entry) =>
+      removedTraces.readsTraceRemovals(entry),
+    )) {
+      expect(statementOf(view), view.name).toContain(REMOVED_KEYS);
+    }
+  });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("renders none of them until the reader holds its grant", () => {
+    for (const view of LWQL_VIEW_CATALOG) {
+      const sql = viewStatements.viewStatement({
+        names: NAMES,
+        sourceDatabase: SOURCE_DATABASE,
+        view,
+        dedup: SHIPPED_LWQL_DEDUP,
+        traceRemovalsGranted: false,
+      });
+      expect(sql, view.name).not.toContain("trace_removals");
     }
   });
 });
@@ -173,8 +233,8 @@ describe("given the access model over the shipped catalogue", () => {
     expect(policy?.predicate).toMatch(/^TenantId IN \(/);
   });
 
-  it("neither grants nor polices the removals table for views without TraceId", () => {
-    const views = [shipped("logs"), shipped("trace_metrics_by_minute")];
+  it("neither grants nor polices the removals table for views that name no trace", () => {
+    const views = [shipped("datasets"), shipped("trace_metrics_by_minute")];
     const withoutTraces = definitionOver(views);
 
     expect(withoutTraces.grants.map((grant) => grant.table)).not.toContain("trace_removals");

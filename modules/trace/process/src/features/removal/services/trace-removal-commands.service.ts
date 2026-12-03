@@ -3,9 +3,11 @@ import { TraceCapabilityUnavailableError } from "@langwatch/trace-contract";
 
 import type {
   CompleteTraceErasureCommandData,
+  FinishErasureMarkingCommandData,
   MarkErasureTracesCommandData,
   RecordErasingStartedCommandData,
   RecordErasureFailedCommandData,
+  RecordMarkingFailedCommandData,
   RecordTracesArchivedCommandData,
   RecordTracesErasedCommandData,
   RecordTracesRestoredCommandData,
@@ -28,6 +30,8 @@ type TraceErasureSenders = Readonly<{
   completeErasure: Sender<CompleteTraceErasureCommandData>;
   recordErasureFailed: Sender<RecordErasureFailedCommandData>;
   retryErasure: Sender<RetryTraceErasureCommandData>;
+  finishMarking: Sender<FinishErasureMarkingCommandData>;
+  recordMarkingFailed: Sender<RecordMarkingFailedCommandData>;
 }>;
 
 /** The trace_removal and trace_erasure senders; unbound, each refuses by name. */

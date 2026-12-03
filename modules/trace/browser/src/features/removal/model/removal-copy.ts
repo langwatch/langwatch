@@ -64,7 +64,7 @@ export function requestLabel({ requestId }: { requestId: string }): string {
 
 /** What the record says while a request is failed, beside its Retry button. */
 export const FAILED_REQUEST_NOTE =
-  "Erasing stopped after several failed tries. The traces stay hidden. Retry to erase them.";
+  "Erasing stopped after several failed tries. The traces marked so far stay hidden. Retry to finish it.";
 
 export const RETRY_STARTED_TOAST = {
   title: "Retrying the erasure",

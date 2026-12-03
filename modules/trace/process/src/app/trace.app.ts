@@ -422,6 +422,7 @@ import {
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
+import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
 import { TraceErasureRecoveryService } from "../features/removal/services/trace-erasure-recovery.service.ts";
 import { TraceErasureService } from "../features/removal/services/trace-erasure.service.ts";
@@ -1065,6 +1066,7 @@ type TraceRemovalComposition = {
   erasure: TraceErasureService;
   job: TraceErasureJobService;
   recovery: TraceErasureRecoveryService;
+  marking: TraceErasureMarkingService;
   notifications: TraceErasureNotificationService;
 };
 
@@ -1650,6 +1652,11 @@ export class TraceModule implements TraceApi, CollectorApp {
         storedObjects: dependencies.storedObjects,
       }),
       recovery,
+      marking: TraceErasureMarkingService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        commands,
+      }),
       notifications: TraceErasureNotificationService.create({
         requests: repositories.erasureRequests,
         users: dependencies.users,
@@ -1681,8 +1688,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** trace_erasure: the request's record, its marks, and the worker's erase job. */
   traceErasurePipeline(): TraceErasurePipelineDefinition {
-    const { store, requests, job, recovery, notifications } = this.#removalComposition();
-    return buildTraceErasurePipeline({ store, requests, job, recovery, notifications });
+    return buildTraceErasurePipeline(this.#removalComposition());
   }
 
   connectTraceErasure(commands: EventingCommands<TraceErasurePipelineDefinition>): void {

@@ -9,10 +9,10 @@ export class MemoryRollupErasureRepository extends RollupErasureRepository {
   readonly rollupRows: MemoryRollupActorRow[] = [];
   readonly restatementRows: MemoryRollupActorRow[] = [];
   readonly chargeRows: MemoryRollupActorRow[] = [];
-  /** The OCSF and KPI rows a trace holds, as far as erasure can see them. */
+  /** The OCSF rows a trace holds, as far as erasure can see them. */
   readonly traceRows: { tenantId: string; traceId: string }[] = [];
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 

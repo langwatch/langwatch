@@ -51,7 +51,9 @@ describe("expanding a marker on a trace-bearing column", () => {
 
   it("keeps a removed trace's evaluation out but one with no trace in, through ifNull", () => {
     expect(ANTI_JOIN).toContain("(TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId");
-    expect(ANTI_JOIN).toContain("HAVING argMax(State, UpdatedAt) != 'restored'");
+    expect(ANTI_JOIN).toContain(
+      "HAVING argMax(State, (State = 'deleted', UpdatedAt)) != 'restored'",
+    );
   });
 
   it("sends a statement the tenant guard accepts for the fence's tenant set", () => {

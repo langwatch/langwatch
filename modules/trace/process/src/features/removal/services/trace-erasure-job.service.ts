@@ -4,6 +4,7 @@ import {
   hasErasureAttemptsLeft,
   isMarkedForOwner,
   type TraceErasureOwner,
+  type TraceErasureMarkingFinishedEventData,
   type TraceErasureTracesErasedEventData,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
@@ -12,7 +13,10 @@ import {
 } from "@langwatch/trace-contract";
 
 import { TRACE_CONTENT_MEDIA } from "../../media/services/trace-media-store.service.ts";
-import type { TraceErasureRequestReader } from "../repositories/trace-erasure-request.repository.ts";
+import type {
+  TraceErasureRequestReader,
+  TraceErasureRequestRecord,
+} from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceErasureStorageRepository } from "../repositories/trace-erasure-storage.repository.ts";
 import { isErasureComplete } from "../rules/trace-erasure-request.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
@@ -160,6 +164,22 @@ export class TraceErasureJobService {
     });
   }
 
+  /** The same check when marking ends, which may be after the last chunk was erased. */
+  async completeWhenMarked({
+    organizationId,
+    finished,
+  }: {
+    organizationId: string;
+    finished: TraceErasureMarkingFinishedEventData;
+  }): Promise<void> {
+    const { requestId, projectId } = finished;
+    const record = await this.deps.requests.findById({ organizationId, requestId });
+    if (!record || (record.progress[projectId]?.chunkCount ?? null) === null) {
+      throw new TraceErasureRequestBehindError(requestId);
+    }
+    await this.completeIfErased({ organizationId, record });
+  }
+
   /**
    * Completes the request once its row shows every chunk erased by every owner. The row must
    * already hold the erased chunk that woke this check; until it does, the check is retried.
@@ -177,10 +197,20 @@ export class TraceErasureJobService {
     if (!record || !chunk?.erasedBy.includes(owner)) {
       throw new TraceErasureRequestBehindError(requestId);
     }
+    await this.completeIfErased({ organizationId, record });
+  }
+
+  private async completeIfErased({
+    organizationId,
+    record,
+  }: {
+    organizationId: string;
+    record: TraceErasureRequestRecord;
+  }): Promise<void> {
     if (record.status === "done" || !isErasureComplete(record)) return;
     await this.deps.commands.erasure.completeErasure.send({
       tenantId: organizationId,
-      requestId,
+      requestId: record.requestId,
       erasedTraceCount: record.traceCount,
     });
   }

@@ -7,7 +7,11 @@ import {
 } from "@langwatch/trace-contract";
 
 import type { TraceErasureRequestRecord } from "../repositories/trace-erasure-request.repository.ts";
-import { failedChunks, nextRetryNumber } from "../rules/trace-erasure-request.rules.ts";
+import {
+  failedChunks,
+  failedMarkings,
+  nextRetryNumber,
+} from "../rules/trace-erasure-request.rules.ts";
 import { TRACE_ERASURE_OWNER, type TraceErasureJobService } from "./trace-erasure-job.service.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
 
@@ -64,7 +68,10 @@ export class TraceErasureRecoveryService {
     }
   }
 
-  /** Marks every failed chunk again under the next retry number; a request not failed is kept. */
+  /**
+   * Marks every failed chunk again, and goes on marking where it stopped, under the next retry
+   * number; a request not failed is kept.
+   */
   async retryFailedChunks({
     record,
     callerUserId,
@@ -72,8 +79,11 @@ export class TraceErasureRecoveryService {
     record: TraceErasureRequestRecord;
     callerUserId: string;
   }): Promise<ErasureRetryResult> {
-    const chunks = record.status === "failed" ? failedChunks({ progress: record.progress }) : [];
-    if (chunks.length === 0) return { requestId: record.requestId, retriedChunkCount: 0 };
+    const failed = record.status === "failed";
+    const chunks = failed ? failedChunks({ progress: record.progress }) : [];
+    const markings = failed ? failedMarkings({ progress: record.progress }) : [];
+    if (chunks.length + markings.length === 0)
+      return { requestId: record.requestId, retriedChunkCount: 0 };
     await this.deps.commands.erasure.retryErasure.send({
       tenantId: record.organizationId,
       requestId: record.requestId,
@@ -82,7 +92,11 @@ export class TraceErasureRecoveryService {
       retriedByUserId: callerUserId,
       retry: nextRetryNumber({ timeline: record.timeline }),
       chunks,
+      ...(markings.length > 0 && { markings }),
     });
-    return { requestId: record.requestId, retriedChunkCount: chunks.length };
+    return {
+      requestId: record.requestId,
+      retriedChunkCount: chunks.length + markings.length,
+    };
   }
 }

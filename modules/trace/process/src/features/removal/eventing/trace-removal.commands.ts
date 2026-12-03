@@ -5,6 +5,8 @@ import {
   TRACE_ERASURE_COMPLETED_EVENT_TYPE,
   TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
   TRACE_ERASURE_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
   TRACE_ERASURE_REQUESTED_EVENT_TYPE,
   TRACE_ERASURE_RETRIED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
@@ -16,11 +18,15 @@ import {
   COMPLETE_TRACE_ERASURE_COMMAND_TYPE,
   type CompleteTraceErasureCommandData,
   completeTraceErasureCommandDataSchema,
+  FINISH_ERASURE_MARKING_COMMAND_TYPE,
+  type FinishErasureMarkingCommandData,
+  finishErasureMarkingCommandDataSchema,
   MARK_ERASURE_TRACES_COMMAND_TYPE,
   type MarkErasureTracesCommandData,
   markErasureTracesCommandDataSchema,
   RECORD_ERASING_STARTED_COMMAND_TYPE,
   RECORD_ERASURE_FAILED_COMMAND_TYPE,
+  RECORD_MARKING_FAILED_COMMAND_TYPE,
   RECORD_TRACES_ARCHIVED_COMMAND_TYPE,
   RECORD_TRACES_ERASED_COMMAND_TYPE,
   RECORD_TRACES_RESTORED_COMMAND_TYPE,
@@ -28,6 +34,8 @@ import {
   recordErasingStartedCommandDataSchema,
   type RecordErasureFailedCommandData,
   recordErasureFailedCommandDataSchema,
+  type RecordMarkingFailedCommandData,
+  recordMarkingFailedCommandDataSchema,
   type RecordTracesArchivedCommandData,
   recordTracesArchivedCommandDataSchema,
   type RecordTracesErasedCommandData,
@@ -47,6 +55,8 @@ import {
   type TraceErasureCompletedEvent,
   type TraceErasureErasingStartedEvent,
   type TraceErasureFailedEvent,
+  type TraceErasureMarkingFailedEvent,
+  type TraceErasureMarkingFinishedEvent,
   type TraceErasureRequestedEvent,
   type TraceErasureRetriedEvent,
   type TraceErasureTracesErasedEvent,
@@ -66,7 +76,7 @@ export class RecordTracesArchivedCommand implements CommandHandler<
   );
 
   handle(command: Command<RecordTracesArchivedCommandData>): TraceArchivedEvent[] {
-    const { tenantId: _tenantId, removalId, ...data } = command.data;
+    const { tenantId: _tenantId, removalId, actedAt, ...data } = command.data;
     return [
       EventUtils.createEvent<TraceArchivedEvent>({
         aggregateType: TRACE_REMOVAL_AGGREGATE_TYPE,
@@ -75,6 +85,7 @@ export class RecordTracesArchivedCommand implements CommandHandler<
         type: TRACE_ARCHIVED_EVENT_TYPE,
         version: TRACE_REMOVAL_EVENT_VERSION,
         data,
+        occurredAt: actedAt,
         idempotencyKey: `${removalId}:archived`,
       }),
     ];
@@ -96,7 +107,7 @@ export class RecordTracesRestoredCommand implements CommandHandler<
   );
 
   handle(command: Command<RecordTracesRestoredCommandData>): TraceRestoredEvent[] {
-    const { tenantId: _tenantId, removalId, ...data } = command.data;
+    const { tenantId: _tenantId, removalId, actedAt, ...data } = command.data;
     return [
       EventUtils.createEvent<TraceRestoredEvent>({
         aggregateType: TRACE_REMOVAL_AGGREGATE_TYPE,
@@ -105,6 +116,7 @@ export class RecordTracesRestoredCommand implements CommandHandler<
         type: TRACE_RESTORED_EVENT_TYPE,
         version: TRACE_REMOVAL_EVENT_VERSION,
         data,
+        occurredAt: actedAt,
         idempotencyKey: `${removalId}:restored`,
       }),
     ];
@@ -115,10 +127,13 @@ export class RecordTracesRestoredCommand implements CommandHandler<
   }
 }
 
-/** Files the erasure record: who asked, for whom and where. Tenant is the organization. */
+/**
+ * Files the erasure record: who asked, for whom and where. Tenant is the organization. Selected
+ * traces are marked in the same commit; a person's are marked by the worker from this event.
+ */
 export class RequestTraceErasureCommand implements CommandHandler<
   Command<RequestTraceErasureCommandData>,
-  TraceErasureRequestedEvent
+  TraceErasureRequestedEvent | TraceErasureTracesMarkedEvent
 > {
   static readonly schema = defineCommandSchema(
     REQUEST_TRACE_ERASURE_COMMAND_TYPE,
@@ -126,19 +141,33 @@ export class RequestTraceErasureCommand implements CommandHandler<
     "File a GDPR erasure request for traces",
   );
 
-  handle(command: Command<RequestTraceErasureCommandData>): TraceErasureRequestedEvent[] {
-    const { tenantId: _tenantId, ...data } = command.data;
-    return [
-      EventUtils.createEvent<TraceErasureRequestedEvent>({
+  handle(
+    command: Command<RequestTraceErasureCommandData>,
+  ): (TraceErasureRequestedEvent | TraceErasureTracesMarkedEvent)[] {
+    const { tenantId: _tenantId, selected, ...data } = command.data;
+    const { requestId, organizationId, requestedByUserId } = data;
+    const tenantId = createTenantId(command.tenantId);
+    const requested = EventUtils.createEvent<TraceErasureRequestedEvent>({
+      aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
+      aggregateId: requestId,
+      tenantId,
+      type: TRACE_ERASURE_REQUESTED_EVENT_TYPE,
+      version: TRACE_REMOVAL_EVENT_VERSION,
+      data,
+      idempotencyKey: `${requestId}:requested`,
+    });
+    const marked = selected.map((chunk) =>
+      EventUtils.createEvent<TraceErasureTracesMarkedEvent>({
         aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
-        aggregateId: data.requestId,
-        tenantId: createTenantId(command.tenantId),
-        type: TRACE_ERASURE_REQUESTED_EVENT_TYPE,
+        aggregateId: requestId,
+        tenantId,
+        type: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
         version: TRACE_REMOVAL_EVENT_VERSION,
-        data,
-        idempotencyKey: `${data.requestId}:requested`,
+        data: { requestId, organizationId, requestedByUserId, ...chunk },
+        idempotencyKey: `${requestId}:${chunk.projectId}:${chunk.chunk.index}:marked`,
       }),
-    ];
+    );
+    return [requested, ...marked];
   }
 
   static getAggregateId(payload: RequestTraceErasureCommandData): string {
@@ -146,7 +175,10 @@ export class RequestTraceErasureCommand implements CommandHandler<
   }
 }
 
-/** Hides one chunk of a project's traces at once; every owner then erases its rows of them. */
+/**
+ * Hides one page of a person's traces; every owner then erases its rows of them. Keyed by its
+ * place, so a step that runs twice marks the page once.
+ */
 export class MarkErasureTracesCommand implements CommandHandler<
   Command<MarkErasureTracesCommandData>,
   TraceErasureTracesMarkedEvent
@@ -315,8 +347,8 @@ export class RetryTraceErasureCommand implements CommandHandler<
   handle(
     command: Command<RetryTraceErasureCommandData>,
   ): (TraceErasureRetriedEvent | TraceErasureTracesMarkedEvent)[] {
-    const { requestId, organizationId, requestedByUserId, retriedByUserId, retry, chunks } =
-      command.data;
+    const { requestId, organizationId, requestedByUserId, retriedByUserId, retry } = command.data;
+    const { chunks, markings } = command.data;
     const tenantId = createTenantId(command.tenantId);
     const retried = EventUtils.createEvent<TraceErasureRetriedEvent>({
       aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
@@ -332,6 +364,7 @@ export class RetryTraceErasureCommand implements CommandHandler<
           projectId: chunk.projectId,
           chunkIndex: chunk.chunk.index,
         })),
+        ...(markings && { markings }),
       },
       idempotencyKey: `${requestId}:retried:${retry}`,
     });
@@ -350,6 +383,68 @@ export class RetryTraceErasureCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RetryTraceErasureCommandData): string {
+    return payload.requestId;
+  }
+}
+
+/** Every page of one project's traces is marked, so its erasure can be told whole. */
+export class FinishErasureMarkingCommand implements CommandHandler<
+  Command<FinishErasureMarkingCommandData>,
+  TraceErasureMarkingFinishedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    FINISH_ERASURE_MARKING_COMMAND_TYPE,
+    finishErasureMarkingCommandDataSchema,
+    "Record that every trace of a person in one project is marked for erasure",
+  );
+
+  handle(command: Command<FinishErasureMarkingCommandData>): TraceErasureMarkingFinishedEvent[] {
+    const { tenantId: _tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<TraceErasureMarkingFinishedEvent>({
+        aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
+        aggregateId: data.requestId,
+        tenantId: createTenantId(command.tenantId),
+        type: TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
+        version: TRACE_REMOVAL_EVENT_VERSION,
+        data,
+        idempotencyKey: `${data.requestId}:${data.projectId}:marking_finished`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: FinishErasureMarkingCommandData): string {
+    return payload.requestId;
+  }
+}
+
+/** Marking stopped in one project; keyed by the step's cause, so each step fails once. */
+export class RecordMarkingFailedCommand implements CommandHandler<
+  Command<RecordMarkingFailedCommandData>,
+  TraceErasureMarkingFailedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_MARKING_FAILED_COMMAND_TYPE,
+    recordMarkingFailedCommandDataSchema,
+    "Record that marking a person's traces in one project ran out of retries",
+  );
+
+  handle(command: Command<RecordMarkingFailedCommandData>): TraceErasureMarkingFailedEvent[] {
+    const { tenantId: _tenantId, causeEventId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<TraceErasureMarkingFailedEvent>({
+        aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
+        aggregateId: data.requestId,
+        tenantId: createTenantId(command.tenantId),
+        type: TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+        version: TRACE_REMOVAL_EVENT_VERSION,
+        data,
+        idempotencyKey: `${data.requestId}:${data.projectId}:${causeEventId}:marking_failed`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordMarkingFailedCommandData): string {
     return payload.requestId;
   }
 }

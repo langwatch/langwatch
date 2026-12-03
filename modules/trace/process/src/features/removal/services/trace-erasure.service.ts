@@ -7,7 +7,6 @@ import {
   type ErasureRequestRow,
   type ErasureRetryResult,
   NoMatchingTracesError,
-  TRACE_REMOVAL_EVENT_CHUNK_SIZE,
   type TraceErasureFiled,
   TraceErasureRequestNotFoundError,
   type TraceErasureSource,
@@ -16,15 +15,13 @@ import {
 } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { RequestTraceErasureCommandData } from "../eventing/trace-removal.events.ts";
 import type {
   TraceErasureRequestRecord,
   TraceErasureRequestReader,
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
-import {
-  erasureProgressPercent,
-  countRemainingTraces,
-} from "../rules/trace-erasure-request.rules.ts";
+import { erasureProgressPercent } from "../rules/trace-erasure-request.rules.ts";
 import {
   chunkTraceIds,
   erasureFloorOf,
@@ -51,19 +48,13 @@ type TraceErasureServiceDeps = {
 
 type PermittedProject = { id: string; name: string };
 
-type ErasureFiling = {
-  organizationId: string;
-  requestedByUserId: string;
-  reference: string | null;
-  subject: { kind: "traces" | "user_id"; userId: string | null };
-  source: TraceErasureSource;
-  traceIdsByProject: ReadonlyMap<string, readonly string[]>;
-};
+type ErasureFiling = Omit<RequestTraceErasureCommandData, "tenantId" | "requestId">;
 
 /**
- * GDPR erasure requests (ADR-217). Filing records the request and marks its traces in chunks, which
- * hides them at once; each owner then erases its rows. Organization reads and filings keep only
- * the projects where the caller holds `traces:delete`, and refuse when none is left.
+ * GDPR erasure requests (ADR-217). Filing records the request, with the marks of selected traces;
+ * the worker marks a person's page by page. A mark hides its traces and each owner then erases its
+ * rows. Organization reads and filings keep only the projects where the caller holds
+ * `traces:delete`, and refuse when none is left.
  */
 export class TraceErasureService {
   private constructor(private readonly deps: TraceErasureServiceDeps) {}
@@ -86,13 +77,27 @@ export class TraceErasureService {
     callerUserId: string;
   }): Promise<TraceErasureFiled> {
     const organizationId = await this.deps.projects.getOrganizationId(projectId);
+    const unique = [...new Set(traceIds)];
+    const chunks = chunkTraceIds(unique);
+    // Read before the mark: the erase deletes the rows that hold these times.
+    const firstSeen = await this.deps.removals.findFirstSeen({
+      tenantId: projectId,
+      traceIds: unique,
+    });
     return this.file({
       organizationId,
       requestedByUserId: callerUserId,
       reference: reference ?? null,
       subject: { kind: "traces", userId: null },
       source,
-      traceIdsByProject: new Map([[projectId, [...new Set(traceIds)]]]),
+      projectIds: [projectId],
+      traceCount: unique.length,
+      selected: chunks.map((chunk, index) => ({
+        projectId,
+        traceIds: chunk,
+        chunk: { index, count: chunks.length },
+        ...erasureFloorOf({ traceIds: chunk, firstSeen }),
+      })),
     });
   }
 
@@ -142,19 +147,23 @@ export class TraceErasureService {
     const named = projectIds === undefined ? null : new Set(projectIds);
     const kept = permitted.filter((project) => named === null || named.has(project.id));
     if (kept.length === 0) throw new TraceRemovalForbiddenError();
-    const traceIdsByProject = new Map<string, string[]>();
-    for (const project of kept) {
-      const traceIds = await this.traceIdsOfUser({ projectId: project.id, userId });
-      if (traceIds.length > 0) traceIdsByProject.set(project.id, traceIds);
-    }
-    if (traceIdsByProject.size === 0) throw new NoMatchingTracesError();
+    const counts = await this.deps.removals.countByUserId({
+      tenantIds: kept.map((project) => project.id),
+      userId,
+    });
+    const holding = new Map(
+      counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry.count]),
+    );
+    if (holding.size === 0) throw new NoMatchingTracesError();
     return this.file({
       organizationId,
       requestedByUserId: callerUserId,
       reference: reference ?? null,
       subject: { kind: "user_id", userId },
       source: "settings",
-      traceIdsByProject,
+      projectIds: kept.map((project) => project.id).filter((id) => holding.has(id)),
+      traceCount: [...holding.values()].reduce((sum, count) => sum + count, 0),
+      selected: [],
     });
   }
 
@@ -187,11 +196,7 @@ export class TraceErasureService {
     const record = await this.permittedRecord({ organizationId, requestId, callerUserId });
     const [row] = await this.rowsOf([record]);
     if (!row) throw new TraceErasureRequestNotFoundError(requestId);
-    return {
-      ...row,
-      timeline: record.timeline,
-      remainingTraceCount: countRemainingTraces(record),
-    };
+    return { ...row, timeline: record.timeline };
   }
 
   /** Marks the failed chunks again; answers zero chunks when the request is not failed. */
@@ -257,71 +262,15 @@ export class TraceErasureService {
     return permitted;
   }
 
-  private async traceIdsOfUser({
-    projectId,
-    userId,
-  }: {
-    projectId: string;
-    userId: string;
-  }): Promise<string[]> {
-    const traceIds: string[] = [];
-    let page: string[];
-    do {
-      page = await this.deps.removals.findTraceIdsByUserId({
-        tenantId: projectId,
-        userId,
-        afterTraceId: traceIds.at(-1) ?? "",
-        limit: TRACE_REMOVAL_EVENT_CHUNK_SIZE,
-      });
-      traceIds.push(...page);
-    } while (page.length === TRACE_REMOVAL_EVENT_CHUNK_SIZE);
-    return traceIds;
-  }
-
-  /** Records the request, then marks each project's traces chunk by chunk. */
+  /** One command, so the request and its selected traces' marks are recorded together. */
   private async file(filing: ErasureFiling): Promise<TraceErasureFiled> {
-    const { erasure } = this.deps.commands;
     const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
-    const projectIds = [...filing.traceIdsByProject.keys()];
-    const traceCount = [...filing.traceIdsByProject.values()].reduce(
-      (sum, traceIds) => sum + traceIds.length,
-      0,
-    );
-    await erasure.requestErasure.send({
+    await this.deps.commands.erasure.requestErasure.send({
       tenantId: filing.organizationId,
       requestId,
-      organizationId: filing.organizationId,
-      requestedByUserId: filing.requestedByUserId,
-      reference: filing.reference,
-      subject: filing.subject,
-      source: filing.source,
-      projectIds,
-      traceCount,
+      ...filing,
     });
-    for (const [projectId, traceIds] of filing.traceIdsByProject) {
-      const chunks = chunkTraceIds(traceIds);
-      for (const [index, chunk] of chunks.entries()) {
-        // Read before the mark: the erase deletes the rows that hold these times.
-        const floor = erasureFloorOf({
-          traceIds: chunk,
-          firstSeen: await this.deps.removals.findFirstSeen({
-            tenantId: projectId,
-            traceIds: chunk,
-          }),
-        });
-        await erasure.markTraces.send({
-          tenantId: filing.organizationId,
-          requestId,
-          organizationId: filing.organizationId,
-          projectId,
-          requestedByUserId: filing.requestedByUserId,
-          traceIds: chunk,
-          chunk: { index, count: chunks.length },
-          ...floor,
-        });
-      }
-    }
-    return { requestId, traceCount };
+    return { requestId, traceCount: filing.traceCount };
   }
 
   private async rowsOf(

@@ -39,7 +39,6 @@ const FAILED: ErasureDetail = {
       detail: "Object storage refused the delete",
     },
   ],
-  remainingTraceCount: 200,
 };
 
 describe("given a request whose erasure ran out of retries", () => {

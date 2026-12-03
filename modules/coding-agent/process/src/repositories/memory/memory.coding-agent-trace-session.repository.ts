@@ -9,7 +9,7 @@ export class MemoryCodingAgentTraceSessionRepository extends CodingAgentTraceSes
     return new MemoryCodingAgentTraceSessionRepository(memory);
   }
 
-  private constructor(private readonly memory: MemoryCodingAgentDatabase) {
+  protected constructor(private readonly memory: MemoryCodingAgentDatabase) {
     super();
   }
 

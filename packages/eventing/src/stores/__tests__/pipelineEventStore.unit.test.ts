@@ -11,6 +11,8 @@ import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { EventSourcing } from "../../eventSourcing.ts";
 import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { MemoryFoldStore } from "../../projections/__tests__/memoryFoldStore.fixture.ts";
+import type { FoldProjectionDefinition } from "../../projections/foldProjection.types.ts";
 import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
 import { EventUtils } from "../../utils/event.utils.ts";
 import type { EventStore } from "../eventStore.types.ts";
@@ -37,6 +39,28 @@ function connectionPipeline() {
   })
     .withEvents([openedEventSchema, renamedEventSchema])
     .build();
+}
+
+interface ConnectionNotes {
+  notes: string[];
+  lastEventOccurredAt: number;
+}
+
+function connectionNotesFold(
+  store: MemoryFoldStore<ConnectionNotes>,
+): FoldProjectionDefinition<ConnectionNotes, ConnectionEvent> & { name: "connectionNotes" } {
+  return {
+    name: "connectionNotes",
+    version: "2026-12-02",
+    LastEventOccurredAtKey: "lastEventOccurredAt",
+    eventTypes: ["own.connection.opened", "own.connection.renamed"],
+    init: () => ({ notes: [], lastEventOccurredAt: 0 }),
+    apply: (state, event) => ({
+      notes: [...state.notes, event.data.note],
+      lastEventOccurredAt: event.occurredAt,
+    }),
+    store,
+  };
 }
 
 function eventOf({
@@ -491,24 +515,59 @@ describe("PipelineEventStore", () => {
   });
 
   describe("given the pipeline rebuilds its own aggregates", () => {
-    it("hands its own pipeline and aggregates to the runtime's refold", async () => {
-      const refold = vi.fn(async (_input: unknown) => undefined);
+    const OTHER_ID = "connection-2";
+
+    /** A runtime folding each connection's notes into memory rows, and the pipeline's own log. */
+    function foldingRuntime() {
+      const rows = new MemoryFoldStore<ConnectionNotes>();
+      const runtime = new EventSourcing({ eventStore: EventStoreMemory.createForTesting() });
+      const definition = definePipeline({
+        name: "own_connections",
+        aggregate: defineAggregate({ type: "own_connection" }),
+      })
+        .withEvents([openedEventSchema, renamedEventSchema])
+        .withClickHouseFoldProjection(connectionNotesFold(rows))
+        .build();
       const store = PipelineEventStore.create({
         pipeline: "own_connections",
-        log: () => EventStoreMemory.createForTesting(),
-        refold: () => refold,
+        log: () => runtime.eventStore,
+        refold: () => (input) => runtime.refoldAggregates(input),
       });
-      store.bindTo(connectionPipeline());
+      store.bindTo(definition);
+      const { service } = runtime.register(definition);
+      const notesOf = (aggregateId: string) =>
+        rows
+          .versionsOf({ tenantId: createTenantId(TENANT), aggregateId })
+          .map(({ state }) => state.notes);
+      const record = async ({ note, aggregateId }: { note: string; aggregateId: string }) => {
+        const event = openedEventSchema.parse(
+          eventOf({ type: "own.connection.opened", note, aggregateId }),
+        );
+        await service.storeEvents([event], { tenantId: createTenantId(TENANT) });
+        await vi.waitFor(() => expect(notesOf(aggregateId).at(-1)).toContain(note));
+        return event.id;
+      };
+      return { runtime, store, notesOf, record };
+    }
+
+    it("refolds the named aggregate's row from its events left, and no other row", async () => {
+      const { runtime, store, notesOf, record } = foldingRuntime();
+      const erased = await record({ note: "erased", aggregateId: AGGREGATE_ID });
+      await record({ note: "left", aggregateId: AGGREGATE_ID });
+      const unnamed = await record({ note: "not rebuilt", aggregateId: OTHER_ID });
+      await store.erase({
+        tenantId: TENANT,
+        aggregateIds: [AGGREGATE_ID, OTHER_ID],
+        eventIds: [erased, unnamed],
+      });
+
+      await store.rebuild({ tenantId: TENANT, aggregateIds: [] });
+      expect(notesOf(AGGREGATE_ID).at(-1)).toEqual(["erased", "left"]);
 
       await store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] });
-      await store.rebuild({ tenantId: TENANT, aggregateIds: [] });
-
-      expect(refold).toHaveBeenCalledTimes(1);
-      expect(refold).toHaveBeenCalledWith({
-        pipeline: "own_connections",
-        tenantId: TENANT,
-        aggregateIds: [AGGREGATE_ID],
-      });
+      expect(notesOf(AGGREGATE_ID)).toEqual([["left"]]);
+      expect(notesOf(OTHER_ID)).toEqual([["not rebuilt"]]);
+      await runtime.close();
     });
 
     /** @scenario "A rebuild in a process whose eventing cannot refold is refused by name" */

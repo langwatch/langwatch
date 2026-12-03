@@ -19,6 +19,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/__tests__/testing.d.ts",
+      "default": "./src/__tests__/testing.ts"
     }
   },
   "scripts": {
@@ -101,7 +105,9 @@
     "@clickhouse/client": "catalog:",
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/dataset-contract": "workspace:*",
+    "@langwatch/notification-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@types/papaparse": "catalog:",
     "nanoid": "catalog:",
     "typescript": "catalog:",

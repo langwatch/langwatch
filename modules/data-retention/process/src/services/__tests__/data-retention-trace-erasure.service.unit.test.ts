@@ -1,19 +1,22 @@
 /**
- * data-retention's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1).
+ * Data Retention's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1), over its
+ * memory pins, its facts pipeline and an in-memory event log.
  * @see modules/trace/specs/trace-removal.feature
  */
+import {
+  DATA_RETENTION_PROJECT_AGGREGATE_TYPE,
+  DATA_RETENTION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  DATA_RETENTION_TRACE_ROWS_ERASED_EVENT_TYPE,
+} from "@langwatch/data-retention-contract";
+import { MemoryEventing } from "@langwatch/eventing/testing";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import type {
-  RecordDataRetentionTraceRowsEraseFailedCommandData,
-  RecordDataRetentionTraceRowsErasedCommandData,
-} from "../../eventing/data-retention-facts.commands.ts";
+import { buildDataRetentionFactsPipeline } from "../../eventing/data-retention-facts.pipeline.ts";
 import { MemoryPinnedTraceRepository } from "../../repositories/memory/memory.pinned-trace.repository.ts";
-import type { PinnedTraceRepository } from "../../repositories/pinned-trace.repository.ts";
 import { DataRetentionTraceErasureService } from "../data-retention-trace-erasure.service.ts";
 
 const marked: TraceErasureTracesMarkedEventData = {
@@ -26,28 +29,68 @@ const marked: TraceErasureTracesMarkedEventData = {
 };
 const delivery = { marked, markedEventId: "event-1", deliveryAttempt: 1 };
 
-async function pinnedRepository() {
-  const pins = MemoryPinnedTraceRepository.create();
-  await pins.create({ projectId: "project-1", traceId: "trace-erased", source: "manual" });
-  await pins.create({ projectId: "project-1", traceId: "trace-kept", source: "manual" });
-  await pins.create({ projectId: "project-2", traceId: "trace-erased", source: "share" });
-  return pins;
+const SEEDED = [
+  { projectId: "project-1", traceId: "trace-erased" },
+  { projectId: "project-1", traceId: "trace-kept" },
+  { projectId: "project-2", traceId: "trace-erased" },
+] as const;
+const ALL = ["project-1/trace-erased", "project-1/trace-kept", "project-2/trace-erased"];
+const LEFT_AFTER_ERASURE = ["project-1/trace-kept", "project-2/trace-erased"];
+
+/** The pins while they refuse deletes, as an unreachable Postgres does. */
+class RefusingPins extends MemoryPinnedTraceRepository {
+  refuses = true;
+
+  static override create(): RefusingPins {
+    return new RefusingPins();
+  }
+
+  override async eraseTraces(input: { projectId: string; traceIds: readonly string[] }) {
+    if (this.refuses) throw new Error("Postgres refused the delete");
+    return super.eraseTraces(input);
+  }
 }
 
-function connected(pins: Pick<PinnedTraceRepository, "eraseTraces">) {
-  const erased: RecordDataRetentionTraceRowsErasedCommandData[] = [];
-  const failed: RecordDataRetentionTraceRowsEraseFailedCommandData[] = [];
+async function seeded({
+  pins = MemoryPinnedTraceRepository.create(),
+}: { pins?: MemoryPinnedTraceRepository } = {}) {
+  for (const pinned of SEEDED) await pins.create({ ...pinned, source: "manual" });
+
+  const eventing = MemoryEventing.create();
   const service = DataRetentionTraceErasureService.create({ pins });
+  const { commands } = eventing.runtime.register(
+    buildDataRetentionFactsPipeline({
+      eraseMarkedTraces: (marking) => service.eraseMarkedTraces(marking),
+    }),
+  );
   service.connect({
-    erased: { send: async (data) => void erased.push(data) },
-    failed: { send: async (data) => void failed.push(data) },
+    erased: commands.recordTraceRowsErased,
+    failed: commands.recordTraceRowsEraseFailed,
   });
-  return { service, erased, failed };
+
+  const left = async () => {
+    const pinned = await Promise.all(
+      ["project-1", "project-2"].map((projectId) => pins.findAllByProject({ projectId })),
+    );
+    return pinned.flat().map(({ projectId, traceId }) => `${projectId}/${traceId}`);
+  };
+  const facts = () =>
+    eventing.eventsOf({
+      tenantId: "project-1",
+      aggregateType: DATA_RETENTION_PROJECT_AGGREGATE_TYPE,
+      aggregateId: "request-1",
+    });
+  return { service, left, facts };
 }
 
-const refusingPins = {
-  eraseTraces: async (): Promise<number> => {
-    throw new Error("Postgres refused the delete");
+const erasedFact = {
+  type: DATA_RETENTION_TRACE_ROWS_ERASED_EVENT_TYPE,
+  data: {
+    requestId: "request-1",
+    organizationId: "org-1",
+    projectId: "project-1",
+    chunkIndex: 2,
+    erasedTraceCount: 1,
   },
 };
 
@@ -55,87 +98,80 @@ describe("DataRetentionTraceErasureService", () => {
   describe("when trace marks a chunk of a project's traces", () => {
     /** @scenario The erasure job erases the traces' annotations, pins, sent alerts and voice sessions */
     it("erases that project's pins of those traces, then records the chunk", async () => {
-      const pins = await pinnedRepository();
-      const { service, erased, failed } = connected(pins);
+      const { service, left, facts } = await seeded();
+      expect(await left()).toEqual(ALL);
 
       await service.eraseMarkedTraces(delivery);
 
-      await expect(pins.findAllTraceIds({ projectId: "project-1" })).resolves.toEqual([
-        "trace-kept",
-      ]);
-      await expect(pins.findAllTraceIds({ projectId: "project-2" })).resolves.toEqual([
-        "trace-erased",
-      ]);
-      expect(erased).toEqual([
-        {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 2,
-          erasedTraceCount: 1,
-        },
-      ]);
-      expect(failed).toEqual([]);
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
     });
 
-    it("leaves the rows as they are when the chunk is delivered again", async () => {
-      const pins = await pinnedRepository();
-      const { service } = connected(pins);
+    it("changes nothing and records no second fact when the chunk is delivered again", async () => {
+      const { service, left, facts } = await seeded();
       await service.eraseMarkedTraces(delivery);
 
       await service.eraseMarkedTraces(delivery);
 
-      await expect(pins.findAllTraceIds({ projectId: "project-1" })).resolves.toEqual([
-        "trace-kept",
-      ]);
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
-  describe("when a retry marks the chunk only for other owners", () => {
+  describe("when a retry marks the chunk for other owners only", () => {
     it("erases nothing and records nothing", async () => {
-      const pins = await pinnedRepository();
-      const { service, erased } = connected(pins);
+      const { service, left, facts } = await seeded();
 
-      await service.eraseMarkedTraces({ ...delivery, marked: { ...marked, owners: ["trace"] } });
+      await service.eraseMarkedTraces({
+        ...delivery,
+        marked: { ...marked, owners: ["trace"] },
+      });
 
-      await expect(pins.findAllTraceIds({ projectId: "project-1" })).resolves.toHaveLength(2);
-      expect(erased).toEqual([]);
+      expect(await left()).toEqual(ALL);
+      expect(await facts()).toEqual([]);
     });
   });
 
-  describe("when the delete fails before the last attempt", () => {
-    it("throws for a retry and records nothing", async () => {
-      const { service, erased, failed } = connected(refusingPins);
+  describe("when the delete fails with retries left", () => {
+    it("throws and records nothing, and the retry finishes the chunk", async () => {
+      const pins = RefusingPins.create();
+      const { service, left, facts } = await seeded({ pins });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
         "Postgres refused the delete",
       );
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([]);
+      expect(await left()).toEqual(ALL);
+      expect(await facts()).toEqual([]);
+
+      pins.refuses = false;
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
-  describe("when the delete fails on the last attempt", () => {
+  describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, erased, failed } = connected(refusingPins);
+      const { service, facts } = await seeded({ pins: RefusingPins.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,
         deliveryAttempt: TRACE_ERASURE_CHUNK_ATTEMPTS,
       });
 
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([
+      expect(await facts()).toMatchObject([
         {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 2,
-          traceIds: ["trace-erased"],
-          markedEventId: "event-1",
-          reason: "Postgres refused the delete",
+          type: DATA_RETENTION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+          data: {
+            requestId: "request-1",
+            organizationId: "org-1",
+            projectId: "project-1",
+            chunkIndex: 2,
+            traceIds: ["trace-erased"],
+            markedEventId: "event-1",
+            reason: "Postgres refused the delete",
+          },
         },
       ]);
     });

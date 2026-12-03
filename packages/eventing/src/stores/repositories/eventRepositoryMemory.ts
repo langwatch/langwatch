@@ -36,7 +36,7 @@ export class EventRepositoryMemory implements EventRepository {
   private readonly eventsByKey = new Map<string, EventRecord[]>();
   private readonly warnOnDuplicateEvent: boolean;
 
-  private constructor(options: EventRepositoryMemoryOptions = {}) {
+  protected constructor(options: EventRepositoryMemoryOptions = {}) {
     this.warnOnDuplicateEvent = options.duplicateEventWarnings !== "disabled";
   }
 

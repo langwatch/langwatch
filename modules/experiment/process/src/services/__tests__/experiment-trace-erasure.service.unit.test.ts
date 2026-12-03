@@ -1,336 +1,441 @@
 /**
- * Experiment's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1).
+ * Experiment's reaction to trace's marked chunk (ADR-217 §12, §13; ARCHITECTURE §9.1), over its
+ * memory rows, the run pipeline's own folds and result rows, and an in-memory event log.
  * @see modules/trace/specs/trace-removal.feature
  */
-import type { EventingCommandSender, OwnEventStore } from "@langwatch/eventing";
+import { createTenantId, defineAggregate, definePipeline } from "@langwatch/eventing";
+import { MemoryEventing } from "@langwatch/eventing/testing";
+import {
+  EXPERIMENT_TRACE_ERASURE_AGGREGATE_TYPE,
+  EXPERIMENT_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  EXPERIMENT_TRACE_ROWS_ERASED_EVENT_TYPE,
+} from "@langwatch/experiment-contract";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
-import type {
-  RecordExperimentTraceRowsErasedCommandData,
-  RecordExperimentTraceRowsEraseFailedCommandData,
-} from "../../eventing/experiment-trace-erasure.pipeline.ts";
-import type { ExperimentRunCell } from "../../rules/experiment-run-erasure.rules.ts";
+import {
+  evaluatorResultEventSchema,
+  experimentRunStartedEventSchema,
+  targetResultEventSchema,
+  workflowEvaluationRequestedEventSchema,
+} from "../../eventing/experiment-run-events.process.ts";
+import { ExperimentRunPlanFoldProjection } from "../../eventing/experiment-run-plan.projection.ts";
+import { ExperimentRunPlanStore } from "../../eventing/experiment-run-plan.store.ts";
+import { ExperimentRunProgressFoldProjection } from "../../eventing/experiment-run-progress.projection.ts";
+import { ExperimentRunProgressStore } from "../../eventing/experiment-run-progress.store.ts";
+import { ExperimentRunResultStorageMapProjection } from "../../eventing/experiment-run-result-storage.projection.ts";
+import { ExperimentRunStateFoldProjection } from "../../eventing/experiment-run-state.projection.ts";
+import { ExperimentRunStateStore } from "../../eventing/experiment-run-state.store.ts";
+import type { ExperimentRunProgressState } from "../../repositories/experiment-run-fold.repository.ts";
+import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
+import { MemoryExperimentRunStateRepository } from "../../repositories/memory/memory.experiment-run-state.repository.ts";
+import { MemoryExperimentRunRepository } from "../../repositories/memory/memory.experiment-run.repository.ts";
+import { MemoryExperimentWorkflowVersionRepository } from "../../repositories/memory/memory.experiment.repositories.ts";
+import { EXPERIMENT_RUN_EVENT_TYPES } from "../../rules/experiment-run-event-types.rules.ts";
+import { makeExperimentRunKey } from "../../rules/experiment-run-key.rules.ts";
 import { ExperimentTraceErasureService } from "../experiment-trace-erasure.service.ts";
+
+const RUN_AT = Date.UTC(2026, 9, 1);
 
 const marked: TraceErasureTracesMarkedEventData = {
   requestId: "request-1",
   organizationId: "org-1",
   projectId: "project-1",
   requestedByUserId: "user-1",
-  traceIds: ["trace-1"],
+  traceIds: ["trace-erased"],
   chunk: { index: 0, count: 1 },
 };
+const delivery = { marked, markedEventId: "event-1", deliveryAttempt: 1 };
 
-function recorder<Payload>(sent: Payload[]): EventingCommandSender<Payload> {
-  return {
-    send: async (payload) => {
-      sent.push(payload);
+const runEventSchema = z.union([
+  experimentRunStartedEventSchema,
+  targetResultEventSchema,
+  evaluatorResultEventSchema,
+  workflowEvaluationRequestedEventSchema,
+]);
+
+/** One run's events, named by their ids: each target answers a row under one trace, at one cost. */
+function runOf({ projectId, experimentId }: { projectId: string; experimentId: string }) {
+  const event = ({ id, type, data }: { id: string; type: string; data: object }) =>
+    runEventSchema.parse({
+      id: `${projectId}/${experimentId}/${id}`,
+      aggregateId: makeExperimentRunKey(experimentId, "run"),
+      aggregateType: "experiment_run",
+      tenantId: createTenantId(projectId),
+      type,
+      version: "2026-12-02",
+      createdAt: RUN_AT,
+      occurredAt: RUN_AT,
+      data: { runId: "run", experimentId, ...data },
+    });
+  const result = (id: string, data: { index: number; targetId: string; traceId: string }) =>
+    event({
+      id,
+      type: EXPERIMENT_RUN_EVENT_TYPES.TARGET_RESULT,
+      data: { ...data, entry: {}, predicted: { output: `output of ${data.traceId}` }, cost: 1 },
+    });
+  const verdict = (id: string, data: { index: number; targetId: string; inputs: object }) =>
+    event({
+      id,
+      type: EXPERIMENT_RUN_EVENT_TYPES.EVALUATOR_RESULT,
+      data: { ...data, evaluatorId: "judge", status: "processed", score: 1 },
+    });
+  return { event, result, verdict };
+}
+
+const exp = runOf({ projectId: "project-1", experimentId: "exp" });
+const otherProjects = runOf({ projectId: "project-2", experimentId: "exp" });
+const loose = runOf({ projectId: "project-1", experimentId: "" });
+const compared = (output: string) => ({ candidates: [{ id: "A", output }] });
+
+/** "own" and "comparison" judge the erased trace's output; a comparison has its own target. */
+const RUN_OF_EXPERIMENT = [
+  exp.event({
+    id: "started",
+    type: EXPERIMENT_RUN_EVENT_TYPES.STARTED,
+    data: { total: 3, targets: [] },
+  }),
+  exp.result("result", { index: 3, targetId: "a", traceId: "trace-erased" }),
+  exp.result("result-of-b", { index: 3, targetId: "b", traceId: "trace-of-b" }),
+  exp.result("result-of-row-4", { index: 4, targetId: "a", traceId: "trace-of-row-4" }),
+  exp.verdict("own", { index: 3, targetId: "a", inputs: { output: "secret" } }),
+  exp.verdict("other-target", { index: 3, targetId: "b", inputs: { output: "fine" } }),
+  exp.verdict("other-row", { index: 4, targetId: "a", inputs: { output: "fine" } }),
+  exp.verdict("comparison", { index: 3, targetId: "comparison", inputs: compared("secret") }),
+  exp.verdict("other-comparison", { index: 4, targetId: "comparison", inputs: compared("fine") }),
+];
+const RUN_OF_OTHER_PROJECT = [
+  otherProjects.result("result", { index: 3, targetId: "a", traceId: "trace-erased" }),
+];
+/** A workflow evaluation recorded without an experiment: it is stored as progress, not rows. */
+const RUN_WITHOUT_EXPERIMENT = [
+  loose.event({
+    id: "requested",
+    type: EXPERIMENT_RUN_EVENT_TYPES.WORKFLOW_EVALUATION_REQUESTED,
+    data: {
+      experimentSlug: "",
+      projectSlug: "project",
+      workflowId: "workflow-1",
+      workflowVersionId: "version-1",
+      total: 2,
     },
-    sendBatch: async (payloads) => {
-      sent.push(...payloads);
-    },
-    close: async () => {},
-    waitUntilReady: async () => {},
+  }),
+  loose.result("result", { index: 0, targetId: "a", traceId: "trace-erased" }),
+  loose.result("result-of-row-1", { index: 1, targetId: "a", traceId: "trace-of-row-1" }),
+  loose.verdict("own", { index: 0, targetId: "a", inputs: { output: "secret" } }),
+];
+
+const ALL = {
+  events: [...RUN_OF_EXPERIMENT, ...RUN_OF_OTHER_PROJECT, ...RUN_WITHOUT_EXPERIMENT]
+    .map(({ id }) => id)
+    .toSorted(),
+  rows: [
+    "project-1 row 3 a target",
+    "project-1 row 3 b target",
+    "project-1 row 4 a target",
+    "project-1 row 3 a evaluator",
+    "project-1 row 3 b evaluator",
+    "project-1 row 4 a evaluator",
+    "project-1 row 3 comparison evaluator",
+    "project-1 row 4 comparison evaluator",
+    "project-2 row 3 a target",
+  ],
+  totals: { cost: 3, scores: 5 },
+  looseOutputs: ["output of trace-erased", "output of trace-of-row-1"],
+};
+const LEFT_AFTER_ERASURE = {
+  events: [
+    "project-1/exp/started",
+    "project-1/exp/result-of-b",
+    "project-1/exp/result-of-row-4",
+    "project-1/exp/other-target",
+    "project-1/exp/other-row",
+    "project-1/exp/other-comparison",
+    "project-2/exp/result",
+    "project-1//requested",
+    "project-1//result-of-row-1",
+  ].toSorted(),
+  rows: [
+    "project-1 row 3 b target",
+    "project-1 row 4 a target",
+    "project-1 row 3 b evaluator",
+    "project-1 row 4 a evaluator",
+    "project-1 row 4 comparison evaluator",
+    "project-2 row 3 a target",
+  ],
+  totals: { cost: 2, scores: 3 },
+  looseOutputs: ["output of trace-of-row-1"],
+};
+
+const workflowVersions = MemoryExperimentWorkflowVersionRepository.create();
+
+/** The rows while they refuse to delete a trace's, as an unreachable ClickHouse does. */
+class RefusingRuns extends MemoryExperimentRunRepository {
+  refuses = true;
+
+  static override create(): RefusingRuns {
+    return new RefusingRuns(workflowVersions);
+  }
+
+  override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
+    if (this.refuses) throw new Error("ClickHouse refused the delete");
+    await super.eraseTraces(input);
+  }
+}
+
+/** The run folds while they refuse writes, as an unreachable Redis does. */
+class RefusingFolds extends MemoryExperimentRunFoldRepository {
+  refuses = false;
+
+  static override create(): RefusingFolds {
+    return new RefusingFolds();
+  }
+
+  override async writeProgress(input: { state: ExperimentRunProgressState }) {
+    if (this.refuses) throw new Error("Redis refused the write");
+    await super.writeProgress(input);
+  }
+}
+
+/** The runs folded and stored by the run pipeline, and the erasure over the same log and rows. */
+async function ran({
+  rows = MemoryExperimentRunRepository.create({ workflowVersions }),
+  folds = MemoryExperimentRunFoldRepository.create(),
+}: { rows?: MemoryExperimentRunRepository; folds?: MemoryExperimentRunFoldRepository } = {}) {
+  const eventing = MemoryEventing.create();
+  const states = MemoryExperimentRunStateRepository.create();
+  const processing = definePipeline({
+    name: "experiment_run_processing",
+    aggregate: defineAggregate({ type: "experiment_run" }),
+  })
+    .withEvents([
+      experimentRunStartedEventSchema,
+      targetResultEventSchema,
+      evaluatorResultEventSchema,
+      workflowEvaluationRequestedEventSchema,
+    ])
+    .withClickHouseFoldProjection(
+      ExperimentRunStateFoldProjection.create({
+        store: ExperimentRunStateStore.create({ repository: states }),
+      }),
+    )
+    .withClickHouseFoldProjection(
+      ExperimentRunPlanFoldProjection.create({
+        store: ExperimentRunPlanStore.create({ repository: folds }),
+      }),
+    )
+    .withClickHouseFoldProjection(
+      ExperimentRunProgressFoldProjection.create({
+        store: ExperimentRunProgressStore.create({ repository: folds }),
+      }),
+    )
+    .withClickHouseMapProjection(
+      ExperimentRunResultStorageMapProjection.create({ store: rows.itemStore() }),
+    )
+    .build();
+  const pipeline = eventing.runtime.register(processing);
+  const service = ExperimentTraceErasureService.create({ rows });
+  service.bindRunEvents(eventing.ownEventStore(processing.metadata));
+  service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
+  service.connect(eventing.runtime.register(service.pipeline).commands);
+
+  // One at a time: the in-memory queue does not order one aggregate's jobs.
+  const streams = [RUN_OF_EXPERIMENT, RUN_OF_OTHER_PROJECT, RUN_WITHOUT_EXPERIMENT];
+  for (const event of streams.flat()) {
+    await pipeline.service.storeEvents([event], { tenantId: event.tenantId });
+  }
+
+  const left = async () => {
+    const events = await Promise.all(
+      [
+        { tenantId: "project-1", aggregateId: "exp:run" },
+        { tenantId: "project-2", aggregateId: "exp:run" },
+        { tenantId: "project-1", aggregateId: "run" },
+      ].map((stream) => eventing.eventsOf({ ...stream, aggregateType: "experiment_run" })),
+    );
+    const run = await states.findProjection("exp:run", { tenantId: createTenantId("project-1") });
+    const { TotalCost: cost, ScoreCount: scores } = z
+      .object({ TotalCost: z.number().nullable(), ScoreCount: z.number() })
+      .parse(run?.data);
+    const progress = await folds.readRunProgress({ runId: "run" });
+    return {
+      events: events
+        .flat()
+        .map(({ id }) => id)
+        .toSorted(),
+      rows: rows
+        .findEveryItem()
+        .map((row) => `${row.TenantId} row ${row.RowIndex} ${row.TargetId} ${row.ResultType}`),
+      totals: { cost, scores },
+      looseOutputs:
+        progress.kind === "folded"
+          ? Object.values(progress.state.targetOutputs).map(({ output }) => output)
+          : [],
+    };
   };
+  const erasureEvents = () =>
+    eventing.eventsOf({
+      tenantId: "project-1",
+      aggregateType: EXPERIMENT_TRACE_ERASURE_AGGREGATE_TYPE,
+      aggregateId: "request-1",
+    });
+  return { service, left, erasureEvents };
 }
 
-function serviceOver({
-  eraseTraces,
-  cells = [],
-  steps = [],
-  stored = [],
-  logged = [],
-  recorded = [],
-  lookups = [],
-}: {
-  eraseTraces: (input: { tenantId: string; traceIds: readonly string[] }) => Promise<void>;
-  cells?: ExperimentRunCell[];
-  steps?: unknown[];
-  stored?: readonly unknown[];
-  logged?: readonly string[];
-  recorded?: unknown[];
-  lookups?: unknown[];
-}) {
-  const erased: RecordExperimentTraceRowsErasedCommandData[] = [];
-  const failed: RecordExperimentTraceRowsEraseFailedCommandData[] = [];
-  const service = ExperimentTraceErasureService.create({
-    rows: {
-      eraseTraces,
-      findCellsOfTraces: async () => cells,
-      eraseVerdicts: async (input) => {
-        steps.push({ eraseVerdicts: input });
-      },
-    },
-  });
-  service.connect({
-    recordTraceRowsErased: recorder(erased),
-    recordTraceRowsEraseFailed: recorder(failed),
-  });
-  service.bindRunEvents(runEventStore({ steps, stored, logged, lookups }));
-  service.bindErasureEvents(erasureEventStore({ steps, recorded }));
-  return { service, erased, failed };
-}
-
-/** The run pipeline's store: `logged` is what the event log finds by trace. */
-function runEventStore({
-  steps,
-  stored,
-  logged,
-  lookups,
-}: {
-  steps: unknown[];
-  stored: readonly unknown[];
-  logged: readonly string[];
-  lookups: unknown[];
-}): OwnEventStore {
-  return {
-    append: async () => {},
-    findAggregates: async () => [],
-    findAggregateIdsOfTraces: async (input) => {
-      lookups.push(input);
-      return logged;
-    },
-    read: async ({ accepts }) => stored.filter(accepts),
-    erase: async (input) => {
-      steps.push({ erase: input });
-    },
-    rebuild: async (input) => {
-      steps.push({ rebuild: input });
-    },
-  };
-}
-
-/** The erasure's own store, over the events earlier attempts recorded. */
-function erasureEventStore({
-  steps,
-  recorded,
-}: {
-  steps: unknown[];
-  recorded: unknown[];
-}): OwnEventStore {
-  return {
-    findAggregates: async () => [],
-    append: async ({ events }) => {
-      recorded.push(...events);
-      steps.push({ found: events.map((event) => event.data) });
-    },
-    read: async ({ accepts }) => recorded.filter(accepts),
-  };
-}
-
-const refused = async (): Promise<void> => {
-  throw new Error("ClickHouse refused the delete");
+const foundFact = {
+  type: "lw.experiment.trace_runs_found",
+  data: {
+    requestId: "request-1",
+    projectId: "project-1",
+    chunkIndex: 0,
+    runKeys: ["exp:run", "run"],
+  },
+};
+const erasedFact = {
+  type: EXPERIMENT_TRACE_ROWS_ERASED_EVENT_TYPE,
+  data: {
+    requestId: "request-1",
+    organizationId: "org-1",
+    projectId: "project-1",
+    chunkIndex: 0,
+    erasedTraceCount: 1,
+  },
 };
 
 describe("ExperimentTraceErasureService", () => {
   describe("when trace marks a chunk of a project's traces", () => {
     /** @scenario The background job erases the trace's rows from storage */
-    it("erases the project's run items, then records the chunk", async () => {
-      const erasing: { tenantId: string; traceIds: readonly string[] }[] = [];
-      const { service, erased, failed } = serviceOver({
-        eraseTraces: async (input) => {
-          expect(erased).toEqual([]);
-          erasing.push(input);
-        },
-      });
-
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
-
-      expect(erasing).toEqual([{ tenantId: "project-1", traceIds: ["trace-1"] }]);
-      expect(erased).toEqual([
-        {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 0,
-          erasedTraceCount: 1,
-        },
-      ]);
-      expect(failed).toEqual([]);
-    });
-  });
-
-  describe("when the traces are results of a run", () => {
-    const cell = { experimentId: "exp", runId: "run", index: 3, targetId: "target-a" };
-    const found = { requestId: "request-1", projectId: "project-1", chunkIndex: 0 };
-    const verdict = ({
-      id,
-      ...data
-    }: { id: string; index: number; targetId: string } & Record<string, unknown>) => ({
-      id,
-      aggregateId: "exp:run",
-      type: "lw.experiment_run.evaluator_result",
-      data: { runId: "run", experimentId: "exp", evaluatorId: "judge", ...data },
-    });
-    const stored = [
-      { id: "started", aggregateId: "exp:run", type: "lw.experiment_run.started", data: {} },
-      verdict({ id: "own", index: 3, targetId: "target-a", inputs: { output: "secret" } }),
-      verdict({ id: "other-row", index: 4, targetId: "target-a" }),
-      verdict({ id: "other-target", index: 3, targetId: "target-b", inputs: { output: "fine" } }),
-      verdict({
-        id: "comparison",
-        index: 3,
-        targetId: "comparison",
-        inputs: { candidates: [{ id: "A", output: "secret" }] },
-      }),
-      verdict({
-        id: "other-comparison",
-        index: 4,
-        targetId: "comparison",
-        inputs: { candidates: [{ id: "A", output: "fine" }] },
-      }),
-    ];
-
     /** @scenario The erasure job erases a run's results of the traces and the verdicts on them */
-    it("erases the verdicts, then the traces' events, refolds the run, and drops rows last", async () => {
-      const steps: unknown[] = [];
-      const { service, erased } = serviceOver({
-        cells: [cell],
-        steps,
-        stored,
-        eraseTraces: async (input) => {
-          steps.push({ eraseTraces: input });
-        },
-      });
+    it("erases their results and the verdicts on them, folds the runs again, then records the chunk", async () => {
+      const { service, left, erasureEvents } = await ran();
+      expect(await left()).toEqual(ALL);
 
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
+      await service.eraseMarkedTraces(delivery);
 
-      const run = { tenantId: "project-1", aggregateIds: ["exp:run"] };
-      expect(steps).toEqual([
-        { found: [{ ...found, runKeys: ["exp:run"] }] },
-        { erase: { ...run, eventIds: ["own", "comparison"] } },
-        { eraseVerdicts: { tenantId: "project-1", cells: [cell] } },
-        { erase: { ...run, traceIdPath: ["traceId"], traceIds: ["trace-1"] } },
-        { rebuild: run },
-        { eraseTraces: { tenantId: "project-1", traceIds: ["trace-1"] } },
-      ]);
-      expect(erased).toHaveLength(1);
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
 
-    it("looks the event log up from the chunk's own time floor", async () => {
-      const lookups: unknown[] = [];
-      const { service } = serviceOver({ lookups, eraseTraces: async () => {} });
+    it("changes nothing and records no second fact when the chunk is delivered again", async () => {
+      const { service, left, erasureEvents } = await ran();
+      await service.eraseMarkedTraces(delivery);
 
-      await service.eraseMarkedTraces({
-        marked: { ...marked, tracesFromMs: 1_700_000_000_000 },
-        markedEventId: "event-1",
-      });
+      await service.eraseMarkedTraces(delivery);
 
-      expect(lookups).toEqual([
-        {
-          tenantId: "project-1",
-          traceIdPath: ["traceId"],
-          traceIds: ["trace-1"],
-          receivedAtFromMs: 1_700_000_000_000,
-        },
-      ]);
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
 
     /** @scenario The erasure job erases the results of a run recorded without an experiment */
-    it("finds a run without rows in the event log, and its cells in its results", async () => {
-      const steps: unknown[] = [];
-      const { service } = serviceOver({
-        steps,
-        logged: ["exp:run"],
-        stored: [
-          ...stored,
-          {
-            id: "result",
-            aggregateId: "exp:run",
-            type: "lw.experiment_run.target_result",
-            data: { index: 3, targetId: "target-a", traceId: "trace-1" },
-          },
-        ],
-        eraseTraces: async () => {},
+    it("finds a run without rows in the event log, received from the chunk's own time floor", async () => {
+      const before = await ran();
+      const from = await ran();
+
+      await before.service.eraseMarkedTraces({
+        ...delivery,
+        marked: { ...marked, tracesFromMs: RUN_AT + 1 },
+      });
+      await from.service.eraseMarkedTraces({
+        ...delivery,
+        marked: { ...marked, tracesFromMs: RUN_AT },
       });
 
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
-
-      const run = { tenantId: "project-1", aggregateIds: ["exp:run"] };
-      expect(steps).toContainEqual({ erase: { ...run, eventIds: ["own", "comparison"] } });
-      expect(steps).toContainEqual({ eraseVerdicts: { tenantId: "project-1", cells: [cell] } });
+      expect((await before.left()).looseOutputs).toEqual(ALL.looseOutputs);
+      expect(await from.left()).toEqual(LEFT_AFTER_ERASURE);
     });
+  });
 
+  describe("when an attempt erased a run's events but could not rebuild the run", () => {
     /** @scenario A retry still rebuilds a run whose events naming the traces are already erased */
-    it("rebuilds the runs an earlier attempt of the chunk recorded, recording none again", async () => {
-      const recorded: unknown[] = [];
-      const first = serviceOver({ logged: ["run"], recorded, eraseTraces: refused });
-      await expect(
-        first.service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 1 }),
-      ).rejects.toThrow("ClickHouse refused the delete");
-      const steps: unknown[] = [];
-      const { service, erased } = serviceOver({ steps, recorded, eraseTraces: async () => {} });
+    it("rebuilds it on the retry from the runs the attempt recorded, recording none again", async () => {
+      const folds = RefusingFolds.create();
+      const { service, left, erasureEvents } = await ran({ folds });
+      folds.refuses = true;
 
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 2 });
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Redis refused the write");
+      const { events, looseOutputs } = await left();
+      expect(events).toEqual(LEFT_AFTER_ERASURE.events);
+      expect(looseOutputs).toEqual([]);
+      expect(await erasureEvents()).toMatchObject([foundFact]);
 
-      expect(recorded).toHaveLength(1);
-      expect(steps).toContainEqual({ rebuild: { tenantId: "project-1", aggregateIds: ["run"] } });
-      expect(erased).toHaveLength(1);
+      folds.refuses = false;
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
+  });
 
-    it("throws rather than recording erased when the process holds no store that erases", async () => {
-      const { service, erased } = serviceOver({ cells: [cell], eraseTraces: refused });
+  describe("when the process holds no event store that erases", () => {
+    it("throws and keeps the rows rather than recording erased", async () => {
+      const { service, left, erasureEvents } = await ran();
       service.bindRunEvents(undefined);
 
-      await expect(
-        service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 1 }),
-      ).rejects.toThrow(/event store that erases/);
-      expect(erased).toEqual([]);
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(/event store that erases/);
+
+      expect(await left()).toEqual(ALL);
+      expect(await erasureEvents()).toEqual([]);
     });
   });
 
   describe("when a retry marks the chunk for other owners only", () => {
-    it("does nothing", async () => {
-      const { service, erased, failed } = serviceOver({ eraseTraces: refused });
+    it("erases nothing and records nothing", async () => {
+      const { service, left, erasureEvents } = await ran();
 
       await service.eraseMarkedTraces({
+        ...delivery,
         marked: { ...marked, owners: ["someone-else"] },
-        markedEventId: "event-1",
       });
 
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([]);
+      expect(await left()).toEqual(ALL);
+      expect(await erasureEvents()).toEqual([]);
     });
   });
 
   describe("when the delete fails with retries left", () => {
-    it("throws for a retry and records nothing", async () => {
-      const { service, erased, failed } = serviceOver({ eraseTraces: refused });
+    it("throws without recording erased, and the retry finishes the chunk", async () => {
+      const rows = RefusingRuns.create();
+      const { service, left, erasureEvents } = await ran({ rows });
 
-      await expect(
-        service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 1 }),
-      ).rejects.toThrow("ClickHouse refused the delete");
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([]);
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
+        "ClickHouse refused the delete",
+      );
+      expect(await erasureEvents()).toMatchObject([foundFact]);
+
+      rows.refuses = false;
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
   });
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
-      const { service, erased, failed } = serviceOver({ eraseTraces: refused });
+      const { service, erasureEvents } = await ran({ rows: RefusingRuns.create() });
 
       await service.eraseMarkedTraces({
-        marked,
-        markedEventId: "event-1",
+        ...delivery,
         deliveryAttempt: TRACE_ERASURE_CHUNK_ATTEMPTS,
       });
 
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([
+      expect(await erasureEvents()).toMatchObject([
+        foundFact,
         {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 0,
-          traceIds: ["trace-1"],
-          markedEventId: "event-1",
-          reason: "ClickHouse refused the delete",
+          type: EXPERIMENT_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+          data: {
+            requestId: "request-1",
+            organizationId: "org-1",
+            projectId: "project-1",
+            chunkIndex: 0,
+            traceIds: ["trace-erased"],
+            markedEventId: "event-1",
+            reason: "ClickHouse refused the delete",
+          },
         },
       ]);
     });

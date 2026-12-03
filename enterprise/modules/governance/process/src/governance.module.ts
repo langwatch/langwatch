@@ -148,7 +148,7 @@ export const governanceProcessModule: PublishedProcessModule<"governance", Gover
     .withEventing(agentRegistryEventing)
     .withEventing(agentStopEventing)
     .withEventing(ocsfPushEventing)
-    // Its part of a GDPR erasure: a trace's OCSF events and KPI rows (ADR-217).
+    // Its part of a GDPR erasure: a trace's OCSF events (ADR-217).
     .withEventing(governanceTraceErasureEventing)
     // Background, after old writers are gone: an older image edits coding-assistant configs
     // without a fact and appends pulled usage without a charge (governance-deploy-steps.feature).

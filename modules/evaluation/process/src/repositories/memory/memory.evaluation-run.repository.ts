@@ -24,7 +24,7 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     return new MemoryEvaluationRunRepository();
   }
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 

@@ -1,18 +1,25 @@
 /**
- * Scenario's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1).
+ * Scenario's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1), over its memory
+ * simulation runs and an in-memory event log.
  * @see modules/trace/specs/trace-removal.feature
  */
-import type { EventingCommandSender, OwnEventStore } from "@langwatch/eventing";
+import { createTenantId } from "@langwatch/eventing";
+import { MemoryEventing } from "@langwatch/eventing/testing";
+import {
+  SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE,
+  SCENARIO_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  SCENARIO_TRACE_ROWS_ERASED_EVENT_TYPE,
+  SIMULATION_RUN_EVENT_TYPES,
+} from "@langwatch/scenario-contract";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import type {
-  RecordScenarioTraceRowsErasedCommandData,
-  RecordScenarioTraceRowsEraseFailedCommandData,
-} from "../../eventing/scenario-trace-erasure.pipeline.ts";
+import { simulationRunState } from "../../__tests__/support/simulation-run-state.fixture.ts";
+import { MemorySimulationRunProcessingRepository } from "../../repositories/memory/memory.simulation-run-processing.repository.ts";
+import { MemorySimulationRepository } from "../../repositories/memory/memory.simulation.repository.ts";
 import { ScenarioTraceErasureService } from "../scenario-trace-erasure.service.ts";
 
 const marked: TraceErasureTracesMarkedEventData = {
@@ -20,148 +27,210 @@ const marked: TraceErasureTracesMarkedEventData = {
   organizationId: "org-1",
   projectId: "project-1",
   requestedByUserId: "user-1",
-  traceIds: ["trace-1"],
+  traceIds: ["trace-erased"],
   chunk: { index: 0, count: 1 },
 };
+const delivery = { marked, markedEventId: "event-1", deliveryAttempt: 1 };
 
-function recorder<Payload>(sent: Payload[]): EventingCommandSender<Payload> {
-  return {
-    send: async (payload) => {
-      sent.push(payload);
-    },
-    sendBatch: async (payloads) => {
-      sent.push(...payloads);
-    },
-    close: async () => {},
-    waitUntilReady: async () => {},
+/** Two runs of the erased trace, one naming it only on a message, and two runs that stay. */
+const SEEDED = [
+  { projectId: "project-1", runId: "run-of-trace", traceId: "trace-erased", on: "run" },
+  { projectId: "project-1", runId: "run-of-message", traceId: "trace-erased", on: "message" },
+  { projectId: "project-1", runId: "run-kept", traceId: "trace-kept", on: "run" },
+  { projectId: "project-2", runId: "run-of-trace", traceId: "trace-erased", on: "run" },
+] as const;
+const ALL = SEEDED.map(({ projectId, runId }) => `${projectId}/${runId}`);
+const OTHERS = ["project-1/run-kept", "project-2/run-of-trace"];
+
+type MemoryRuns = MemorySimulationRunProcessingRepository["runs"];
+
+/** The runs while they refuse deletes, as an unreachable ClickHouse does. */
+class RefusingSimulations extends MemorySimulationRepository {
+  refuses = true;
+
+  static override create({ runs }: { runs: MemoryRuns }): RefusingSimulations {
+    return new RefusingSimulations(runs);
+  }
+
+  override async eraseRuns(input: { tenantId: string; runIds: readonly string[] }) {
+    if (this.refuses) throw new Error("ClickHouse refused the delete");
+    await super.eraseRuns(input);
+  }
+}
+
+async function seeded({
+  rowsOver = (runs) => MemorySimulationRepository.create({ runs }),
+}: { rowsOver?: (runs: MemoryRuns) => MemorySimulationRepository } = {}) {
+  const eventing = MemoryEventing.create();
+  const processing = MemorySimulationRunProcessingRepository.create();
+  for (const { projectId, runId, traceId, on } of SEEDED) {
+    await processing.runStateStore().store(
+      simulationRunState({
+        ScenarioRunId: runId,
+        TraceIds: on === "run" ? [traceId] : [],
+        Messages: [
+          {
+            Id: "message-1",
+            Role: "user",
+            Content: "personal data",
+            TraceId: on === "message" ? traceId : "",
+            Rest: "",
+          },
+        ],
+      }),
+      { tenantId: createTenantId(projectId), aggregateId: runId },
+    );
+    await eventing.seedEvent({
+      tenantId: projectId,
+      aggregateType: "simulation_run",
+      aggregateId: runId,
+      id: `${projectId}-${runId}-started`,
+      type: SIMULATION_RUN_EVENT_TYPES.STARTED,
+      data: { scenarioRunId: runId },
+    });
+  }
+
+  const service = ScenarioTraceErasureService.create({ rows: rowsOver(processing.runs) });
+  service.bindRunEvents(
+    eventing.ownEventStore({ name: "simulation_processing", aggregateType: "simulation_run" }),
+  );
+  service.connect(eventing.runtime.register(service.pipeline).commands);
+
+  const left = async () => {
+    const streams = await Promise.all(
+      SEEDED.map(({ projectId, runId }) =>
+        eventing.eventsOf({
+          tenantId: projectId,
+          aggregateType: "simulation_run",
+          aggregateId: runId,
+        }),
+      ),
+    );
+    return {
+      runs: processing.runs
+        .findForTenants({ tenantIds: ["project-1", "project-2"] })
+        .map((run) => `${run.tenantId}/${run.data.ScenarioRunId}`),
+      events: streams.flat().map((event) => `${event.tenantId}/${event.aggregateId}`),
+    };
   };
+  const facts = () =>
+    eventing.eventsOf({
+      tenantId: "project-1",
+      aggregateType: SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE,
+      aggregateId: "request-1",
+    });
+  return { service, left, facts };
 }
 
-function serviceOver({
-  eraseRuns,
-  eraseEvents = async () => {},
-  found = ["run-1"],
-}: {
-  eraseRuns: (input: { tenantId: string; runIds: readonly string[] }) => Promise<void>;
-  eraseEvents?: NonNullable<OwnEventStore["erase"]>;
-  found?: string[];
-}) {
-  const erased: RecordScenarioTraceRowsErasedCommandData[] = [];
-  const failed: RecordScenarioTraceRowsEraseFailedCommandData[] = [];
-  const service = ScenarioTraceErasureService.create({
-    rows: { findRunIdsOfTraces: async () => found, eraseRuns },
-  });
-  service.bindRunEvents({
-    append: async () => {},
-    read: async () => [],
-    findAggregates: async () => [],
-    erase: eraseEvents,
-  });
-  service.connect({
-    recordTraceRowsErased: recorder(erased),
-    recordTraceRowsEraseFailed: recorder(failed),
-  });
-  return { service, erased, failed };
-}
-
-const refused = async (): Promise<void> => {
-  throw new Error("ClickHouse refused the delete");
+const erasedFact = {
+  type: SCENARIO_TRACE_ROWS_ERASED_EVENT_TYPE,
+  data: {
+    requestId: "request-1",
+    organizationId: "org-1",
+    projectId: "project-1",
+    chunkIndex: 0,
+    erasedTraceCount: 1,
+  },
 };
 
 describe("ScenarioTraceErasureService", () => {
   describe("when trace marks a chunk of a project's traces", () => {
     /** @scenario The background job erases the trace's rows from storage */
-    it("erases the simulation runs' events, then the simulation runs, then records the chunk", async () => {
-      const steps: unknown[] = [];
-      const { service, erased, failed } = serviceOver({
-        eraseEvents: async (input) => {
-          steps.push({ events: input });
-        },
-        eraseRuns: async (input) => {
-          expect(erased).toEqual([]);
-          steps.push({ rows: input });
-        },
-      });
+    it("leaves no run or run event of them, keeps every other, and records the chunk", async () => {
+      const { service, left, facts } = await seeded();
+      expect(await left()).toEqual({ runs: ALL, events: ALL });
 
-      await service.eraseMarkedTraces({ marked, markedEventId: "event-1" });
+      await service.eraseMarkedTraces(delivery);
 
-      expect(steps).toEqual([
-        { events: { tenantId: "project-1", aggregateIds: ["run-1"] } },
-        { rows: { tenantId: "project-1", runIds: ["run-1"] } },
-      ]);
-      expect(erased).toEqual([
-        {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 0,
-          erasedTraceCount: 1,
-        },
-      ]);
-      expect(failed).toEqual([]);
+      expect(await left()).toEqual({ runs: OTHERS, events: OTHERS });
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    it("changes nothing and records no second fact when the chunk is delivered again", async () => {
+      const { service, left, facts } = await seeded();
+      await service.eraseMarkedTraces(delivery);
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(await left()).toEqual({ runs: OTHERS, events: OTHERS });
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
   describe("when a retry marks the chunk for other owners only", () => {
-    it("does nothing", async () => {
-      const { service, erased, failed } = serviceOver({ eraseRuns: refused });
+    it("erases nothing and records nothing", async () => {
+      const { service, left, facts } = await seeded();
 
       await service.eraseMarkedTraces({
+        ...delivery,
         marked: { ...marked, owners: ["someone-else"] },
-        markedEventId: "event-1",
       });
 
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([]);
+      expect(await left()).toEqual({ runs: ALL, events: ALL });
+      expect(await facts()).toEqual([]);
     });
   });
 
   describe("when the process holds no event store that erases", () => {
-    it("throws rather than recording erased", async () => {
-      const { service, erased } = serviceOver({ eraseRuns: async () => {} });
+    it("throws and keeps the runs rather than recording erased", async () => {
+      const { service, left, facts } = await seeded();
       service.bindRunEvents(undefined);
 
-      await expect(
-        service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 1 }),
-      ).rejects.toThrow(/event store that erases/);
-      expect(erased).toEqual([]);
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(/event store that erases/);
+
+      expect(await left()).toEqual({ runs: ALL, events: ALL });
+      expect(await facts()).toEqual([]);
     });
   });
 
   describe("when the delete fails with retries left", () => {
-    it("throws for a retry and records nothing", async () => {
-      const { service, erased, failed } = serviceOver({ eraseRuns: refused });
+    it("throws and records nothing, and the retry still finds the runs to erase", async () => {
+      const refusing: RefusingSimulations[] = [];
+      const { service, left, facts } = await seeded({
+        rowsOver: (runs) => {
+          const rows = RefusingSimulations.create({ runs });
+          refusing.push(rows);
+          return rows;
+        },
+      });
 
-      await expect(
-        service.eraseMarkedTraces({ marked, markedEventId: "event-1", deliveryAttempt: 1 }),
-      ).rejects.toThrow("ClickHouse refused the delete");
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([]);
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
+        "ClickHouse refused the delete",
+      );
+      expect(await left()).toEqual({ runs: ALL, events: OTHERS });
+      expect(await facts()).toEqual([]);
+
+      for (const rows of refusing) rows.refuses = false;
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      expect(await left()).toEqual({ runs: OTHERS, events: OTHERS });
+      expect(await facts()).toMatchObject([erasedFact]);
     });
   });
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
-      const { service, erased, failed } = serviceOver({ eraseRuns: refused });
+      const { service, facts } = await seeded({
+        rowsOver: (runs) => RefusingSimulations.create({ runs }),
+      });
 
       await service.eraseMarkedTraces({
-        marked,
-        markedEventId: "event-1",
+        ...delivery,
         deliveryAttempt: TRACE_ERASURE_CHUNK_ATTEMPTS,
       });
 
-      expect(erased).toEqual([]);
-      expect(failed).toEqual([
+      expect(await facts()).toMatchObject([
         {
-          tenantId: "project-1",
-          requestId: "request-1",
-          organizationId: "org-1",
-          projectId: "project-1",
-          chunkIndex: 0,
-          traceIds: ["trace-1"],
-          markedEventId: "event-1",
-          reason: "ClickHouse refused the delete",
+          type: SCENARIO_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+          data: {
+            requestId: "request-1",
+            organizationId: "org-1",
+            projectId: "project-1",
+            chunkIndex: 0,
+            traceIds: ["trace-erased"],
+            markedEventId: "event-1",
+            reason: "ClickHouse refused the delete",
+          },
         },
       ]);
     });

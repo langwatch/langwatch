@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 import { z } from "zod";
@@ -24,6 +25,9 @@ import type {
 const TABLE_NAME = "instant_eval_judgments" as const;
 
 const totalRowsSchema = z.array(z.object({ Total: z.string() }));
+
+/** Reads of verdicts leave out archived and deleted traces (ADR-217 §4); usage counts do not. */
+const NOT_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
 
 const logger = createLogger("langwatch:instant-evals:judgments-repository");
 
@@ -162,6 +166,7 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
           AND RunId = {runId:String}
           AND CreatedAt >= {writtenFrom:DateTime64(3)}
           AND CreatedAt <= {writtenUntil:DateTime64(3)}
+          AND ${NOT_REMOVED}
           ${where.map((condition) => `AND ${condition}`).join("\n          ")}
         GROUP BY TraceId, SpanId, QuestionId
         ${having.length > 0 ? `HAVING ${having.join(" AND ")}` : ""}
@@ -197,6 +202,7 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
         AND RunId = {runId:String}
         AND CreatedAt >= {writtenFrom:DateTime64(3)}
         AND CreatedAt <= {writtenUntil:DateTime64(3)}
+        AND ${NOT_REMOVED}
     `;
     // The hash of the trace and the seed is the ordering: deterministic for a
     // given seed, so paging the same sample twice agrees, and different for

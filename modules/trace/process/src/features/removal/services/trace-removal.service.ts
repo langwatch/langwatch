@@ -71,6 +71,7 @@ export class TraceRemovalService {
       await commands.removal.recordTracesArchived.send({
         tenantId: projectId,
         removalId: generate(TRACE_REMOVAL_KSUID_RESOURCE).toString(),
+        actedAt: now,
         projectId,
         archivedByUserId: callerUserId,
         traces: traces.filter((trace) => wanted.has(trace.traceId)),
@@ -82,6 +83,10 @@ export class TraceRemovalService {
     };
   }
 
+  /**
+   * Restores every named trace that is not deleted forever, whether or not its archive is already
+   * readable: Undo follows the archive at once, before the worker wrote its rows.
+   */
   async restoreTraces({
     projectId,
     traceIds,
@@ -95,19 +100,19 @@ export class TraceRemovalService {
     const latest = latestRemovalRows(await removals.findRows({ tenantId: projectId, traceIds }));
     const deleted = [...latest.values()].filter((row) => row.state === "deleted");
     if (deleted.length > 0) throw new TraceDeletedError(deleted.map((row) => row.traceId));
-    const archived = [...new Set(traceIds)].filter(
-      (traceId) => latest.get(traceId)?.state === "archived",
-    );
-    for (const chunk of chunkTraceIds(archived)) {
+    const now = this.now();
+    const restored = [...new Set(traceIds)];
+    for (const chunk of chunkTraceIds(restored)) {
       await commands.removal.recordTracesRestored.send({
         tenantId: projectId,
         removalId: generate(TRACE_REMOVAL_KSUID_RESOURCE).toString(),
+        actedAt: now,
         projectId,
         restoredByUserId: callerUserId,
         traceIds: chunk,
       });
     }
-    return { restored: archived.length };
+    return { restored: restored.length };
   }
 
   async traceRemovalState({

@@ -7,12 +7,16 @@ import {
   TRACE_ERASURE_COMPLETED_EVENT_TYPE,
   TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
   TRACE_ERASURE_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
   TRACE_ERASURE_OWNERS,
   TRACE_ERASURE_REQUESTED_EVENT_TYPE,
   TRACE_ERASURE_RETRIED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
+  ERASURE_MARKING_STEP,
   type ErasureTimelineEntry,
+  type TraceErasureMarkingCursor,
   type TraceErasureSource,
   type TraceErasureStatus,
   type TraceErasureSubjectKind,
@@ -40,6 +44,11 @@ const erasureProjectProgressSchema = z.object({
   chunkCount: z.number().int().nonnegative().nullable(),
   chunks: z.record(z.string(), erasureChunkProgressSchema),
   erasedLogged: z.boolean(),
+  /** Where marking stopped after its retries, so a retry goes on from there. */
+  markingFailure: z
+    .object({ nextChunkIndex: z.number().int().nonnegative(), afterTraceId: z.string() })
+    .nullable()
+    .optional(),
 });
 export const erasureProgressSchema = z.record(z.string(), erasureProjectProgressSchema);
 type ErasureProjectProgress = z.infer<typeof erasureProjectProgressSchema>;
@@ -105,6 +114,10 @@ export function applyErasureRequestEvent(
       return applyFailed(state, event);
     case TRACE_ERASURE_RETRIED_EVENT_TYPE:
       return applyRetried(state, event);
+    case TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE:
+      return applyMarkingFinished(state, event);
+    case TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE:
+      return applyMarkingFailed(state, event);
     case TRACE_ERASURE_COMPLETED_EVENT_TYPE:
       return applyCompleted(state, event);
   }
@@ -141,10 +154,97 @@ function applyMarked(
   const chunks = project.chunks[key]
     ? project.chunks
     : { ...project.chunks, [key]: { traceCount: traceIds.length, erasedBy: [] } };
+  const chunkCount = chunk.count ?? project.chunkCount;
+  return afterMarking({
+    state: {
+      ...state,
+      progress: { ...state.progress, [projectId]: { ...project, chunkCount, chunks } },
+    },
+    projectId,
+    at: event.occurredAt,
+  });
+}
+
+function applyMarkingFinished(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  const { projectId, chunkCount } = event.data;
+  const project = projectProgress(state.progress, projectId);
+  if (project.chunkCount !== null) return state;
+  return afterMarking({
+    state: {
+      ...state,
+      progress: { ...state.progress, [projectId]: { ...project, chunkCount } },
+    },
+    projectId,
+    at: event.occurredAt,
+  });
+}
+
+function applyMarkingFailed(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  const { projectId, nextChunkIndex, afterTraceId, reason } = event.data;
+  const project = projectProgress(state.progress, projectId);
+  if (state.status === "done" || project.chunkCount !== null) return state;
   return {
     ...state,
-    progress: { ...state.progress, [projectId]: { ...project, chunkCount: chunk.count, chunks } },
-    timeline: withEntry(state.timeline, { at: event.occurredAt, kind: "marked" }),
+    status: "failed",
+    progress: {
+      ...state.progress,
+      [projectId]: { ...project, markingFailure: { nextChunkIndex, afterTraceId } },
+    },
+    timeline: withFailure(state.timeline, {
+      at: event.occurredAt,
+      kind: "failed",
+      projectId,
+      owner: ERASURE_MARKING_STEP,
+      detail: reason,
+    }),
+  };
+}
+
+/**
+ * What a marking step changes besides its project: an erased chunk may have folded first, and once
+ * every project is marked the count is the traces marked, which the filing only estimated.
+ */
+function afterMarking({
+  state,
+  projectId,
+  at,
+}: {
+  state: TraceErasureRequestState;
+  projectId: string;
+  at: number;
+}): TraceErasureRequestState {
+  const marked = isMarkingFinished(state)
+    ? {
+        ...state,
+        traceCount: countMarkedTraces(state.progress),
+        timeline: withEntry(state.timeline, { at, kind: "marked" }),
+      }
+    : state;
+  return withProjectErased({ state: marked, projectId, at });
+}
+
+/** Logs a project as erased once, when its last chunk is. */
+function withProjectErased({
+  state,
+  projectId,
+  at,
+}: {
+  state: TraceErasureRequestState;
+  projectId: string;
+  at: number;
+}): TraceErasureRequestState {
+  const project = state.progress[projectId];
+  if (!project || project.erasedLogged || !isProjectErased(project)) return state;
+  return {
+    ...state,
+    progress: { ...state.progress, [projectId]: { ...project, erasedLogged: true } },
+    timeline: [...state.timeline, { at, kind: "project_erased", projectId }],
   };
 }
 
@@ -178,23 +278,18 @@ function applyTracesErased(
     owner,
   });
   const updated = { ...project, chunks: { ...project.chunks, [key]: erasedChunk } };
-  const whole = isProjectErased(updated);
-  const progress = {
-    ...state.progress,
-    [projectId]: { ...updated, erasedLogged: updated.erasedLogged || whole },
-  };
-  const timeline =
-    whole && !updated.erasedLogged
-      ? [...state.timeline, { at, kind: "project_erased" as const, projectId }]
-      : state.timeline;
-  return {
-    ...state,
-    status: statusAfterProgress({ status: state.status, progress }),
-    erasingStartedAt: state.erasingStartedAt ?? at,
-    progress,
-    timeline,
-    erasedTraceCount: countErasedTraces(progress),
-  };
+  const progress = { ...state.progress, [projectId]: updated };
+  return withProjectErased({
+    state: {
+      ...state,
+      status: statusAfterProgress({ status: state.status, progress }),
+      erasingStartedAt: state.erasingStartedAt ?? at,
+      progress,
+      erasedTraceCount: countErasedTraces(progress),
+    },
+    projectId,
+    at,
+  });
 }
 
 function applyFailed(
@@ -234,10 +329,13 @@ function applyRetried(
   event: EventOf<typeof TRACE_ERASURE_RETRIED_EVENT_TYPE>,
 ): TraceErasureRequestState {
   if (state.status !== "failed") return state;
-  const progress = event.data.chunks.reduce(withoutFailure, state.progress);
+  const progress = (event.data.markings ?? []).reduce(
+    withoutMarkingFailure,
+    event.data.chunks.reduce(withoutFailure, state.progress),
+  );
   return {
     ...state,
-    status: failedChunks({ progress }).length > 0 ? "failed" : "erasing",
+    status: hasFailure(progress) ? "failed" : "erasing",
     progress,
     timeline: [...state.timeline, { at: event.occurredAt, kind: "retried" }],
   };
@@ -267,7 +365,7 @@ function statusAfterProgress({
   progress: ErasureProgress;
 }): TraceErasureStatus {
   if (status === "done") return "done";
-  if (status === "failed" && failedChunks({ progress }).length > 0) return "failed";
+  if (status === "failed" && hasFailure(progress)) return "failed";
   return "erasing";
 }
 
@@ -286,6 +384,30 @@ function withoutFailure(
   };
 }
 
+/** Clears where one project's marking stopped, as a retry that goes on from there does. */
+function withoutMarkingFailure(
+  progress: ErasureProgress,
+  { projectId }: { projectId: string },
+): ErasureProgress {
+  const project = progress[projectId];
+  if (!project) return progress;
+  return { ...progress, [projectId]: { ...project, markingFailure: null } };
+}
+
+function hasFailure(progress: ErasureProgress): boolean {
+  return failedChunks({ progress }).length > 0 || failedMarkings({ progress }).length > 0;
+}
+
+/** Every project's traces are all marked: each chunk its count names is there. */
+function isMarkingFinished(state: TraceErasureRequestState): boolean {
+  if (state.projectIds.length === 0) return false;
+  return state.projectIds.every((projectId) => {
+    const project = state.progress[projectId];
+    if (!project || project.chunkCount === null) return false;
+    return Object.keys(project.chunks).length >= project.chunkCount;
+  });
+}
+
 /** Every project of the request has all its chunks erased by every owner. */
 export function isErasureComplete(state: TraceErasureRequestState): boolean {
   if (state.projectIds.length === 0) return false;
@@ -299,7 +421,7 @@ export function isErasureComplete(state: TraceErasureRequestState): boolean {
 type FailedErasureChunk = {
   projectId: string;
   traceIds: string[];
-  chunk: { index: number; count: number };
+  chunk: { index: number; count?: number };
   owners: string[];
 };
 
@@ -312,13 +434,27 @@ export function failedChunks({ progress }: { progress: ErasureProgress }): Faile
       failed.push({
         projectId,
         traceIds: chunk.failure.traceIds,
-        chunk: { index: Number(key), count: project.chunkCount ?? Number(key) + 1 },
+        chunk: {
+          index: Number(key),
+          ...(project.chunkCount !== null && { count: project.chunkCount }),
+        },
         owners: chunk.failure.owners,
       });
     }
   }
   return failed.toSorted(
     (a, b) => a.projectId.localeCompare(b.projectId) || a.chunk.index - b.chunk.index,
+  );
+}
+
+/** Where each project's marking stopped, for a retry to go on from. */
+export function failedMarkings({
+  progress,
+}: {
+  progress: ErasureProgress;
+}): TraceErasureMarkingCursor[] {
+  return Object.entries(progress).flatMap(([projectId, { markingFailure }]) =>
+    markingFailure ? [{ projectId, ...markingFailure }] : [],
   );
 }
 
@@ -333,12 +469,6 @@ export function erasureProgressPercent(state: TraceErasureRequestState): number 
   return Math.min(99, Math.floor((state.erasedTraceCount / state.traceCount) * 100));
 }
 
-/** Traces of the request not yet erased; none remain once it is done. */
-export function countRemainingTraces(state: TraceErasureRequestState): number {
-  if (state.status === "done") return 0;
-  return Math.max(0, state.traceCount - state.erasedTraceCount);
-}
-
 function isProjectErased(project: ErasureProjectProgress): boolean {
   if (project.chunkCount === null) return false;
   for (let index = 0; index < project.chunkCount; index++) {
@@ -348,6 +478,12 @@ function isProjectErased(project: ErasureProjectProgress): boolean {
     }
   }
   return true;
+}
+
+function countMarkedTraces(progress: ErasureProgress): number {
+  return Object.values(progress)
+    .flatMap((project) => Object.values(project.chunks))
+    .reduce((sum, chunk) => sum + chunk.traceCount, 0);
 }
 
 function countErasedTraces(progress: ErasureProgress): number {

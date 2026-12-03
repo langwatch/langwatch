@@ -2,7 +2,7 @@
 
 /**
  * governance_trace_erasure: Governance's part of a GDPR erasure (ADR-217, ARCHITECTURE §9.1). It reacts to
- * trace's marked chunk, erases its own OCSF events and KPI rows and records `lw.governance.trace_rows_erased`, or
+ * trace's marked chunk, erases its own OCSF events and records `lw.governance.trace_rows_erased`, or
  * `lw.governance.trace_rows_erase_failed` once its retries ran out; trace folds both.
  */
 import {
@@ -87,7 +87,7 @@ class RecordGovernanceTraceRowsErasedCommand implements CommandHandler<
   static readonly schema = defineCommandSchema(
     RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE,
     recordGovernanceTraceRowsErasedCommandDataSchema,
-    "Record that Governance erased its OCSF events and KPI rows for a chunk of traces deleted forever",
+    "Record that Governance erased its OCSF events for a chunk of traces deleted forever",
   );
 
   handle(
@@ -121,7 +121,7 @@ class RecordGovernanceTraceRowsEraseFailedCommand implements CommandHandler<
   static readonly schema = defineCommandSchema(
     RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE,
     recordGovernanceTraceRowsEraseFailedCommandDataSchema,
-    "Record that Governance gave up erasing its OCSF events and KPI rows for a chunk of traces deleted forever",
+    "Record that Governance gave up erasing its OCSF events for a chunk of traces deleted forever",
   );
 
   handle(

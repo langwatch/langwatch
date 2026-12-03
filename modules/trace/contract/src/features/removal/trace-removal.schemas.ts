@@ -149,7 +149,7 @@ export const erasureRequestInputSchema: ErasureRequestInputSchema =
   erasureRequestInputSchemaDefinition;
 export type ErasureRequestInput = z.infer<typeof erasureRequestInputSchema>;
 
-/** A retry of a failed request; zero chunks when it was not failed, so a repeat is harmless. */
+/** A retry of a failed request, counting each failed chunk and each stopped marking; 0 when none. */
 const erasureRetryResultSchemaDefinition = z.object({
   requestId: z.string(),
   retriedChunkCount: z.number().int().nonnegative(),
@@ -197,11 +197,14 @@ export const erasureRequestListSchema: ErasureRequestListSchema =
   erasureRequestListSchemaDefinition;
 export type ErasureRequestList = z.infer<typeof erasureRequestListSchema>;
 
+/** What a failed entry names as its owner when marking the traces stopped, not an erase. */
+export const ERASURE_MARKING_STEP = "marking";
+
 const erasureTimelineEntrySchemaDefinition = z.object({
   at: z.number().int(),
   kind: z.enum(traceErasureTimelineKinds),
   projectId: z.string().optional(),
-  /** On a failed entry: the module whose rows could not be erased. */
+  /** On a failed entry: the module whose rows could not be erased, or `marking`. */
   owner: z.string().optional(),
   detail: z.string().optional(),
 });
@@ -216,8 +219,6 @@ const erasureRequestDetailSchemaDefinition = z.object({
   ...erasureRequestRowSchemaDefinition.shape,
   /** Oldest first. */
   timeline: z.array(erasureTimelineEntrySchema),
-  /** Traces still waiting to be erased; null once the request finished. */
-  remainingTraceCount: z.number().int().nonnegative().nullable(),
 });
 export interface ErasureRequestDetailSchema extends Named<
   typeof erasureRequestDetailSchemaDefinition

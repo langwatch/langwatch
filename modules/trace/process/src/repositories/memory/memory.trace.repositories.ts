@@ -149,10 +149,11 @@ export class MemoryTraceRepositories {
     // connection serves them: a span written through `spanStorage` is what
     // `existence` and `derivationSpans` answer from.
     const spans = MemoryTraceSpanStore.create();
+    const removals = MemoryTraceRemovalRepository.create();
 
     return {
       editOverlay: MemoryTraceEditOverlayRepository.create(),
-      removals: MemoryTraceRemovalRepository.create(),
+      removals,
       erasureStorage: MemoryTraceErasureStorageRepository.create(),
       erasureRequests: MemoryTraceErasureRequestRepository.create(),
       ingestSourceBilling: MemoryTraceIngestSourceBillingRepository.create(),
@@ -168,7 +169,7 @@ export class MemoryTraceRepositories {
       analyticsFoldCache: MemoryTraceAnalyticsFoldCacheRepository.create(),
       spanStorage: MemorySpanStorageRepository.create(spans),
       spanTree: MemoryTraceProjectedReadRepository.create(),
-      existence: MemoryTraceExistenceRepository.create(spans),
+      existence: MemoryTraceExistenceRepository.create({ spans, removals }),
       derivationSpans: MemoryTraceDerivationSpanRepository.create(spans),
       summary: MemoryTraceSummaryRepository.create(),
       // Read-only over rows another module writes: with no writer in this
