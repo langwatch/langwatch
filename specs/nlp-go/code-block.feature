@@ -332,12 +332,68 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
+  Rule: Network traffic from user code goes only to public destinations, the run's LangWatch endpoint and hosts the operator allow-listed
+
+    # Enforced where the platform accepts a seccomp filter. Where it does not
+    # (AWS Lambda), the function's own network configuration applies and the
+    # engine logs codeblock_network_unconfined.
+
     @integration
-    Scenario: the bundled Python interpreter does not have network access by default
-      Given a code node whose body opens a TCP connection to "8.8.8.8:53"
+    Scenario: a code block cannot open a socket to a loopback or private address
+      Given a code node whose body opens a TCP connection to a listener on 127.0.0.1
       When I POST /go/studio/execute_sync
-      Then the node's status is "success" (today's parity — no network restriction is added by the migration)
-      # Note: tightening egress is tracked as a follow-up hardening item, not blocking this PR.
+      Then the connection is refused
+      And the listener never sees a connection
+
+    @integration
+    Scenario Outline: a code block cannot open a socket to the instance metadata address
+      Given a code node whose body opens a TCP connection to "<target>"
+      When I POST /go/studio/execute_sync
+      Then the connection is refused with a permission error
+
+      Examples:
+        | target                      |
+        | 169.254.169.254:80          |
+        | 10.0.0.1:80                 |
+        | [fd00:ec2::254]:80          |
+        | metadata.google.internal:80 |
+
+    @integration
+    Scenario: a code block cannot create an IP socket by any API
+      Given a code node whose body calls socket(2) through ctypes for IPv4, IPv6, packet and netlink
+      When I POST /go/studio/execute_sync
+      Then every call fails with EPERM
+
+    @integration
+    Scenario: a process a code block starts is held to the same network rules
+      Given a code node whose body starts a Python child that creates an IP socket
+      When I POST /go/studio/execute_sync
+      Then the child's socket call fails
+
+    @integration
+    Scenario: a code block reaches a host the operator allow-listed
+      Given the operator allow-listed the host of a local upstream
+      And a code node whose body POSTs to that upstream with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the upstream's response
+
+    @integration
+    Scenario: a platform that refuses seccomp filters still runs code blocks
+      Given a platform that refuses the seccomp filter
+      When a code node runs
+      Then it runs without the egress proxy and the engine logs codeblock_network_unconfined
+
+    @integration
+    Scenario: one code block cannot hold more than its share of the engine's connections
+      Given a code node whose body opens 400 connections to a host it may reach
+      When I POST /go/studio/execute_sync
+      Then the first 256 connect and the next one fails with EMFILE
+
+    @integration
+    Scenario: a code block reaches the LangWatch endpoint it was given
+      Given a code node whose body fetches the run's LangWatch endpoint with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the response body
 
   Rule: A standard-library HTTP call from user code is not refused for its User-Agent
 

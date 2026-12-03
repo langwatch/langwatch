@@ -927,6 +927,10 @@ const presentations = {
     title: "This sign-in session has ended",
     describe: () => "Run langwatch login again to sign the command line back in.",
   },
+  cli_session_revoke_incomplete: {
+    title: "This device is still signed in to some organizations",
+    describe: () => "We could not sign it out everywhere. Try again.",
+  },
   clickhouse_unavailable: {
     // Every surface that reads the analytics store raises this code: a trace
     // search, an analytics graph, and a Langy conversation, whose messages

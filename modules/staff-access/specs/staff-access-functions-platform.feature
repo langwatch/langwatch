@@ -1,7 +1,8 @@
 Feature: Platform ops functions
   Platform functions answer facts that span organizations or the deployment itself: which
   release each service runs, which upgrade steps fail and on which tenants, and which evaluators
-  run across the platform. The org function org.retention reads one approved organization.
+  run across the platform and in which projects, and how often Strict PII redaction fell back to
+  Presidio. The org function org.retention reads one approved organization.
   Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
 
   Background:
@@ -112,5 +113,91 @@ Feature: Platform ops functions
   @integration
   Scenario: evaluators.platform_usage refuses a range over 31 days
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: evaluators.projects_by_type answers each project that ran one evaluator type
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    And "acme-support" ran "presidio/pii_detection" from an enabled monitor and as a guardrail
+    When the agent calls "evaluators.projects_by_type" for "presidio/pii_detection" over the last 7 days
+    Then the row carries ACME's id and the project's id
+    And the kinds "guardrail" and "monitor", one enabled monitor, its runs, errors and last run time
+    And ACME's plan, whether it pays, the project's traces in the range and its last trace time
+    And ACME's member count and how many members had a session since the range started
+    And no organization or project name or slug, error message or evaluator setting
+
+  @integration
+  Scenario: evaluators.projects_by_type answers projects of several organizations on one page
+    Given projects of ACME and Globex, and a project since deleted, ran one evaluator type
+    When the agent calls "evaluators.projects_by_type" for it on the live api
+    Then one page carries ACME's and Globex's projects with their own traces, plan and members
+    And the deleted project reads no organization and no traces
+
+  @integration
+  Scenario: evaluators.projects_by_type leaves out projects that ran other evaluator types
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    And "acme-support" ran only "langevals/exact_match" in the range
+    When the agent calls "evaluators.projects_by_type" for "presidio/pii_detection"
+    Then it answers no project
+
+  @unit
+  Scenario: A run no monitor of the project explains reads as an api run
+    Given a project whose runs of one type came from a deleted monitor, an experiment monitor and a guardrail
+    When the projects by type are folded
+    Then the kinds are "api", "experiment" and "guardrail"
+
+  @unit
+  Scenario: evaluators.projects_by_type reads only the projects of the page it answers
+    Given 3 projects in 2 organizations ran the evaluator type
+    When the agent calls "evaluators.projects_by_type" with a limit of 1, then with the cursor it answered
+    Then each call reads monitors, plan, traces and members for its one project and its organization only
+    And it still counts all 3 projects in total
+
+  @unit
+  Scenario: evaluators.projects_by_type keeps the kind of a monitor since moved to another type
+    Given a monitor ran the evaluator type in the range and now runs another type
+    When the agent calls "evaluators.projects_by_type" for the first type
+    Then the project's kinds are "monitor"
+    And it counts no monitor of the type
+
+  @unit
+  Scenario: evaluators.projects_by_type says when a project's kinds may be incomplete
+    Given a project ran the evaluator type from as many evaluators as evaluation names
+    When the agent calls "evaluators.projects_by_type"
+    Then the row is marked as having incomplete kinds
+
+  @unit
+  Scenario: evaluators.projects_by_type counts traces one organization at a time
+    Given 3 projects in 2 organizations ran the evaluator type
+    When the agent reads them on one page
+    Then each trace read names the projects of one organization only
+
+  @unit
+  Scenario: evaluators.projects_by_type says when evaluation answered only the busiest projects
+    Given more projects ran the evaluator type than evaluation answers in one read
+    When the agent reads the last page of "evaluators.projects_by_type"
+    Then the page is marked truncated, so the answer never reads as every project
+
+  @integration
+  Scenario: evaluators.projects_by_type refuses an evaluator type that is not a plain path
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    When the agent calls it with the evaluator type "pii detection!"
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: pii.redaction_fallbacks answers Strict fallbacks to Presidio per day and reason
+    Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
+    And on two days ACME's Strict batches went to the PII redaction model
+    And some of them fell back to Presidio with "timeout" and "breaker_open"
+    When the agent calls "pii.redaction_fallbacks" over the last 7 days
+    Then each day carries its model batches, its fallbacks by reason and how many organizations fell back
+    And the totals carry every fallback, every model batch and the organizations affected
+    And each organization carries its fallbacks by reason and its model batches
+    And no text, finding or error message
+
+  @integration
+  Scenario: pii.redaction_fallbacks refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"

@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   countsByPlainWord,
+  evaluatorKindsOf,
+  foldFallbacks,
   imageTagOf,
   plainWordOf,
   upgradeErrorCodeOf,
@@ -61,5 +63,83 @@ describe("the platform ops function rules", () => {
     expect(months[0]?.since).toBe(Date.parse("2025-12-01T00:00:00Z"));
     expect(months[10]?.until).toBe(Date.parse("2026-11-01T00:00:00Z"));
     expect(months[11]?.until).toBe(at.epochMilliseconds);
+  });
+
+  describe("when a project's runs of one type are folded into kinds", () => {
+    /** @scenario "A run no monitor of the project explains reads as an api run" */
+    it("reads a deleted monitor as api, an experiment monitor as experiment, a guardrail run as guardrail", () => {
+      const kinds = evaluatorKindsOf({
+        evaluators: [
+          { evaluatorId: "monitor_deleted", guardrail: false },
+          { evaluatorId: "monitor_experiment", guardrail: false },
+          { evaluatorId: "guardrail_api", guardrail: true },
+        ],
+        monitors: [
+          { id: "monitor_experiment", experimentId: "experiment_1", executionMode: "ON_MESSAGE" },
+        ],
+      });
+
+      expect(kinds).toEqual(["api", "experiment", "guardrail"]);
+    });
+
+    it("reads a monitor by its own mode, whatever the run said", () => {
+      expect(
+        evaluatorKindsOf({
+          evaluators: [
+            { evaluatorId: "monitor_live", guardrail: false },
+            { evaluatorId: "monitor_guard", guardrail: false },
+          ],
+          monitors: [
+            { id: "monitor_live", experimentId: null, executionMode: "ON_MESSAGE" },
+            { id: "monitor_guard", experimentId: null, executionMode: "AS_GUARDRAIL" },
+          ],
+        }),
+      ).toEqual(["guardrail", "monitor"]);
+    });
+  });
+
+  describe("when tallied outcomes are folded into fallbacks", () => {
+    it("counts answered outcomes as model batches and the rest as fallbacks by plain reason", () => {
+      const fold = foldFallbacks({
+        tallies: [
+          { day: 2, organizationId: "org_globex", outcome: "ok", batches: 5 },
+          { day: 1, organizationId: "org_acme", outcome: "ok", batches: 9 },
+          { day: 1, organizationId: "org_acme", outcome: "held", batches: 1 },
+          { day: 1, organizationId: "org_acme", outcome: "timeout", batches: 2 },
+          { day: 2, organizationId: "org_acme", outcome: "ACME broke", batches: 1 },
+        ],
+        answered: ["ok", "held"],
+      });
+
+      expect(fold).toEqual({
+        fallbacks: 3,
+        modelBatches: 15,
+        organizationsAffected: 1,
+        days: [
+          {
+            day: 1,
+            modelBatches: 10,
+            fallbacks: 2,
+            fallbacksByReason: { timeout: 2 },
+            organizations: 1,
+          },
+          {
+            day: 2,
+            modelBatches: 5,
+            fallbacks: 1,
+            fallbacksByReason: { other: 1 },
+            organizations: 1,
+          },
+        ],
+        organizations: [
+          {
+            organizationId: "org_acme",
+            fallbacks: 3,
+            fallbacksByReason: { timeout: 2, other: 1 },
+            modelBatches: 10,
+          },
+        ],
+      });
+    });
   });
 });

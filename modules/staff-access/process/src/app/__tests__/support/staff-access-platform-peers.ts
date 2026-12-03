@@ -1,11 +1,17 @@
 /**
  * Stand-in reads for the platform ops functions: the upgrade ledger and serving roster, Langy's
- * mirror setting, monitors, retention and evaluator usage; `PlatformPeerState` lets a test move
- * them.
+ * mirror setting, monitors, retention, evaluator usage per type and project, project names and
+ * PII redaction outcomes; `PlatformPeerState` lets a test move them.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import type { DataPrivacyApi, PiiRedactionOutcomeCount } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { EvaluationApi, EvaluatorTypeUsage } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationApi,
+  EvaluatorProjectUsage,
+  EvaluatorProjectUsageQuery,
+  EvaluatorTypeUsage,
+} from "@langwatch/evaluation-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -14,6 +20,7 @@ import type {
   OpsUpgradeStatus,
   OpsUpgradeStep,
 } from "@langwatch/ops-contract";
+import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 const STARTED = Date.parse("2026-11-01T08:00:00Z");
@@ -25,7 +32,55 @@ export type PlatformPeerState = {
   usageAsks: { since: number; until: number }[];
   /** The project ids each Langy turn-outcome read asked for. */
   langyProjectAsks: string[][];
+  /** Each project's runs of an evaluator type, keyed by the type, busiest first. */
+  typeRuns: Record<string, EvaluatorProjectUsage[]>;
+  typeRunAsks: EvaluatorProjectUsageQuery[];
+  /** Each project's monitors, as the monitor module lists them. */
+  typeMonitors: Record<string, Monitor[]>;
+  /** The project ids each project names read asked for. */
+  projectNameAsks: string[][];
+  piiOutcomes: PiiRedactionOutcomeCount[];
+  piiOutcomeAsks: { since: number; until: number }[];
 };
+
+export const PII_TYPE = "presidio/pii_detection";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PII_DAY = Date.parse("2026-10-30T00:00:00Z");
+
+/** ACME's project ran the PII type from a monitor and as a guardrail; Globex's from the API. */
+function piiTypeRuns(): EvaluatorProjectUsage[] {
+  return [
+    {
+      projectId: "org_acme_project",
+      runs: 120,
+      errors: 6,
+      lastRunAt: Date.parse("2026-11-02T09:00:00Z"),
+      evaluators: [
+        { evaluatorId: "guardrail_acme", guardrail: true },
+        { evaluatorId: "monitor_pii", guardrail: false },
+      ],
+    },
+    {
+      projectId: "org_globex_project",
+      runs: 30,
+      errors: 0,
+      lastRunAt: Date.parse("2026-11-01T09:00:00Z"),
+      evaluators: [{ evaluatorId: "evaluator_globex", guardrail: false }],
+    },
+  ];
+}
+
+/** ACME's Strict batches on two days: answered, held, and fallbacks with two reasons. */
+function piiOutcomes(): PiiRedactionOutcomeCount[] {
+  return [
+    { day: PII_DAY, organizationId: "org_acme", outcome: "ok", batches: 90 },
+    { day: PII_DAY, organizationId: "org_acme", outcome: "held", batches: 10 },
+    { day: PII_DAY, organizationId: "org_acme", outcome: "timeout", batches: 4 },
+    { day: PII_DAY + DAY_MS, organizationId: "org_acme", outcome: "ok", batches: 50 },
+    { day: PII_DAY + DAY_MS, organizationId: "org_acme", outcome: "breaker_open", batches: 2 },
+    { day: PII_DAY + DAY_MS, organizationId: "org_globex", outcome: "ok", batches: 7 },
+  ];
+}
 
 export function platformPeerState(): PlatformPeerState {
   return {
@@ -33,6 +88,18 @@ export function platformPeerState(): PlatformPeerState {
     parkedTenants: 3,
     usageAsks: [],
     langyProjectAsks: [],
+    typeRuns: { [PII_TYPE]: piiTypeRuns() },
+    typeRunAsks: [],
+    typeMonitors: {
+      org_acme_project: [
+        monitor({ id: "monitor_pii", checkType: PII_TYPE, enabled: true }),
+        monitor({ id: "monitor_pii_paused", checkType: PII_TYPE, executionMode: "AS_GUARDRAIL" }),
+        monitor({ id: "monitor_tone", enabled: true }),
+      ],
+    },
+    projectNameAsks: [],
+    piiOutcomes: piiOutcomes(),
+    piiOutcomeAsks: [],
   };
 }
 
@@ -150,6 +217,22 @@ function monitor(overrides: Partial<Monitor>): Monitor {
   } as Monitor;
 }
 
+/** A project of one of the world's organizations, `<organization id>_project`. */
+function projectIdentity(projectId: string): ProjectIdentity | undefined {
+  const organizationId = projectId.endsWith("_project") ? projectId.slice(0, -8) : undefined;
+  if (organizationId === undefined || !organizationId.startsWith("org_")) return undefined;
+  return {
+    id: projectId,
+    name: "Support agent",
+    slug: `${organizationId.slice(4)}-support`,
+    teamId: `${organizationId}_team`,
+    organizationId,
+    isPersonal: false,
+    ownerUserId: null,
+    kind: "application",
+  };
+}
+
 export const platformPeers = {
   ops: (
     state: PlatformPeerState,
@@ -205,6 +288,26 @@ export const platformPeers = {
         },
       ],
     }),
+  typeRuns: (state: PlatformPeerState): Pick<EvaluationApi, "countEvaluatorRunsByProject"> => ({
+    countEvaluatorRunsByProject: async (input) => {
+      state.typeRunAsks.push(input);
+      return { projects: state.typeRuns[input.evaluatorType] ?? [], truncated: false };
+    },
+  }),
+  projectNames: (state: PlatformPeerState): Pick<ProjectApi, "listNamesByIds"> => ({
+    listNamesByIds: async ({ projectIds }) => {
+      state.projectNameAsks.push([...projectIds]);
+      return projectIds.flatMap((projectId) => projectIdentity(projectId) ?? []);
+    },
+  }),
+  piiOutcomes: (state: PlatformPeerState): Pick<DataPrivacyApi, "countPiiRedactionOutcomes"> => ({
+    countPiiRedactionOutcomes: async (input) => {
+      state.piiOutcomeAsks.push(input);
+      return state.piiOutcomes.filter(
+        (row) => row.day >= input.since - (input.since % DAY_MS) && row.day < input.until,
+      );
+    },
+  }),
   evaluatorUsage: (state: PlatformPeerState): Pick<EvaluationApi, "countEvaluatorUsageByType"> => ({
     countEvaluatorUsageByType: async (input): Promise<EvaluatorTypeUsage[]> => {
       state.usageAsks.push(input);

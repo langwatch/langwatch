@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import {
   ACME,
+  GLOBEX,
   type requestBody,
   staffAccessWorld,
   codeOf,
@@ -250,6 +251,159 @@ describe("the platform ops functions", () => {
         codeOf(call("evaluators.platform_usage", { since: "2026-09-23T10:00:00Z" })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.platform.usageAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming evaluators.projects_by_type", () => {
+    /** @scenario "evaluators.projects_by_type answers each project that ran one evaluator type" */
+    it("answers each project's organization, kinds, monitors, runs, plan, traces and members", async () => {
+      const w = world();
+      const call = await opsRead(w, ["evaluators.projects_by_type"]);
+
+      const answered = await call("evaluators.projects_by_type", {
+        evaluatorType: "presidio/pii_detection",
+        since: "2026-10-26T10:00:00Z",
+      });
+
+      expect(answered.output).toEqual({
+        items: [
+          {
+            organizationId: ACME.id,
+            projectId: ACME_PROJECT,
+            kinds: ["guardrail", "monitor"],
+            kindsComplete: true,
+            monitors: 2,
+            enabledMonitors: 1,
+            runs: 120,
+            errors: 6,
+            lastRunAt: "2026-11-02T09:00:00.000Z",
+            plan: "GROWTH_SEAT_EUR_MONTHLY",
+            paid: true,
+            traces: 42,
+            lastTraceAt: "2026-11-02T09:30:00.000Z",
+            members: 2,
+            membersActiveSince: 1,
+          },
+          expect.objectContaining({
+            organizationId: GLOBEX.id,
+            projectId: "org_globex_project",
+            kinds: ["api"],
+            monitors: 0,
+            plan: "FREE",
+            paid: false,
+          }),
+        ],
+        nextCursor: null,
+        truncated: false,
+        total: 2,
+      });
+      const text = JSON.stringify(answered.output);
+      expect(text).not.toContain(ACME.name);
+      expect(text).not.toContain("acme-support");
+      expect(w.state.platform.typeRunAsks).toEqual([
+        {
+          evaluatorType: "presidio/pii_detection",
+          since: Date.parse("2026-10-26T10:00:00Z"),
+          until: Date.parse("2026-11-02T10:00:00Z"),
+        },
+      ]);
+    });
+
+    /** @scenario "evaluators.projects_by_type leaves out projects that ran other evaluator types" */
+    it("answers no project when the projects ran only another type", async () => {
+      const w = world();
+      w.state.platform.typeRuns = {
+        "langevals/exact_match": w.state.platform.typeRuns["presidio/pii_detection"] ?? [],
+      };
+      const call = await opsRead(w, ["evaluators.projects_by_type"]);
+
+      const answered = await call("evaluators.projects_by_type", {
+        evaluatorType: "presidio/pii_detection",
+        since: "2026-10-26T10:00:00Z",
+      });
+
+      expect(answered.output).toMatchObject({ items: [], total: 0 });
+      expect(w.state.platform.projectNameAsks).toEqual([]);
+    });
+
+    /** @scenario "evaluators.projects_by_type refuses an evaluator type that is not a plain path" */
+    it("refuses an evaluator type with spaces or punctuation", async () => {
+      const w = world();
+      const call = await opsRead(w, ["evaluators.projects_by_type"]);
+
+      await expect(
+        codeOf(
+          call("evaluators.projects_by_type", {
+            evaluatorType: "pii detection!",
+            since: "2026-10-26T10:00:00Z",
+          }),
+        ),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.typeRunAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming pii.redaction_fallbacks", () => {
+    /** @scenario "pii.redaction_fallbacks answers Strict fallbacks to Presidio per day and reason" */
+    it("answers fallbacks by day and reason, model batches and the organizations affected", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.redaction_fallbacks"]);
+
+      const answered = await call("pii.redaction_fallbacks", { since: "2026-10-26T10:00:00Z" });
+
+      expect(answered.output).toEqual({
+        fallbacks: 6,
+        modelBatches: 157,
+        organizationsAffected: 1,
+        days: {
+          items: [
+            {
+              day: "2026-10-30T00:00:00.000Z",
+              modelBatches: 100,
+              fallbacks: 4,
+              fallbacksByReason: { timeout: 4 },
+              organizations: 1,
+            },
+            {
+              day: "2026-10-31T00:00:00.000Z",
+              modelBatches: 57,
+              fallbacks: 2,
+              fallbacksByReason: { breaker_open: 2 },
+              organizations: 1,
+            },
+          ],
+          nextCursor: null,
+          truncated: false,
+          total: 2,
+        },
+        organizations: {
+          items: [
+            {
+              organizationId: ACME.id,
+              fallbacks: 6,
+              fallbacksByReason: { timeout: 4, breaker_open: 2 },
+              modelBatches: 150,
+            },
+          ],
+          nextCursor: null,
+          truncated: false,
+          total: 1,
+        },
+      });
+      expect(w.state.platform.piiOutcomeAsks).toEqual([
+        { since: Date.parse("2026-10-26T10:00:00Z"), until: Date.parse("2026-11-02T10:00:00Z") },
+      ]);
+    });
+
+    /** @scenario "pii.redaction_fallbacks refuses a range over 31 days" */
+    it("refuses a range of 40 days", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.redaction_fallbacks"]);
+
+      await expect(
+        codeOf(call("pii.redaction_fallbacks", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.piiOutcomeAsks).toEqual([]);
     });
   });
 });

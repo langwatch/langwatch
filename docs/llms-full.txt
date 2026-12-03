@@ -35708,6 +35708,110 @@ curl -X POST "https://app.langwatch.ai/api/v1/collector" \
 EOF
 ```
 
+### From Any OpenTelemetry SDK
+
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+
+Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
+
+
+### Log record
+
+
+```python
+import os
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+logger_provider = LoggerProvider()
+logger_provider.add_log_record_processor(
+    BatchLogRecordProcessor(OTLPLogExporter(f"{endpoint}/api/otel/v1/logs", headers=headers))
+)
+
+tracer = tracer_provider.get_tracer("my-app")
+logger = logger_provider.get_logger("my-evaluator")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    evaluated = trace.set_span_in_context(span)
+
+# Later, when the evaluator has finished
+logger.emit(
+    event_name="gen_ai.evaluation.result",
+    context=evaluated,
+    attributes={
+        "gen_ai.evaluation.name": "Relevance",
+        "gen_ai.evaluation.score.value": 0.85,
+        "gen_ai.evaluation.score.label": "relevant",
+        "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+    },
+)
+
+tracer_provider.shutdown()
+logger_provider.shutdown()
+```
+
+
+### Span event
+
+
+```python
+import os
+
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+tracer = tracer_provider.get_tracer("my-app")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    span.add_event(
+        "gen_ai.evaluation.result",
+        attributes={
+            "gen_ai.evaluation.name": "Relevance",
+            "gen_ai.evaluation.score.value": 0.85,
+            "gen_ai.evaluation.score.label": "relevant",
+            "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+        },
+    )
+
+tracer_provider.shutdown()
+```
+
+| OpenTelemetry attribute | Required | In LangWatch |
+|-------------------------|----------|--------------|
+| `gen_ai.evaluation.name` | Yes | The evaluation's name |
+| `gen_ai.evaluation.score.value` | No | `score` |
+| `gen_ai.evaluation.score.label` | No | `label` |
+| `gen_ai.evaluation.explanation` | No | `details` |
+| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `gen_ai.response.id` | No | Kept in the evaluation's inputs |
+
+The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+
+<Note>
+The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
+</Note>
+
 ### In Experiments
 
 Log custom scores during batch evaluation:
@@ -51412,6 +51516,16 @@ public class LLMService {
     }
 }
 ```
+
+## Evaluation Results
+
+LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, and shows it as an evaluation on the trace. Send it as a span event, or as a log record with the span's trace and span ids to the logs endpoint:
+
+```text
+https://app.langwatch.ai/api/otel/v1/logs
+```
+
+See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
 
 ## Environment Variables
 

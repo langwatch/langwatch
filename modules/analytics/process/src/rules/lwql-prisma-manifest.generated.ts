@@ -3299,4 +3299,11 @@ export interface LwqlPrismaRows {
     readonly staffAccessRequestId: "String?";
     readonly createdAt: "DateTime";
   };
+  readonly PiiRedactionDailyOutcome: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly updatedAt: "DateTime";
+  };
 }

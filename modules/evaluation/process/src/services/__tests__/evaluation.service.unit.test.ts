@@ -19,6 +19,7 @@ import {
 import {
   MonitorPerformanceRepository,
   type EvaluatorOutcomeRow,
+  type EvaluatorProjectUsageRow,
   type EvaluatorTypeUsageRow,
   type MonitorPerformanceBucket,
 } from "../../repositories/monitor-performance.repository.ts";
@@ -143,6 +144,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
   }
 
   async findTypeUsageRows(): Promise<EvaluatorTypeUsageRow[]> {
+    return [];
+  }
+
+  async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
     return [];
   }
 }
