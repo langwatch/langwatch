@@ -191,6 +191,8 @@ export const topicClusteringRunIntentSchema = z.object({
   page: z.number(),
   searchAfter: topicClusteringSearchAfterSchema.nullable(),
   window: topicClusteringRunWindowSchema.nullable().optional(),
+  /** An earlier page of this run recorded topics; absent on an intent from before the marker. */
+  topicsRecorded: z.boolean().optional(),
 });
 export type TopicClusteringRunIntent = z.infer<typeof topicClusteringRunIntentSchema>;
 
@@ -250,6 +252,7 @@ export interface TopicClusteringRun {
     runId: string;
     page: number;
     window?: TopicClusteringRunWindow | null;
+    topicsRecorded?: boolean;
   }): Promise<TopicClusteringPageOutcome>;
 }
 
@@ -464,6 +467,7 @@ export function createTopicClusteringRunHandler(
         runId: payload.runId,
         page: payload.page,
         ...(payload.window ? { window: payload.window } : {}),
+        ...(payload.topicsRecorded === undefined ? {} : { topicsRecorded: payload.topicsRecorded }),
       });
     } catch (error) {
       // A user-actionable failure (no model configured, rejected credentials)

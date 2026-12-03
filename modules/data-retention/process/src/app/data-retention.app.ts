@@ -518,9 +518,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
     const { organizationId, scope, retentionDays, through } = input;
     const actor = await this.#actor(input.userId);
     await this.#retention.assertScopeInOrganization({ organizationId, scope });
-    // Paid plans may persist only their fixed presets, enterprise and self-hosted the full
-    // range above the custom floor. The indefinite sentinel is a no-op here so the
-    // platform-operator check below still runs.
+    // Any paid plan may persist any whole-week length; free plans none. Keep-forever is
+    // refused below unless the caller is a platform operator.
     await this.#policy.assertWriteAllowed({ actor, organizationId, retentionDays, through });
     if (retentionDays === INDEFINITE_RETENTION_DAYS) {
       await this.#policy.assertCanDisableRetention({ actor });

@@ -34,6 +34,15 @@ describe("the deployment's Better Auth factor plugins", () => {
     });
   });
 
+  describe("given every factor flag is on", () => {
+    /** @scenario "Other ways in, and adding a passkey while signed in, ask for no challenge" */
+    it("mounts no captcha check on any Better Auth route, so only sign-up's address step asks one", () => {
+      const ids = pluginIdsFor({ passkeysEnabled: true, mfaEnrollmentOpen: true });
+      expect(ids).toContain("passkey");
+      expect(ids).not.toContain("captcha");
+    });
+  });
+
   describe("given the passkeys flag is on", () => {
     it("mounts the passkey plugin only", () => {
       const ids = pluginIdsFor({ passkeysEnabled: true });

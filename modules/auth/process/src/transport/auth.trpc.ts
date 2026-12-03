@@ -142,6 +142,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
     return app.requestNewAccountVerification({
       email: input.email,
       ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
+      ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
     });
   })
 

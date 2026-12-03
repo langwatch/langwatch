@@ -28,6 +28,7 @@ export const TEST_PUBLIC_ENVIRONMENT: AuthPublicEnvironment = {
   NEXTAUTH_PROVIDER: undefined,
   SIGN_UP_MODE: "open",
   EMAIL_PASSWORD_ENABLED: true,
+  TURNSTILE_SITE_KEY: undefined,
 };
 
 export type TestAuthHostOptions = {

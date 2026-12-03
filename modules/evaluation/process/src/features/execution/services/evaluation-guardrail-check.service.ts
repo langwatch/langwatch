@@ -11,6 +11,7 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
 import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import { guardrailMappedVariablesOf } from "../../../rules/guardrail-mapped-variables.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
@@ -66,6 +67,7 @@ export class EvaluationGuardrailCheckService {
           evaluatorType: input.evaluatorType,
           data: guardrailDataOf(input),
           settings: input.settings,
+          ...(input.workflowId ? { workflowId: input.workflowId } : {}),
           ...(typeof input.evaluatorVersion === "number"
             ? { evaluatorVersion: input.evaluatorVersion }
             : {}),
@@ -122,7 +124,13 @@ export class EvaluationGuardrailCheckService {
 /** A custom or code evaluator reads the guardrail's fields as its own inputs, as the door does. */
 function guardrailDataOf(input: GuardrailCheckInput): RunEvaluatorInput["data"] {
   return passesEvaluatorDataThrough(input.evaluatorType)
-    ? { type: "custom", data: { ...input.data } }
+    ? {
+        type: "custom",
+        data: {
+          ...input.data,
+          ...guardrailMappedVariablesOf({ data: input.data, mappings: input.mappings }),
+        },
+      }
     : { type: "default", data: input.data };
 }
 

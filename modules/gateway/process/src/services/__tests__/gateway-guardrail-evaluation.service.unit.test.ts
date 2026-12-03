@@ -4,7 +4,7 @@
  */
 import type { EvaluationApi, GuardrailCheckInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,9 +38,13 @@ const hangsUntilAborted: Run = (input) =>
 function serviceWith({
   runs,
   failureMode = "FAIL_CLOSED",
+  mappings,
+  workflowId,
 }: {
   runs: Record<string, Run>;
   failureMode?: string;
+  mappings?: EnabledGuardrailMonitor["mappings"];
+  workflowId?: string;
 }) {
   const names = Object.keys(runs);
   const signals: Record<string, AbortSignal | undefined> = {};
@@ -56,6 +60,8 @@ function serviceWith({
           evaluatorId: name,
           checkType: name,
           parameters: {},
+          ...(mappings === undefined ? {} : { mappings }),
+          ...(workflowId === undefined ? {} : { workflowId }),
         })),
     }),
     evaluations: createApiFixture<EvaluationApi>({
@@ -224,6 +230,57 @@ describe("GatewayGuardrailEvaluationService", () => {
           content: { chunk: "a chunk" },
         }),
       ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
+    });
+  });
+
+  describe("when the guardrail's monitor maps variables", () => {
+    /** @scenario "the gateway hands the monitor's mappings to the guardrail check" */
+    it("hands the monitor's mappings to the guardrail check", async () => {
+      const mappings = { mapping: { question: { source: "input" } }, expansions: [] };
+      const seen: GuardrailCheckInput[] = [];
+      const { service } = serviceWith({
+        mappings,
+        runs: {
+          judge: async (input) => {
+            seen.push(input);
+            return passing;
+          },
+        },
+      });
+
+      await service.check({
+        projectId: PROJECT_ID,
+        guardrailIds: ["gr-judge"],
+        direction: "request",
+        content: { messages: "hello" },
+      });
+
+      expect(seen.map((input) => input.mappings)).toEqual([mappings]);
+    });
+  });
+
+  describe("when the guardrail's monitor runs a saved workflow evaluator", () => {
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("hands the monitor's workflow to the guardrail check", async () => {
+      const seen: GuardrailCheckInput[] = [];
+      const { service } = serviceWith({
+        workflowId: "workflow_1",
+        runs: {
+          workflow: async (input) => {
+            seen.push(input);
+            return passing;
+          },
+        },
+      });
+
+      await service.check({
+        projectId: PROJECT_ID,
+        guardrailIds: ["gr-workflow"],
+        direction: "request",
+        content: { messages: "hello" },
+      });
+
+      expect(seen.map((input) => input.workflowId)).toEqual(["workflow_1"]);
     });
   });
 
