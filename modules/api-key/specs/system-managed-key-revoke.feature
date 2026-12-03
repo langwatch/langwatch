@@ -22,7 +22,7 @@ Feature: Revoking a key the platform minted for itself releases its grants
 
   @unit
   Scenario: A release the hourly sweep could not finish is tried again
-    Given a system key revoked in the last two days whose grants were not released
+    Given a system key revoked in the last seven days whose grants were not released
     When the hourly sweep runs
     Then its grants and custom role are released, though the key was already revoked
     And a key whose mint never finished keeps its grants until it can no longer be activated, then loses them
