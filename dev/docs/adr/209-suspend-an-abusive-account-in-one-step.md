@@ -295,4 +295,6 @@ alone would only pause those while the account is retired, and a lift would give
 decision 7 rules out. So the `api_keys` step also revokes every key whose lineage person is the
 suspended person, in every organisation, and the `attributed_virtual_keys` step also revokes the
 virtual keys whose lineage person they are, in every organisation they belong to. Keys of the
-organisation that descend from another member stay as they are.
+organisation that descend from another member stay as they are. No index serves the key's
+lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
+is rare and operator-run, so that cost is accepted until it shows.

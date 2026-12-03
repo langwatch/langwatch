@@ -134,7 +134,8 @@ rows directly; it is a development seed, not a route.
    no person's grant was ever recorded in it, so one whose members were all removed or erased is
    suspended. `POST /api/projects` asks before it writes the project, so a refusal leaves no
    project, and a virtual key create asks again inside its write transaction, just before the
-   commit, so only the commit separates the last check from the write.
+   commit, so only the commit separates the last check from the write. That read runs on authz's
+   own connection, so a create holds two pooled connections for its length.
 6. **One session check, on every door.** `resolveBrowserSession` answers anonymous when the
    stored person it already reads is deactivated, the same read that refuses a retired
    impersonation subject. The auth door asks that same check before Better Auth's own endpoints:
