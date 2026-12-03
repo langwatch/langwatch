@@ -158,7 +158,9 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
         truncated: evaluationTruncated,
       }),
     }),
-    organizations: createApiFixture<Pick<OrganizationApi, "getAllMembers">>({
+    organizations: createApiFixture<
+      Pick<OrganizationApi, "findBannedEmailDomains" | "getAllMembers">
+    >({
       getAllMembers: async ({ organizationId }) => {
         read.organizations.push(`members:${organizationId}`);
         return [{ id: `user_${organizationId}` }] as never;

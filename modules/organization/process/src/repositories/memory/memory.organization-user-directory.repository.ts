@@ -21,4 +21,13 @@ export class MemoryOrganizationUserDirectoryRepository extends OrganizationUserD
     const user = this.memory.users.get(userId);
     return user?.emailVerified ? (user.email ?? null) : null;
   }
+
+  async findEmailsByIds(
+    input: Readonly<{ userIds: readonly string[] }>,
+  ): Promise<{ userId: string; email: string | null }[]> {
+    return input.userIds.flatMap((userId) => {
+      const user = this.memory.users.get(userId);
+      return user ? [{ userId, email: user.email }] : [];
+    });
+  }
 }

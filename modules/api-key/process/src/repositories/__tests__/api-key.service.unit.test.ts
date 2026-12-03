@@ -112,7 +112,13 @@ class MemoryApiKeys extends ApiKeyRepository {
   revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
     return Promise.resolve([]);
   }
-  revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
+  revokeExpiredByName({
+    name,
+    now,
+  }: {
+    name: string;
+    now: Instant;
+  }): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
     const matched = this.rows.filter(
       (row) =>
         row.name === name &&
@@ -121,7 +127,14 @@ class MemoryApiKeys extends ApiKeyRepository {
         row.expiresAt.getTime() <= now.epochMilliseconds,
     );
     for (const row of matched) row.revokedAt = toDate(now);
-    return Promise.resolve(matched.length);
+    return Promise.resolve(
+      matched.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId })),
+    );
+  }
+  findRevokedSystemKeysAfter(): Promise<
+    { id: string; organizationId: string; lookupId: string }[]
+  > {
+    return Promise.resolve([]);
   }
   findByLookupId({ lookupId }: { lookupId: string }): Promise<ApiKeyRow | null> {
     return Promise.resolve(this.rows.find((row) => row.lookupId === lookupId) ?? null);

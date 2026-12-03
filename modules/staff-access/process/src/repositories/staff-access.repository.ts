@@ -42,6 +42,8 @@ export type StaffAccessRequestRow = Readonly<{
   copyGrant: string[];
   /** The people an `account:suspend` request names; empty for every other request. */
   subjectUserIds: string[];
+  /** The domains a `signup:ban-domain` request names, canonical; empty for every other request. */
+  bannedDomains: string[];
   reason: string;
   codeChallenge: string;
   machine: string;

@@ -49,7 +49,7 @@ type PlatformReadsDeps = Readonly<{
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
-  organizations: Pick<OrganizationApi, "getAllMembers">;
+  organizations: Pick<OrganizationApi, "findBannedEmailDomains" | "getAllMembers">;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
@@ -80,6 +80,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "signup.banned_domains": (call) => this.bannedDomains(call),
     };
   }
 
@@ -341,6 +342,26 @@ export class StaffAccessPlatformFunctionReadsService {
         ...pageInputOf(input),
       }),
     };
+  }
+
+  private async bannedDomains({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"signup.banned_domains">;
+  }): Promise<StaffAccessFunctionOutput<"signup.banned_domains">> {
+    const banned = await this.deps.organizations.findBannedEmailDomains();
+    return pageOf({
+      rows: banned.map((row) => ({
+        domain: row.domain,
+        reason: row.reason,
+        bannedByUserId: row.bannedBy.userId,
+        via: row.via,
+        bannedAt: isoOfMs(row.createdAt),
+      })),
+      keyOf: (row) => row.domain,
+      name: "signup.banned_domains",
+      ...pageInputOf(input),
+    });
   }
 }
 

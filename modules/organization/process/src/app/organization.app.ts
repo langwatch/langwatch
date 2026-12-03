@@ -130,6 +130,8 @@ import {
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type SignUpVerdict,
+  type BanEmailDomainsActor,
+  type BannedEmailDomain,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -200,6 +202,7 @@ import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
+import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
@@ -514,6 +517,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         }),
       },
       repository: setup.repositories.signUpPolicy,
+      bannedDomains: setup.repositories.bannedEmailDomains,
+      logger,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -521,6 +526,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         const verified = await setup.dependencies.identity.verifiedEmailsOf({ userId });
         return verified.kind === "resolved" ? verified.emails.map((email) => email.value) : [];
       },
+    });
+
+    application.#bannedEmailDomains = BannedEmailDomainService.create({
+      repository: setup.repositories.bannedEmailDomains,
+      users: setup.repositories.userDirectory,
+      now: nowInstant,
     });
 
     application.#seatRequests = OrganizationModule.#composeSeatRequests({
@@ -746,6 +757,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
+  #bannedEmailDomains!: BannedEmailDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
 
@@ -2190,6 +2202,24 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     "send" | "sendBatch"
   > {
     return this.#seatPeak.getChangeSender();
+  }
+
+  findBannedEmailDomains(): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.find();
+  }
+
+  banEmailDomains(
+    input: Readonly<{
+      domains: readonly string[];
+      reason: string | null;
+      by: BanEmailDomainsActor;
+    }>,
+  ): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.ban(input);
+  }
+
+  async unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void> {
+    await this.#bannedEmailDomains.unban({ domain: input.domain });
   }
 
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {
