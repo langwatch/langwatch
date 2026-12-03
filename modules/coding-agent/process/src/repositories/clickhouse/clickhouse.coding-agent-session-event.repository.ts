@@ -7,6 +7,7 @@ import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { withoutRemovedSessionEventsSql } from "../../rules/coding-agent-removed-traces.rules.ts";
 import type { CodingAgentSessionEventRepository as SessionEventsRepository } from "../coding-agent-session-event.repository.ts";
 import { clickHouseMomentOf, routingTenantOf, type ClickHouseMoment } from "./clickhouse.mapper.ts";
 
@@ -296,7 +297,11 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     cursor: SessionEventsCursor | undefined;
     limit: number;
   }): Promise<ClickHouseReadRow[]> {
-    const conditions = ["TenantId = {tenantId:String}", "SessionId = {sessionId:String}"];
+    const conditions = [
+      "TenantId = {tenantId:String}",
+      "SessionId = {sessionId:String}",
+      withoutRemovedSessionEventsSql(),
+    ];
     if (kinds && kinds.length > 0) {
       conditions.push("EventKind IN {kinds:Array(String)}");
     }

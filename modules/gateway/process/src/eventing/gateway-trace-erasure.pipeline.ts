@@ -14,8 +14,8 @@ import {
 } from "@langwatch/eventing";
 /**
  * gateway_trace_erasure: the gateway's part of a GDPR erasure (ADR-217, ARCHITECTURE §9.1).
- * It reacts to trace's marked chunk, erases its own realtime voice sessions of those traces and
- * records `lw.gateway.trace_rows_erased`, which trace folds as this owner's progress.
+ * It reacts to trace's marked chunk, erases its voice sessions of those traces and the caller
+ * data on their spend, and records `lw.gateway.trace_rows_erased`, which trace folds as progress.
  */
 import {
   GATEWAY_TRACE_ERASURE_AGGREGATE_TYPE,
@@ -80,7 +80,7 @@ class RecordGatewayTraceRowsErasedCommand implements CommandHandler<
   static readonly schema = defineCommandSchema(
     RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE,
     recordGatewayTraceRowsErasedCommandDataSchema,
-    "Record that gateway erased its realtime voice sessions of a chunk of traces deleted forever",
+    "Record that gateway erased the voice sessions and spend caller data of a chunk of traces deleted forever",
   );
 
   handle(command: Command<RecordGatewayTraceRowsErasedCommandData>): GatewayTraceRowsErasedEvent[] {
@@ -112,7 +112,7 @@ class RecordGatewayTraceRowsEraseFailedCommand implements CommandHandler<
   static readonly schema = defineCommandSchema(
     RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE,
     recordGatewayTraceRowsEraseFailedCommandDataSchema,
-    "Record that gateway gave up erasing its realtime voice sessions of a chunk of traces deleted forever",
+    "Record that gateway gave up erasing the voice sessions and spend caller data of a chunk of traces deleted forever",
   );
 
   handle(

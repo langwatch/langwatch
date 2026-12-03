@@ -13,7 +13,9 @@ import {
 } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
+import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
 import {
+  type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
@@ -31,6 +33,7 @@ type GatewayRealtimeSessionDatabase = Pick<
   | "virtualKey"
   | "$transaction"
   | "$executeRaw"
+  | "$queryRaw"
 >;
 
 /**
@@ -341,6 +344,49 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
           LIMIT ${limit}
        )
     `;
+  }
+
+  async findErasedSpendRecords({
+    closedFrom,
+    closedBefore,
+    afterId = "",
+    limit,
+  }: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]> {
+    const rows = await this.database.$queryRaw<
+      { sessionId: string; projectId: string; reportKeys: string[] }[]
+    >`
+      ${skipTenantCheck({
+        // The fleet's erasure sweep over recently closed tombstones (ADR-217 §10).
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT session."id" AS "sessionId",
+             session."projectId" AS "projectId",
+             ARRAY(
+               SELECT report."reportKey" FROM "GatewayRealtimeSessionReport" report
+                WHERE report."sessionId" = session."id"
+                  AND report."projectId" = session."projectId"
+             ) AS "reportKeys"
+        FROM "GatewayRealtimeSession" session
+       WHERE session."erasurePending" = true
+         AND session."closedAt" >= ${toDate(closedFrom)}
+         AND session."closedAt" < ${toDate(closedBefore)}
+         AND session."id" COLLATE "C" > ${afterId}
+       ORDER BY session."id" COLLATE "C"
+       LIMIT ${limit}
+    `;
+    return rows.map(({ sessionId, projectId, reportKeys }) => ({
+      sessionId,
+      projectId,
+      gatewayRequestIds: [
+        sessionId,
+        ...reportKeys.map((reportKey) => realtimeReportSpendRecordId({ sessionId, reportKey })),
+      ],
+    }));
   }
 
   async findReport({

@@ -18,6 +18,7 @@ import type {
   EventingCommands,
   EventingCommandSender,
   EventingParticipation,
+  OwnEventStore,
   Projection,
   RegisteredCommand,
   StaticPipelineDefinition,
@@ -301,6 +302,7 @@ import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
+import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.service.ts";
 import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
@@ -1342,6 +1344,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       firstRequests: governanceEvents,
     });
 
+    const spendErasure = GatewaySpendErasureService.create({
+      rows: repositories.spendEvents,
+      foldCache: repositories.spendFoldCache,
+    });
+
     return new GatewayModule({
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
@@ -1361,6 +1368,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         }),
         erasureSweep: GatewayRealtimeSessionErasureSweepService.create({
           sessions: repositories.realtimeSessions,
+          spend: spendErasure,
         }),
       },
       internalProtocol,
@@ -1411,7 +1419,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         projects: setup.dependencies.projects,
         facts: governanceEvents,
       }),
-      traceErasure: GatewayTraceErasureService.create({ sessions: repositories.realtimeSessions }),
+      spendErasure,
+      traceErasure: GatewayTraceErasureService.create({
+        sessions: repositories.realtimeSessions,
+        spend: spendErasure,
+      }),
     });
   }
 
@@ -1421,6 +1433,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #voice: GatewayVoiceServices;
   #spend: GatewaySpendCollaborators | undefined;
   #spendPipeline: GatewaySpendPipelineParts | undefined;
+  #spendErasure: GatewaySpendErasureService | undefined;
   #spendProcessing: EventingGatewaySpendAdapter | undefined;
   #spendScope: GatewaySpendScopeService | undefined;
   #settlementPolicy: FixedGatewaySettlementPolicyService | undefined;
@@ -1456,6 +1469,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals,
     governanceEvents,
     unbudgetedSpend,
+    spendErasure,
     traceErasure,
   }: {
     infrastructure: GatewayInfrastructure;
@@ -1470,8 +1484,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals?: SecretApi;
     governanceEvents?: GatewayGovernanceEventsService;
     unbudgetedSpend?: GatewayUnbudgetedSpendService;
+    spendErasure?: GatewaySpendErasureService;
     traceErasure?: GatewayTraceErasureService;
   }) {
+    this.#spendErasure = spendErasure;
     this.#traceErasure = traceErasure;
     this.#addresses = addresses;
     this.#oneTimeReveals = oneTimeReveals;
@@ -1510,9 +1526,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   /** gateway_spend as this role registers it: the worker folds the ledger, the api only sends. */
   spendPipeline({
     participation,
+    eventStore,
   }: {
     participation: EventingParticipation;
+    eventStore?: OwnEventStore | undefined;
   }): GatewaySpendDefinition {
+    this.#spendErasure?.bindSpendEvents(eventStore);
     const parts = this.#spendPipeline;
     if (participation === "produce" || (participation === "describe" && !parts)) {
       return GatewaySpendProducerAdapter.create().createGatewaySpendProducerPipeline({
@@ -1865,8 +1884,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#voice.reconciliation.poll();
   }
 
-  /** One sweep deleting erased voice sessions' tombstones past the late-report window. */
-  sweepErasedRealtimeSessions(): Promise<{ deleted: number }> {
+  /** One sweep clearing erased voice sessions' later spend and deleting their old tombstones. */
+  sweepErasedRealtimeSessions(): Promise<{ deleted: number; cleared: number }> {
     return this.#voice.erasureSweep.sweep();
   }
 

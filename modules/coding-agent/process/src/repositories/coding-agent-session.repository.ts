@@ -59,6 +59,7 @@ export abstract class CodingAgentSessionRepository {
     }[],
   ): Promise<void>;
 
+  /** The session as a page shows it: null once every trace it names was removed (ADR-217). */
   abstract findBySessionId(input: {
     tenantId: string;
     sessionId: string;
@@ -68,6 +69,7 @@ export abstract class CodingAgentSessionRepository {
   /** Deletes the session's row and its id-index row; deleting none is not an error. */
   abstract deleteSession(input: { tenantId: string; sessionId: string }): Promise<void>;
 
+  /** The session as stored, for the fold: a removal hides nothing here. */
   abstract findBySessionIdWithApplied(input: {
     tenantId: string;
     sessionId: string;
@@ -87,12 +89,17 @@ export abstract class CodingAgentSessionRepository {
     excludeSessionIds: string[];
   }): Promise<OtherSessionKind>;
 
+  /**
+   * Sessions whose traces were all removed are left out, unless the caller adds up costs or
+   * counts, which a removal does not change (ADR-217).
+   */
   abstract findManyRecent(input: {
     tenantId: string;
     userId?: string;
     fromMs: number;
     toMs: number;
     limit: number;
+    shouldIncludeRemoved?: boolean;
   }): Promise<CodingAgentSession[]>;
 
   /**
@@ -106,7 +113,7 @@ export abstract class CodingAgentSessionRepository {
     limit: number;
   }): Promise<CodingAgentSession[]>;
 
-  /** The minimal cross-project session row used by pull-request rollups. */
+  /** The minimal cross-project row of pull-request costs: a removed session stays, unnamed. */
   abstract findByRepositoryBranch(input: {
     tenantIds: string[];
     repositoryHost: string;

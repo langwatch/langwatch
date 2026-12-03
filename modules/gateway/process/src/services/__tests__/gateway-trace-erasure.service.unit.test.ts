@@ -1,6 +1,6 @@
 /**
  * The gateway's reaction to trace's marked chunk (ADR-217, ARCHITECTURE §9.1), over its memory
- * realtime sessions and an in-memory event log.
+ * realtime sessions and spend rows and an in-memory event log.
  * @see modules/trace/specs/trace-removal.feature
  */
 import { MemoryEventing } from "@langwatch/eventing/testing";
@@ -16,8 +16,22 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  GATEWAY_SPEND_AGGREGATE_TYPE,
+  GATEWAY_SPEND_PIPELINE_NAME,
+} from "../../eventing/gateway-spend-commands.process.ts";
+import { EventingGatewaySpendAdapter } from "../../eventing/gateway-spend.pipeline.ts";
+import { GatewayRealtimeSessionErasureSweepService } from "../../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "../../repositories/memory/memory.gateway-realtime-session.repository.ts";
+import { MemoryGatewaySpendEventsRepository } from "../../repositories/memory/memory.gateway-spend-events.repository.ts";
+import { EMPTY_SPEND_USAGE } from "../../rules/gateway-spend-projection.rules.ts";
+import { GatewaySpendErasureService } from "../gateway-spend-erasure.service.ts";
 import { GatewayTraceErasureService } from "../gateway-trace-erasure.service.ts";
+import {
+  admission,
+  confirmation,
+  REQUEST_COST_NANO_USD,
+} from "./support/gateway-spend-request.fixture.ts";
 
 const marked: TraceErasureTracesMarkedEventData = {
   requestId: "request-1",
@@ -28,6 +42,23 @@ const marked: TraceErasureTracesMarkedEventData = {
   chunk: { index: 1, count: 2 },
 };
 const delivery = { marked, markedEventId: "event-1", deliveryAttempt: 1 };
+
+const SPENT_AT = Date.UTC(2026, 11, 2, 12);
+const spendRow = ({
+  tenantId = "project-1",
+  requestId,
+  traceId,
+  endUserId,
+}: {
+  tenantId?: string;
+  requestId: string;
+  traceId: string;
+  endUserId?: string;
+}) =>
+  `${tenantId} ${requestId} ${traceId} confirmed ${REQUEST_COST_NANO_USD} ` +
+  (endUserId
+    ? `[${endUserId}] [${JSON.stringify({ user: endUserId })}] [customer:${endUserId}]`
+    : "[] [] []");
 
 const ALL = [
   "session-kept OPEN trace-kept end-user-1",
@@ -96,7 +127,43 @@ async function seeded({
   });
 
   const eventing = MemoryEventing.create();
-  const service = GatewayTraceErasureService.create({ sessions });
+  const spendRows = MemoryGatewaySpendEventsRepository.create();
+  const spendPipeline = eventing.runtime.register(
+    EventingGatewaySpendAdapter.create({ spendEvents: spendRows }).buildProcessing(),
+  );
+  const spend = GatewaySpendErasureService.create({
+    rows: spendRows,
+    foldCache: { evict: async () => {} },
+  });
+  spend.bindSpendEvents(
+    eventing.ownEventStore({
+      name: GATEWAY_SPEND_PIPELINE_NAME,
+      aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,
+    }),
+  );
+  const charge = async (request: { requestId: string; traceId: string; tenantId?: string }) => {
+    const charged = { tenantId: "project-1", endUserId: "end-user-1", at: SPENT_AT, ...request };
+    await spendPipeline.commands.admitSpend?.send(admission(charged));
+    await spendPipeline.commands.confirmSpend?.send(confirmation(charged));
+  };
+  const spent = () =>
+    spendRows
+      .latestRows()
+      .map(
+        (row) =>
+          `${row.tenantId} ${row.gatewayRequestId} ${row.traceId} ${row.status} ` +
+          `${row.costNanoUsd} [${row.endUserId}] [${row.metadata}] [${row.labels.join()}]`,
+      )
+      .toSorted();
+  const spendEvents = async (requestId: string) =>
+    (
+      await eventing.eventsOf({
+        tenantId: "project-1",
+        aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,
+        aggregateId: requestId,
+      })
+    ).length;
+  const service = GatewayTraceErasureService.create({ sessions, spend });
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
   const left = () =>
@@ -109,7 +176,7 @@ async function seeded({
       aggregateType: GATEWAY_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, sessions, left, facts };
+  return { service, sessions, left, facts, charge, spend, spendRows, spent, spendEvents };
 }
 
 const erasedFact = {
@@ -170,6 +237,94 @@ describe("GatewayTraceErasureService", () => {
         "session-kept OPEN trace-kept end-user-1",
         "session-other-project OPEN trace-erased end-user-1",
       ]);
+    });
+  });
+
+  describe("when the traces' requests were billed to an end user", () => {
+    const requests = [
+      { requestId: "request-a", traceId: "trace-erased" },
+      { requestId: "request-b", traceId: "trace-kept" },
+      { tenantId: "project-2", requestId: "request-c", traceId: "trace-erased" },
+    ];
+    const cleared = [
+      spendRow(requests[0]!),
+      spendRow({ ...requests[1]!, endUserId: "end-user-1" }),
+      spendRow({ ...requests[2]!, endUserId: "end-user-1" }),
+    ];
+
+    /** @scenario The erasure job clears the end user from the gateway's spend and keeps the amounts */
+    it("clears that trace's rows and events only, and keeps every amount", async () => {
+      const { service, charge, spent, spendEvents, facts } = await seeded();
+      for (const request of requests) await charge(request);
+      expect(spent()).toEqual(
+        requests.map((request) => spendRow({ ...request, endUserId: "end-user-1" })),
+      );
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(spent()).toEqual(cleared);
+      expect(await spendEvents("request-a")).toBe(0);
+      expect(await spendEvents("request-b")).toBe(2);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    /** @scenario Erasing the gateway's spend a second time changes nothing */
+    it("changes nothing when the chunk is delivered again", async () => {
+      const { service, charge, spent } = await seeded();
+      for (const request of requests) await charge(request);
+      await service.eraseMarkedTraces(delivery);
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(spent()).toEqual(cleared);
+    });
+  });
+
+  describe("when a voice call was still open at the erasure", () => {
+    /** @scenario The erasure sweep clears the end user from the spend of a call that closed later */
+    it("clears the spend it billed after the erasure once the call has closed", async () => {
+      const { service, sessions, charge, spend, spendRows, spent } = await seeded();
+      await service.eraseMarkedTraces(delivery);
+      const closedAt = fromDate(new Date("2026-12-02T12:00:00.000Z"));
+      await sessions.recordReport({
+        report: {
+          sessionId: "session-open",
+          projectId: "project-1",
+          reportKey: "response-1",
+          model: "gpt-realtime",
+          usage: EMPTY_SPEND_USAGE,
+          costNanoUsd: REQUEST_COST_NANO_USD,
+          recordedAt: closedAt,
+        },
+      });
+      await charge({ requestId: "session-open.response-1", traceId: "" });
+      await charge({ requestId: "session-open", traceId: "" });
+      await charge({ requestId: "session-kept", traceId: "" });
+      const before = spendRows.latestRows().map((row) => row.costNanoUsd);
+      await sessions.close({
+        sessionId: "session-open",
+        projectId: "project-1",
+        closedAt,
+        closeReason: "post-call report",
+        settledCostNanoUsd: REQUEST_COST_NANO_USD,
+      });
+      const sweepAfter = (minutes: number) =>
+        GatewayRealtimeSessionErasureSweepService.create({
+          sessions,
+          spend,
+          now: () => closedAt.add({ minutes }),
+        }).sweep();
+
+      expect(await sweepAfter(30)).toEqual({ cleared: 0, deleted: 0 });
+      expect(await sweepAfter(90)).toEqual({ cleared: 2, deleted: 0 });
+      expect(await sweepAfter(150)).toEqual({ cleared: 0, deleted: 0 });
+
+      expect(spent()).toEqual([
+        spendRow({ requestId: "session-kept", traceId: "", endUserId: "end-user-1" }),
+        spendRow({ requestId: "session-open", traceId: "" }),
+        spendRow({ requestId: "session-open.response-1", traceId: "" }),
+      ]);
+      expect(spendRows.latestRows().map((row) => row.costNanoUsd)).toEqual(before);
     });
   });
 

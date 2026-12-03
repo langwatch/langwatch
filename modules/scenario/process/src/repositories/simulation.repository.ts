@@ -53,6 +53,8 @@ export abstract class SimulationRepository {
   abstract findScenarioRunData(
     input: SimulationScenarioRunInput,
   ): Promise<SimulationRunData | null>;
+  /** Whether the run names a trace that was archived or deleted, hidden or not (ADR-217). */
+  abstract hasRemovedTrace(input: SimulationScenarioRunInput): Promise<boolean>;
   abstract listBatchHistoryForScenarioSet(
     input: SimulationBatchHistoryInput,
   ): Promise<SimulationBatchHistory>;
@@ -105,6 +107,9 @@ export class NullSimulationRepository extends SimulationRepository {
   }
   async findScenarioRunData(): Promise<SimulationRunData | null> {
     return null;
+  }
+  async hasRemovedTrace(): Promise<boolean> {
+    return false;
   }
   async listBatchHistoryForScenarioSet(): Promise<SimulationBatchHistory> {
     return { batches: [], hasMore: false, lastUpdatedAt: 0, totalCount: 0 };

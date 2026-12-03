@@ -5,7 +5,9 @@ import type {
 } from "@langwatch/gateway-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
 import {
+  type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
@@ -238,6 +240,37 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       this.erasurePending.delete(row.id);
     }
     return due.length;
+  }
+
+  async findErasedSpendRecords(input: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]> {
+    return this.all()
+      .filter((row) => {
+        const closedAt = row.closedAt?.epochMilliseconds;
+        return (
+          this.erasurePending.has(row.id) &&
+          closedAt !== undefined &&
+          closedAt >= input.closedFrom.epochMilliseconds &&
+          closedAt < input.closedBefore.epochMilliseconds &&
+          row.id > (input.afterId ?? "")
+        );
+      })
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map((row) => ({
+        sessionId: row.id,
+        projectId: row.projectId,
+        gatewayRequestIds: [
+          row.id,
+          ...this.reportsOf({ sessionId: row.id, projectId: row.projectId }).map(({ reportKey }) =>
+            realtimeReportSpendRecordId({ sessionId: row.id, reportKey }),
+          ),
+        ],
+      }));
   }
 
   async findReport(input: {

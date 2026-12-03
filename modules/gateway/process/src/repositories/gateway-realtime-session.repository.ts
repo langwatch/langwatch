@@ -41,6 +41,13 @@ export type NewGatewayRealtimeSessionReport = {
   recordedAt: Instant;
 };
 
+/** One tombstone and the spend records its call wrote. */
+export type ErasedSessionSpendRecords = Readonly<{
+  sessionId: string;
+  projectId: string;
+  gatewayRequestIds: readonly string[];
+}>;
+
 /**
  * The record of brokered realtime voice sessions. `reserve` is one method,
  * not a read and a write, because the cap only holds under one per-key lock.
@@ -57,6 +64,16 @@ export abstract class GatewayRealtimeSessionRepository {
    * closed) is before `endedBefore`; answers how many.
    */
   abstract deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number>;
+  /**
+   * Tombstones closed in `[closedFrom, closedBefore)` after `afterId`, in id order, each with the
+   * ids of the spend records it wrote: its own and one per report.
+   */
+  abstract findErasedSpendRecords(input: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]>;
   abstract reserve(input: {
     session: NewGatewayRealtimeSession;
     /** Rows minted before this are expired first, under the same lock. */

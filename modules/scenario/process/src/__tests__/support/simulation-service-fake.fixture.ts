@@ -9,6 +9,7 @@ import type { SimulationRepository } from "../../repositories/simulation.reposit
 const servedReads = {
   findScenarioSetsData: "getScenarioSetsData",
   findScenarioRunData: "findScenarioRunData",
+  hasRemovedTrace: "hasRemovedTrace",
   listBatchHistoryForScenarioSet: "getBatchHistoryForScenarioSet",
   findBatchSummary: "findBatchSummary",
   findRunDataForBatchRun: "getRunDataForBatchRun",

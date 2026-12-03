@@ -6,6 +6,7 @@ import type {
   CodingAgentUsageCount,
 } from "@langwatch/coding-agent-contract";
 
+import { readShownSession } from "../../rules/coding-agent-removed-traces.rules.ts";
 import {
   CodingAgentSessionRepository,
   type OtherSessionKind,
@@ -52,7 +53,10 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
     sessionId: string;
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession | null> {
-    return (await this.findBySessionIdWithApplied(input))?.row ?? null;
+    const stored = await this.findBySessionIdWithApplied(input);
+    if (stored === null) return null;
+    const { isHidden, session } = this.shown(stored.row);
+    return isHidden ? null : session;
   }
 
   async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
@@ -89,8 +93,12 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
     fromMs: number;
     toMs: number;
     limit: number;
+    shouldIncludeRemoved?: boolean;
   }): Promise<CodingAgentSession[]> {
     return this.rows()
+      .map((row) => this.shown(row))
+      .filter(({ isHidden }) => input.shouldIncludeRemoved === true || !isHidden)
+      .map(({ session }) => session)
       .filter((row) => row.tenantId === input.tenantId)
       .filter((row) => withinWindow(row.startedAtMs, { fromMs: input.fromMs, toMs: input.toMs }))
       .filter((row) => input.userId === undefined || row.userId === input.userId)
@@ -134,6 +142,9 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
         );
       });
     return this.rows()
+      .map((row) => this.shown(row))
+      .filter(({ isHidden }) => !isHidden)
+      .map(({ session }) => session)
       .filter(admitted)
       .filter((row) => withinWindow(row.startedAtMs, { fromMs: input.fromMs, toMs: input.toMs }))
       .filter((row) => !row.auxiliary)
@@ -161,7 +172,7 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
           row.repositoryName === input.repositoryName,
       )
       .filter((row) => [row.gitBranch, ...row.gitBranches].some((branch) => branches.has(branch)))
-      .map(branchRecord);
+      .map((row) => branchRecord(this.shown(row).session));
   }
 
   async findBySessionIds(input: {
@@ -173,7 +184,7 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
       .filter((row) => input.tenantIds.includes(row.tenantId))
       .filter((row) => input.sessionIds.includes(row.sessionId))
       .filter((row) => row.startedAtMs >= input.startedAtFromMs)
-      .map(branchRecord);
+      .map((row) => branchRecord(this.shown(row).session));
   }
 
   async countUsage(input: {
@@ -220,6 +231,16 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
       sessions: sessions.size,
       users: users.size,
     }));
+  }
+
+  /** The session as a page shows it, and whether all its traces were removed. */
+  private shown(session: CodingAgentSession): { isHidden: boolean; session: CodingAgentSession } {
+    const { tenantId } = session;
+    return readShownSession({
+      session,
+      mappedTraceIds: this.memory.mappedTraceIdsOf(session),
+      isRemoved: (traceId) => this.memory.isRemovedTrace({ tenantId, traceId }),
+    });
   }
 
   private rows(): CodingAgentSession[] {

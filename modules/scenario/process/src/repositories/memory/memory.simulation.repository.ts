@@ -24,6 +24,7 @@ import type {
   SimulationRunStateData,
 } from "../../eventing/simulation-run-state.projection.ts";
 import { evaluationsToColumns } from "../../rules/simulation-evaluation-columns.rules.ts";
+import { readShownRun } from "../../rules/simulation-removed-traces.rules.ts";
 import {
   FULL_MESSAGES_PAGE_LIMIT,
   RUN_ID_CAP,
@@ -64,6 +65,8 @@ interface FoldedRun {
   scenarioRunId: string;
   /** The live row stores the creation time for a run that never started. */
   startedAt: number;
+  /** The run names a removed trace, so its messages are cut to the rest, as on the live read. */
+  holdsRemovedTrace: boolean;
 }
 
 interface DateWindow {
@@ -111,7 +114,8 @@ const COUNTED_FAILED_STATUSES = new Set<string>([
   SimulationRunStatus.ERROR,
 ]);
 
-function isVisible(run: FoldedRun): boolean {
+/** Not archived itself. A run hidden by its traces still counts as usage. */
+function isUnarchived(run: FoldedRun): boolean {
   return run.state.ArchivedAt == null;
 }
 
@@ -221,6 +225,7 @@ function toRow({ run, trimmed }: { run: FoldedRun; trimmed: boolean }): ClickHou
     FinishedAt: state.FinishedAt == null ? null : String(state.FinishedAt),
     ArchivedAt: state.ArchivedAt == null ? null : String(state.ArchivedAt),
     ...(trimmed && { TotalMessageCount: String(state.Messages.length) }),
+    HoldsRemovedTrace: run.holdsRemovedTrace ? 1 : 0,
   };
 }
 
@@ -444,11 +449,22 @@ export class MemorySimulationRepository extends SimulationRepository {
       state: projection.data,
       scenarioRunId: projection.aggregateId || projection.data.ScenarioRunId,
       startedAt: projection.data.StartedAt ?? projection.data.CreatedAt,
+      holdsRemovedTrace: false,
     }));
   }
 
-  /** The visible runs of one project, optionally narrowed to a scenario set. */
-  private visibleRuns({
+  /** The runs a page shows: unarchived, and not hidden by the removal of their traces. */
+  private visibleRuns(input: { projectId: string; scenarioSetId?: string }): FoldedRun[] {
+    const removedTraceIds = this.runs.removedTraceIdsOf(input.projectId);
+    return this.unarchivedRuns(input).flatMap((run) => {
+      const shown = readShownRun({ run: run.state, removedTraceIds });
+      if (shown.isHidden) return [];
+      return [{ ...run, state: shown.run, holdsRemovedTrace: shown.holdsRemovedTrace }];
+    });
+  }
+
+  /** The unarchived runs of one project, optionally narrowed to a scenario set. */
+  private unarchivedRuns({
     projectId,
     scenarioSetId,
   }: {
@@ -457,7 +473,7 @@ export class MemorySimulationRepository extends SimulationRepository {
   }): FoldedRun[] {
     const setIds = scenarioSetId === undefined ? null : expandSetIds(scenarioSetId);
     return this.runsOf([projectId]).filter(
-      (run) => isVisible(run) && (setIds === null || setIds.has(run.state.ScenarioSetId)),
+      (run) => isUnarchived(run) && (setIds === null || setIds.has(run.state.ScenarioSetId)),
     );
   }
 
@@ -514,6 +530,21 @@ export class MemorySimulationRepository extends SimulationRepository {
       (candidate) => candidate.scenarioRunId === scenarioRunId,
     );
     return run ? mapRun({ run, trimmed: false }) : null;
+  }
+
+  async hasRemovedTrace({
+    projectId,
+    scenarioRunId,
+  }: {
+    projectId: string;
+    scenarioRunId: string;
+  }): Promise<boolean> {
+    const removedTraceIds = this.runs.removedTraceIdsOf(projectId);
+    return this.runsOf([projectId]).some(
+      (run) =>
+        run.scenarioRunId === scenarioRunId &&
+        readShownRun({ run: run.state, removedTraceIds }).holdsRemovedTrace,
+    );
   }
 
   async listBatchHistoryForScenarioSet({
@@ -610,7 +641,7 @@ export class MemorySimulationRepository extends SimulationRepository {
   }): Promise<SimulationBatchRunData> {
     if (sinceTimestamp !== undefined) {
       const lastUpdatedAt = Math.max(
-        0,
+        this.runs.lastRemovalAtOf(projectId),
         ...this.visibleRuns({ projectId })
           .filter((run) => run.state.BatchRunId === batchRunId)
           .map((run) => run.state.UpdatedAt),
@@ -719,7 +750,10 @@ export class MemorySimulationRepository extends SimulationRepository {
       (run) => !isAgentTestSet(run.state.ScenarioSetId),
     );
     if (sinceTimestamp !== undefined) {
-      const lastUpdatedAt = Math.max(0, ...listed.map((run) => run.state.UpdatedAt));
+      const lastUpdatedAt = Math.max(
+        this.runs.lastRemovalAtOf(projectId),
+        ...listed.map((run) => run.state.UpdatedAt),
+      );
       if (lastUpdatedAt <= sinceTimestamp) return { changed: false, lastUpdatedAt };
     }
 
@@ -785,7 +819,7 @@ export class MemorySimulationRepository extends SimulationRepository {
       .filter((run) => setIds === null || setIds.has(run.state.ScenarioSetId))
       .filter((run) => startedWithin({ run, window }))
       .map((run) => run.state.UpdatedAt);
-    return Math.max(0, ...updated);
+    return Math.max(this.runs.lastRemovalAtOf(projectId), ...updated);
   }
 
   async findExternalSetSummaries(params: {
@@ -905,7 +939,7 @@ export class MemorySimulationRepository extends SimulationRepository {
     scenarioSetId: string;
   }): Promise<{ runIds: string[]; reachedCap: boolean }> {
     const runIds = [
-      ...new Set(this.visibleRuns({ projectId, scenarioSetId }).map((run) => run.scenarioRunId)),
+      ...new Set(this.unarchivedRuns({ projectId, scenarioSetId }).map((run) => run.scenarioRunId)),
     ].slice(0, RUN_ID_CAP);
     return { runIds, reachedCap: runIds.length === RUN_ID_CAP };
   }
@@ -928,12 +962,12 @@ export class MemorySimulationRepository extends SimulationRepository {
     since?: number;
   }): Promise<number> {
     return this.runsOf([...new Set(projectIds)]).filter(
-      (run) => isVisible(run) && (since === undefined || run.startedAt >= since),
+      (run) => isUnarchived(run) && (since === undefined || run.startedAt >= since),
     ).length;
   }
 
   async countOrganizationRuns({ projectIds }: { projectIds: readonly string[] }): Promise<number> {
-    return this.runsOf([...new Set(projectIds)]).filter(isVisible).length;
+    return this.runsOf([...new Set(projectIds)]).filter(isUnarchived).length;
   }
 
   async findRunCountsByProject({
@@ -943,7 +977,7 @@ export class MemorySimulationRepository extends SimulationRepository {
   }: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
     return [...new Set(projectIds)].flatMap((projectId) => {
       const runs = this.runsOf([projectId]).filter(
-        (run) => isVisible(run) && run.startedAt >= since && run.startedAt < until,
+        (run) => isUnarchived(run) && run.startedAt >= since && run.startedAt < until,
       );
       if (runs.length === 0) return [];
       return [

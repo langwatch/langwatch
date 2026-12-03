@@ -55,6 +55,7 @@ export class MemoryCodingAgentTraceSessionRepository extends CodingAgentTraceSes
     tenantId: string;
     traceId: string;
   }): Promise<CodingAgentTraceSessionRecord | null> {
+    if (this.memory.isRemovedTrace(input)) return null;
     return (
       this.memory.traceSessions.get(MemoryCodingAgentDatabase.key(input.tenantId, input.traceId)) ??
       null
@@ -74,7 +75,8 @@ export class MemoryCodingAgentTraceSessionRepository extends CodingAgentTraceSes
           record.tenantId === input.tenantId &&
           record.sessionId === input.sessionId &&
           record.occurredAtMs >= input.fromMs &&
-          record.occurredAtMs <= input.toMs,
+          record.occurredAtMs <= input.toMs &&
+          !this.memory.isRemovedTrace(record),
       )
       .toSorted((a, b) => b.occurredAtMs - a.occurredAtMs || a.traceId.localeCompare(b.traceId))
       .slice(0, input.limit);

@@ -10,6 +10,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../../../app/__tests__/gateway-prisma.fixture.ts";
 import { GatewayRealtimeSessionErasureSweepService } from "../../../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
+import { GatewaySpendErasureService } from "../../../services/gateway-spend-erasure.service.ts";
+import { MemoryGatewaySpendEventsRepository } from "../../memory/memory.gateway-spend-events.repository.ts";
 import { PrismaGatewayRealtimeSessionRepository } from "../prisma.gateway-realtime-session.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -87,6 +89,7 @@ describe.skipIf(!databaseUrl)(
     });
 
     afterAll(async () => {
+      await prisma.gatewayRealtimeSessionReport.deleteMany({ where: { projectId } });
       await prisma.gatewayRealtimeSession.deleteMany({
         where: { projectId: { in: [projectId, otherProjectId] } },
       });
@@ -160,6 +163,10 @@ describe.skipIf(!databaseUrl)(
       const sweep = () =>
         GatewayRealtimeSessionErasureSweepService.create({
           sessions,
+          spend: GatewaySpendErasureService.create({
+            rows: MemoryGatewaySpendEventsRepository.create(),
+            foldCache: { evict: async () => {} },
+          }),
           now: () => fromDate(NOW),
         }).sweep();
       const leftIds = async () =>
@@ -194,6 +201,61 @@ describe.skipIf(!databaseUrl)(
           ]),
         );
         expect(deleted).toBeGreaterThanOrEqual(1);
+      });
+
+      /** @scenario The erasure sweep clears the end user from the spend of a call that closed later */
+      it("finds the spend records of tombstones closed in the window, page by page", async () => {
+        const closedHoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
+        await prisma.gatewayRealtimeSession.createMany({
+          data: [
+            row({ id: "recent-a", closedAt: closedHoursAgo(2) }),
+            row({ id: "recent-b", closedAt: closedHoursAgo(3) }),
+            row({ id: "just-closed", closedAt: closedHoursAgo(0.5) }),
+            row({ id: "recent-kept", traceId: keptTraceId, closedAt: closedHoursAgo(2) }),
+          ],
+        });
+        await prisma.gatewayRealtimeSessionReport.create({
+          data: {
+            sessionId: idOf("recent-a"),
+            reportKey: "response-1",
+            projectId,
+            model: "gpt-realtime",
+            usage: {},
+            costNanoUsd: 1n,
+          },
+        });
+        await sessions.eraseTraces(input);
+        const window = {
+          closedFrom: fromDate(closedHoursAgo(72)),
+          closedBefore: fromDate(closedHoursAgo(1)),
+        };
+
+        const found = await sessions.findErasedSpendRecords({ ...window, limit: 1_000 });
+        const ours = found.filter((record) => record.projectId === projectId);
+        const next = await sessions.findErasedSpendRecords({
+          ...window,
+          afterId: idOf("recent-a"),
+          limit: 1,
+        });
+
+        expect(ours).toEqual(
+          expect.arrayContaining([
+            {
+              sessionId: idOf("recent-a"),
+              projectId,
+              gatewayRequestIds: [idOf("recent-a"), `${idOf("recent-a")}.response-1`],
+            },
+            {
+              sessionId: idOf("recent-b"),
+              projectId,
+              gatewayRequestIds: [idOf("recent-b")],
+            },
+          ]),
+        );
+        const ids = ours.map((record) => record.sessionId);
+        expect(ids).not.toContain(idOf("just-closed"));
+        expect(ids).not.toContain(idOf("recent-kept"));
+        expect(next[0]!.sessionId > idOf("recent-a")).toBe(true);
       });
 
       /** @scenario "The erasure sweep deletes a tombstone that never settled" */

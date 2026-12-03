@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import type { CodingAgentTraceSessionRecord } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -146,7 +146,7 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
   }
 
   /**
-   * The mapping row for one trace. IN-tuple dedup (max(UpdatedAt) per key), never FINAL.
+   * The mapping row for one trace, null once the trace was removed. IN-tuple dedup, never FINAL.
    * The closing `ORDER BY` is not decoration (ADR-071 sequencing step 4). With the id index
    * on, both the scan and its dedup subquery read only the range the trace's rows span.
    */
@@ -171,6 +171,7 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
         WHERE TenantId = {tenantId:String}
           AND TraceId = {traceId:String}
           {{idBound:coding_agent_trace_sessions.TraceId:traceId}}
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           AND (TenantId, TraceId, UpdatedAt) IN (
             SELECT TenantId, TraceId, max(UpdatedAt)
             FROM ${TABLE_NAME}
@@ -228,6 +229,7 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
           AND SessionId = {sessionId:String}
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           AND OccurredAt <= fromUnixTimestamp64Milli({toMs:Int64})
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           AND (TenantId, TraceId, UpdatedAt) IN (
             SELECT TenantId, TraceId, max(UpdatedAt)
             FROM ${TABLE_NAME}

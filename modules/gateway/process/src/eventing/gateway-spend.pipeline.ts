@@ -41,8 +41,8 @@ import { GatewaySpendFoldProjection, type GatewaySpendState } from "./gateway-sp
 /** gateway_spend, registered by the module that owns it, with its debit and settlement managers. */
 export const gatewaySpendEventing = defineEventingModule({
   pipeline: GATEWAY_SPEND_PIPELINE_NAME,
-  build: ({ app, participation }: EventingSetup<GatewayRepositories, GatewayModule>) =>
-    app.spendPipeline({ participation }),
+  build: ({ app, participation, eventStore }: EventingSetup<GatewayRepositories, GatewayModule>) =>
+    app.spendPipeline({ participation, eventStore }),
   connect: ({ app, commands }) => app.connectSpend(commands),
 });
 
@@ -168,6 +168,18 @@ class ProducerOnlyGatewaySpendEvents extends GatewaySpendEventsRepository {
 
   findForFold(): Promise<never> {
     return Promise.reject(producerOnly(this.processName, "read a spend row for the fold"));
+  }
+
+  findRequestIdsOfTraces(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "find the spend rows of traces"));
+  }
+
+  findRequestIdsHoldingCallerData(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "find spend rows to erase"));
+  }
+
+  clearCallerData(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "erase caller data from spend rows"));
   }
 
   readSpendEventsPage(): Promise<never> {
