@@ -1,34 +1,67 @@
 /**
  * @vitest-environment node
  * Spec: modules/staff-access/specs/staff-access-lease.feature
- * The open invitations on one address, asked of the repository in its lower-case, trimmed form.
+ * The open invitations on one address, read from the memory twin whatever case was typed.
  */
-import { describe, expect, it, vi } from "vitest";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
 
+import { MemoryOrganizationInviteRepository } from "../../../../repositories/memory/memory.organization-invite.repository.ts";
+import { MemoryOrganizationDatabase } from "../../../../repositories/memory/memory.organization.database.ts";
 import { OrganizationInvitationsService } from "../organization-invitations.service.ts";
 
+const STAMP = Temporal.Instant.from("2031-01-01T00:00:00Z");
+
+/** The service over the memory twin, holding one invitation per `{ id, email, status }`. */
+function invitationsOver(rows: { id: string; email: string; status: "PENDING" | "ACCEPTED" }[]) {
+  const memory = MemoryOrganizationDatabase.create();
+  for (const { id, email, status } of rows) {
+    memory.invites.set(id, {
+      id,
+      email,
+      inviteCode: `code_${id}`,
+      expiration: null,
+      status,
+      organizationId: `org_${id}`,
+      teamIds: "",
+      teamAssignments: null,
+      role: "MEMBER",
+      requestedBy: null,
+      subscriptionId: null,
+      acceptedByUserId: null,
+      acceptedViaIdentifierId: null,
+      createdAt: STAMP,
+      updatedAt: STAMP,
+    });
+  }
+  return OrganizationInvitationsService.create({
+    repository: MemoryOrganizationInviteRepository.create({ memory }),
+    invites: createApiFixture({}),
+    throttle: createApiFixture({}),
+    baseHost: "https://app.acme.example",
+    identity: createApiFixture({}),
+    userDirectory: createApiFixture({}),
+    notices: createApiFixture({}),
+  });
+}
+
 describe("OrganizationInvitationsService.findOpenByEmail()", () => {
-  it("asks for the address trimmed and lower-cased and passes the refs through", async () => {
-    const findOpenInvitesForAddress = vi.fn(async () => [
-      { organizationId: "org_1", inviteId: "invite_1" },
+  it("answers the open invitations on an address typed in another case, with spaces", async () => {
+    const service = invitationsOver([
+      { id: "a", email: "sam@acme.example", status: "PENDING" },
+      { id: "b", email: "sam@acme.example", status: "ACCEPTED" },
+      { id: "c", email: "tom@acme.example", status: "PENDING" },
     ]);
-    const service = OrganizationInvitationsService.create({
-      repository: { findOpenInvitesForAddress },
-    } as never);
 
     await expect(service.findOpenByEmail({ email: "  Sam@Acme.Example " })).resolves.toEqual([
-      { organizationId: "org_1", inviteId: "invite_1" },
+      { organizationId: "org_a", inviteId: "a" },
     ]);
-    expect(findOpenInvitesForAddress).toHaveBeenCalledWith({ address: "sam@acme.example" });
   });
 
   it("matches nobody for a blank address", async () => {
-    const findOpenInvitesForAddress = vi.fn(async () => []);
-    const service = OrganizationInvitationsService.create({
-      repository: { findOpenInvitesForAddress },
-    } as never);
+    const service = invitationsOver([{ id: "a", email: "", status: "PENDING" }]);
 
     await expect(service.findOpenByEmail({ email: "  " })).resolves.toEqual([]);
-    expect(findOpenInvitesForAddress).not.toHaveBeenCalled();
   });
 });

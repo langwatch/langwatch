@@ -24,11 +24,16 @@ const IDN_ASCII = `${RUN}.xn--bcher-kva.example`;
 const IDN_UNICODE = `${RUN}.bücher.example`;
 
 describe.skipIf(!databaseUrl)("given accounts on several company domains", () => {
-  let connection: PrismaConnection;
+  let connection: PrismaConnection | undefined;
   const ids: Record<string, string> = {};
 
+  function openClient() {
+    if (!connection) throw new Error("The connection is not open");
+    return connection.client;
+  }
+
   async function mint({ key, email, createdAt }: { key: string; email: string; createdAt: Date }) {
-    const row = await connection.client.user.create({
+    const row = await openClient().user.create({
       data: { name: `${key} ${RUN}`, email, createdAt },
     });
     ids[key] = row.id;
@@ -50,13 +55,17 @@ describe.skipIf(!databaseUrl)("given accounts on several company domains", () =>
   });
 
   afterAll(async () => {
-    await connection.client.user.deleteMany({ where: { name: { contains: RUN } } });
-    await connection.client.$disconnect();
+    if (!connection) return;
+    try {
+      await connection.client.user.deleteMany({ where: { name: { contains: RUN } } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   describe("when a domain is read", () => {
     it("finds the domain and its subdomains, oldest first, and no look-alike", async () => {
-      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const users = PrismaUserRepository.create({ prisma: openClient() });
 
       const found = await users.findAccountsOnDomain({ domains: [ACME], limit: 10 });
 
@@ -64,7 +73,7 @@ describe.skipIf(!databaseUrl)("given accounts on several company domains", () =>
     });
 
     it("matches both spellings of an international domain and respects the limit", async () => {
-      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const users = PrismaUserRepository.create({ prisma: openClient() });
       const domains = [IDN_ASCII, IDN_UNICODE];
 
       const all = await users.findAccountsOnDomain({ domains, limit: 10 });
@@ -77,7 +86,7 @@ describe.skipIf(!databaseUrl)("given accounts on several company domains", () =>
 
   describe("when accounts are read by creation time", () => {
     it("returns those created since, newest first, up to the limit", async () => {
-      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const users = PrismaUserRepository.create({ prisma: openClient() });
       const since = Date.UTC(2031, 0, 1, 0, 3);
       const mine = new Set(Object.values(ids));
 

@@ -1615,7 +1615,10 @@ const registry = {
     tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
   },
   staff_lease_target_failed: {
-    tips: ["Name this target again in a new call; the others in the call were answered"],
+    tips: [
+      "Check whether the account is suspended or the domain banned before naming it again",
+      "The other targets in the call were answered",
+    ],
   },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],

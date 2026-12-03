@@ -290,6 +290,57 @@ function scenarios(backend: Backend): void {
       expect(ban.banned).toEqual([]);
     });
 
+    /** @scenario "The domain guard sees subdomains, Unicode names and busy domains" */
+    it("bans a domain 25 new accounts use and refuses one 26 use", async () => {
+      const w = world();
+      const onDomain = ({ domain, count }: { domain: string; count: number }) => {
+        for (let index = 0; index < count; index++) {
+          signUp({
+            w,
+            userId: `user_${domain.split(".")[0]}_${index}`,
+            email: `p${index}@${domain}`,
+          });
+        }
+      };
+      onDomain({ domain: "quiet.example", count: 25 });
+      onDomain({ domain: "busy.example", count: 26 });
+      const lease = await liveLease({ w });
+
+      const answer = await w.app.banEmailDomains({
+        session: await lease.session(),
+        body: { domains: ["quiet.example", "busy.example"] },
+      });
+
+      expect(answer.banned.map(({ domain }) => domain)).toEqual(["quiet.example"]);
+      expect(answer.refused).toMatchObject([
+        { domain: "busy.example", code: "staff_lease_domain_established" },
+      ]);
+    });
+
+    /** @scenario "The domain guard sees subdomains, Unicode names and busy domains" */
+    it("suspends Sam beside 25 other new accounts on his domain and refuses Tom beside 26", async () => {
+      const w = world();
+      signUp({ w, userId: SAM, email: "sam@quiet.example" });
+      signUp({ w, userId: TOM, email: "tom@busy.example" });
+      for (let index = 0; index < 25; index++) {
+        signUp({ w, userId: `user_quiet_${index}`, email: `p${index}@quiet.example` });
+      }
+      for (let index = 0; index < 26; index++) {
+        signUp({ w, userId: `user_busy_${index}`, email: `p${index}@busy.example` });
+      }
+      const lease = await liveLease({ w });
+
+      const result = await w.app.suspendAccount({
+        session: await lease.session(),
+        body: { userIds: [SAM, TOM] },
+      });
+
+      expect(outcomesOf(result)).toEqual({
+        [SAM]: "suspended",
+        [TOM]: "staff_lease_account_domain_in_use",
+      });
+    });
+
     /** @scenario "A refused account does not stop the others in the call" */
     it("suspends Sam and refuses Rita, 49 hours old, in the same call", async () => {
       const w = world();
@@ -307,6 +358,10 @@ function scenarios(backend: Backend): void {
         [RITA]: "staff_lease_account_not_recent",
       });
       expect(w.state.suspension.deactivated.has(RITA)).toBe(false);
+      const trail = await w.repositories.events.findByRequest({ requestId: lease.requestId });
+      expect(trail.map(({ functionInput }) => JSON.parse(functionInput ?? "null"))).toEqual([
+        { userIds: [SAM, RITA] },
+      ]);
     });
 
     /** @scenario "A lease refuses what the ban itself refuses, domain by domain" */
@@ -366,6 +421,32 @@ function scenarios(backend: Backend): void {
         body: { userIds: [SAM] },
       });
       expect(outcomesOf(later)).toEqual({ [SAM]: "suspended" });
+    });
+
+    /** @scenario "A lease stops at its hourly cap" */
+    it("bans 12 domains in an hour and refuses the 13th", async () => {
+      const w = world();
+      const lease = await liveLease({ w });
+      const domains = Array.from({ length: 13 }, (_, index) => `d${index}.example`);
+
+      const first = await w.app.banEmailDomains({
+        session: await lease.session(),
+        body: { domains: domains.slice(0, 10) },
+      });
+      const second = await w.app.banEmailDomains({
+        session: await lease.session(),
+        body: { domains: domains.slice(10, 12) },
+      });
+
+      expect([...first.banned, ...second.banned]).toHaveLength(12);
+      await expect(
+        codeOf(
+          w.app.banEmailDomains({
+            session: await lease.session(),
+            body: { domains: [domains[12]!] },
+          }),
+        ),
+      ).resolves.toBe("staff_lease_cap_reached");
     });
 
     /** @scenario "Two calls at once cannot both take the last slot of the cap" */

@@ -22,15 +22,15 @@ export class UserSignupReadsService {
     return this.repository.findCreatedSince({ since: input.since, limit: clampLimit(input.limit) });
   }
 
-  /** An empty domain, a wildcard or an address matches nobody; both spellings are asked for. */
+  /** An empty domain, a wildcard or an address matches nobody; every spelling is asked for. */
   async findAccountsOnDomain(input: {
     domain: string;
     limit: number;
   }): Promise<UserAccountOnDomain[]> {
     const domain = input.domain.trim().toLowerCase();
     if (!domain || /[%_@\s]/.test(domain)) return [];
-    const domains = [...new Set([domainToASCII(domain), domainToUnicode(domain)])].filter(Boolean);
-    if (domains.length === 0) return [];
+    const spellings = [domain, domainToASCII(domain), domainToUnicode(domain)];
+    const domains = [...new Set(spellings)].filter(Boolean);
     return this.repository.findAccountsOnDomain({ domains, limit: clampLimit(input.limit) });
   }
 }

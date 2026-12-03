@@ -2773,8 +2773,10 @@ const presentations = {
       "A lease never bans a domain an account in a shared or paying organization uses.",
   },
   staff_lease_target_failed: {
-    title: "This target was not changed",
-    describe: () => "The change failed for this target only. Try it again in a new call.",
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
   },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",

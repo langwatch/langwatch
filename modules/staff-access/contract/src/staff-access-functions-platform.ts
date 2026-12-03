@@ -265,8 +265,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               .object({
                 organizationId: z.string(),
                 name: z.string(),
-                /** Other members, enabled or not. */
-                otherMembers: z.number().int(),
+                /** Other members, enabled or not; null when they could not be read. */
+                otherMembers: z.number().int().nullable(),
               })
               .strict(),
           ),

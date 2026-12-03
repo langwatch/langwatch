@@ -113,6 +113,7 @@ Feature: An agent acts on accounts and sign-up domains for a time-boxed lease it
     Given Sam signed up an hour ago alone and Rita's account is 49 hours old
     When the agent suspends Sam and Rita in one call on a lease
     Then Sam is suspended and Rita is refused with "staff_lease_account_not_recent"
+    And the call's trail row names both Sam and Rita
 
   @unit @integration
   Scenario: A lease suspends a domain's new accounts one by one, then bans the domain
@@ -139,7 +140,7 @@ Feature: An agent acts on accounts and sign-up domains for a time-boxed lease it
     When the agent bans the parent domain or the domain's ASCII form on a lease
     Then it is refused with "staff_lease_domain_established"
     And so is a ban of "eu.acme.example" or a suspend of "sam@eu.acme.example" when that account is on "acme.example"
-    And a domain more than 25 accounts use is refused with the same code
+    And a domain more than 25 accounts use is refused with the same code, for a ban and a suspend
 
   @integration
   Scenario: A lease refuses what the ban itself refuses, domain by domain
@@ -156,7 +157,7 @@ Feature: An agent acts on accounts and sign-up domains for a time-boxed lease it
     Given a lease whose calls named 30 accounts in the last hour
     When the agent suspends one more account
     Then the call is refused with "staff_lease_cap_reached" and nothing changes
-    And the domains cap is 12 an hour, counted apart from the accounts
+    And the domains cap is 12 an hour, counted apart from the accounts, so a 13th domain is refused
 
   @integration
   Scenario: Two calls at once cannot both take the last slot of the cap

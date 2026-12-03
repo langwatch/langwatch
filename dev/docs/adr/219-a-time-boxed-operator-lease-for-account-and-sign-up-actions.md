@@ -65,10 +65,12 @@
    the lease stops the rest of the call, and each target not run is answered as refused with
    the session's own code. A suspension is signed with the basis the guard read, so a lift that
    lands after the read refuses that write (ADR-209, decision 12). A write that fails is that
-   target's answer (`staff_lease_target_failed` when unhandled); the call answers every target.
+   target's answer (`staff_lease_target_failed`, outcome unknown, when unhandled); the call
+   answers every target.
 6. **No undo through a lease.** No route, scope or function unsuspends or unbans; both stay a
    person's passkey-signed decision in Ops.
-7. **The record names the lease.** Each call writes its trail row before it runs. A
+7. **The record names the lease.** Each call writes its trail row before it runs, naming every
+   target the call named (refused ones too) as its `functionInput`. A
    suspension's actor is the agent, with the operator who approved the lease and the lease's
    request id, so its audit row is ADR-209's; a ban row records `via: agent` and the lease's
    request id (ADR-218). The reason is the lease's reason.
@@ -116,15 +118,15 @@
 
 ## Invariants
 
-| Invariant                                  | Test anchor                                      |
-| ------------------------------------------ | ------------------------------------------------ |
-| One approval, many writes, only on a lease | lease integration test: two suspends, two bans   |
-| One-write scopes still end their session   | ADR-209 and ADR-218 integration tests, unchanged |
-| A guarded account is never suspended       | lease rules test per code; service test per read |
-| A guarded domain is never banned           | lease rules test; lease integration test         |
-| The cap holds under two calls at once      | Postgres integration test of the locked count    |
-| A revoked lease writes nothing             | lease integration test                           |
-| No lease reaches an undo                   | door test: no other permission answered          |
+| Invariant                                   | Test anchor                                      |
+| ------------------------------------------- | ------------------------------------------------ |
+| One approval, many writes, only on a lease  | lease integration test: two suspends, two bans   |
+| One-write scopes still end their session    | ADR-209 and ADR-218 integration tests, unchanged |
+| An account guarded when read is not written | lease rules test per code; live api lease suite  |
+| A guarded domain is never banned            | lease rules test; lease integration test         |
+| The cap holds under two calls at once       | Postgres integration test of the locked count    |
+| A revoked lease writes nothing              | lease integration test                           |
+| No lease reaches an undo                    | door test: no other permission answered          |
 
 ## Gates
 
@@ -158,8 +160,9 @@
   of them and reads each domain once per call; a last page cut at 500 still says `truncated`.
 - The guard reads membership, then the suspension writes; nothing holds the organization between
   the two. A member who joins in that moment does not stop the write. The suspension still leaves
-  every shared organization alone (ADR-209), and Ops lifts it. Closing it fully needs the
-  suspension to refuse a shared account inside its own run.
+  the organization itself alone (ADR-209): it disables only the target's own membership and keys
+  there, and Ops lifts it. Closing it fully needs the suspension to refuse a shared account
+  inside its own run, under the lock membership admission takes.
 - A capped call answers `retryAfterMs` as one hour, the longest wait, not the exact one.
 - A ban the organization module refuses for one domain is answered as refused for that domain;
   the call goes on with the rest.

@@ -69,7 +69,7 @@ export type LeaseGuardDeps = Readonly<{
 /** What the guard read about one account, and the organizations `signups.recent` shows. */
 type AccountRead = Readonly<{
   verdict: string;
-  organizations: { organizationId: string; name: string; otherMembers: number }[];
+  organizations: { organizationId: string; name: string; otherMembers: number | null }[];
   /** The suspension basis read, which the write signs so a lift after the read refuses it. */
   basis?: { userId: string; basis: string; liftUnfinished: boolean };
 }>;
@@ -224,7 +224,7 @@ export class StaffAccessLeaseGuardService {
       organizations: (named ?? []).map(({ organizationId, organizationName }, index) => ({
         organizationId,
         name: organizationName,
-        otherMembers: organizations?.[index]?.otherMembers ?? 0,
+        otherMembers: organizations?.[index]?.otherMembers ?? null,
       })),
     };
   }

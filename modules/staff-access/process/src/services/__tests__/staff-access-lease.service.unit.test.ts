@@ -74,7 +74,7 @@ function peersOf(): Peers {
   };
 }
 
-async function refusalOf({ peers }: { peers: Peers }): Promise<string | null> {
+async function firstSignupOf({ peers }: { peers: Peers }) {
   const lease = StaffAccessLeaseService.create({
     ...peers,
     requests: createApiFixture({}),
@@ -84,7 +84,11 @@ async function refusalOf({ peers }: { peers: Peers }): Promise<string | null> {
     now: () => AT,
   });
   const page = await lease.recentSignups({ input: {}, at: AT });
-  return page.items[0]?.leaseRefusal ?? null;
+  return page.items[0];
+}
+
+async function refusalOf({ peers }: { peers: Peers }): Promise<string | null> {
+  return (await firstSignupOf({ peers }))?.leaseRefusal ?? null;
 }
 
 describe("StaffAccessLeaseService guard reads", () => {
@@ -131,6 +135,18 @@ describe("StaffAccessLeaseService guard reads", () => {
       breakRead(peers);
       expect(await refusalOf({ peers }), String(breakRead)).toBe(code);
     }
+  });
+
+  it("shows other members as unknown, not none, when the members read fails", async () => {
+    const peers = peersOf();
+    peers.organizations.listMembers = fails;
+
+    const signup = await firstSignupOf({ peers });
+
+    expect(signup?.leaseRefusal).toBe("staff_lease_account_shared");
+    expect(signup?.organizations.items).toEqual([
+      { organizationId: ORG, name: "ACME", otherMembers: null },
+    ]);
   });
 
   /** @scenario "The domain guard sees subdomains, Unicode names and busy domains" */

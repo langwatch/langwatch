@@ -59,11 +59,14 @@ const SUSPEND = {
   operation: "staffAccess.suspendAccount",
   path: "/api/staff-access/ops/suspensions",
   permission: "opsSuspend:create",
+  /** The trail row names the call's targets under this key, refused ones included. */
+  targetsKey: "userIds",
 } as const;
 const BAN = {
   operation: "staffAccess.banEmailDomains",
   path: "/api/staff-access/ops/banned-email-domains",
   permission: "opsBanDomain:create",
+  targetsKey: "domains",
 } as const;
 
 const RECENT_SIGNUPS_READ = 500;
@@ -312,7 +315,7 @@ export class StaffAccessLeaseService {
       path: call.path,
       operation: call.operation,
       functionName: null,
-      functionInput: null,
+      functionInput: JSON.stringify({ [call.targetsKey]: targets }),
       rowCount: targets.length,
       permissions: [call.permission],
       organizationId: null,
@@ -378,6 +381,6 @@ function targetFailure({ error, target }: { error: unknown; target: string }): R
   logger.error({ error, target }, "a staff access lease write failed for one target");
   return {
     code: "staff_lease_target_failed",
-    message: "This target was not changed; try it again.",
+    message: "This target's outcome is unknown; check its state before trying it again.",
   };
 }
