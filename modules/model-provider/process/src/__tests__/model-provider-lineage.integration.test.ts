@@ -1,110 +1,130 @@
 /**
- * Real Postgres (ADR-210): a model provider stores the person and API key it descends from when it
- * is created, and an update leaves both alone.
+ * Real Postgres (ADR-210): the module as production composes it stores a provider's lineage once,
+ * and a suspended organisation stores no row. Only the authz and API key peers are doubles.
  * Spec: modules/model-provider/specs/model-provider-lineage.feature
  * @vitest-environment node
  */
-import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  createModelProviderTestApiKey,
+  createModelProviderTestApiKeys,
+  createModelProviderTestApp,
+  createModelProviderTestPermissions,
+} from "../app/__tests__/model-provider.fixture.ts";
+import { MemoryModelProviderRateLimitRepository } from "../repositories/memory/memory.model-provider-rate-limit.repository.ts";
+import { MemoryModelProviderServedModelsRepository } from "../repositories/memory/memory.model-provider-served-models.repository.ts";
+import { PrismaModelCostRepository } from "../repositories/prisma/prisma.model-cost.repository.ts";
+import { PrismaModelDefaultRepository } from "../repositories/prisma/prisma.model-default.repository.ts";
 import { PrismaModelProviderRepository } from "../repositories/prisma/prisma.model-provider.repository.ts";
-import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
-import { ModelProviderCommandService } from "../services/model-provider-command.service.ts";
-import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
-import { ModelProviderScopeService } from "../services/model-provider-scope.service.ts";
-import { ModelProviderWriteAuthorizationService } from "../services/model-provider-write-authorization.service.ts";
 import {
   DB_URL,
   IdentityModelProviderCredentialCodec,
   createPrismaProjects,
-  TestModelProviderCatalog,
   createTenancyFixture,
   cleanupTenancyFixture,
   createTestPrismaClient,
-  createTestAuthzApi,
-  idService,
-  lineageCollaborators,
-  noopConnectionRateLimiter,
-  noopOnboardingDefaults,
   testNamespace,
   type TenancyFixture,
 } from "./support/model-provider-integration.support.ts";
 
-const alwaysPermitAuthz = createTestAuthzApi(async () => ({
-  permitted: true,
-  organizationRole: null,
-}));
-
 describe.skipIf(!DB_URL)("a model provider's lineage (real Postgres)", () => {
   const prisma: PrismaClient = createTestPrismaClient();
   const ns = testNamespace("mp-lineage");
-  const serviceKey = { id: `key-${ns}`, userId: null, lineageUserId: `alice-${ns}` } as ApiKey;
-  const command = ModelProviderCommandService.create({
-    repository: PrismaModelProviderRepository.create(
-      prisma,
-      new IdentityModelProviderCredentialCodec(),
-    ),
-    scopes: ModelProviderScopeService.create({
-      projects: createPrismaProjects(prisma),
-      organizations: {
-        getBillingProfile: async (input: { organizationId: string }) => ({
-          id: input.organizationId,
-        }),
-      } as never,
-    }),
-    writeAuthorization: ModelProviderWriteAuthorizationService.create(
-      ModelProviderAuthorizationService.create(alwaysPermitAuthz),
-    ),
-    credentialPolicy: ModelProviderKeysService.create(),
-    catalog: new TestModelProviderCatalog(),
-    connectionRateLimiter: noopConnectionRateLimiter,
-    onboardingDefaults: noopOnboardingDefaults,
-    ids: idService,
-    defaults: {} as never,
-    standing: lineageCollaborators.standing,
-    apiKeys: createApiFixture<ApiKeyApi>({
-      findById: async ({ id }) => (id === serviceKey.id ? serviceKey : null),
-    }),
-  } as never);
   let fixture: TenancyFixture;
+  let suspended: TenancyFixture;
+
+  function moduleFor({ suspendedOrganizationIds }: { suspendedOrganizationIds: string[] }) {
+    const serviceKey = createModelProviderTestApiKey({
+      id: `key-${ns}`,
+      organizationId: fixture.organizationId,
+      lineageUserId: `alice-${ns}`,
+    });
+    const app = createModelProviderTestApp({
+      repositories: {
+        providers: PrismaModelProviderRepository.create(
+          prisma,
+          new IdentityModelProviderCredentialCodec(),
+        ),
+        defaults: PrismaModelDefaultRepository.create(prisma),
+        costs: PrismaModelCostRepository.create(prisma),
+        rateLimits: MemoryModelProviderRateLimitRepository.create(),
+        servedModels: MemoryModelProviderServedModelsRepository.create(),
+      },
+      dependencies: {
+        projects: createPrismaProjects(prisma),
+        permissions: createModelProviderTestPermissions({
+          writerIds: [fixture.adminUserId, suspended.adminUserId],
+          suspendedOrganizationIds,
+        }),
+        apiKeys: createModelProviderTestApiKeys([serviceKey]),
+      },
+    });
+    return { app, serviceKey };
+  }
 
   beforeAll(async () => {
     fixture = await createTenancyFixture(prisma, ns);
+    suspended = await createTenancyFixture(prisma, `${ns}-suspended`);
   });
 
   afterAll(async () => {
     await cleanupTenancyFixture(prisma, fixture);
+    await cleanupTenancyFixture(prisma, suspended);
     await prisma.$disconnect();
   });
 
   /** @scenario A model provider made through an API key records that key and its person */
   it("stores the key's person and the key, and an update leaves them alone", async () => {
-    const created = await command.upsert({
+    const { app, serviceKey } = moduleFor({ suspendedOrganizationIds: [suspended.organizationId] });
+
+    const created = await app.upsertUnattributed({
       projectId: fixture.projectId,
       provider: "openai",
       enabled: true,
       customKeys: { OPENAI_API_KEY: `sk-${ns}` },
-      scopes: [{ scopeType: "PROJECT", scopeId: fixture.projectId }],
       requestedBy: { apiKeyId: serviceKey.id, userId: null },
     });
-    await command.upsert({
-      id: created.id,
-      projectId: fixture.projectId,
-      provider: "openai",
-      enabled: false,
-      actorId: fixture.adminUserId,
-    });
+    await app.upsert(
+      { id: created.id, projectId: fixture.projectId, provider: "openai", enabled: false },
+      { id: fixture.adminUserId },
+    );
 
     const row = await prisma.modelProvider.findUniqueOrThrow({
       where: { id: created.id },
-      select: { lineageUserId: true, lineageApiKeyId: true, enabled: true },
+      select: { organizationId: true, lineageUserId: true, lineageApiKeyId: true, enabled: true },
     });
     expect(row).toEqual({
+      organizationId: fixture.organizationId,
       lineageUserId: serviceKey.lineageUserId,
       lineageApiKeyId: serviceKey.id,
       enabled: false,
     });
+  });
+
+  it("stores no row where the organisation is suspended", async () => {
+    const { app } = moduleFor({ suspendedOrganizationIds: [suspended.organizationId] });
+
+    const refusal = await app
+      .upsert(
+        {
+          projectId: suspended.projectId,
+          provider: "openai",
+          enabled: true,
+          customKeys: { OPENAI_API_KEY: `sk-${ns}` },
+        },
+        { id: suspended.adminUserId },
+      )
+      .then(
+        () => null,
+        (error: unknown) => (HandledError.isHandled(error) ? error.code : error),
+      );
+
+    expect(refusal).toBe("organization_suspended");
+    expect(
+      await prisma.modelProvider.count({ where: { organizationId: suspended.organizationId } }),
+    ).toBe(0);
   });
 });

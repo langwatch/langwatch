@@ -3,7 +3,7 @@
  * for what a deployment would supply: a registry with no managed providers,
  * a fixed id suffix, and a rate limiter that never refuses. No network, no DB.
  */
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import { apiKeySchema, type ApiKey, type ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
@@ -20,7 +20,13 @@ import { CodexOAuthModelProviderTokenRefresherService } from "../../features/cod
 import type { ModelProviderCredentialProbe } from "../../features/credential-probe/services/http-model-provider-credential-probe.service.ts";
 import { UnavailableModelProviderCredentialProbeService } from "../../features/credential-probe/services/unavailable-model-provider-credential-probe.service.ts";
 import { WindowedModelProviderConnectionRateLimiterService } from "../../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
+import { MemoryModelCostRepository } from "../../repositories/memory/memory.model-cost.repository.ts";
+import { MemoryModelDefaultRepository } from "../../repositories/memory/memory.model-default.repository.ts";
+import { MemoryModelProviderRateLimitRepository } from "../../repositories/memory/memory.model-provider-rate-limit.repository.ts";
+import { MemoryModelProviderServedModelsRepository } from "../../repositories/memory/memory.model-provider-served-models.repository.ts";
+import type { MemoryModelProviderDatabase } from "../../repositories/memory/memory.model-provider.database.ts";
 import { MemoryModelProviderRepositories } from "../../repositories/memory/memory.model-provider.repositories.ts";
+import { MemoryModelProviderRepository } from "../../repositories/memory/memory.model-provider.repository.ts";
 import type { ModelProviderRepositories } from "../../repositories/model-provider.repositories.ts";
 import { PrefixedModelProviderIdService } from "../../services/prefixed-model-provider-id.service.ts";
 import { RegistryModelProviderCatalogService } from "../../services/registry-model-provider-catalog.service.ts";
@@ -174,6 +180,78 @@ export function createModelProviderTestApp(
         input.dependencies?.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
     },
   });
+}
+
+/** The memory twins over one store a suite holds, so it reads back each row and its lineage. */
+export function createModelProviderTestRepositories(
+  database: MemoryModelProviderDatabase,
+): ModelProviderRepositories {
+  return {
+    providers: MemoryModelProviderRepository.create({ database }),
+    defaults: MemoryModelDefaultRepository.create({ database }),
+    costs: MemoryModelCostRepository.create({ database }),
+    rateLimits: MemoryModelProviderRateLimitRepository.create(),
+    servedModels: MemoryModelProviderServedModelsRepository.create(),
+  };
+}
+
+/** The authz peer as a suite decides it: who writes where, and which organisations stand. */
+export function createModelProviderTestPermissions({
+  writerIds = [],
+  suspendedOrganizationIds = [],
+}: {
+  writerIds?: readonly string[];
+  suspendedOrganizationIds?: readonly string[];
+} = {}): AuthzApi {
+  const writers = new Set(writerIds);
+  const suspended = new Set(suspendedOrganizationIds);
+
+  return createApiFixture<AuthzApi>({
+    getDecision: async ({ userId }) => ({ permitted: writers.has(userId), organizationRole: null }),
+    getStanding: async ({ organizationId }) => ({
+      person: true,
+      organization: !suspended.has(organizationId),
+    }),
+  });
+}
+
+/** An API key in an organisation, descending from one person. */
+export function createModelProviderTestApiKey({
+  id,
+  organizationId,
+  lineageUserId,
+}: {
+  id: string;
+  organizationId: string;
+  lineageUserId: string | null;
+}): ApiKey {
+  return apiKeySchema.parse({
+    id,
+    name: id,
+    description: null,
+    organizationId,
+    userId: null,
+    createdByUserId: null,
+    createdByDeviceLabel: null,
+    lookupId: `lookup-${id}`,
+    permissionMode: "all",
+    expiresAt: null,
+    revokedAt: null,
+    lastUsedAt: null,
+    ingestSourceType: null,
+    ingestionTemplateId: null,
+    lineageUserId,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    grants: [],
+  });
+}
+
+/** The API key peer, answering only the keys a suite holds. */
+export function createModelProviderTestApiKeys(keys: readonly ApiKey[] = []): ApiKeyApi {
+  const byId = new Map(keys.map((key) => [key.id, key]));
+
+  return createApiFixture<ApiKeyApi>({ findById: async ({ id }) => byId.get(id) ?? null });
 }
 
 /** A project store holding no secret: Codex's gateway ping finds no virtual key. */

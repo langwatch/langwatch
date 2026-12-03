@@ -6,8 +6,6 @@
  */
 import { randomBytes } from "node:crypto";
 
-import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { PrismaShutdownService } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -16,6 +14,13 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  apiKeyPeer,
+  credentialStanding,
+  membershipOf,
+  serviceApiKey,
+  standingPeer,
+} from "../../__tests__/support/credential-standing.fixture.ts";
 import { PostgresVirtualKeyAdapter } from "../../__tests__/testing.ts";
 import { createGatewayTestPrismaConnection } from "../../app/__tests__/gateway-prisma.fixture.ts";
 import { GatewayJwtService } from "../../services/gateway-jwt.service.ts";
@@ -38,16 +43,11 @@ const SERVICE_KEY_ID = `key-vkln-${suffix}`;
 // The signed route's HMAC key, made fresh per run.
 const SECRET = randomBytes(16).toString("hex");
 
-const outOfStanding = new Set<string>();
-const standing = createApiFixture<AuthzApi>({
-  getStanding: async ({ organizationId, userId }) => ({
-    person: userId === null || !outOfStanding.has(userId),
-    organization: organizationId !== SUSPENDED_ORG_ID,
-  }),
-});
-const apiKeys = createApiFixture<ApiKeyApi>({
-  findById: async ({ id }) =>
-    id === SERVICE_KEY_ID ? ({ id, userId: null, lineageUserId: ALICE } as ApiKey) : null,
+const state = credentialStanding();
+state.suspended.add(SUSPENDED_ORG_ID);
+const standing = standingPeer({ state });
+const apiKeys = apiKeyPeer({
+  keys: [serviceApiKey({ id: SERVICE_KEY_ID, organizationId: ORG_ID, lineageUserId: ALICE })],
 });
 const findTraceDestination: ProjectApi["findTraceDestination"] = async (projectId) =>
   prisma.project.findUnique({
@@ -146,9 +146,11 @@ describe.skipIf(!databaseUrl)("a virtual key's lineage on Postgres and resolve-k
     expect(row).toMatchObject({ lineageUserId: ALICE, lineageApiKeyId: SERVICE_KEY_ID });
 
     expect((await app!.fetch(signedResolveKey(minted.secret))).status).toBe(200);
-    outOfStanding.add(ALICE);
+    state.outOfStanding.add(membershipOf({ organizationId: SUSPENDED_ORG_ID, userId: ALICE }));
+    expect((await app!.fetch(signedResolveKey(minted.secret))).status).toBe(200);
+    state.outOfStanding.add(membershipOf({ organizationId: ORG_ID, userId: ALICE }));
     const refused = await app!.fetch(signedResolveKey(minted.secret));
-    outOfStanding.delete(ALICE);
+    state.outOfStanding.clear();
 
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(

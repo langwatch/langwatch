@@ -13,7 +13,8 @@ import {
 } from "@langwatch/prisma-client";
 import { instantiateRepositories } from "@langwatch/process";
 import { RedisConnectionService, type RedisConnection } from "@langwatch/redis-client";
-import type { UserProfile } from "@langwatch/user-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { hash } from "bcrypt";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -21,7 +22,6 @@ import { authRepositories } from "../../repositories/auth-repositories.registry.
 import { providerAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
 import { presentedSessionCookie } from "../../rules/session-cookie.rules.ts";
 import { composedAuth, SEAM_BASE, sessionCookie } from "./support/seam-auth-app.ts";
-import { TestUserApi } from "./support/test-user-api.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const REDIS_URL = process.env.LANGWATCH_TEST_REDIS_URL;
@@ -40,25 +40,28 @@ const prisma = PrismaConnectionService.create({
 ).client;
 
 /** The stored person, read from Postgres as the user module would answer it. */
-const users = new TestUserApi({
-  hasAnyAccount: async () => true,
-  findById: async ({ id }): Promise<UserProfile | null> => {
-    const row = await prisma.user.findUnique({ where: { id } });
-    if (!row) return null;
-    return {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      emailVerified: row.emailVerified,
-      image: row.image,
-      pendingSsoSetup: row.pendingSsoSetup,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      lastLoginAt: row.lastLoginAt,
-      deactivatedAt: row.deactivatedAt,
-    };
+const users = createApiFixture<UserApi>(
+  {
+    hasAnyAccount: async () => true,
+    findById: async ({ id }): Promise<UserProfile | null> => {
+      const row = await prisma.user.findUnique({ where: { id } });
+      if (!row) return null;
+      return {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        emailVerified: row.emailVerified,
+        image: row.image,
+        pendingSsoSetup: row.pendingSsoSetup,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        lastLoginAt: row.lastLoginAt,
+        deactivatedAt: row.deactivatedAt,
+      };
+    },
   },
-});
+  "UserApi",
+);
 
 async function person(label: string): Promise<{ id: string; email: string }> {
   const email = `${ns}-${label}@company.test`;

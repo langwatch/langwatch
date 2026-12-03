@@ -1,22 +1,25 @@
 /** The auth app the storage-seam tests compose, over either tier of its registry. */
 import { createErrorHandler } from "@langwatch/api";
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { SsoApi } from "@langwatch/enterprise-sso-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { type IdentityApi, NO_SESSION_CLAIMS } from "@langwatch/identity-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
+import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
 import { Hono } from "hono";
 
 import { MemoryAuthChannels } from "../../../channels/memory/memory.auth.channels.ts";
 import type { AuthRepositories } from "../../../repositories/auth.repositories.ts";
 import { AuthModule } from "../../auth.app.ts";
 import { NO_SIGN_IN_PROVIDERS } from "./sign-in-providers.ts";
-import { TestUserApi } from "./test-user-api.ts";
 
 export const SEAM_BASE = "https://app.langwatch.test";
 
@@ -26,10 +29,10 @@ export const SEAM_BASE = "https://app.langwatch.test";
  */
 export async function composedAuth({
   repositories,
-  users = new TestUserApi({ hasAnyAccount: async () => true }),
+  users = createApiFixture<UserApi>({ hasAnyAccount: async () => true }, "UserApi"),
 }: {
   repositories: AuthRepositories;
-  users?: TestUserApi;
+  users?: UserApi;
 }) {
   const app = await AuthModule.create({
     config: {
@@ -57,12 +60,15 @@ export async function composedAuth({
     repositories,
     dependencies: {
       projects: createApiFixture<ProjectApi>(),
-      users: users as never,
-      apiKeys: {
-        findResolvedToken: async () => null,
-        revokeDocsSessionKeys: async () => ({ revoked: true }),
-      } as never,
-      featureFlags: {} as never,
+      users,
+      apiKeys: createApiFixture<ApiKeyApi>(
+        {
+          findResolvedToken: async () => null,
+          revokeDocsSessionKeys: async () => ({ revoked: true }),
+        },
+        "ApiKeyApi",
+      ),
+      featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
       identity: createApiFixture<IdentityApi>({
         createStorageAdapter: ({ legacyEngine }) => legacyEngine,
         ceremonies: () => ({
@@ -102,7 +108,7 @@ export async function composedAuth({
     channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
-    resources: { own: () => undefined } as never,
+    resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (handle, build) =>
       build({ NEXTAUTH_SECRET: "test-session-secret" }[handle.id]),
     ),

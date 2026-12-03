@@ -1,3 +1,4 @@
+import type { ApiKey } from "@langwatch/api-key-contract";
 import type { TrpcRuntimeMembers } from "@langwatch/api/trpc";
 /**
  * What a mounted model-provider declaration runs on in a test: the runtime's
@@ -12,7 +13,11 @@ import type {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { mintTestAuthorization, testAuthorizeDefaults } from "@langwatch/test-harness/trpc-members";
 
-import { createModelProviderTestApp } from "../../app/__tests__/model-provider.fixture.ts";
+import {
+  createModelProviderTestApiKeys,
+  createModelProviderTestApp,
+  createModelProviderTestRepositories,
+} from "../../app/__tests__/model-provider.fixture.ts";
 import type {
   ModelProviderModule,
   ModelProviderCodexDeviceFlow,
@@ -23,7 +28,7 @@ import type {
 } from "../../features/codex/services/codex-account.service.ts";
 import { ModelProviderCredentialProbe } from "../../features/credential-probe/services/http-model-provider-credential-probe.service.ts";
 import type { ModelCostPreviewSpanReader } from "../../features/model-cost/services/model-cost-preview.service.ts";
-import { MemoryModelProviderRepositories } from "../../repositories/memory/memory.model-provider.repositories.ts";
+import { MemoryModelProviderDatabase } from "../../repositories/memory/memory.model-provider.database.ts";
 import type { ModelProviderRepositories } from "../../repositories/model-provider.repositories.ts";
 
 /** What a mount reads off the request: who is calling. */
@@ -142,14 +147,18 @@ export function mountableModelProviderApp(options: {
   permits?: ModelProviderTestDecision;
   /** The device flow this suite decided, or none where it reaches no issuer. */
   codexAccounts?: ModelProviderCodexDeviceFlow;
+  /** The API keys the key peer knows; none by default. */
+  apiKeys?: readonly ApiKey[];
 }): {
   app: ModelProviderApi;
   probe: RecordingCredentialProbe;
   repositories: ModelProviderRepositories;
+  database: MemoryModelProviderDatabase;
 } {
   const probe = options.probe ?? RecordingCredentialProbe.create(VERIFIED);
   const permits = options.permits ?? (() => true);
-  const repositories = MemoryModelProviderRepositories.create();
+  const database = MemoryModelProviderDatabase.create();
+  const repositories = createModelProviderTestRepositories(database);
 
   const real = createModelProviderTestApp({
     repositories,
@@ -161,6 +170,7 @@ export function mountableModelProviderApp(options: {
         }),
         getStanding: async () => ({ person: true, organization: true }),
       }),
+      apiKeys: createModelProviderTestApiKeys(options.apiKeys),
     },
     infrastructure: {
       credentialProbe: probe,
@@ -169,7 +179,12 @@ export function mountableModelProviderApp(options: {
     },
   });
 
-  return { app: { ...forwarded(real), ...options.modelProviders }, probe, repositories };
+  return {
+    app: { ...forwarded(real), ...options.modelProviders },
+    probe,
+    repositories,
+    database,
+  };
 }
 
 /** Every operation of the real app, bound to it so its private state travels. */

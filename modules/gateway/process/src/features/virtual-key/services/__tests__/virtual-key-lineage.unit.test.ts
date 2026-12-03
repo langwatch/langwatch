@@ -1,63 +1,41 @@
 /**
  * @vitest-environment node
  * A virtual key records the person and the API key it descends from, and a suspended organisation
- * mints none (ADR-210). Spec: modules/gateway/specs/virtual-key-lineage.feature
+ * mints none (ADR-210). The real virtual key service over memory twins; authz and api-key are
+ * peers. Spec: modules/gateway/specs/virtual-key-lineage.feature
  */
-import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi, AuthzStanding } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { MemoryGatewayRepositories } from "../../../../repositories/memory/memory.gateway.repositories.ts";
 import {
-  type GatewayPlatformProviders,
-  GatewayScopeResolutionService,
-} from "../../../../services/gateway-scope-resolution.service.ts";
-import { VirtualKeyCryptoService } from "../virtual-key-crypto.service.ts";
-import { VirtualKeyService } from "../virtual-key.service.ts";
+  apiKeyPeer,
+  credentialStanding,
+  memoryVirtualKeyService,
+  oneProjectDirectory,
+  serviceApiKey,
+  standingPeer,
+} from "../../../../__tests__/support/credential-standing.fixture.ts";
 
 const ORG = "org_1";
 const PROJECT_SCOPE = [{ scopeType: "PROJECT" as const, scopeId: "project_1" }];
-const SERVICE_KEY = { id: "key_service", userId: null, lineageUserId: "alice" } as ApiKey;
+const SERVICE_KEY = serviceApiKey({
+  id: "key_service",
+  organizationId: ORG,
+  lineageUserId: "alice",
+});
 
-function harness({ organization = true }: { organization?: boolean } = {}) {
-  const projects = createApiFixture<ProjectApi>({
-    listIdsByOrganization: async () => ["project_1"],
-    resolveTraceDestination: async () => ({
-      outcome: "resolved",
-      project: { id: "project_1", teamId: "team_1", archivedAt: null, kind: "application" },
-    }),
-  });
-  const getStanding = vi.fn<AuthzApi["getStanding"]>(async (): Promise<AuthzStanding> => ({
-    person: true,
-    organization,
-  }));
-  const repositories = MemoryGatewayRepositories.create();
-  const create = vi.spyOn(repositories.virtualKeys, "create");
-  const virtualKeys = VirtualKeyService.create({
-    transactions: repositories.transactions,
-    keyBudgets: repositories.keyBudgets,
-    scopeResolution: GatewayScopeResolutionService.create({
-      repository: repositories.scopeResolution,
-      platformProviders: createApiFixture<GatewayPlatformProviders>({}),
-      projects,
-    }),
-    projects,
-    repository: repositories.virtualKeys,
-    changeEvents: repositories.changeEvents,
-    auditLog: repositories.audit,
-    crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
-    standing: createApiFixture<AuthzApi>({ getStanding }),
-    apiKeys: createApiFixture<ApiKeyApi>({
-      findById: async ({ id }) => (id === SERVICE_KEY.id ? SERVICE_KEY : null),
-    }),
+function harness() {
+  const state = credentialStanding();
+  const { virtualKeys, repositories } = memoryVirtualKeyService({
+    projects: oneProjectDirectory({ projectId: "project_1" }),
+    standing: standingPeer({ state }),
+    apiKeys: apiKeyPeer({ keys: [SERVICE_KEY] }),
   });
   const stored = async (id: string) =>
     repositories.virtualKeys.findById({ id, organizationId: ORG });
+  const storedInOrganization = () => repositories.virtualKeys.findAllInOrganization(ORG);
 
-  return { virtualKeys, stored, create, getStanding };
+  return { virtualKeys, stored, storedInOrganization, state };
 }
 
 async function codeOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -153,7 +131,8 @@ describe("a suspended organisation", () => {
   describe("when a virtual key is created where nobody stands", () => {
     /** @scenario A suspended organisation creates no virtual key by any route */
     it("refuses with organization_suspended and writes nothing", async () => {
-      const { virtualKeys, create, getStanding } = harness({ organization: false });
+      const { virtualKeys, storedInOrganization, state } = harness();
+      state.suspended.add(ORG);
 
       expect(
         await codeOf(() =>
@@ -166,8 +145,25 @@ describe("a suspended organisation", () => {
           }),
         ),
       ).toBe("organization_suspended");
-      expect(create).not.toHaveBeenCalled();
-      expect(getStanding).toHaveBeenCalledWith({ organizationId: ORG, userId: null });
+      expect(await storedInOrganization()).toEqual([]);
+    });
+  });
+
+  describe("when another organisation is suspended", () => {
+    /** @scenario A suspended organisation creates no virtual key by any route */
+    it("creates the key in this one", async () => {
+      const { virtualKeys, storedInOrganization, state } = harness();
+      state.suspended.add("org_other");
+
+      await virtualKeys.create({
+        organizationId: ORG,
+        name: "allowed",
+        scopes: PROJECT_SCOPE,
+        actorUserId: "alice",
+        requestedBy: { apiKeyId: null, userId: "alice" },
+      });
+
+      expect(await storedInOrganization()).toHaveLength(1);
     });
   });
 });

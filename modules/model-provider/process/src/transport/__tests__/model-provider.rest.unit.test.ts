@@ -19,6 +19,7 @@ import {
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
+import { createModelProviderTestApiKey } from "../../app/__tests__/model-provider.fixture.ts";
 import { ModelProviderKeysService } from "../../services/model-provider-keys.service.ts";
 import { modelDefaultsRestCredential } from "../model-defaults.rest.ts";
 import { modelProviderRest } from "../model-provider.rest.ts";
@@ -102,8 +103,15 @@ const SERVICE_KEY: KeyCredential = {
   organizationId: "organization-1",
 };
 
+/** The service key as the API key peer holds it: it descends from Alice. */
+const ALICES_KEY = createModelProviderTestApiKey({
+  id: "key_service",
+  organizationId: "organization-1",
+  lineageUserId: "alice",
+});
+
 function mount(modelProviders: Partial<ModelProviderApi>, credential: KeyCredential = null) {
-  const { app } = mountableModelProviderApp({ modelProviders });
+  const { app, database } = mountableModelProviderApp({ modelProviders, apiKeys: [ALICES_KEY] });
   const hono = createRestRuntime({
     audit: { record: async () => {} },
     authorization: restTestAuthorization(),
@@ -129,7 +137,7 @@ function mount(modelProviders: Partial<ModelProviderApi>, credential: KeyCredent
       }),
     );
 
-  return { get: (path: string) => send("GET", path), put: send.bind(null, "PUT") };
+  return { get: (path: string) => send("GET", path), put: send.bind(null, "PUT"), database };
 }
 
 describe("the model-providers read route", () => {
@@ -230,38 +238,32 @@ describe("the model-providers read route", () => {
 describe("the model-providers upsert route", () => {
   describe("when an API key writes one provider", () => {
     /** @scenario The model provider key route names the key a create came in on */
-    it("tells the application the key and its owner it came in as", async () => {
-      const upsert = vi.fn(async () => undefined);
-      const { put } = mount(
-        { upsertUnattributed: upsert as never, getForProject: (async () => ({})) as never },
-        SERVICE_KEY,
-      );
+    it("stores the key and its person as the new provider's lineage", async () => {
+      const { put, database } = mount({}, SERVICE_KEY);
 
-      await put("/api/model-providers/openai", { enabled: false });
+      const response = await put("/api/model-providers/openai", { enabled: false });
 
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          provider: "openai",
-          requestedBy: { apiKeyId: "key_service", userId: null },
-        }),
-      );
+      expect(response.status).toBe(200);
+      const [row] = [...database.providers.values()];
+      expect(row?.provider).toBe("openai");
+      expect(database.lineages.get(row?.id ?? "")).toEqual({
+        userId: "alice",
+        apiKeyId: "key_service",
+      });
     });
   });
 
   describe("when a legacy project key writes one provider", () => {
     /** @scenario The model provider key route names the key a create came in on */
-    it("names nobody as the requester", async () => {
-      const upsert = vi.fn(async () => undefined);
-      const { put } = mount({
-        upsertUnattributed: upsert as never,
-        getForProject: (async () => ({})) as never,
-      });
+    it("stores a lineage naming no key and no person", async () => {
+      const { put, database } = mount({});
 
-      await put("/api/model-providers/openai", { enabled: false });
+      const response = await put("/api/model-providers/openai", { enabled: false });
 
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ requestedBy: { apiKeyId: null, userId: null } }),
-      );
+      expect(response.status).toBe(200);
+      const [row] = [...database.providers.values()];
+      expect(row?.provider).toBe("openai");
+      expect(database.lineages.get(row?.id ?? "")).toEqual({ userId: null, apiKeyId: null });
     });
   });
 

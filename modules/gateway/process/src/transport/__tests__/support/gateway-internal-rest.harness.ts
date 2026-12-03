@@ -61,13 +61,20 @@ function suppliedMembers(
   });
 }
 
+/** The real internal protocol over the members a test supplies, as gateway.app.ts composes it. */
+export function composeGatewayInternalProtocol(
+  members: Partial<GatewayInternalProtocolMembers>,
+): GatewayInternalProtocolService {
+  return GatewayInternalProtocolService.create(suppliedMembers(members));
+}
+
 /** The family, mounted over the members a test supplies. */
 export function mountGatewayInternalRest(
   members: Partial<GatewayInternalProtocolMembers>,
   options: { secret?: string | undefined } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
-  const protocol = GatewayInternalProtocolService.create(suppliedMembers(members));
+  const protocol = composeGatewayInternalProtocol(members);
   const door = GatewayInternalDoorService.create({ protocol });
   const app = createApiFixture<GatewayInternalDoorApi>(
     {

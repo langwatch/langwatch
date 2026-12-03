@@ -36,13 +36,15 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
   const prisma = connection.client;
   const repository = PrismaApiKeyRepository.create({ prisma });
   const person = `person-${ns}`;
+  /** Keyed `organisation/person`, so the standing double answers only the arguments it is asked. */
   const outOfStanding = new Set<string>();
+  const suspended = new Set<string>();
   let organizationId = "";
 
   const authz = createApiFixture<AuthzApi>({
-    getStanding: async ({ userId }) => ({
-      person: userId === null || !outOfStanding.has(userId),
-      organization: true,
+    getStanding: async ({ organizationId: asked, userId }) => ({
+      person: userId === null || !outOfStanding.has(`${asked}/${userId}`),
+      organization: !suspended.has(asked),
     }),
     hasPermission: async () => true,
     findPermissionsBeyondCaller: async () => [],
@@ -126,7 +128,7 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
       id: second.apiKey.id,
     });
 
-    outOfStanding.add(person);
+    outOfStanding.add(`${organizationId}/${person}`);
     const fresh = ApiKeyTokenResolutionService.create({
       ...dependencies,
       repository,
@@ -135,6 +137,20 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
 
     await expect(fresh.findVerifiedToken({ token: first.token })).resolves.toBeNull();
     await expect(fresh.findVerifiedToken({ token: second.token })).resolves.toBeNull();
-    outOfStanding.delete(person);
+    outOfStanding.delete(`${organizationId}/${person}`);
+  });
+
+  it("writes no row in a suspended organisation", async () => {
+    suspended.add(organizationId);
+    try {
+      await expect(service("suspended")).rejects.toMatchObject({ code: "organization_suspended" });
+    } finally {
+      suspended.delete(organizationId);
+    }
+
+    const rows = await prisma.apiKey.count({
+      where: { organizationId, name: `suspended-${ns}` },
+    });
+    expect(rows).toBe(0);
   });
 });

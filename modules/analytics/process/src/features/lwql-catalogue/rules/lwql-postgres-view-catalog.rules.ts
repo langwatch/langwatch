@@ -1105,8 +1105,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       FallbackPriorityGlobal: { source: "fallbackPriorityGlobal" },
       LangySkipPermissionsModels: { source: "langySkipPermissionsModels", content: "output" },
       lastListedModelIds: "omit", // bookkeeping for the model import on save
-      lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
-      lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      lineageUserId: "omit", // credential lineage kept for audit only (ADR-210)
+      lineageApiKeyId: "omit", // credential lineage kept for audit only (ADR-210)
       HealthStatus: { source: "healthStatus" },
       CircuitOpenedAt: { source: "circuitOpenedAt" },
       LastHealthCheckAt: { source: "lastHealthCheckAt" },
