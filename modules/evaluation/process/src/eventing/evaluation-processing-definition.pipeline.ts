@@ -91,22 +91,16 @@ interface EvaluationProcessingPipelineDeps {
   lifecycle?: Pick<EvaluationLifecycleService, "completed">;
   /** Each tenant's retention; absent where the process projects nothing. */
   retention?: RetentionPolicyResolver;
-  /** Evaluation's reactions to trace's span facts (PC-3); absent where no trace pipeline runs. */
-  traceReactions?: EvaluationTraceReactions;
-  /** Evaluation's reaction to log's records; absent where no log pipeline runs. */
-  logReactions?: EvaluationLogReactions;
+  /** Evaluation's reactions to trace's and log's facts (PC-3); absent where neither runs. */
+  peerReactions?: EvaluationPeerReactions;
 }
 
-/** The evaluations OpenTelemetry log records carry, as evaluation's own. */
-export interface EvaluationLogReactions {
-  evaluationResult: ReturnType<typeof createLogEvaluationResultReport>;
-}
-
-/** The on-message trigger and the SDK- and collector-reported evaluations, as evaluation's own. */
-export interface EvaluationTraceReactions {
+/** The on-message trigger and the evaluations spans, the collector and log records report. */
+export interface EvaluationPeerReactions {
   evaluationTrigger: ReturnType<typeof createTraceEvaluationTrigger>;
   customEvaluationSync: ReturnType<typeof createTraceCustomEvaluationSync>;
   collectorEvaluation: ReturnType<typeof createTraceCollectorEvaluationReport>;
+  logEvaluationResult: ReturnType<typeof createLogEvaluationResultReport>;
 }
 
 /**
@@ -224,9 +218,9 @@ export class EvaluationProcessingPipelineAdapter {
       .withCommand("reportEvaluation", commands.report, {
         serializeByAggregate: true,
       });
-    const { retention, traceReactions, logReactions } = this.deps;
+    const { retention, peerReactions } = this.deps;
     const reacting =
-      traceReactions === undefined
+      peerReactions === undefined
         ? pipeline
         : pipeline
             .withPeerSubscriber("traceEvaluationTrigger", {
@@ -237,7 +231,7 @@ export class EvaluationProcessingPipelineAdapter {
                 enqueue: { filter: isDispatchableTraceSpan },
               },
               handle: (data, context) =>
-                traceReactions.evaluationTrigger({
+                peerReactions.evaluationTrigger({
                   tenantId: String(context.tenantId),
                   traceId: String(context.aggregateId),
                   event: {
@@ -255,7 +249,7 @@ export class EvaluationProcessingPipelineAdapter {
               data: traceEvaluationTriggerOriginSchema,
               options: settlePerTrace("traceOriginEvaluationTrigger"),
               handle: (_data, context) =>
-                traceReactions.evaluationTrigger({
+                peerReactions.evaluationTrigger({
                   tenantId: String(context.tenantId),
                   traceId: String(context.aggregateId),
                   event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: context.occurredAt },
@@ -281,7 +275,7 @@ export class EvaluationProcessingPipelineAdapter {
                 enqueue: { filter: hasSyncableEvaluations },
               },
               handle: (data, context) =>
-                traceReactions.customEvaluationSync({
+                peerReactions.customEvaluationSync({
                   tenantId: String(context.tenantId),
                   traceId: String(context.aggregateId),
                   occurredAt: context.occurredAt,
@@ -292,27 +286,24 @@ export class EvaluationProcessingPipelineAdapter {
               eventType: COLLECTOR_EVALUATION_RECEIVED_EVENT_TYPE,
               data: traceCollectorEvaluationSchema,
               handle: (data, context) =>
-                traceReactions.collectorEvaluation({ ...data, tenantId: String(context.tenantId) }),
+                peerReactions.collectorEvaluation({ ...data, tenantId: String(context.tenantId) }),
+            })
+            .withPeerSubscriber("logEvaluationResult", {
+              eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
+              data: logEvaluationResultSchema,
+              options: {
+                deduplication: {
+                  makeId: (event) =>
+                    `subscriber:logEvaluationResult:${event.tenantId}:${String(event.aggregateId)}`,
+                  ttlMs: LOG_EVALUATION_RESULT_DEDUP_TTL_MS,
+                },
+                enqueue: { filter: isLogEvaluationResult },
+              },
+              handle: (record, context) =>
+                peerReactions.logEvaluationResult({ tenantId: String(context.tenantId), record }),
             })
             .withLaneAliases(MAIN_TRACE_REACTION_LANE_ALIASES);
-    const logReacting =
-      logReactions === undefined
-        ? reacting
-        : reacting.withPeerSubscriber("logEvaluationResult", {
-            eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
-            data: logEvaluationResultSchema,
-            options: {
-              deduplication: {
-                makeId: (event) =>
-                  `subscriber:logEvaluationResult:${event.tenantId}:${String(event.aggregateId)}`,
-                ttlMs: LOG_EVALUATION_RESULT_DEDUP_TTL_MS,
-              },
-              enqueue: { filter: isLogEvaluationResult },
-            },
-            handle: (record, context) =>
-              logReactions.evaluationResult({ tenantId: String(context.tenantId), record }),
-          });
-    return (retention === undefined ? logReacting : logReacting.withRetention(retention)).build();
+    return (retention === undefined ? reacting : reacting.withRetention(retention)).build();
   }
 }
 

@@ -174,6 +174,21 @@ logger_provider.shutdown()
 <Tab title="Span event">
 
 ```python
+import os
+
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+tracer = tracer_provider.get_tracer("my-app")
+
 with tracer.start_as_current_span("chat gpt-5-mini") as span:
     span.add_event(
         "gen_ai.evaluation.result",
@@ -184,6 +199,8 @@ with tracer.start_as_current_span("chat gpt-5-mini") as span:
             "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
         },
     )
+
+tracer_provider.shutdown()
 ```
 
 </Tab>
