@@ -81,7 +81,7 @@ async function clickHouse({
   for (const [name, value] of Object.entries(settings)) search.set(name, String(value));
   for (const [name, value] of Object.entries(params)) search.set(`param_${name}`, parameter(value));
   if (body !== undefined) search.set("query", sql);
-  const response = await fetch(`${url.protocol}//${url.host}/?${search}`, {
+  const response = await fetch(`${url.protocol}//${url.host}/?${search.toString()}`, {
     method: "POST",
     headers: { "X-ClickHouse-User": user, "X-ClickHouse-Key": key },
     body: body ?? sql,
