@@ -783,14 +783,20 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
-{{/* Extra pods a Deployment's rollout runs beside the old ones. The chart's own default
-     strategy surges 0; an explicit RollingUpdate maxSurge (count or percent) adds its pods. */}}
+{{/* Extra pods a Deployment's rollout runs beside the old ones, from the strategy the Deployment
+     renders: 0 for Recreate and for the chart's local-filesystem default, else maxSurge (count or
+     percent), which Kubernetes defaults to 25%. */}}
 {{- define "langwatch.surgePods" -}}
 {{- $replicas := int .replicas -}}
 {{- $strategy := .strategy | default dict -}}
+{{- $rollingUpdate := $strategy.rollingUpdate | default dict -}}
 {{- $surge := 0 -}}
-{{- if and (gt $replicas 0) (ne (toString $strategy.type) "Recreate") (hasKey ($strategy.rollingUpdate | default dict) "maxSurge") -}}
-  {{- $raw := toString $strategy.rollingUpdate.maxSurge -}}
+{{- $chartDefault := and (not $strategy) (eq (include "langwatch.storedObjects.localFilesystemIsActive" .root) "true") -}}
+{{- if and (gt $replicas 0) (ne (toString $strategy.type) "Recreate") (not $chartDefault) -}}
+  {{- $raw := "25%" -}}
+  {{- if hasKey $rollingUpdate "maxSurge" -}}
+    {{- $raw = toString $rollingUpdate.maxSurge -}}
+  {{- end -}}
   {{- if hasSuffix "%" $raw -}}
     {{- $surge = div (add (mul $replicas (int (trimSuffix "%" $raw))) 99) 100 -}}
   {{- else -}}
@@ -960,10 +966,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{/* Every process that can hold ClickHouse slots at once: the pods, the surge pods a rollout
      adds, and the one `pnpm task upgrade` process that runs beside the old pods. */}}
-{{- $appSurge := include "langwatch.surgePods" (dict "replicas" (int .Values.app.replicaCount) "strategy" ((.Values.app).deployment).strategy) | int }}
-{{- $workerSurge := 0 }}
+{{- $appSurge := include "langwatch.surgePods" (dict "root" . "replicas" (int .Values.app.replicaCount) "strategy" ((.Values.app).deployment).strategy) | int }}
+{{- $workerSurge := $appSurge }}
 {{- if .Values.workers.enabled }}
-  {{- $workerSurge = include "langwatch.surgePods" (dict "replicas" $workerReplicas "strategy" ((.Values.workers).deployment).strategy) | int }}
+  {{- $workerSurge = include "langwatch.surgePods" (dict "root" . "replicas" $workerReplicas "strategy" ((.Values.workers).deployment).strategy) | int }}
 {{- end }}
 {{- $clientReplicas := add (int .Values.app.replicaCount) $workerReplicas $appSurge $workerSurge 1 }}
 {{- $serverNodes := int .Values.clickhouse.external.serverNodes }}

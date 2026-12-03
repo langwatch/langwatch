@@ -1,16 +1,20 @@
 /** The deploy task's own admin connection waits out a server with every query slot taken. */
-import type { ClickHouseClient } from "@clickhouse/client";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type * as Vendor from "@clickhouse/client";
+import { clickHouseClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClickHouseLangWatchQLProvisioningRepository } from "../clickhouse.langwatch-ql-provisioning.repository.ts";
 
-const { vendor } = vi.hoisted(() => ({
-  vendor: { command: vi.fn(), query: vi.fn() },
-}));
-vi.mock("@clickhouse/client", () => ({
-  createClient: () => createApiFixture<ClickHouseClient>(vendor),
-}));
+const vendor = vi.hoisted((): { client?: Vendor.ClickHouseClient } => ({}));
+vi.mock("@clickhouse/client", async (importOriginal) => {
+  const original = await importOriginal<typeof Vendor>();
+  return {
+    ...original,
+    // The double builds its own client through `createClient`, before a test sets one.
+    createClient: (...args: Parameters<typeof original.createClient>) =>
+      vendor.client ?? original.createClient(...args),
+  };
+});
 
 const busy = () =>
   Object.assign(new Error("Too many simultaneous queries. Maximum: 50."), {
@@ -26,17 +30,18 @@ const open = () =>
 
 describe("ClickHouseLangWatchQLProvisioningRepository.open", () => {
   beforeEach(() => {
-    vendor.command.mockReset();
-    vendor.query.mockReset();
+    delete vendor.client;
   });
 
   describe("given a server that refuses a provisioning statement for want of a slot", () => {
     /** @scenario "LangWatchQL provisioning waits out a ClickHouse with every query slot taken" */
     it("retries the statement and runs the rest once a slot frees", async () => {
-      vendor.command
+      const command = vi
+        .fn()
         .mockRejectedValueOnce(busy())
         .mockRejectedValueOnce(busy())
         .mockResolvedValue(undefined);
+      vendor.client = clickHouseClientDouble({ command });
 
       const result = await open().runStatements({
         statements: [
@@ -46,48 +51,54 @@ describe("ClickHouseLangWatchQLProvisioningRepository.open", () => {
       });
 
       expect(result.skipped).toEqual([]);
-      expect(vendor.command).toHaveBeenCalledTimes(4);
+      expect(command).toHaveBeenCalledTimes(4);
     });
   });
 
   describe("given a server that refuses a read for want of a slot", () => {
     /** @scenario "LangWatchQL provisioning waits out a ClickHouse with every query slot taken" */
     it("retries the read", async () => {
-      vendor.query
+      const query = vi
+        .fn()
         .mockRejectedValueOnce(busy())
         .mockResolvedValue({ json: () => Promise.resolve([]) });
+      vendor.client = clickHouseClientDouble({ query });
 
       await open().readInventory({ database: "langwatch", relations: [], functions: [] });
 
-      expect(vendor.query.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(query.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
   });
 
   describe("given a statement whose answer was lost after the server may have run it", () => {
     it("fails it instead of running it twice", async () => {
-      vendor.command.mockRejectedValue(
-        Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
-      );
+      const command = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
+      vendor.client = clickHouseClientDouble({ command });
 
       await expect(
         open().runStatements({
           statements: ["CREATE TABLE langwatch.t (a UInt8) ENGINE = Memory"],
         }),
       ).rejects.toMatchObject({ code: "ECONNRESET" });
-      expect(vendor.command).toHaveBeenCalledTimes(1);
+      expect(command).toHaveBeenCalledTimes(1);
     });
   });
 
   describe("given a statement the server will never accept", () => {
     it("fails it on the first attempt", async () => {
-      vendor.command.mockRejectedValue(
-        Object.assign(new Error("Syntax error"), { code: "62", type: "SYNTAX_ERROR" }),
-      );
+      const command = vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(new Error("Syntax error"), { code: "62", type: "SYNTAX_ERROR" }),
+        );
+      vendor.client = clickHouseClientDouble({ command });
 
       await expect(open().runStatements({ statements: ["CREATE NONSENSE"] })).rejects.toMatchObject(
         { code: "62" },
       );
-      expect(vendor.command).toHaveBeenCalledTimes(1);
+      expect(command).toHaveBeenCalledTimes(1);
     });
   });
 });
