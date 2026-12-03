@@ -18,7 +18,10 @@ import {
 } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
-import type { TopicClusteringRepository } from "../repositories/topic-clustering.repository.ts";
+import type {
+  TopicClusteringRepository,
+  TopicClusteringTopicIndexRow,
+} from "../repositories/topic-clustering.repository.ts";
 import type { EventingTopicClusteringCommandsService } from "../services/topic-clustering-commands.service.ts";
 import {
   TOPIC_CLUSTERING_OUTBOX_LEASE_DURATION_MS,
@@ -38,6 +41,12 @@ export const TOPIC_CLUSTERING_REQUEST_DEADLINE_MS = Math.floor(
   TOPIC_CLUSTERING_OUTBOX_LEASE_DURATION_MS * 0.6,
 );
 
+/** How long a page waits for its run's recorded topics to be stored, as any read-own-write does. */
+export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 10_000;
+const RUN_MODEL_POLL_MS = 1_000;
+/** The run starts on one worker and records on another; a topic this much early still counts. */
+const RUN_START_CLOCK_SKEW_MS = 5_000;
+
 const PAYLOAD_KIND = {
   batch: "topic_clustering_batch",
   incremental: "topic_clustering_incremental",
@@ -52,6 +61,8 @@ interface ClusteringRunContext {
   page: number;
   /** An earlier page of this run recorded topics; absent on a page that predates the marker. */
   topicsRecorded?: boolean;
+  /** When the run started; topics stored since then are the ones its earlier pages recorded. */
+  runStartedAtMs?: number;
 }
 
 interface ClusteringStoreSummary {
@@ -114,6 +125,7 @@ export class TopicClusteringRunner implements TopicClusteringRun {
     page: number;
     window?: TopicClusteringRunWindow | null;
     topicsRecorded?: boolean;
+    runStartedAtMs?: number;
   }): Promise<TopicClusteringPageOutcome> {
     return clusterTopicsForProject(this.deps, {
       projectId: params.projectId,
@@ -122,6 +134,7 @@ export class TopicClusteringRunner implements TopicClusteringRun {
         runId: params.runId,
         page: params.page,
         ...(params.topicsRecorded === undefined ? {} : { topicsRecorded: params.topicsRecorded }),
+        ...(params.runStartedAtMs === undefined ? {} : { runStartedAtMs: params.runStartedAtMs }),
       },
       ...(params.window ? { window: params.window } : {}),
     });
@@ -202,7 +215,7 @@ export const clusterTopicsForProject = async (
     "Debug: Project trace counts",
   );
 
-  const topics = await deps.repository.findTopicIndexRows(projectId);
+  const { topics, extendsRunModel } = await findPageTopics({ deps, projectId, runContext });
   const topicIds = topics.filter((topic) => !topic.parentId).map((topic) => topic.id);
   const subtopicIds = topics.filter((topic) => topic.parentId).map((topic) => topic.id);
 
@@ -252,7 +265,7 @@ export const clusterTopicsForProject = async (
       ...pageWindowBounds({ window, isIncrementalProcessing }),
     });
 
-  const minimumTraces = isIncrementalProcessing ? 1 : 10;
+  const { mode, minimumTraces } = clusteringModeOf({ isIncrementalProcessing, extendsRunModel });
 
   logger.info(
     {
@@ -263,8 +276,6 @@ export const clusterTopicsForProject = async (
     },
     "Final trace count for clustering",
   );
-
-  const mode = isIncrementalProcessing ? "incremental" : "batch";
 
   // Keep paging while the page returned >10 raw rows (the legacy heuristic,
   // kept bit-identical — NOT "page was full", the CTE's 2000). Progress is
@@ -288,16 +299,17 @@ export const clusterTopicsForProject = async (
     };
   }
 
-  const outcome = isIncrementalProcessing
-    ? await incrementalClustering({
-        deps,
-        projectId,
-        traces,
-        runContext,
-        occurredAtMsByTraceId,
-        danglingByTraceId,
-      })
-    : await batchClusterTraces({ deps, projectId, traces, runContext, occurredAtMsByTraceId });
+  const outcome =
+    mode === "incremental"
+      ? await incrementalClustering({
+          deps,
+          projectId,
+          traces,
+          runContext,
+          occurredAtMsByTraceId,
+          danglingByTraceId,
+        })
+      : await batchClusterTraces({ deps, projectId, traces, runContext, occurredAtMsByTraceId });
 
   logger.info({ projectId }, "done! project");
 
@@ -321,6 +333,62 @@ export const clusterTopicsForProject = async (
     ...(nextSearchAfter ? { nextSearchAfter } : {}),
   };
 };
+
+/** A page clusters into existing topics when the project has a model or its run recorded one. */
+function clusteringModeOf({
+  isIncrementalProcessing,
+  extendsRunModel,
+}: {
+  isIncrementalProcessing: boolean;
+  extendsRunModel: boolean;
+}): { mode: ClusteringPageOutcome["mode"]; minimumTraces: number } {
+  return isIncrementalProcessing || extendsRunModel
+    ? { mode: "incremental", minimumTraces: 1 }
+    : { mode: "batch", minimumTraces: 10 };
+}
+
+/** A later page of a run that recorded topics places its traces in them, never a second set. */
+async function findPageTopics({
+  deps,
+  projectId,
+  runContext,
+}: {
+  deps: TopicClusteringRunnerDeps;
+  projectId: string;
+  runContext: ClusteringRunContext | undefined;
+}): Promise<{ topics: TopicClusteringTopicIndexRow[]; extendsRunModel: boolean }> {
+  const runStartedAtMs = runContext?.topicsRecorded ? runContext.runStartedAtMs : undefined;
+  if (runStartedAtMs === undefined) {
+    return { topics: await deps.repository.findTopicIndexRows(projectId), extendsRunModel: false };
+  }
+  return {
+    topics: await findTopicsWithRunModel({ deps, projectId, runStartedAtMs }),
+    extendsRunModel: true,
+  };
+}
+
+/** The project's topics once they hold what this run's earlier pages recorded; else a retry. */
+async function findTopicsWithRunModel({
+  deps,
+  projectId,
+  runStartedAtMs,
+}: {
+  deps: TopicClusteringRunnerDeps;
+  projectId: string;
+  runStartedAtMs: number;
+}): Promise<TopicClusteringTopicIndexRow[]> {
+  const polls = Math.ceil(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS / RUN_MODEL_POLL_MS);
+  const recordedSince = runStartedAtMs - RUN_START_CLOCK_SKEW_MS;
+  for (let poll = 0; poll <= polls; poll++) {
+    if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
+    const topics = await deps.repository.findTopicIndexRows(projectId);
+    if (topics.some((topic) => topic.createdAt.epochMilliseconds >= recordedSince)) return topics;
+  }
+  throw new ClusteringError(
+    CLUSTERING_ERROR_CODES.INTERNAL,
+    `The topics an earlier page of this run recorded are not stored after ${TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS}ms`,
+  );
+}
 
 const getProjectTopicClusteringModelProvider = async (
   deps: TopicClusteringRunnerDeps,

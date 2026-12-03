@@ -418,6 +418,7 @@ describe("topicClustering process (runtime-built definition)", () => {
             page: 2,
             searchAfter: [occurredAt - 5_000, "trace-x"],
             topicsRecorded: true,
+            runStartedAtMs: occurredAt - 1,
           },
         },
       ]);
@@ -738,6 +739,7 @@ describe("topicClustering process (runtime-built definition)", () => {
         page: 2,
         searchAfter: [untilMs - 5_000, "trace-x"],
         topicsRecorded: false,
+        runStartedAtMs: startedAtMs,
         window: { sinceMs: untilMs - DAY_MS, untilMs },
       });
       expect(evolution.state.clusteredThroughMs).toBe(untilMs - DAY_MS);

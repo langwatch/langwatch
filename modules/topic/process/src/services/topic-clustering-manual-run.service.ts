@@ -19,7 +19,8 @@ export class TopicClusteringManualRunService {
   async run({ projectId }: { projectId: string }): Promise<void> {
     // One stable run identity for the whole walk, so re-recorded pages dedupe
     // instead of appending a fresh topics_recorded chain on every re-run.
-    const runId = `manual-task-${nowInstant().epochMilliseconds}`;
+    const runStartedAtMs = nowInstant().epochMilliseconds;
+    const runId = `manual-task-${runStartedAtMs}`;
     let page = 1;
     let topicsRecorded = false;
     let searchAfter: TopicClusteringPageOutcome["nextSearchAfter"];
@@ -30,6 +31,7 @@ export class TopicClusteringManualRunService {
         runId,
         page,
         topicsRecorded,
+        runStartedAtMs,
       });
       topicsRecorded ||= outcome.topicsCount > 0;
       logger.info(

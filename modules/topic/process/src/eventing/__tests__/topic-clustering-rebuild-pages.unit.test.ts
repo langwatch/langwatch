@@ -1,0 +1,190 @@
+import { Temporal } from "@langwatch/time";
+import { CLUSTERING_ERROR_CODES } from "@langwatch/topic-contract";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  clusterTopicsForProject,
+  TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS,
+} from "../topic-clustering-runner.intent.ts";
+import { fakeRunnerDeps, tracePage } from "./topic-clustering-runner.fixture.ts";
+
+type StoredTopic = { id: string; name: string; parentId: string | null; createdAtMs: number };
+
+const RUN_STARTED_AT_MS = Date.UTC(2026, 11, 3, 10, 0);
+
+/** Deps whose topic model folds from recordTopics, as the projection does once it catches up. */
+function depsOverAStoredModel({ assigned }: { assigned: number }) {
+  const model = new Map<string, StoredTopic>();
+  const deps = fakeRunnerDeps();
+  let clock = RUN_STARTED_AT_MS + 1_000;
+  deps.traces.readTopicClusteringCounts.mockResolvedValue({
+    totalTracesCount: 4_000,
+    recentTracesCount: 4_000,
+    assignedTracesCount: assigned,
+  });
+  deps.traces.readTopicClusteringPage.mockResolvedValue(tracePage(20));
+  deps.repository.findTopicIndexRows.mockImplementation(async () =>
+    [...model.values()].map((topic) => ({
+      id: topic.id,
+      parentId: topic.parentId,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(topic.createdAtMs),
+    })),
+  );
+  deps.repository.findModelTopics.mockImplementation(async () =>
+    [...model.values()]
+      .filter((topic) => topic.parentId === null)
+      .map((topic) => ({ ...topic, centroid: [0], p95Distance: 1 })),
+  );
+  deps.commands.recordTopics.mockImplementation(
+    async (command: { mode: string; topics: Omit<StoredTopic, "createdAtMs">[] }) => {
+      if (command.mode === "replace") model.clear();
+      clock += 1_000;
+      for (const topic of command.topics) model.set(topic.id, { ...topic, createdAtMs: clock });
+    },
+  );
+  // Batch mints a fresh set every call; incremental places traces in the topics it is given.
+  let batchCalls = 0;
+  deps.evaluations.requestTopicClustering.mockImplementation(
+    async (call: { mode: string; params: { topics?: { id: string }[] } }) => {
+      if (call.mode === "incremental") {
+        const target = call.params.topics?.[0]?.id ?? null;
+        return {
+          kind: "clustered",
+          response: {
+            topics: [],
+            subtopics: [],
+            traces: [{ trace_id: "trace-0", topic_id: target, subtopic_id: null }],
+            cost: null,
+          },
+        };
+      }
+      batchCalls++;
+      return {
+        kind: "clustered",
+        response: {
+          topics: ["Billing", "Login"].map((name) => ({
+            id: `${name.toLowerCase()}-${batchCalls}`,
+            name,
+            centroid: [0],
+            p95_distance: 1,
+          })),
+          subtopics: [],
+          traces: [],
+          cost: null,
+        },
+      };
+    },
+  );
+  return { deps, model };
+}
+
+describe("a batch rebuild that walks several pages", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
+  it("ends with one topic per theme when page 1 placed fewer than 1,200 conversations", async () => {
+    const { deps, model } = depsOverAStoredModel({ assigned: 1_100 });
+
+    const first = await clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      runContext: { runId: "run-1", page: 1, runStartedAtMs: RUN_STARTED_AT_MS },
+    });
+    const second = await clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: first.nextSearchAfter!,
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: first.topicsCount > 0,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      },
+    });
+
+    expect([...model.values()].map((topic) => topic.name).toSorted()).toEqual(["Billing", "Login"]);
+    expect(second.mode).toBe("incremental");
+    expect(deps.evaluations.requestTopicClustering).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mode: "incremental",
+        params: expect.objectContaining({
+          topics: expect.arrayContaining([expect.objectContaining({ id: "billing-1" })]),
+        }),
+      }),
+    );
+    expect(deps.traces.assignTopic).toHaveBeenCalledWith(
+      expect.objectContaining({ traceId: "trace-0", topicId: "billing-1", isIncremental: true }),
+    );
+  });
+
+  /** @scenario "A rebuild's later page waits for the run's topics to be stored" */
+  it("waits for the run's topics when the stored model still shows an older one", async () => {
+    vi.useFakeTimers();
+    const { deps, model } = depsOverAStoredModel({ assigned: 1_100 });
+    model.set("old", {
+      id: "old",
+      name: "Old",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS - 3_600_000,
+    });
+    setTimeout(() => {
+      model.clear();
+      model.set("billing-1", {
+        id: "billing-1",
+        name: "Billing",
+        parentId: null,
+        createdAtMs: RUN_STARTED_AT_MS + 2_000,
+      });
+    }, 2_500);
+
+    const page = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: [1, "trace-1"],
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS);
+
+    await expect(page).resolves.toMatchObject({ mode: "incremental" });
+    expect(deps.traces.assignTopic).toHaveBeenCalledWith(
+      expect.objectContaining({ topicId: "billing-1" }),
+    );
+  });
+
+  /** @scenario "A rebuild's later page waits for the run's topics to be stored" */
+  it("fails the page without clustering or recording when the run's topics never land", async () => {
+    vi.useFakeTimers();
+    const { deps, model } = depsOverAStoredModel({ assigned: 1_100 });
+    model.set("old", {
+      id: "old",
+      name: "Old",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS - 3_600_000,
+    });
+
+    const page = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: [1, "trace-1"],
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        runStartedAtMs: RUN_STARTED_AT_MS,
+      },
+    });
+    const failure = page.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS + 1_000);
+
+    expect(await failure).toMatchObject({ code: CLUSTERING_ERROR_CODES.INTERNAL });
+    expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalled();
+    expect(deps.commands.recordTopics).not.toHaveBeenCalled();
+    expect(deps.traces.assignTopic).not.toHaveBeenCalled();
+  });
+});

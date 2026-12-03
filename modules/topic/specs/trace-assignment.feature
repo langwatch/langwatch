@@ -80,3 +80,17 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
     When the clustering service assigns it no topic
     Then its label is set to the empty mark on each missing side
     And a later run does not read it again as a missing-topic label
+
+  @unit
+  Scenario: A rebuild's later pages place their conversations in the topics its earlier page recorded
+    Given a batch run whose earlier page recorded topics
+    When a later page of the same run clusters its conversations
+    Then it places them into the topics the run already recorded, as an incremental page does
+    And it mints no second set of topics, so the project ends the run with one topic per theme
+
+  @unit
+  Scenario: A rebuild's later page waits for the run's topics to be stored
+    Given a batch run whose earlier page recorded topics that are not stored yet
+    When a later page of the same run starts
+    Then it reads the stored topics again for a few seconds until the run's topics appear
+    And when they never appear it fails without clustering or recording anything, so the page is retried

@@ -237,6 +237,7 @@ const handleClusteringRunCompleted: EventHandler<
   }
   const nextPage = view.page + 1;
   const topicsRecorded = (state.currentRun?.topicsRecorded ?? false) || (view.topicsCount ?? 0) > 0;
+  const startedAtMs = state.currentRun?.startedAtMs ?? state.currentRun?.updatedAtMs ?? refMs;
   return settle(
     {
       ...base,
@@ -247,7 +248,7 @@ const handleClusteringRunCompleted: EventHandler<
         // Carry the original start forward. Restamping it per page would
         // make a walk immortal: every completed page would push the
         // stale-run deadline out and no wake could ever reclaim it.
-        startedAtMs: state.currentRun?.startedAtMs ?? state.currentRun?.updatedAtMs ?? refMs,
+        startedAtMs,
         ...(state.currentRun?.untilMs === undefined ? {} : { untilMs: state.currentRun.untilMs }),
         topicsRecorded,
       },
@@ -259,6 +260,7 @@ const handleClusteringRunCompleted: EventHandler<
         page: nextPage,
         searchAfter: view.nextSearchAfter,
         topicsRecorded,
+        runStartedAtMs: startedAtMs,
         ...(state.currentRun?.untilMs === undefined
           ? {}
           : {
