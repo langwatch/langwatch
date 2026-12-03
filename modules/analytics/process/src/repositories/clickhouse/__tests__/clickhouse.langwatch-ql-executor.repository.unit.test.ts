@@ -10,6 +10,7 @@
 import { inspect } from "node:util";
 
 import { ClickHouseLogLevel } from "@clickhouse/client";
+import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
@@ -687,6 +688,29 @@ describe("given a run on a pushed placement", () => {
         httpStatus: 503,
         message: KEY_MAP_INCOMPLETE_MESSAGE,
       });
+    });
+
+    it("reaches a REST client as lwql_unavailable with message A, never a masked internal_error", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      const { status, body } = canonicalErrorFor(thrown);
+
+      expect(status).toBe(503);
+      expect(body.code).toBe("lwql_unavailable");
+      expect(body.message).toBe(KEY_MAP_INCOMPLETE_MESSAGE);
+      expect(JSON.stringify(body)).not.toContain("DB::Exception");
     });
 
     it("maps the raw HTTP text form of the same refusal too", async () => {

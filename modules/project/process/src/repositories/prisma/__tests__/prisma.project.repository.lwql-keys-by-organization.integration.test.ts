@@ -94,7 +94,15 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
     await prisma.$disconnect();
   });
 
-  const ownIds = () => [...ids.projects.slice(0, 3), ids.governance].toSorted();
+  /** In Postgres's id order: its collation, not JavaScript's code-unit sort, orders mixed case. */
+  const ownIds = async () => {
+    const own = await prisma.project.findMany({
+      where: { id: { in: [...ids.projects.slice(0, 3), ids.governance] } },
+      select: { id: true },
+      orderBy: { id: "asc" },
+    });
+    return own.map((project) => project.id);
+  };
 
   describe("when an organisation has live projects, a governance project and a foreign neighbour", () => {
     /** @scenario A reconcile inserts every live project's missing row and deletes nothing */
@@ -104,7 +112,7 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
         limit: 50,
       });
 
-      expect(rows.map((row) => row.id)).toEqual(ownIds());
+      expect(rows.map((row) => row.id)).toEqual(await ownIds());
       expect(rows.map((row) => row.id)).toContain(ids.governance);
       expect(rows.every((row) => row.lwqlKey.length > 0)).toBe(true);
     });
@@ -113,7 +121,7 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
   describe("when a project is archived between two pages", () => {
     /** @scenario A project archived while its organisation's projects are paged is never skipped */
     it("never misses a project that is still live at the end of the read", async () => {
-      const own = ownIds();
+      const own = await ownIds();
       const first = await repository.findLwqlKeysByOrganization({
         organizationId: ids.organization,
         limit: 2,

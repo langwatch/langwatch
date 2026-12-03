@@ -5,7 +5,6 @@
  */
 
 import {
-  LangWatchQLDatasetNotOnServerError,
   LangWatchQLParameterMissingError,
   LangWatchQLUnavailableError,
   langWatchQLPassSchema,
@@ -35,7 +34,7 @@ import {
   type LangWatchQLRouter,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
-import { detectPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
+import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
@@ -256,32 +255,8 @@ export class LangWatchQLService {
       tenantIds: [input.projectId],
     });
     const validation = this.validate({ ...input, database });
-    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     return validation;
-  }
-
-  /**
-   * A pushed organisation's own server has no PostgreSQL link, so a statement naming a dataset
-   * that lives in PostgreSQL is refused by name, before any SQL runs. Other placements are not.
-   */
-  private assertNoPostgresResidentDataset({
-    validation,
-    database,
-    capabilityDomain,
-  }: {
-    validation: ValidatedLangWatchQL;
-    database: string;
-    capabilityDomain: LangWatchQLCapabilityDomain;
-  }): void {
-    if (capabilityDomain.kind !== "organisation") return;
-    const dataset = detectPostgresResidentDataset({
-      tables: validation.tables,
-      views: this.views,
-      database,
-    });
-    if (dataset === undefined) return;
-    logger.info({ dataset }, "LangWatchQL refused: dataset not on this organisation's server");
-    throw new LangWatchQLDatasetNotOnServerError({ dataset });
   }
 
   /**
@@ -369,7 +344,7 @@ export class LangWatchQLService {
       lists: { sources: resolveRunSources(undefined), projects: [project.id] },
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
-    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -433,7 +408,7 @@ export class LangWatchQLService {
       timeZone,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
-    this.assertNoPostgresResidentDataset({ validation, database, capabilityDomain });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     const granularity = timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),

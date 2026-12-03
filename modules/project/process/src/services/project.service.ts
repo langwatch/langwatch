@@ -26,9 +26,6 @@ import {
   type TraceDestinationDecision,
   type TraceDestinationInput,
   type TraceDestinationProject,
-  traceDestinationInputSchema,
-  traceDestinationProjectIdSchema,
-  traceDestinationProjectIdsSchema,
   type UpdateProjectInput,
   ProjectNotFoundError,
   type ProjectIdPage,
@@ -51,6 +48,7 @@ import type { ProjectCreatedNoticeService } from "./project-created-notice.servi
 import type { ProjectCredentials } from "./project-credentials.service.ts";
 import { ProjectInternalService } from "./project-internal.service.ts";
 import { ProjectMetadataService } from "./project-metadata.service.ts";
+import { ProjectTraceDestinationService } from "./project-trace-destination.service.ts";
 import { ProjectWriteService } from "./project-write.service.ts";
 
 /** The project's own stored objects (attachments, blobs) in whatever object
@@ -92,6 +90,7 @@ export class ProjectService {
   private readonly metadata: ProjectMetadataService;
   private readonly writes: ProjectWriteService;
   private readonly internal: ProjectInternalService;
+  private readonly traceDestinations: ProjectTraceDestinationService;
   private readonly repository: ProjectRepository;
   private readonly organizations: OrganizationApi;
   private readonly authorization: Pick<AuthzApi, "listUserBindings">;
@@ -101,6 +100,7 @@ export class ProjectService {
     metadata,
     writes,
     internal,
+    traceDestinations,
     repository,
     organizations,
     authorization,
@@ -109,6 +109,7 @@ export class ProjectService {
     metadata: ProjectMetadataService;
     writes: ProjectWriteService;
     internal: ProjectInternalService;
+    traceDestinations: ProjectTraceDestinationService;
     repository: ProjectRepository;
     organizations: OrganizationApi;
     authorization: Pick<AuthzApi, "listUserBindings">;
@@ -117,6 +118,7 @@ export class ProjectService {
     this.metadata = metadata;
     this.writes = writes;
     this.internal = internal;
+    this.traceDestinations = traceDestinations;
     this.repository = repository;
     this.organizations = organizations;
     this.authorization = authorization;
@@ -139,6 +141,7 @@ export class ProjectService {
       }),
       writes: ProjectWriteService.create(options),
       internal: ProjectInternalService.create(options),
+      traceDestinations: ProjectTraceDestinationService.create(options),
       repository: options.repository,
       organizations: options.organizations,
       authorization: options.authorization,
@@ -154,49 +157,16 @@ export class ProjectService {
     return this.internal.findInternalIds(input);
   }
 
-  async resolveTraceDestination(input: TraceDestinationInput): Promise<TraceDestinationDecision> {
-    const parsed = traceDestinationInputSchema.parse(input);
-    if (parsed.traceProjectId) {
-      const project = await this.repository.findLiveTraceDestination({
-        organizationId: parsed.organizationId,
-        projectId: parsed.traceProjectId,
-      });
-      return project ? { outcome: "resolved", project } : { outcome: "unknown" };
-    }
-
-    if (parsed.projectScopeIds.length === 1) {
-      const project = await this.repository.findLiveTraceDestination({
-        organizationId: parsed.organizationId,
-        projectId: parsed.projectScopeIds[0]!,
-      });
-      if (project) {
-        return { outcome: "resolved", project };
-      }
-    }
-
-    const governance = await this.repository.findOldestGovernanceTraceDestination(
-      parsed.organizationId,
-    );
-    if (!governance) {
-      return { outcome: "no_destination" };
-    }
-
-    const alternatives = await this.repository.countLiveNonGovernanceProjects(
-      parsed.organizationId,
-    );
-    return alternatives > 0
-      ? { outcome: "ambiguous", projectScopeCount: parsed.projectScopeIds.length }
-      : { outcome: "resolved", project: governance };
+  resolveTraceDestination(input: TraceDestinationInput): Promise<TraceDestinationDecision> {
+    return this.traceDestinations.resolveTraceDestination(input);
   }
 
   findTraceDestination(projectId: string): Promise<TraceDestinationProject | null> {
-    return this.repository.findTraceDestination(traceDestinationProjectIdSchema.parse(projectId));
+    return this.traceDestinations.findTraceDestination(projectId);
   }
 
   listTraceDestinations(projectIds: string[]): Promise<TraceDestinationProject[]> {
-    const parsed = traceDestinationProjectIdsSchema.parse(projectIds);
-
-    return this.repository.findTraceDestinations([...new Set(parsed)]);
+    return this.traceDestinations.listTraceDestinations(projectIds);
   }
 
   ensureInternal(input: InternalProjectQuery): Promise<InternalProject> {

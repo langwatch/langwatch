@@ -112,7 +112,6 @@ const INVALID_QUERY_ERRORS: readonly ServerError[] = [
   { code: "386", name: "NO_COMMON_TYPE" },
 ];
 
-/** A bound value that does not parse as its placeholder's declared type: the caller's input. */
 /** What `throwIf` raises; only the key-map check calls it, as the validator refuses a caller's. */
 const FUNCTION_THROW_IF_VALUE_IS_NON_ZERO: ServerError = {
   code: "395",
@@ -124,6 +123,7 @@ const KEY_MAP_INCOMPLETE_MESSAGE = new RegExp(
   `^(?:Code:\\s*395\\.\\s*(?:DB::)?Exception:\\s*)?${LWQL_KEY_MAP_INCOMPLETE}\\b`,
 );
 
+/** A bound value that does not parse as its placeholder's declared type: the caller's input. */
 const BAD_QUERY_PARAMETER: ServerError = { code: "457", name: "BAD_QUERY_PARAMETER" };
 
 const UNKNOWN_TABLE: ServerError = { code: "60", name: "UNKNOWN_TABLE" };
