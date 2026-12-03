@@ -137,7 +137,16 @@ export class InviteCreationService {
     const currentFullMembers = await this.deps.seats.getMemberCount(organizationId);
     const currentMembersLite = await this.deps.seats.getMembersLiteCount(organizationId);
 
-    const customRoles = await this.invites.findCustomRolePermissions({ organizationId });
+    const customRoles = await this.invites.findCustomRolePermissions({
+      organizationId,
+      customRoleIds: [
+        ...new Set(
+          seatInvites.flatMap((invite) =>
+            (invite.teams ?? []).flatMap((team) => (team.customRoleId ? [team.customRoleId] : [])),
+          ),
+        ),
+      ],
+    });
     const customRoleMap = new Map(
       customRoles.map((r) => [r.id, (r.permissions as string[] | null) ?? []]),
     );

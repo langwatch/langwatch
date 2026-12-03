@@ -189,6 +189,23 @@ Feature: The most seats an organization held at once in a month
       When the count is rebuilt from those changes
       Then every month's peaks are the same as before
 
+  Rule: an organization holding many API key roles is corrected without loading them
+
+    @integration
+    Scenario: Seat reads load only the custom roles members and invitations reference
+      Given an organization holding 40,000 API key roles
+      And external members and a pending invitation each holding a custom role
+      When its seats are read or counted
+      Then every member and invitation is classified by the roles they hold
+      And only those roles are read, not the API key roles
+
+    @unit
+    Scenario: A burst of key role deletions corrects an organization's seats one read at a time
+      Given the organization's API key roles are deleted many at once
+      When each deletion asks for the organization's seats to be corrected
+      Then one correction runs at a time for the organization
+      And the deletions that arrive while it runs wait as one correction behind it
+
   Rule: counting opens once for every organization that existed before it
 
     @unit
