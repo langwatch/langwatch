@@ -8,6 +8,7 @@ import type { RoleApi } from "@langwatch/role-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryOrganizationChannels } from "../../../channels/memory/memory.organization.channels.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
@@ -38,6 +39,7 @@ export function organizationModuleSetup(
       notifications:
         peers.notifications ?? createApiFixture<NotificationService>({}, "NotificationService"),
       billing: peers.billing ?? createApiFixture<BillingApi>({}, "BillingApi"),
+      users: peers.users ?? createApiFixture<UserApi>({}, "UserApi"),
     },
     config: {
       signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },

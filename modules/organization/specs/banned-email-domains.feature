@@ -15,6 +15,11 @@ Feature: Platform operators keep the list of banned sign-up email domains
     Then "spam-one.example" is banned
 
   @unit
+  Scenario: A Unicode domain is stored and matched in its ASCII form
+    When an operator bans "Bücher.example"
+    Then "xn--bcher-kva.example" is banned
+
+  @unit
   Scenario: A malformed domain is refused
     When an operator bans "not a domain", "spam_one.example", "-spam.example" or a domain longer than 253 characters
     Then it is refused with "banned_email_domain_invalid"
@@ -50,6 +55,12 @@ Feature: Platform operators keep the list of banned sign-up email domains
     Then the list no longer shows it
 
   @unit
+  Scenario: A banned domain a later rule refuses can still be unbanned
+    Given "gmail.com" was banned before consumer mail providers were refused
+    When an operator unbans "Gmail.com"
+    Then the list no longer shows it
+
+  @unit
   Scenario: Unbanning a domain that is not banned is refused
     When an operator unbans "never-banned.example"
     Then it is refused with "banned_email_domain_not_found"
@@ -58,6 +69,13 @@ Feature: Platform operators keep the list of banned sign-up email domains
   Scenario: An agent's ban records the operator who approved it and the request
     When the agent of operator Olivia bans "spam-two.example" under staff access request "req_1"
     Then the list shows "spam-two.example" with Olivia as the operator and "agent" as the way it came
+
+  @unit
+  Scenario: An agent's ban skips a domain listed meanwhile and bans the rest
+    Given "a.example" was banned in Ops after the agent's approval
+    When the agent bans "a.example" and "b.example", skipping listed domains
+    Then only "b.example" is written, under the agent
+    And the answer names the one it wrote
 
   @unit
   Scenario: A ban that cannot read its operator's email writes nothing

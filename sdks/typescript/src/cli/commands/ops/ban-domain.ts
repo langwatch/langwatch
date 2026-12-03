@@ -145,7 +145,7 @@ export const opsBanDomainCommand = async (input: {
   const requesterKey = requireRequesterKey();
   const endpoint = getEndpoint();
   const { requestId, opsToken } = await approvedOpsToken({ named, why, requesterKey, endpoint });
-  const result = await staffAccessFetch<{ banned: BannedDomain[] }>({
+  const result = await staffAccessFetch<{ banned: BannedDomain[]; alreadyBanned?: string[] }>({
     method: "POST",
     path: "/api/staff-access/ops/banned-email-domains",
     bearer: opsToken,
@@ -155,14 +155,17 @@ export const opsBanDomainCommand = async (input: {
     await endQuietly({ requestId, requesterKey, endpoint });
     throw error;
   });
+  const listed = (names: readonly string[]) =>
+    names.map((name) => sanitizeTerminalText(name)).join(", ");
+  const already = result.alreadyBanned ?? [];
   return {
     data: result,
-    table: () =>
-      console.log(
-        chalk.bold(
-          `Banned: ${result.banned.map((row) => sanitizeTerminalText(row.domain)).join(", ")}`,
-        ),
-      ),
+    table: () => {
+      if (result.banned.length > 0) {
+        console.log(chalk.bold(`Banned: ${listed(result.banned.map(({ domain }) => domain))}`));
+      }
+      if (already.length > 0) console.log(`Already banned, left as it was: ${listed(already)}`);
+    },
   };
 };
 

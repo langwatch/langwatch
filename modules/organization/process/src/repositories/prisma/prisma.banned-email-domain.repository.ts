@@ -54,17 +54,7 @@ export class PrismaBannedEmailDomainRepository
     const [listed] = await this.findAnyOf({ domains: rows.map((row) => row.domain) });
     if (listed) return { created: false, duplicate: listed.domain };
     try {
-      await this.prisma.bannedEmailDomain.createMany({
-        data: rows.map((row) => ({
-          id: row.id,
-          domain: row.domain,
-          reason: row.reason,
-          bannedById: row.bannedById,
-          via: row.via,
-          staffAccessRequestId: row.staffAccessRequestId,
-          createdAt: toDate(row.createdAt),
-        })),
-      });
+      await this.prisma.bannedEmailDomain.createMany({ data: rows.map(dataOf) });
       return { created: true };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -75,10 +65,38 @@ export class PrismaBannedEmailDomainRepository
     }
   }
 
+  /** One INSERT .. ON CONFLICT DO NOTHING: a domain another writer listed meanwhile is skipped. */
+  async createUnlisted({
+    rows,
+  }: {
+    rows: readonly BannedEmailDomainRow[];
+  }): Promise<BannedEmailDomainRow[]> {
+    if (rows.length === 0) return [];
+    await this.prisma.bannedEmailDomain.createMany({
+      data: rows.map(dataOf),
+      skipDuplicates: true,
+    });
+    const ours = new Set(rows.map((row) => row.id));
+    const stored = await this.findAnyOf({ domains: rows.map((row) => row.domain) });
+    return stored.filter((row) => ours.has(row.id));
+  }
+
   async deleteByDomain({ domain }: { domain: string }): Promise<boolean> {
     const { count } = await this.prisma.bannedEmailDomain.deleteMany({ where: { domain } });
     return count > 0;
   }
+}
+
+function dataOf(row: BannedEmailDomainRow) {
+  return {
+    id: row.id,
+    domain: row.domain,
+    reason: row.reason,
+    bannedById: row.bannedById,
+    via: row.via,
+    staffAccessRequestId: row.staffAccessRequestId,
+    createdAt: toDate(row.createdAt),
+  };
 }
 
 function rowOf(row: StoredRow): BannedEmailDomainRow {

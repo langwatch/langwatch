@@ -10,6 +10,7 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
   BannedEmailDomainDuplicateError,
+  canonicalBannedDomain,
   normaliseBannedDomain,
   type OrganizationApi,
 } from "@langwatch/organization-contract";
@@ -38,7 +39,7 @@ type BanDomainDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: Pick<StaffAccessEventRepository, "create" | "finish">;
   sessions: Pick<StaffAccessSessionService, "endSession">;
-  organizations: Pick<OrganizationApi, "banEmailDomains" | "findBannedEmailDomains">;
+  organizations: Pick<OrganizationApi, "banEmailDomains" | "findListedBannedEmailDomains">;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
@@ -55,15 +56,15 @@ export class StaffAccessBanDomainService {
    * an approval is never spent on a domain the ban would refuse.
    * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
    * @throws {BannedEmailDomainBareSuffixError} for a bare or common public suffix
+   * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider
    * @throws {BannedEmailDomainDuplicateError} for a domain already banned
    */
   async signableDomains({ domains }: { domains: readonly string[] }): Promise<string[]> {
     const named = [...new Set(domains.map((raw) => normaliseBannedDomain({ raw })))];
     if (named.length === 0) return named;
-    const listed = new Set(
-      (await this.deps.organizations.findBannedEmailDomains()).map(({ domain }) => domain),
-    );
-    const duplicate = named.find((domain) => listed.has(domain));
+    const [duplicate] = await this.deps.organizations.findListedBannedEmailDomains({
+      domains: named,
+    });
     if (duplicate) throw new BannedEmailDomainDuplicateError({ domain: duplicate });
     return named;
   }
@@ -89,7 +90,7 @@ export class StaffAccessBanDomainService {
     ) {
       throw new StaffAccessNotFoundError();
     }
-    const asked = body.domains.map((raw) => normaliseBannedDomain({ raw }));
+    const asked = body.domains.map((raw) => canonicalBannedDomain({ raw }));
     if (!sameSet({ signed: row.bannedDomains, asked })) {
       throw new StaffBanDomainMismatchError();
     }
@@ -120,7 +121,7 @@ export class StaffAccessBanDomainService {
       throw new StaffAccessAuditUnavailableError();
     }
     const startedAt = this.deps.now();
-    const finish = (status: number, errorCode: string | null) =>
+    const finish = ({ status, errorCode }: { status: number; errorCode: string | null }) =>
       this.deps.events
         .finish({
           id: eventId,
@@ -134,31 +135,31 @@ export class StaffAccessBanDomainService {
         throw new StaffAccessRevokedError();
       }
       const banned = await this.banUnlisted({ row });
-      await finish(200, null);
-      return { banned };
+      await finish({ status: 200, errorCode: null });
+      const written = new Set(banned.map(({ domain }) => domain));
+      return { banned, alreadyBanned: row.bannedDomains.filter((domain) => !written.has(domain)) };
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
-      await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      await finish({ status: handled?.httpStatus ?? 500, errorCode: handled?.code ?? null });
       this.deps.refusals.markWritten(error);
       throw error;
     }
   }
 
-  /** A signed domain banned in Ops since the approval is already the result the operator signed. */
+  /**
+   * A signed domain banned since the approval is already the result the operator signed, so the
+   * write skips it in the same statement: an Ops ban landing mid-write never spends the approval.
+   */
   private async banUnlisted({
     row,
   }: {
     row: Readonly<{ id: string; ownerUserId: string; reason: string; bannedDomains: string[] }>;
   }) {
-    const listed = new Set(
-      (await this.deps.organizations.findBannedEmailDomains()).map(({ domain }) => domain),
-    );
-    const domains = row.bannedDomains.filter((domain) => !listed.has(domain));
-    if (domains.length === 0) return [];
     return this.deps.organizations.banEmailDomains({
-      domains,
+      domains: row.bannedDomains,
       reason: row.reason,
       by: { kind: "agent", operatorUserId: row.ownerUserId, requestId: row.id },
+      onListed: "skip",
     });
   }
 }
