@@ -357,7 +357,7 @@ def route_network_through(channel: str) -> None:
     import socket as _socket
 
     def _text(host):
-        return host.decode("idna") if isinstance(host, (bytes, bytearray)) else host
+        return host.decode("ascii") if isinstance(host, (bytes, bytearray)) else host
 
     real = _socket.socket
     inet = (_socket.AF_INET, _socket.AF_INET6)

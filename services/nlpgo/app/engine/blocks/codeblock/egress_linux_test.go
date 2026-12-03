@@ -123,7 +123,10 @@ func TestCodeBlock_AcceptsBytesHostnames(t *testing.T) {
 		"    info = socket.getaddrinfo(b'127.0.0.1', port)\n" +
 		"    s = socket.create_connection((b'127.0.0.1', port), timeout=5)\n" +
 		"    s.sendall(b'GET / HTTP/1.0\\r\\n\\r\\n')\n" +
-		"    return {'ok': b'hi' in s.recv(4096), 'n': len(info)}\n"
+		"    body = b''\n" +
+		"    while chunk := s.recv(4096):\n" +
+		"        body += chunk\n" +
+		"    return {'ok': body.endswith(b'hi'), 'n': len(info)}\n"
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	n, _ := strconv.Atoi(port)
 	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"port": n}, "ok", "n")
