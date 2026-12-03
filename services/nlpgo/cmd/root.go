@@ -192,10 +192,17 @@ func newEngine(cfg *nlpgo.Config, parts engineParts) *engine.Engine {
 //
 // `getenv` is injected so tests don't need to mutate process env.
 func newCodeExecutor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
+	return codeblock.New(codeExecutorOptionsFor(cfg, getenv, logger))
+}
+
+// codeExecutorOptionsFor adds the operator's HTTP-block egress settings to the
+// engine options, so code blocks reach what HTTP nodes may reach.
+func codeExecutorOptionsFor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) codeblock.Options {
 	options := codeExecutorOptions(cfg.Engine, getenv, logger)
-	// Code blocks use the operator allow-list the HTTP block uses.
 	options.EgressAllowedHosts = resolveAllowedProxyHosts(cfg)
-	return codeblock.New(options)
+	options.EgressAllowLocal = !cfg.BlockLocalHTTPCalls
+	options.EgressStrictPublicOnly = cfg.Engine.EgressStrictPublicOnly
+	return options
 }
 
 // codeExecutorOptions maps the operator's engine config to executor options.
