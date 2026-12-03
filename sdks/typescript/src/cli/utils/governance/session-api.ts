@@ -6,7 +6,7 @@ import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
  */
 
 import { normalizeEndpoint } from "../../../internal/endpoint";
-import { type GovernanceConfig, loadConfig, saveConfig } from "./config";
+import { assertConfigWritable, type GovernanceConfig, loadConfig, saveConfig } from "./config";
 import {
   createIngestionKey,
   createProjectLoginKey,
@@ -15,6 +15,7 @@ import {
   logout,
   type ProjectLoginKeyKind,
 } from "./device-flow";
+import { clearLoginKeys } from "./login-organizations";
 import { refreshSession as sharedRefreshSession } from "./session-refresh";
 
 export interface SessionApiOptions {
@@ -78,6 +79,7 @@ async function refreshSession(cfg: GovernanceConfig, opts: SessionApiOptions): P
     delete cfg.refresh_token;
     delete cfg.expires_at;
     delete cfg.personal_project;
+    clearLoginKeys(cfg);
     saveConfig(cfg);
   }
   return false;
@@ -219,6 +221,8 @@ async function withProjectSession<T>(
     baseUrl: cfg.control_plane_url,
     fetchImpl: boundedFetch(opts.fetchImpl ?? fetch, opts.timeoutMs ?? SESSION_REQUEST_TIMEOUT_MS),
   };
+  // An older server rotates the device session here, which spends the refresh token.
+  assertConfigWritable();
   try {
     const child = await forkProjectSession(flow, {
       refreshToken: cfg.refresh_token,

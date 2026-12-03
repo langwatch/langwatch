@@ -9,6 +9,7 @@ import {
   LangWatchQLParameterInvalidError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLResultTooLargeError,
+  LangWatchQLSourceUnavailableError,
   LangWatchQLUnavailableError,
   LangWatchQLUnknownIdentifierError,
 } from "@langwatch/analytics-contract";
@@ -19,10 +20,13 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import { lwqlAppFunctionNames } from "../../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
+import { bindLangWatchQLInstantParameters } from "../../rules/langwatch-ql-instant-parameters.rules.ts";
 import {
   withoutTenantCapability,
   withTenantCapability,
 } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import { isFlooredViewName } from "../../rules/lwql-dedup-floor.rules.ts";
+import { isTraceIdsViewName } from "../../rules/lwql-dedup-trace-ids.rules.ts";
 import {
   type LangWatchQLConnection,
   type LangWatchQLExecutionRequest,
@@ -31,23 +35,25 @@ import {
 } from "../langwatch-ql-executor.repository.ts";
 import {
   extractBadQueryParameter,
+  isClickHouseAuthenticationError,
   isClickHouseBadQueryParameterError,
   isClickHouseInvalidQueryError,
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
+  isClickHousePostgresConnectionError,
   isClickHouseResultTooLargeError,
   isClickHouseTooManyQueriesError,
   isClickHouseUnknownFunctionError,
   isClickHouseUnknownIdentifierError,
   translateClickHouseQueryError,
   extractUnknownIdentifier,
+  extractUnknownTableFunction,
   toError,
 } from "./clickhouse.query-error-translation.mapper.ts";
 
-/**
- * How long the driver waits on a LangWatchQL query, in milliseconds.
- */
-const LWQL_REQUEST_TIMEOUT_MS = (DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds + 5) * 1000;
+/** How long the driver waits on a LangWatchQL query, in milliseconds: the cap, plus slack. */
+export const LWQL_REQUEST_TIMEOUT_MS =
+  (DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds + 5) * 1000;
 
 /**
  * Sockets this process may hold open against the LangWatchQL endpoint at once.
@@ -77,22 +83,50 @@ function elapsedMs(elapsedSeconds: number | undefined): number {
   return Math.round((elapsedSeconds ?? 0) * 1000);
 }
 
-/**
- * What a failed governed run is reported as.
- */
 function namesAnAppFunction(sql: string): boolean {
   return lwqlAppFunctionNames().some((name) => new RegExp(`\\b${name}\\s*\\(`, "i").test(sql));
 }
 
+/** Which ClickHouse an executor dials: the shared one, or one organization's own. */
+export type LangWatchQLTarget = "shared" | "private";
+
+/**
+ * On an organization's own ClickHouse, an unknown identity or a missing LangWatchQL object means
+ * nobody provisioned it there yet: that organization's gap, not the deployment's.
+ */
+function isPrivateTargetNotSetUp(error: unknown): boolean {
+  return isClickHouseAuthenticationError(error) || isClickHouseObjectMissingError(error);
+}
+
+/**
+ * The refusal names, as an unknown table function, a floored or trace-ids twin the statement
+ * reads. Matched on the twin's own name: the rewrite keeps the caller's quoting of the database.
+ */
+function namesMissingTwin({ error, sql }: { error: unknown; sql: string }): boolean {
+  const twin = extractUnknownTableFunction(error)?.split(".").at(-1);
+  const isTwin = twin !== undefined && (isFlooredViewName(twin) || isTraceIdsViewName(twin));
+  return isTwin && sql.includes(`${twin}(`);
+}
+
+/** What a failed governed run is reported as. */
 function refusalFor({
   error,
   durationMs,
   sql,
+  target,
 }: {
   error: unknown;
   durationMs: number;
   sql: string;
+  target: LangWatchQLTarget;
 }): unknown {
+  if (target === "private" && isPrivateTargetNotSetUp(error)) {
+    return new LangWatchQLUnavailableError({
+      message: "LangWatchQL is not set up on this organization's ClickHouse yet.",
+      reasons: [toError(error)],
+    });
+  }
+
   if (isClickHouseObjectMissingError(error)) {
     return new LangWatchQLUnavailableError({ reasons: [toError(error)] });
   }
@@ -127,6 +161,17 @@ function refusalFor({
     return new LangWatchQLBusyError({ reasons: [toError(error)] });
   }
 
+  // An engine table gave no connection before the statement read a row: retry, not unknown.
+  if (isClickHousePostgresConnectionError(error)) {
+    return new LangWatchQLSourceUnavailableError({ reasons: [toError(error)] });
+  }
+
+  // A twin not provisioned yet is read as a table function the server lacks: the
+  // deployment is missing an object, as code 60 says for a plain view, so the floor falls back.
+  if (namesMissingTwin({ error, sql })) {
+    return new LangWatchQLUnavailableError({ reasons: [toError(error)] });
+  }
+
   // An unknown function in a statement that calls one of ours cannot be the
   // caller's: the catalog is what the provisioning DDL is generated from, so
   // the server is missing the projection UDFs this API declares. A statement
@@ -149,11 +194,14 @@ function refusalFor({
 export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutorRepository {
   static create({
     connection,
+    target = "shared",
   }: {
     connection: LangWatchQLConnection;
+    target?: LangWatchQLTarget;
   }): ClickHouseLangWatchQLExecutorRepository {
     return new ClickHouseLangWatchQLExecutorRepository(
       connection,
+      target,
       createClient({
         url: connection.url,
         username: connection.username,
@@ -170,6 +218,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
 
   private constructor(
     private readonly connection: LangWatchQLConnection,
+    private readonly target: LangWatchQLTarget,
     private readonly client: ClickHouseClient,
   ) {
     super();
@@ -195,7 +244,9 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         // the `FORMAT` it reads the response in.
         query: statement,
         format: "JSON",
-        query_params: parameters as Record<string, unknown> | undefined,
+        query_params: parameters
+          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters }) }
+          : undefined,
       });
       const response = await resultSet.json<Record<string, unknown>>();
       const rows = response.data;
@@ -215,6 +266,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         error: withoutCapability({ error, capability: tenantCapability }),
         durationMs: nowInstant().epochMilliseconds - startedAt,
         sql,
+        target: this.target,
       });
     }
   }

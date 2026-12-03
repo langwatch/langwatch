@@ -183,6 +183,9 @@ registered under `patchedDependencies` in `pnpm-workspace.yaml` for one exact ve
 or drops it. Each patch has one owning module and a test there that runs the patched path. First:
 `@better-auth/sso@1.7.1`, per-connection IdP-initiated SAML, owned by auth. Second:
 `@better-auth/core@1.7.1`, a clock tolerance on deployment-wide OIDC ID-token verification, owned by auth.
+Third: `better-auth@1.7.28`, `findUserByEmail` without the address re-check 1.7.16 added, so a verified
+secondary address still names its user (ADR-116), owned by identity
+(`identity-storage-adapter-identity.unit.test.ts`).
 
 **Build stamp** (Alex, 2026-10-09). `isReleaseBuild` in `packages/config/src/release-build.ts` is a
 committed `false`; the release image build sets it `true` in its builder stage (`infra/docker/Dockerfile`,
@@ -1787,7 +1790,9 @@ operations never take a platform scope (Alex, 2026-10-01).
 Only ops and identity grant or revoke; listing takes no caller, and user reads it to refuse deactivating the last active operator. The
 seed runs once behind a marker, never again because the live list is empty. Authz learns who is
 deactivated or erased from user's and identity's facts into its own table, never from the User table
-(Alex, 2026-10-01). A standing change an old image made without its fact is repaired by user's
+(Alex, 2026-10-01); a deactivation also hands authz the stamp user stored, through
+`AuthzApi.recordUserDeactivated`, before it returns, and the fact folded later repeats it (ADR-210
+decision 11). A standing change an old image made without its fact is repaired by user's
 `user:record-created-facts` step: each deactivated account re-stated at its stored stamp, and each
 active account its own log still holds deactivated recorded reactivated at the run's start
 (Alex, 2026-10-09). The page reaches them through three OpsApi pass-throughs (`listPlatformOperators`,
@@ -1916,7 +1921,7 @@ office deactivates only through user, so it keeps no picked date (Alex, 2026-10-
 - A minted session key (langy's local-control sessions) authenticates at its own door, which puts the actor and
   project on the request; no handler reads the key's headers (Alex, 2026-09-25).
 - No key, token or secret is minted while the actor carries an impersonator (Alex, 2026-10-01). An endpoint that mints
-  declares `.mintsCredential(permission)` and the tRPC and REST runtime refuses it before the handler; a service
+  declares `.mintsCredential()` and the tRPC and REST runtime refuses it before the handler; a service
   guard per door stays for callers that are not a transport. Door names are the typed snake_case union `api_key`,
   `scim_token`, `internal_secret`, `instance_admin`, `session_key`, `cli_token`, `otlp_ingest` (an OTLP exporter's
   key, bound by trace; verified before the body and handed over as `session`, Alex 2026-10-10 W02-DOOR-SHAPE), `licence_token` (a

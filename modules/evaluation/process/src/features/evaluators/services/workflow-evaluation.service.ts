@@ -25,8 +25,11 @@ export class WorkflowEvaluationService {
     versionId?: string;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    /** Aborted before the run starts, the engine is never called; a started run goes on. */
+    signal?: AbortSignal | undefined;
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
     try {
+      input.signal?.throwIfAborted();
       const response = await this.workflows.run({
         workflowId: input.workflowId,
         projectId: input.projectId,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS,
+  estimateBytesAboveIncludedRetention,
+  GROWTH_RETENTION_OPTIONS,
   INDEFINITE_RETENTION_DAYS,
   MAX_RETENTION_DAYS,
   MIN_RETENTION_DAYS,
-  PAID_RETENTION_PRESET_DAYS,
   PLATFORM_DEFAULT_RETENTION_DAYS,
   platformDefaultRetentionDaysSchema,
   RETENTION_WEEK_DAYS,
@@ -15,8 +15,9 @@ import {
 
 describe("retentionDaysSchema", () => {
   describe("given a whole-week value within the allowed range", () => {
-    it("accepts the absolute minimum (35 days / 5 weeks, the paid floor)", () => {
-      expect(MIN_RETENTION_DAYS).toBe(35);
+    /** @scenario "A paid organization can save a retention as short as one week" */
+    it("accepts the minimum of one week", () => {
+      expect(MIN_RETENTION_DAYS).toBe(7);
       expect(retentionDaysSchema.validate(MIN_RETENTION_DAYS)).toBe(true);
     });
 
@@ -50,27 +51,20 @@ describe("retentionDaysSchema", () => {
   });
 
   describe("when the value is below the minimum", () => {
-    it("rejects it even when it is a whole number of weeks", () => {
+    /** @scenario "A paid organization can save a retention as short as one week" */
+    it("rejects anything shorter than one week and names the minimum", () => {
       expect(retentionDaysSchema.validate(MIN_RETENTION_DAYS - RETENTION_WEEK_DAYS)).toBe(false);
+      const result = retentionDaysSchema.safeParse(3);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe("Retention must be at least 7 days.");
     });
   });
 
-  describe("when the value is below the enterprise floor but not a paid preset", () => {
-    // Defense-in-depth: the absolute floor is 35 (paid's short option), but the
-    // ONLY sub-49 value the schema accepts is a fixed paid preset. An arbitrary
-    // 7-aligned value between 35 and 49 (e.g. 42) must not slip through the type
-    // boundary even if a caller skips the plan gate.
-    it("rejects 42 (7-aligned, ≥ floor, but not a paid preset)", () => {
-      expect(retentionDaysSchema.validate(42)).toBe(false);
-    });
-
-    it("still accepts the paid short preset 35", () => {
-      expect(retentionDaysSchema.validate(35)).toBe(true);
-    });
-
-    it("accepts any whole-week value at or above the enterprise floor", () => {
-      expect(retentionDaysSchema.validate(49)).toBe(true);
-      expect(retentionDaysSchema.validate(63)).toBe(true);
+  describe("given any whole-week value from one week up", () => {
+    it("accepts the short weeks every paid plan may now pick", () => {
+      for (const days of [7, 14, 21, 35, 42, 49, 63]) {
+        expect(retentionDaysSchema.validate(days)).toBe(true);
+      }
     });
   });
 
@@ -102,7 +96,7 @@ describe("retentionDaysInputSchema", () => {
     });
 
     it("still rejects a sub-minimum non-zero value", () => {
-      expect(retentionDaysInputSchema.validate(30)).toBe(false);
+      expect(retentionDaysInputSchema.validate(3)).toBe(false);
     });
 
     it("still rejects a value that isn't a whole number of weeks", () => {
@@ -111,27 +105,23 @@ describe("retentionDaysInputSchema", () => {
   });
 });
 
-describe("plan-tier retention constants", () => {
-  // The paid menu sits below the 49-day recovery floor free/enterprise keep, so
-  // the absolute schema floor had to drop to 35 (the gate re-enforces 49 for
-  // non-paid custom values). Guard the ordering so the two floors don't drift.
-  it("keeps the absolute floor below the enterprise custom floor", () => {
-    expect(MIN_RETENTION_DAYS).toBeLessThan(ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS);
-    expect(ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS).toBe(49);
-  });
-
-  it("has both paid presets whole-week aligned and persistable by the schema", () => {
-    expect(PAID_RETENTION_PRESET_DAYS).toEqual([35, 63]);
-    for (const days of PAID_RETENTION_PRESET_DAYS) {
-      expect(days % RETENTION_WEEK_DAYS).toBe(0);
-      expect(retentionDaysSchema.validate(days)).toBe(true);
+describe("Growth retention options", () => {
+  it("keeps each round label at least as long as it says, within one week", () => {
+    for (const option of GROWTH_RETENTION_OPTIONS) {
+      const [count = "", unit = ""] = option.label.split(" ");
+      const labelDays = Number.parseInt(count, 10) * (unit.startsWith("year") ? 365 : 1);
+      expect(option.days % RETENTION_WEEK_DAYS).toBe(0);
+      expect(option.days).toBeGreaterThanOrEqual(labelDays);
+      expect(option.days - labelDays).toBeLessThan(RETENTION_WEEK_DAYS);
+      expect(retentionDaysSchema.validate(option.days)).toBe(true);
     }
   });
 
-  it("keeps the shorter paid preset below the enterprise custom floor", () => {
-    // This is the whole point of dropping the schema floor: 35 must be a legal
-    // stored value even though it is under the 49-day recovery floor.
-    expect(PAID_RETENTION_PRESET_DAYS[0]).toBeLessThan(ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS);
+  it("prices only the days above the 91 Growth includes", () => {
+    const perDay = { totalBytes: 49e9, coveredDays: 49 };
+    expect(estimateBytesAboveIncludedRetention({ ...perDay, retentionDays: 35 })).toBe(0);
+    expect(estimateBytesAboveIncludedRetention({ ...perDay, retentionDays: 91 })).toBe(0);
+    expect(estimateBytesAboveIncludedRetention({ ...perDay, retentionDays: 182 })).toBe(91e9);
   });
 });
 

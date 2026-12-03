@@ -4,10 +4,18 @@
  * code's own errors, and draws what its queries' completeness reports say in place of the chart.
  * @see specs/analytics/custom-chart-playground-dashboard-placement.feature
  * @see modules/analytics/specs/dashboard-widget-frame-states.feature
+ * @see modules/analytics/specs/dashboard-widget-time-zone.feature
  */
 import type { QueryCompleteness } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
+import type { UiAnalytics } from "@langwatch/browser-host/analytics";
+import { UiHostServicesContextProvider } from "@langwatch/browser-host/capabilities";
+import {
+  createUiHostServicesFromHost,
+  RecordingUiAnalytics,
+} from "@langwatch/browser-host/testing";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,13 +71,13 @@ const period = ({ startMs, endMs }: { startMs: number; endMs: number }) => ({
   },
 });
 
-const widget = (refreshedAt?: number) => (
+const widget = (refreshedAt?: number, graph = GRAPH) => (
   <AnalyticsHostProvider value={new StubAnalyticsHost()}>
     <DesignSystemProvider forcedTheme="light">
       <DashboardRefreshedAtContext.Provider value={refreshedAt}>
         <DashboardWidgetFrame
           id="graph_1"
-          graph={GRAPH}
+          graph={graph}
           projectId="project_1"
           projectSlug="project"
           maxHeight={300}
@@ -77,6 +85,30 @@ const widget = (refreshedAt?: number) => (
       </DashboardRefreshedAtContext.Provider>
     </DesignSystemProvider>
   </AnalyticsHostProvider>
+);
+
+/** The widget on board_1, under a host whose analytics records what it reports. */
+const reportingWidget = (analytics: UiAnalytics) => (
+  <UiHostServicesContextProvider
+    value={{
+      ...createUiHostServicesFromHost({
+        route: () => ({ params: {}, query: {} }),
+        navigate: () => void 0,
+      }),
+      analytics,
+    }}
+  >
+    <AnalyticsHostProvider value={new StubAnalyticsHost()}>
+      <DashboardWidgetFrame
+        id="graph_1"
+        graph={GRAPH}
+        projectId="project_1"
+        projectSlug="project"
+        maxHeight={300}
+        dashboardId="board_1"
+      />
+    </AnalyticsHostProvider>
+  </UiHostServicesContextProvider>
 );
 
 beforeEach(() => {
@@ -119,6 +151,18 @@ describe("given a placed dashboard widget", () => {
     });
   });
 
+  describe("when its queries do or do not declare the reader's zone", () => {
+    /** @scenario "TZ16 A widget whose queries do not bind the time zone keeps UTC labels" */
+    it.each([
+      ["SELECT {dashboard_context_timezone:String} AS zone", true],
+      ["SELECT toStartOfDay(OccurredAt) AS day FROM traces", false],
+    ])("for %j tells the frame the zone is bound: %s", (sql, isTimezoneBound) => {
+      render(widget(undefined, { ...GRAPH, queries: [{ name: "main", sql }] }));
+
+      expect(lastFrameProps().dashboardContext).toMatchObject({ isTimezoneBound });
+    });
+  });
+
   describe("when the dashboard refreshes on its schedule", () => {
     it("hands each refresh tick to the frame as a dashboard context change", () => {
       const { rerender } = render(widget(undefined));
@@ -152,6 +196,182 @@ describe("given a placed dashboard widget", () => {
   });
 });
 
+describe("given a placed dashboard widget whose frame reports an error", () => {
+  describe("when the widget crashes while drawing, and says so twice", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports one exception naming the frame, the board and the widget", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+      const crash = {
+        level: "error",
+        source: "lw.error",
+        text: "Render error: x is undefined",
+      } as const;
+
+      act(() => {
+        lastFrameProps().onLog(crash);
+        lastFrameProps().onLog(crash);
+      });
+
+      expect(analytics.exceptions).toHaveLength(1);
+      // Text only: an Error built here would carry this host's stack, not the widget's.
+      expect(analytics.exceptions[0]?.error).toBe("Render error: x is undefined");
+      expect(analytics.exceptions[0]?.properties).toEqual({
+        surface: "dashboard_widget_frame",
+        widgetId: "graph_1",
+        dashboardId: "board_1",
+      });
+    });
+  });
+
+  describe("when the crash text runs over several lines", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports only the first line", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+
+      act(() => {
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: "Render error: x is undefined\n  at row value secret-ish",
+        });
+      });
+
+      expect(analytics.exceptions[0]?.error).toBe("Render error: x is undefined");
+    });
+  });
+
+  describe("when two crashes share a first line but differ on later lines", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports the crash once", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+      const crashWith = (detail: string) =>
+        ({
+          level: "error",
+          source: "lw.error",
+          text: `Render error: x is undefined\n  at ${detail}`,
+        }) as const;
+
+      act(() => {
+        lastFrameProps().onLog(crashWith("row one"));
+        lastFrameProps().onLog(crashWith("row two"));
+      });
+
+      expect(analytics.exceptions).toHaveLength(1);
+    });
+  });
+
+  describe("when the crash text is one very long line", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports at most 200 characters", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+
+      act(() => {
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: `Render error: ${"x".repeat(500)}`,
+        });
+      });
+
+      expect(String(analytics.exceptions[0]?.error).length).toBeLessThanOrEqual(200);
+    });
+  });
+
+  describe("when a crash's first line runs past 200 characters with a key across the cut", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("drops the partial word, so no start of the key is sent", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+      const prefix = `Widget crashed while rendering: ${"x ".repeat(79)}`;
+      const key = `sk-${"A1b2C3d4E5".repeat(3)}`;
+
+      act(() => {
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: `${prefix}${key} and then more text`,
+        });
+      });
+
+      const reported = String(analytics.exceptions[0]?.error);
+      expect(prefix).toHaveLength(190);
+      expect(reported).not.toContain("sk-");
+      expect(reported).not.toContain("A1b2C3d4E5");
+    });
+  });
+
+  describe("when the widget keeps crashing with new first lines", () => {
+    /** @scenario "Telemetry: a widget that keeps crashing with new messages stops reporting after five" */
+    it("reports the first five distinct crashes and no more", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+      const crashWith = (text: string) => ({ level: "error", source: "lw.error", text }) as const;
+
+      act(() => {
+        for (let n = 1; n <= 7; n++) lastFrameProps().onLog(crashWith(`Render error: row ${n}`));
+        lastFrameProps().onLog(crashWith("Render error: row 1"));
+      });
+
+      expect(analytics.exceptions.map(({ error }) => error)).toEqual([
+        "Render error: row 1",
+        "Render error: row 2",
+        "Render error: row 3",
+        "Render error: row 4",
+        "Render error: row 5",
+      ]);
+    });
+  });
+
+  describe("when the frame's own libraries do not load", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports it under the frame's load surface", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+
+      act(() => {
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: "Compiler failed to load: Babel did not load from the CDN.",
+        });
+      });
+
+      expect(analytics.exceptions.map(({ properties }) => properties)).toEqual([
+        { surface: "dashboard_widget_frame_load", widgetId: "graph_1", dashboardId: "board_1" },
+      ]);
+    });
+  });
+
+  describe("when the frame refuses the widget's own source, or the code logs an error", () => {
+    /** @scenario "Telemetry: a chart or a board header action that crashes while drawing is reported as an exception" */
+    it("reports nothing", () => {
+      const analytics = new RecordingUiAnalytics();
+      renderWithDesignSystem(reportingWidget(analytics));
+
+      act(() => {
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: "Compile error: Unexpected token (1:7)",
+        });
+        lastFrameProps().onLog({
+          level: "error",
+          source: "lw.error",
+          text: "No default export: The widget file must export default a React component.",
+        });
+        lastFrameProps().onLog({ level: "error", source: "console", text: "Render error" });
+      });
+
+      expect(screen.getByTestId("frame-diagnostic-badge")).toBeTruthy();
+      expect(analytics.exceptions).toEqual([]);
+    });
+  });
+});
+
 const report = (overrides: Partial<QueryCompleteness>): QueryCompleteness => ({
   state: "complete",
   unit: "traces",
@@ -174,6 +394,7 @@ const OUT_OF_MEMORY: ChartQueryError = {
   message: "Narrow the time range, add a filter, or select fewer fields.",
 };
 const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
+const READ_TOO_MUCH: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_scan_limit_exceeded" };
 const BUSY: ChartQueryError = { ...BROKEN, code: "lwql_busy", retryable: true };
 
 const resultWith = (completeness?: QueryCompleteness) => ({
@@ -301,23 +522,26 @@ describe("given a widget on a board", () => {
   });
 
   describe("when its query fails on a limit", () => {
-    const BUILT_IN_WORDS =
-      "This widget hit a LangWatch limit in the selected period. This is not a problem with your data.";
+    const READER_STEP = "Pick a shorter time range.";
+    const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
 
-    /** @scenario "A built-in widget that fails on a limit says the limit is LangWatch's" */
-    it.each([OUT_OF_MEMORY, TIMED_OUT])(
-      "tells a built-in card the limit is LangWatch's, for $code",
-      async (error) => {
-        const run = frameRuns(() => Promise.reject(error));
-        render(boardWidget({ limitAudience: { kind: "built_in" } }));
-        await run();
+    /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
+    it.each([
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`],
+      [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`],
+    ])("tells a built-in card nothing is broken, for %#", async (error, words) => {
+      const run = frameRuns(() => Promise.reject(error));
+      render(boardWidget({ limitAudience: { kind: "built_in" } }));
+      await run();
 
-        expect(screen.getByText("Couldn't load")).toBeTruthy();
-        expect(screen.getByText(BUILT_IN_WORDS)).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
-      },
-    );
+      expect(screen.getByText("Couldn't load")).toBeTruthy();
+      expect(screen.getByText(words)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
+    });
 
     /** @scenario "An editable widget that fails on memory says its query used too much" */
     it("tells an editable card its query used too much memory and offers the edits", async () => {
@@ -327,7 +551,11 @@ describe("given a widget on a board", () => {
       render(boardWidget({ limitAudience: { kind: "editable", onEditWithLangy, onEditCode } }));
       await run();
 
-      expect(screen.getByText("The query used more memory than a widget may use.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          `${OVER_MEMORY} Pick a shorter time range, add a filter, or select fewer fields.`,
+        ),
+      ).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Edit with Langy" }));
       fireEvent.click(screen.getByRole("button", { name: "Edit code" }));
       expect(onEditWithLangy).toHaveBeenCalledOnce();
@@ -336,12 +564,36 @@ describe("given a widget on a board", () => {
     });
 
     /** @scenario "An editable widget that fails on time says its query ran too long" */
-    it("tells an editable card its query ran past the time a widget may take", async () => {
+    it("tells an editable card its query took longer than the 60 s a widget may take", async () => {
       const run = frameRuns(() => Promise.reject(TIMED_OUT));
       render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
       await run();
 
-      expect(screen.getByText("The query ran past the time a widget may take.")).toBeTruthy();
+      expect(
+        screen.getByText(`${OVER_TIME} Pick a shorter time range or add a filter.`),
+      ).toBeTruthy();
+    });
+
+    /** @scenario "An editable widget that reads too much data says so" */
+    it("tells an editable card its query read more data than a widget may read", async () => {
+      const run = frameRuns(() => Promise.reject(READ_TOO_MUCH));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(
+        screen.getByText(`${OVER_DATA} Pick a shorter time range or add a filter.`),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Edit code" })).toBeTruthy();
+    });
+
+    /** @scenario "A widget with no audience gets the built-in limit words" */
+    it("tells a card with no audience nothing is broken, with no edit action", async () => {
+      const run = frameRuns(() => Promise.reject(TIMED_OUT));
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText(`${OVER_TIME} ${READER_STEP}`)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
     });
 
     /** @scenario "A reader who cannot edit is told to ask someone who can" */
@@ -359,8 +611,9 @@ describe("given a widget on a board", () => {
 
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
-      [OUT_OF_MEMORY, "The query used more memory than a widget may use.", "Hit the memory limit."],
-      [TIMED_OUT, "The query ran past the time a widget may take.", "Hit the time limit."],
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`, "Hit the memory limit."],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
+      [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {
       const run = frameRuns(() => Promise.reject(error));
       render(boardWidget({ limitAudience: { kind: "editable" } }));
@@ -418,7 +671,7 @@ describe("given a widget on a board", () => {
         await run();
 
         expect(screen.getByText(BROKEN.message)).toBeTruthy();
-        expect(screen.queryByText(/LangWatch limit/)).toBeNull();
+        expect(screen.queryByText(/Nothing is broken/)).toBeNull();
         expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
       },
     );
@@ -599,21 +852,21 @@ describe("given a widget on a board whose queries are running", () => {
     });
 
     /** @scenario "A widget that loads for long says it is still loading" */
-    it("says it is still loading", () => {
+    it("says it is a slow query, still running", () => {
       vi.useFakeTimers();
       frameRuns(() => new Promise(() => undefined));
       render(boardWidget({}));
-      expect(screen.queryByText("Still loading…")).toBeNull();
+      expect(screen.queryByText("Slow query, still running…")).toBeNull();
 
       act(() => {
         vi.advanceTimersByTime(4_999);
       });
-      expect(screen.queryByText("Still loading…")).toBeNull();
+      expect(screen.queryByText("Slow query, still running…")).toBeNull();
       act(() => {
         vi.advanceTimersByTime(1);
       });
 
-      expect(screen.getByText("Still loading…")).toBeTruthy();
+      expect(screen.getByText("Slow query, still running…")).toBeTruthy();
     });
   });
 

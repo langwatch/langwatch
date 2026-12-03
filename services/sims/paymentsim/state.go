@@ -126,6 +126,22 @@ type Subscription struct {
 	Metadata           map[string]string `json:"metadata"`
 	StartDate          int64             `json:"start_date"`
 	Status             string            `json:"status"`
+	PendingUpdate      *PendingUpdate    `json:"pending_update"`
+
+	pendingInvoice string
+	// usageFrom is where the next invoice's metered usage starts when it is later
+	// than the period start: a pending update invoice took the usage before it.
+	usageFrom int64
+}
+
+// PendingUpdate is Stripe's pending_update: item changes that wait for their
+// proration invoice to be paid, and lapse at expires_at.
+type PendingUpdate struct {
+	BillingCycleAnchor *int64  `json:"billing_cycle_anchor"`
+	ExpiresAt          int64   `json:"expires_at"`
+	SubscriptionItems  []*Item `json:"subscription_items"`
+	TrialEnd           *int64  `json:"trial_end"`
+	TrialFromPlan      *bool   `json:"trial_from_plan"`
 }
 
 // Line is one invoice line.
@@ -154,6 +170,7 @@ type Period struct {
 type Transitions struct {
 	FinalizedAt *int64 `json:"finalized_at"`
 	PaidAt      *int64 `json:"paid_at"`
+	VoidedAt    *int64 `json:"voided_at"`
 }
 
 // Invoice is Stripe's invoice object.
@@ -165,6 +182,7 @@ type Invoice struct {
 	AmountRemaining   int64             `json:"amount_remaining"`
 	AttemptCount      int64             `json:"attempt_count"`
 	Attempted         bool              `json:"attempted"`
+	AutoAdvance       bool              `json:"auto_advance"`
 	BillingReason     string            `json:"billing_reason"`
 	CollectionMethod  string            `json:"collection_method"`
 	Created           int64             `json:"created"`
@@ -179,6 +197,7 @@ type Invoice struct {
 	Number            *string           `json:"number"`
 	Paid              bool              `json:"paid"`
 	PaidOutOfBand     bool              `json:"paid_out_of_band"`
+	PaymentIntent     *string           `json:"payment_intent"`
 	PeriodEnd         int64             `json:"period_end"`
 	PeriodStart       int64             `json:"period_start"`
 	Status            *string           `json:"status"`
@@ -186,6 +205,19 @@ type Invoice struct {
 	Subscription      *string           `json:"subscription"`
 	Subtotal          int64             `json:"subtotal"`
 	Total             int64             `json:"total"`
+}
+
+// Refund gives back what a paid invoice's payment intent took; its charge is ch_ for the pi_.
+type Refund struct {
+	ID            string  `json:"id"`
+	Object        string  `json:"object"`
+	Amount        int64   `json:"amount"`
+	Charge        string  `json:"charge"`
+	Created       int64   `json:"created"`
+	Currency      string  `json:"currency"`
+	PaymentIntent string  `json:"payment_intent"`
+	Status        string  `json:"status"`
+	Invoice       *string `json:"-"`
 }
 
 // Session is a checkout session; its line items are read through their own list.
@@ -245,11 +277,11 @@ type Meter struct {
 
 // meterEvent is one accepted meter event.
 type meterEvent struct {
-	EventName  string `json:"event_name"`
-	Identifier string `json:"identifier"`
-	Customer   string `json:"customer"`
-	Value      int64  `json:"value"`
-	Timestamp  int64  `json:"timestamp"`
+	EventName  string  `json:"event_name"`
+	Identifier string  `json:"identifier"`
+	Customer   string  `json:"customer"`
+	Value      float64 `json:"value"`
+	Timestamp  int64   `json:"timestamp"`
 }
 
 // idem is one remembered idempotent answer.
@@ -269,19 +301,21 @@ type state struct {
 	subscriptions map[string]*Subscription
 	invoices      []*Invoice
 	sessions      map[string]*Session
+	refunds       []*Refund
 	portals       map[string]map[string]any
 	meters        []*Meter
 	meterEvents   []meterEvent
 	grants        []map[string]any
 	idempotent    map[string]idem
 	failPayments  map[string]int
+	failKinds     map[string]string
 }
 
 func newState() *state {
 	return &state{
 		counters: map[string]int{}, products: map[string]*Product{}, customers: map[string]*Customer{},
 		subscriptions: map[string]*Subscription{}, sessions: map[string]*Session{}, portals: map[string]map[string]any{},
-		idempotent: map[string]idem{}, failPayments: map[string]int{},
+		idempotent: map[string]idem{}, failPayments: map[string]int{}, failKinds: map[string]string{},
 	}
 }
 
@@ -463,12 +497,24 @@ type catalogFile struct {
 
 // catalogMeterEvents names the event each catalog meter counts; the file holds ids only.
 var catalogMeterEvents = map[string]string{
-	"BILLABLE_EVENTS":  "langwatch_billable_events",
-	"INSTANT_EVAL_USD": "langwatch_instant_eval_usd",
+	"BILLABLE_EVENTS":      "langwatch_billable_events",
+	"INSTANT_EVAL_USD":     "langwatch_instant_eval_usd",
+	"PII_REDACTION_USD":    "langwatch_pii_redaction_usd",
+	"RETENTION_STORAGE_GB": "langwatch_retention_storage_gb",
 }
 
-// catalogMetered are priced per unit yet metered; the file does not say so.
-var catalogMetered = map[string]bool{"CONNECTED_HOSTED_USAGE_QUARTERLY": true}
+// catalogMetered are priced per unit yet metered, on the named meter; the file does not say so.
+var catalogMetered = map[string]string{
+	"CONNECTED_HOSTED_USAGE_QUARTERLY": "BILLABLE_EVENTS",
+	"GROWTH_INSTANT_EVAL_USD":          "INSTANT_EVAL_USD",
+	"GROWTH_INSTANT_EVAL_EUR":          "INSTANT_EVAL_USD",
+	"GROWTH_PII_REDACTION_USD":         "PII_REDACTION_USD",
+	"GROWTH_PII_REDACTION_EUR":         "PII_REDACTION_USD",
+	"RETENTION_STORAGE_EUR_MONTHLY":    "RETENTION_STORAGE_GB",
+	"RETENTION_STORAGE_EUR_ANNUAL":     "RETENTION_STORAGE_GB",
+	"RETENTION_STORAGE_USD_MONTHLY":    "RETENTION_STORAGE_GB",
+	"RETENTION_STORAGE_USD_ANNUAL":     "RETENTION_STORAGE_GB",
+}
 
 // seedCatalog puts every mapped price and meter of mode in the account under its
 // real id, so the product's price catalog resolves against paymentsim unchanged.
@@ -486,7 +532,6 @@ func (st *state) seedCatalog(raw []byte, mode string, now time.Time) error {
 			}
 		}
 	}
-	billable := file.Meters["BILLABLE_EVENTS"][mode]
 	for name, ids := range file.Mapping {
 		id := ids[mode]
 		detail, ok := file.Prices[id]
@@ -498,8 +543,11 @@ func (st *state) seedCatalog(raw []byte, mode string, now time.Time) error {
 		seed.Product = deref(detail.Product)
 		if r := detail.Recurring; r != nil {
 			seed.Interval, seed.IntervalCount = r.Interval, r.IntervalCount
-			if detail.UnitAmount == nil || catalogMetered[name] {
-				seed.UsageType, seed.Meter = "metered", billable
+			if meter, metered := catalogMetered[name]; metered || detail.UnitAmount == nil {
+				if !metered {
+					meter = "BILLABLE_EVENTS"
+				}
+				seed.UsageType, seed.Meter = "metered", file.Meters[meter][mode]
 			}
 		}
 		if _, err := st.seedPrice(seed, now.Unix()); err != nil {

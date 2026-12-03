@@ -21,6 +21,8 @@ export const TIME_PARTITIONED_TABLES = {
   // prefix on several of them, so an unwindowed read is a tenant-wide scan
   // across every partition — exactly what this detector exists to surface.
   trace_analytics: ["OccurredAt"],
+  trace_evaluation_analytics: ["OccurredAt"],
+  span_analytics: ["StartTime"],
   trace_analytics_rollup: ["BucketStart"],
   trace_summaries: ["OccurredAt"],
   evaluation_analytics: ["OccurredAt"],
@@ -62,4 +64,5 @@ export const TIME_PARTITIONED_TABLES = {
   // prunes nothing: `RunId` sits behind `TenantId` and nothing bounds the
   // partition, so every read ranges on `CreatedAt` too.
   instant_eval_judgments: ["CreatedAt"],
+  eval_results: ["OccurredAt"],
 } as const satisfies Record<string, readonly string[]>;

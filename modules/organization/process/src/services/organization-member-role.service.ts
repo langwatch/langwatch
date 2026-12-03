@@ -5,7 +5,7 @@
 import { GrantScopeTier, type AuthzGrantCaller } from "@langwatch/authz-contract";
 import {
   TeamRoleUpdateRejectedError,
-  OrganizationUserRole,
+  type OrganizationUserRole,
   type TeamUserRole,
   CannotDisableSelfError,
   PersonalWorkspaceNotManagedHereError,
@@ -21,16 +21,13 @@ import {
   customRoleIdsOf,
   customRolePermissionsOf,
 } from "../rules/custom-role-permissions.rules.ts";
-import { ORGANIZATION_TO_TEAM_ROLE_MAP } from "../rules/member-role-constraints.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
+import { intendedRoleChangeGrants, intendedTeamGrant } from "../rules/role-change-grants.rules.ts";
 import {
   EffectiveTeamRoleUpdatesService,
   type EffectiveTeamRoleUpdate,
 } from "./compute-effective-team-role-updates.service.ts";
-import type {
-  OrganizationGrantCeilingService,
-  OrganizationIntendedGrant,
-} from "./organization-grant-ceiling.service.ts";
+import type { OrganizationGrantCeilingService } from "./organization-grant-ceiling.service.ts";
 import type { OrganizationMemberSeatService } from "./organization-member-seat.service.ts";
 import type {
   OrganizationSeatLicense,
@@ -54,6 +51,21 @@ export interface OrganizationSeatRevocationNotice {
     userId: string;
     enabledByUserId: string | null;
   }): Promise<void>;
+  /** Fire-and-forget: the role is already committed, so a failed record must not fail it. */
+  memberRoleChanged(input: {
+    organizationId: string;
+    userId: string;
+    role: string;
+    previousRole: string;
+    changedByUserId: string | null;
+  }): void;
+  /** Fire-and-forget: the membership is already committed, so a failed record must not fail it. */
+  memberAdmitted(input: {
+    organizationId: string;
+    userId: string;
+    role: string;
+    via: string;
+  }): void;
 }
 
 /**
@@ -134,7 +146,8 @@ export class OrganizationMemberRoleService {
         userId,
         reason: "DISABLED",
       });
-      await this.repo.setMemberDisabled({ organizationId, userId, disabled, seat });
+      const actorUserId = actingUser?.id ?? null;
+      await this.repo.setMemberDisabled({ organizationId, userId, disabled, seat, actorUserId });
       // The seat is gone and the authz snapshot retired below, so the next request is refused
       // now; user ends the live browser sessions from this fact (§9, R7).
       await this.dependencies.seatNotices.memberDisabled({
@@ -216,10 +229,78 @@ export class OrganizationMemberRoleService {
     /** Whose holdings bound the grants the change writes. */
     caller: AuthzGrantCaller;
     planUser?: OrganizationPlanUser;
+    /** Writes only while the member's role version still reads this (role-change-seat.feature). */
+    expectedRoleVersion?: number;
+    roleChangeId?: string;
   }): Promise<UpdateMemberRoleResult> {
     const { organizationId, userId, role, teamRoleUpdates, currentUserId, caller } = params;
 
     const currentMember = await this.repo.getMembership({ organizationId, userId });
+    const { organizationTeamIds, currentMemberships, userPermissions } = await this.teamStandingOf({
+      organizationId,
+      userId,
+      teamRoleUpdates,
+    });
+    const effectiveTeamRoleUpdates = this.effectiveTeamRoleUpdatesOf({
+      userId,
+      role,
+      teamRoleUpdates,
+      currentMemberships,
+      organizationTeamIds,
+    });
+
+    // Asked before anything is written, seat corrections included: the seat commits first.
+    await this.dependencies.ceiling.assertWithinCaller({
+      organizationId,
+      caller,
+      grants: intendedRoleChangeGrants({ organizationId, role, effectiveTeamRoleUpdates }),
+    });
+
+    const result = await this.dependencies.seats.withSeat({
+      organizationId,
+      work: (lease) =>
+        this.writeRoleChange({
+          change: {
+            organizationId,
+            userId,
+            role,
+            effectiveTeamRoleUpdates,
+            currentUserId,
+            caller,
+            expectedRoleVersion: params.expectedRoleVersion,
+            roleChangeId: params.roleChangeId,
+          },
+          currentMember,
+          oldPermissions: userPermissions,
+          planUser: params.planUser,
+          lease,
+        }),
+    });
+    if (role !== currentMember.role) {
+      this.dependencies.seatNotices.memberRoleChanged({
+        organizationId,
+        userId,
+        role,
+        previousRole: currentMember.role,
+        changedByUserId: currentUserId,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * The member's standing on the organization's shared teams before the change: a personal
+   * workspace named outright is refused, and custom-role grants are read for the seat decision.
+   */
+  private async teamStandingOf({
+    organizationId,
+    userId,
+    teamRoleUpdates,
+  }: {
+    organizationId: string;
+    userId: string;
+    teamRoleUpdates: { teamId: string }[] | undefined;
+  }) {
     // A caller who names a personal workspace outright is told so. Without
     // this the shared-teams-only set below would answer "that team is not in
     // the organization", which is both wrong and no help.
@@ -257,32 +338,7 @@ export class OrganizationMemberRoleService {
       currentTeamBindings,
     });
     const userPermissions = grantedPermissions.length > 0 ? grantedPermissions : undefined;
-    const effectiveTeamRoleUpdates = this.effectiveTeamRoleUpdatesOf({
-      userId,
-      role,
-      teamRoleUpdates,
-      currentMemberships,
-      organizationTeamIds,
-    });
-
-    // Asked before anything is written, seat corrections included: the seat commits first.
-    await this.dependencies.ceiling.assertWithinCaller({
-      organizationId,
-      caller,
-      grants: intendedRoleChangeGrants({ organizationId, role, effectiveTeamRoleUpdates }),
-    });
-
-    return this.dependencies.seats.withSeat({
-      organizationId,
-      work: (lease) =>
-        this.writeRoleChange({
-          change: { organizationId, userId, role, effectiveTeamRoleUpdates, currentUserId, caller },
-          currentMember,
-          oldPermissions: userPermissions,
-          planUser: params.planUser,
-          lease,
-        }),
-    });
+    return { organizationTeamIds, currentMemberships, userPermissions };
   }
 
   /** The role change's seat and its write, under the seat lease the caller holds. */
@@ -294,7 +350,7 @@ export class OrganizationMemberRoleService {
     lease,
   }: {
     change: Parameters<OrganizationMembershipRepository["updateMemberRole"]>[0];
-    currentMember: { role: OrganizationUserRole; disabledAt: unknown };
+    currentMember: { role: OrganizationUserRole; disabledAt: unknown; billingOnly?: boolean };
     oldPermissions: string[] | undefined;
     planUser: OrganizationPlanUser | undefined;
     lease: SeatLease;
@@ -306,6 +362,7 @@ export class OrganizationMemberRoleService {
       active: currentMember.disabledAt === null,
       oldRole: currentMember.role,
       oldPermissions,
+      oldBillingOnly: currentMember.billingOnly ?? false,
       role,
       planUser,
     });
@@ -314,9 +371,8 @@ export class OrganizationMemberRoleService {
   }
 
   /**
-   * Updates a member's organization role and cascades effective team role
-   * changes. Computes effective team role updates from the requested updates and
-   * current memberships.
+   * Updates a member's organization role and cascades the effective team role changes,
+   * computed from the requested updates and the current memberships.
    */
   async updateMemberRole(params: {
     organizationId: string;
@@ -440,59 +496,4 @@ export class OrganizationMemberRoleService {
       });
     }
   }
-
-  /**
-   * Returns paginated, enriched audit log entries for an organization.
-   */
-}
-
-/** The grants a member-role change writes: the organization role (none if EXTERNAL), then teams. */
-function intendedRoleChangeGrants({
-  organizationId,
-  role,
-  effectiveTeamRoleUpdates,
-}: {
-  organizationId: string;
-  role: OrganizationUserRole;
-  effectiveTeamRoleUpdates: EffectiveTeamRoleUpdate[];
-}): OrganizationIntendedGrant[] {
-  return [
-    ...(role === OrganizationUserRole.EXTERNAL
-      ? []
-      : [
-          {
-            role: ORGANIZATION_TO_TEAM_ROLE_MAP[role],
-            scopeType: GrantScopeTier.ORGANIZATION,
-            scopeId: organizationId,
-          },
-        ]),
-    ...effectiveTeamRoleUpdates.map((update) =>
-      intendedTeamGrant({
-        teamId: update.teamId,
-        role: update.role,
-        customRoleId: update.customRoleId,
-      }),
-    ),
-  ];
-}
-
-/** The team grant a requested role resolves to: a built-in role, or `custom:<id>` with its id. */
-function intendedTeamGrant({
-  teamId,
-  role,
-  customRoleId,
-}: {
-  teamId: string;
-  role: string;
-  customRoleId?: string;
-}): OrganizationIntendedGrant {
-  if (role === "ADMIN" || role === "MEMBER" || role === "VIEWER") {
-    return { role, scopeType: GrantScopeTier.TEAM, scopeId: teamId };
-  }
-  return {
-    role: "CUSTOM",
-    customRoleId: customRoleId ?? null,
-    scopeType: GrantScopeTier.TEAM,
-    scopeId: teamId,
-  };
 }

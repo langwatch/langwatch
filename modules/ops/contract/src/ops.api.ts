@@ -40,6 +40,11 @@ import type {
   ExplicitCheckInput,
   ProjectCheckupReport,
 } from "./features/checkup/checkup.ts";
+import type {
+  ClickHouseQueryErrorGroup,
+  ClickHouseQueryErrorsInput,
+  ClickHouseServerHealth,
+} from "./features/clickhouse/ops-clickhouse-server.ts";
 import type { Anomaly, AnomalyKind } from "./features/dashboard/ops-anomaly.ts";
 import type {
   DashboardData,
@@ -62,6 +67,7 @@ import type {
   ReplayHistoryPageInput,
   ReplayStatus,
 } from "./features/event-log/ops-replay.ts";
+import type { OpsServingProcess } from "./features/migrations/ops-serving-roster.ts";
 import type {
   OpsMigrationCohortResult,
   OpsMigrationEnrollmentListing,
@@ -119,12 +125,18 @@ import type {
   OpsQueueReapedStrandedGroups,
   OpsQueueReconcileOutcome,
 } from "./features/queue/ops-queue.ts";
+import type { TenantQueueCount, TenantQueueCountInput } from "./features/queue/ops-tenant-queue.ts";
 import type {
   BugReport,
   BugReportListing,
   ListBugReportsInput,
   SubmitBugReport,
 } from "./ops-bug-report.ts";
+import type {
+  OpsFeatureFlagTarget,
+  OpsFindFeatureFlagTargetsInput,
+  OpsSearchFeatureFlagTargetsInput,
+} from "./ops-feature-flag.ts";
 import type { OpsPlatformOperator } from "./ops-operators.ts";
 import type {
   ListInsightSchedulesInput,
@@ -505,6 +517,17 @@ export interface OpsApi {
   reconcileQueuePending(input: ReconcileQueuePendingInput): Promise<OpsQueueReconcileOutcome>;
   readQueuePendingDrift(input: ReadQueuePendingDriftInput): Promise<number>;
   listParkedQueueTenants(input: ListParkedQueueTenantsInput): Promise<OpsParkedTenantsPage>;
+  /**
+   * Per queue, how many groups of these tenants wait, are blocked, active, parked or dead
+   * lettered (ADR-202 ops functions): counts and one time, never a key, payload or error text.
+   */
+  countQueueGroupsForTenants(input: TenantQueueCountInput): Promise<TenantQueueCount[]>;
+  /** The shared ClickHouse's failed statements in a window, by shape, source and code (ADR-202). */
+  findClickHouseQueryErrors(
+    input: ClickHouseQueryErrorsInput,
+  ): Promise<ClickHouseQueryErrorGroup[]>;
+  /** The shared ClickHouse's replica, part, merge, disk and memory health (ADR-202). */
+  getClickHouseHealth(): Promise<ClickHouseServerHealth>;
   /** Whether this identity holds `ops:view` at the platform: the platform-operator grant. */
   isAdmin(identity: AdminIdentity): Promise<boolean>;
   assertDestructiveOperator(operator: OpsOperator | null, confirmation: string | undefined): void;
@@ -630,6 +653,12 @@ export interface OpsApi {
   /** Revokes one holder; authz refuses the last holder. */
   revokePlatformOperator(input: { grantId: string; operator: OpsOperator | null }): Promise<void>;
   featureFlagCatalogue(): Promise<OperatorFeatureFlagCatalogue>;
+  /** Targets a rule may name, by name, slug, id or email; at most ten. */
+  searchFeatureFlagTargets(
+    input: OpsSearchFeatureFlagTargetsInput,
+  ): Promise<OpsFeatureFlagTarget[]>;
+  /** The targets stored rules name by id; an id nothing answers for is left out. */
+  findFeatureFlagTargets(input: OpsFindFeatureFlagTargetsInput): Promise<OpsFeatureFlagTarget[]>;
   /** The last seat sharing check, empty before the first; not found without Cloud admin. */
   findSeatSharingChecks(): Promise<SeatSharingCheck[]>;
   /** Runs the seat sharing check over every organization on a paid plan and keeps the result. */
@@ -737,6 +766,8 @@ export interface OpsApi {
   /** Refuses with `upgrade_not_found` when the ledger holds no such run. */
   getUpgradeRun(input: OpsUpgradeIdInput): Promise<OpsUpgradeRun>;
   listUpgradeTargets(): Promise<OpsUpgradeTargetSummary[]>;
+  /** The processes serving now, by role, image and release; never a process id or host. */
+  findServingProcesses(): Promise<OpsServingProcess[]>;
   /** Reopens a failed step for the worker; refuses a step not failed or not in the ledger. */
   retryUpgradeStep(input: OpsUpgradeIdInput): Promise<OpsUpgradeStepDetail>;
   /** The step's redacted diagnostics; refuses with `upgrade_not_found` like `getUpgradeStep`. */

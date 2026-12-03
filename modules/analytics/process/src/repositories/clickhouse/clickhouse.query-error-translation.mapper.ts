@@ -64,6 +64,13 @@ const TOO_MANY_SIMULTANEOUS_QUERIES: ServerError = {
   name: "TOO_MANY_SIMULTANEOUS_QUERIES",
 };
 
+// A PostgreSQL-engine table could not get a connection: its pool was exhausted past the wait, or
+// PostgreSQL refused one. Raised before the statement read a row, so a retry is safe.
+const POSTGRESQL_CONNECTION_FAILURE: ServerError = {
+  code: "614",
+  name: "POSTGRESQL_CONNECTION_FAILURE",
+};
+
 const UNKNOWN_FUNCTION: ServerError = { code: "46", name: "UNKNOWN_FUNCTION" };
 
 // The three server-error shapes are grouped deliberately: the two predicates below split
@@ -109,6 +116,8 @@ const BAD_QUERY_PARAMETER: ServerError = { code: "457", name: "BAD_QUERY_PARAMET
 const UNKNOWN_TABLE: ServerError = { code: "60", name: "UNKNOWN_TABLE" };
 const UNKNOWN_DATABASE: ServerError = { code: "81", name: "UNKNOWN_DATABASE" };
 const ACCESS_DENIED: ServerError = { code: "497", name: "ACCESS_DENIED" };
+const AUTHENTICATION_FAILED: ServerError = { code: "516", name: "AUTHENTICATION_FAILED" };
+const UNKNOWN_USER: ServerError = { code: "192", name: "UNKNOWN_USER" };
 
 /**
  * Whether `error` matches any of `variants`, by driver `code`/`type` properties or
@@ -182,6 +191,15 @@ export function isClickHouseResultTooLargeError(error: unknown): boolean {
 }
 
 /**
+ * True when a PostgreSQL-engine table gave no connection (POSTGRESQL_CONNECTION_FAILURE, 614).
+ * Not mapped in {@link translateClickHouseQueryError}: only LangWatchQL reads such tables.
+ */
+export function isClickHousePostgresConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return raisedServerError({ error, variants: [POSTGRESQL_CONNECTION_FAILURE] });
+}
+
+/**
  * True when the identity already runs as many statements as it may
  * (TOO_MANY_SIMULTANEOUS_QUERIES, 202). Not mapped in {@link translateClickHouseQueryError}:
  * only the LangWatchQL profile pins a per-identity concurrency ceiling.
@@ -234,6 +252,19 @@ export function extractUnknownIdentifier(error: unknown): string | undefined {
   return undefined;
 }
 
+/** ClickHouse's sentence for a `FROM name(...)` that is neither a table function nor a view. */
+const TABLE_FUNCTION_PATTERN = /Unknown table function [`'"]?((?:[A-Za-z_]\w*\.)?[A-Za-z_]\w*)/;
+
+/**
+ * The relation an UNKNOWN_FUNCTION (46) refusal names as an unknown table function, bare or
+ * database-qualified, or `undefined` for any other refusal. Fails closed on identifier shape.
+ */
+export function extractUnknownTableFunction(error: unknown): string | undefined {
+  if (!isClickHouseUnknownFunctionError(error) || !(error instanceof Error)) return undefined;
+  const candidate = TABLE_FUNCTION_PATTERN.exec(error.message)?.[1];
+  return candidate !== undefined && IDENTIFIER_SHAPE.test(candidate) ? candidate : undefined;
+}
+
 /** True when a bound parameter's value did not parse as its declared type (457). */
 export function isClickHouseBadQueryParameterError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -257,6 +288,15 @@ export function extractBadQueryParameter(error: unknown): string | undefined {
 export function isClickHouseObjectAccessDeniedError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return raisedServerError({ error, variants: [ACCESS_DENIED] });
+}
+
+/**
+ * True when the server does not know the connecting identity or its password —
+ * AUTHENTICATION_FAILED (516) or UNKNOWN_USER (192).
+ */
+export function isClickHouseAuthenticationError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return raisedServerError({ error, variants: [AUTHENTICATION_FAILED, UNKNOWN_USER] });
 }
 
 /**

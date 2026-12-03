@@ -9,9 +9,9 @@ description: Read-only SQL over your traces, spans, evaluations, simulations and
 
 LangWatchQL is the ClickHouse SQL dialect that LangWatch accepts over its analytics views. You send one `SELECT` statement, optionally with a `WITH` clause, and you get back columns and rows. The database runs it with `readonly = 1`, so a statement cannot change your data.
 
-On LangWatch Cloud the views are in the `langwatch` database, for example `langwatch.traces` or `langwatch.trace_metrics_by_minute`, and the examples in this guide use that name.
+Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`traces` on LangWatch Cloud), but any other prefix is refused.
 
-A self-hosted deployment uses the database named in its `CLICKHOUSE_URL`. That is `langwatch` in the shipped Helm chart and in `.env.example`. LangWatchQL is unavailable when `CLICKHOUSE_URL` has no database in it. The full list, with every column and the permission it needs, is in the [Query API reference](/api-reference/query/overview#queryable-views), and `GET /api/v1/query/schema` returns the list your key can query today.
+A self-hosted deployment serves the database named in its `CLICKHOUSE_URL`. LangWatchQL is unavailable when `CLICKHOUSE_URL` has no database in it. The full list, with every column and the permission it needs, is in the [Query API reference](/api-reference/query/overview#queryable-views), and `GET /api/v1/query/schema` returns the list your key can query today.
 
 ## What is LangWatchQL for
 
@@ -31,7 +31,7 @@ You can send the same statement from REST, the CLI or MCP, and each one needs th
     curl -X POST https://app.langwatch.ai/api/v1/query \
       -H "X-Auth-Token: $LANGWATCH_API_KEY" \
       -H "Content-Type: application/json" \
-      -d '{"sql": "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs FROM langwatch.traces WHERE OccurredAt >= subtractDays(now(), 1) AND ContainsErrorStatus ORDER BY OccurredAt DESC LIMIT 100"}'
+      -d '{"sql": "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs FROM traces WHERE OccurredAt >= subtractDays(now(), 1) AND ContainsErrorStatus ORDER BY OccurredAt DESC LIMIT 100"}'
     ```
 
     A key that reaches several projects must name them: send `projects`, a list of ids or `"all"`, or `projectId` for one. Without it the request is refused with 422 `projects_required`. Request fields, auth headers and status codes are in [Run a LangWatchQL query](/api-reference/query/run-a-langwatchql-query).
@@ -43,7 +43,7 @@ You can send the same statement from REST, the CLI or MCP, and each one needs th
     npm install -g langwatch
     langwatch login
     langwatch query "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
-    FROM langwatch.traces
+    FROM traces
     WHERE OccurredAt >= subtractDays(now(), 1)
       AND ContainsErrorStatus
     ORDER BY OccurredAt DESC

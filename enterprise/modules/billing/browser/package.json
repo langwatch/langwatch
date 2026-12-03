@@ -18,19 +18,22 @@
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
-    "test:browser": "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts"
+    "test:browser": "playwright install chromium && vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@langwatch/api": "workspace:*",
     "@langwatch/auth-client": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
+    "@langwatch/data-retention-contract": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/enterprise-billing-client": "workspace:*",
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/enterprise-licensing-client": "workspace:*",
     "@langwatch/enterprise-licensing-contract": "workspace:*",
     "@langwatch/entitlement-contract": "workspace:*",
+    "@langwatch/handled-error": "workspace:*",
+    "@langwatch/organization-contract": "workspace:*",
     "@langwatch/plans": "workspace:*",
     "@langwatch/time": "workspace:*",
     "lucide-react": "catalog:",

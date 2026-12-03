@@ -25,7 +25,9 @@ export type {
   ScimSyncSummaryNoticeProps,
 } from "./templates/index.ts";
 export {
+  accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,

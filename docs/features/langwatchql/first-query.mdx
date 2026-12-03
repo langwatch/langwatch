@@ -17,7 +17,7 @@ Every one filters on its view's time column, because that filter is what keeps t
 
 ```sql
 SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
-FROM langwatch.traces
+FROM traces
 WHERE OccurredAt >= subtractDays(now(), 1)
   AND ContainsErrorStatus
 ORDER BY OccurredAt DESC
@@ -31,7 +31,7 @@ SELECT
   quantile(0.5)(TotalDurationMs) AS p50_ms,
   quantile(0.95)(TotalDurationMs) AS p95_ms,
   quantile(0.99)(TotalDurationMs) AS p99_ms
-FROM langwatch.traces
+FROM traces
 WHERE OccurredAt >= subtractDays(now(), 7)
 ```
 
@@ -45,8 +45,8 @@ SELECT
   t.TraceName AS TraceName,
   count() AS spans,
   max(s.DurationMs) AS slowest_span_ms
-FROM langwatch.traces AS t
-INNER JOIN langwatch.spans AS s
+FROM traces AS t
+INNER JOIN spans AS s
   ON s.TenantId = t.TenantId AND s.TraceId = t.TraceId
 WHERE t.OccurredAt >= subtractDays(now(), 1)
   AND s.StartTime >= subtractDays(now(), 1)
@@ -65,7 +65,7 @@ SELECT
   count() AS evaluations,
   countIf(Passed = 1) AS passed,
   countIf(Passed = 1) / countIf(Passed IS NOT NULL) AS pass_rate
-FROM langwatch.evaluations
+FROM evaluations
 WHERE ScheduledAt >= subtractDays(now(), 7)
   AND Status = 'processed'
 GROUP BY EvaluatorName
@@ -79,7 +79,7 @@ LIMIT 50
 
 ```sql
 SELECT ScenarioRunId, Name, Verdict, StartedAt
-FROM langwatch.simulations
+FROM simulations
 WHERE StartedAt >= subtractDays(now(), 7)
   AND Verdict = 'failure'
 ORDER BY StartedAt DESC
@@ -95,7 +95,7 @@ SELECT
   toStartOfHour(BucketStart) AS hour,
   sum(TraceCount) AS traces,
   sum(ErrorCount) AS errors
-FROM langwatch.trace_metrics_by_minute
+FROM trace_metrics_by_minute
 WHERE BucketStart >= subtractDays(now(), 2)
 GROUP BY hour
 ORDER BY hour
@@ -108,7 +108,7 @@ SELECT
   Model,
   sum(CostSum) AS cost_usd,
   sum(PromptTokensSum + CompletionTokensSum) AS tokens
-FROM langwatch.model_usage_by_minute
+FROM model_usage_by_minute
 WHERE BucketStart >= subtractDays(now(), 7)
 GROUP BY Model
 ORDER BY cost_usd DESC
@@ -125,7 +125,7 @@ SELECT
   count() AS turns,
   min(OccurredAt) AS started_at,
   max(OccurredAt) AS last_turn
-FROM langwatch.trace_metrics
+FROM trace_metrics
 WHERE OccurredAt >= subtractDays(now(), 7)
   AND ConversationId != ''
 GROUP BY ConversationId
@@ -142,7 +142,7 @@ SELECT
   Agent,
   RepositoryName,
   count() AS sessions
-FROM langwatch.coding_sessions
+FROM coding_sessions
 WHERE StartedAt >= subtractDays(now(), 7)
 GROUP BY Agent, RepositoryName
 ORDER BY sessions DESC
@@ -158,7 +158,7 @@ SELECT
   QuestionId,
   sum(Passed) AS yes,
   count() AS judged
-FROM langwatch.judgments
+FROM judgments
 WHERE RunId = {run:String}
   AND Status = 'judged'
   AND CreatedAt >= subtractDays(now(), 7)

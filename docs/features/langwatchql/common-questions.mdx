@@ -21,7 +21,13 @@ LangWatchQL accepts a fixed list of ClickHouse functions. Rewrite the expression
 The view "<v>" is not available to you. Use one of the views from the schema endpoint.
 ```
 
-Check the spelling and the database prefix: `langwatch.` on LangWatch Cloud. On a self-hosted deployment the prefix is the database named in `CLICKHOUSE_URL`, which is `langwatch` in the shipped chart and `.env.example`. Pick a view from the `availableViews` list in the violation, or from `langwatch query schema`. There is no `conversations` or `threads` view: group `langwatch.trace_metrics` by `ConversationId` instead.
+Check the spelling. Pick a view from the `availableViews` list in the violation, or from `langwatch query schema`. There is no `conversations` or `threads` view: group `trace_metrics` by `ConversationId` instead.
+
+If you prefixed a real view with another deployment's database, for example `analytics.traces`, the message says so instead:
+
+```text
+"<db>" is not this deployment's database. Write the bare view name "<v>": a bare name resolves to the database each deployment serves, so the same statement runs everywhere.
+```
 
 ## The eval function is not available to you
 
@@ -109,7 +115,7 @@ Query timed out (X.Xs)
 Query would read more data than its scan limit allows and was aborted
 ```
 
-Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
+If the query reads captured input or output, leave those columns out until the other filters have narrowed the rows. Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
 
 ## Too many queries
 

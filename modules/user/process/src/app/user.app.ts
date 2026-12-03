@@ -38,11 +38,13 @@ import type {
   UserSecureAccountOffer,
   UserPasswordRotationOutcome,
   UserProfile,
+  UserSignInAccount,
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
   UserCodeAccessPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
@@ -84,7 +86,9 @@ import {
 } from "../services/user-lifecycle-notice.service.ts";
 import { UserOrganizationDirectoryService } from "../services/user-organization-directory.service.ts";
 import { type UserPasswordHasher, UserPasswordService } from "../services/user-password.service.ts";
+import { UserSignInAccountService } from "../services/user-sign-in-account.service.ts";
 import { UserCredentialService } from "../services/user-signin-credential.service.ts";
+import { UserSuspensionHoldService } from "../services/user-suspension-hold.service.ts";
 import { UserService } from "../services/user.service.ts";
 
 const logger = createLogger("langwatch:user-app");
@@ -204,6 +208,7 @@ export class UserModule implements UserApi {
         lifecycle,
       }),
       lifecycle,
+      holds: UserSuspensionHoldService.create({ repository: repositories.users }),
       createdFactBackfill: UserCreatedFactBackfillService.create({
         users: repositories.users,
         standings: repositories.standings,
@@ -212,6 +217,10 @@ export class UserModule implements UserApi {
       credentials: UserCredentialService.create({
         repository: repositories.credentials,
         passwords,
+      }),
+      signInAccounts: UserSignInAccountService.create({
+        users: repositories.users,
+        credentials: repositories.credentials,
       }),
       directory: UserOrganizationDirectoryService.create({
         directory: repositories.organizationDirectory,
@@ -229,8 +238,10 @@ export class UserModule implements UserApi {
 
   readonly #users: UserService;
   readonly #lifecycle: UserLifecycleNoticeService;
+  readonly #holds: UserSuspensionHoldService;
   readonly #createdFactBackfill: UserCreatedFactBackfillService;
   readonly #credentials: UserCredentialService;
+  readonly #signInAccounts: UserSignInAccountService;
   readonly #account: UserAccountService;
   readonly #peers: UserAppDependencies;
   readonly #authReads: UserChannels["authReads"];
@@ -245,8 +256,10 @@ export class UserModule implements UserApi {
   private constructor(input: {
     users: UserService;
     lifecycle: UserLifecycleNoticeService;
+    holds: UserSuspensionHoldService;
     createdFactBackfill: UserCreatedFactBackfillService;
     credentials: UserCredentialService;
+    signInAccounts: UserSignInAccountService;
     directory: UserOrganizationDirectoryService;
     avatarObjects: UserAvatarObjectService;
     rateLimits: UserRateLimitRepository;
@@ -259,8 +272,10 @@ export class UserModule implements UserApi {
   }) {
     this.#users = input.users;
     this.#lifecycle = input.lifecycle;
+    this.#holds = input.holds;
     this.#createdFactBackfill = input.createdFactBackfill;
     this.#credentials = input.credentials;
+    this.#signInAccounts = input.signInAccounts;
     this.#account = UserAccountService.create();
     this.#peers = input.dependencies;
     this.#authReads = input.channels.authReads;
@@ -299,13 +314,26 @@ export class UserModule implements UserApi {
     return this.#users.getProfiles(input);
   }
 
+  searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]> {
+    return this.#users.searchForOperators(input);
+  }
+
   findByEmail(input: UserEmailInput): Promise<UserProfile | null> {
     return this.#users.findByEmail(input);
+  }
+
+  findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
+    return this.#signInAccounts.findByEmail(input);
   }
 
   /** The directory mint: an account row with no sign-in method attached yet. */
   create(input: CreateUserInput): Promise<UserProfile> {
     return this.#users.create(input);
+  }
+
+  /** An account Better Auth wrote itself: its created fact joins the outbox a mint uses. */
+  recordCreated(input: UserIdInput): Promise<void> {
+    return this.#users.recordCreated(input);
   }
 
   /** Everything the account screen reads about one user. */
@@ -361,7 +389,7 @@ export class UserModule implements UserApi {
   /** Records the person's answer about one topic's browser notifications. */
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference> {
+  ): Promise<UserNotificationPreferenceSaved> {
     return this.#users.setNotificationPreference(input);
   }
 
@@ -539,9 +567,19 @@ export class UserModule implements UserApi {
     return this.#users.recordDeactivated(input);
   }
 
-  /** Restores a retired account. */
-  reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
+  /** Restores a retired account, refused while a suspension holds it. */
+  async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
+    await this.#holds.assertReleased({ id: input.id });
     return this.#users.reactivate(input);
+  }
+
+  setSuspensionHold(input: {
+    id: string;
+    held: boolean;
+    suspensionId: string;
+    from?: string;
+  }): Promise<void> {
+    return this.#holds.set(input);
   }
 
   /** An operator's call alone, never while impersonating: it can restore an operator's grant. */
@@ -556,6 +594,7 @@ export class UserModule implements UserApi {
       throw new UserAccountAccessDeniedError();
     }
 
+    await this.#holds.assertReleased({ id: userId });
     await this.#users.reactivate({ id: userId, actor: { type: "user", id: caller.operatorId } });
   }
 

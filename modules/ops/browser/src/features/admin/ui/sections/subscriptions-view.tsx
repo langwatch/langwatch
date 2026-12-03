@@ -20,9 +20,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useDebounce } from "use-debounce";
 
 import { useOpsToaster, useShowErrorToast } from "../../../../behavior/ops-feedback.ts";
+import { useOpsRouter as useRouter } from "../../../../behavior/ops-router.ts";
 import { useAdminCreate, useAdminList, useAdminUpdate } from "../../behavior/use-admin-resource.ts";
 import { PlanTypes, SubscriptionStatus } from "../../model/admin-enums.ts";
 import { AdminDate, EmptyCell, dateInputToISO, formatDate } from "../elements/admin-cells.tsx";
+import { PendingLimitsNotice } from "../elements/pending-limits-notice.tsx";
 import { AdminTable } from "./admin-table-shell.tsx";
 
 /** The controls a failed submit can land on; wrappers that carry the state are skipped. */
@@ -39,6 +41,7 @@ interface AdminSubscription {
   lastPaymentFailedDate: string | null;
   maxMembers: number | null;
   maxMembersLite: number | null;
+  maxMembersDeveloper: number | null;
   maxTeams: number | null;
   maxProjects: number | null;
   maxWorkflows: number | null;
@@ -85,6 +88,7 @@ const LIMIT_FIELDS: {
 }[] = [
   { key: "maxMembers", label: "Max members", group: "Members" },
   { key: "maxMembersLite", label: "Max lite members", group: "Members" },
+  { key: "maxMembersDeveloper", label: "Max developer members", group: "Members" },
   { key: "maxTeams", label: "Max teams", group: "Members" },
 
   { key: "maxProjects", label: "Max projects", group: "Resources" },
@@ -118,8 +122,11 @@ const LIMIT_FIELDS: {
 ];
 
 export default function SubscriptionsView() {
+  const router = useRouter();
+  // `q` deep-links here, e.g. from the duplicate-subscription Slack alert with ?q=<orgId>.
+  const initialQueryRef = useRef<string>(typeof router.query.q === "string" ? router.query.q : "");
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialQueryRef.current);
   const [debouncedSearch] = useDebounce(search, 300);
   const [editing, setEditing] = useState<AdminSubscription | null>(null);
   const [creating, setCreating] = useState(false);
@@ -257,6 +264,7 @@ function SeatRepairBadge({ subscription }: { subscription: AdminSubscription }) 
 type LimitKey =
   | "maxMembers"
   | "maxMembersLite"
+  | "maxMembersDeveloper"
   | "maxTeams"
   | "maxProjects"
   | "maxWorkflows"
@@ -453,6 +461,11 @@ function SubscriptionDrawer({
               />
             </Field.Root>
           </HStack>
+
+          <PendingLimitsNotice
+            status={form.status}
+            hasLimits={LIMIT_FIELDS.some((f) => form[f.key as LimitKey].trim() !== "")}
+          />
 
           {GROUPED_LIMITS.map(([group, fields]) => (
             <VStack key={group} gap={3} align="stretch">

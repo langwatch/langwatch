@@ -119,6 +119,8 @@ export interface OrganizationMemberSummary {
   createdAt: OrganizationUser["createdAt"];
   updatedAt: OrganizationUser["updatedAt"];
   user: { id: string; name: string | null; email: string | null };
+  /** A Billing-only member (ADR-205): no team, no seat. */
+  billingOnly?: boolean;
 }
 
 /**
@@ -161,6 +163,8 @@ export interface SetMemberDisabledInput {
   disabled: boolean;
   /** What the change does to the person's full seat; absent leaves it as it stands. */
   seat?: SeatTransition;
+  /** Who disabled or re-enabled them; null for a service credential. */
+  actorUserId?: string | null;
 }
 
 /** A waiting person given a full seat: their row becomes an enabled MEMBER awaiting its grant. */
@@ -170,6 +174,8 @@ export interface AdmitWaitingMemberInput {
   /** The grant the admission attaches next, so an unfinished one resumes (ADR-129). */
   pendingAdmissionId: string;
   seat: SeatTransition;
+  /** Who gave them the seat; null for a service credential or the system. */
+  actorUserId?: string | null;
 }
 
 /**
@@ -195,6 +201,24 @@ export interface UpdateMemberRoleInput {
   caller: AuthzGrantCaller;
   /** What the change does to the person's full seat; absent leaves it as it stands. */
   seat?: SeatTransition;
+  /** Writes only while the member's role version still reads this; else `RoleVersionMovedError`. */
+  expectedRoleVersion?: number;
+  /** The paid role change this write applies, stored with it; any other role write clears it. */
+  roleChangeId?: string;
+}
+
+/**
+ * A role write that expected a role version another role write already moved; nothing written.
+ * `appliedChangeId` names the paid role change the newest write applied, null for a direct one.
+ */
+export class RoleVersionMovedError extends Error {
+  constructor(
+    userId: string,
+    readonly appliedChangeId: string | null,
+  ) {
+    super(`The role of member ${userId} changed since the expected role version`);
+    this.name = "RoleVersionMovedError";
+  }
 }
 
 /** A membership as the seat hold rule reads it (seat-rotation.feature). */
@@ -208,6 +232,8 @@ export interface MemberSeatStanding {
   seatPendingSince: Instant | null;
   email: string | null;
   name: string | null;
+  /** A Billing-only member holds no seat (ADR-205). */
+  billingOnly?: boolean;
 }
 
 /** A person admission left waiting for a seat. */
@@ -376,6 +402,16 @@ export abstract class OrganizationMembershipRepository {
     userId: string;
   }) => Promise<OrganizationMemberSummary>;
 
+  /** The member's role version: every role write moves it by one. Throws `MemberNotFoundError`. */
+  abstract getRoleVersion(params: { organizationId: string; userId: string }): Promise<number>;
+
+  /** Whether the member's newest role write applied this paid change (`lastRoleChangeId`). */
+  abstract isRoleChangeApplied(params: {
+    organizationId: string;
+    userId: string;
+    changeId: string;
+  }): Promise<boolean>;
+
   // listAllMembers and the members through updateTeamMemberRole below are
   // function-typed properties, not method shorthand, so test mocks can be
   // asserted on directly without tripping `unbound-method`.
@@ -432,6 +468,8 @@ export abstract class OrganizationMembershipRepository {
     origin?: "web" | "cli";
     /** A full seat taken back from the person's hold: its date, and the hold goes. */
     seatTakenAt?: Instant;
+    /** The person who admitted them, when one did (an approved join request). */
+    actorUserId?: string | null;
   }) => Promise<OrganizationAdmission>;
 
   /** The person's seat standing: one entry, or none where they are not a member. */

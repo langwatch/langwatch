@@ -6,13 +6,13 @@ The server half of [api-key](../README.md). API keys: creating and updating them
 
 ## Installation
 
-`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing)`, `src/api-key.module.ts:25`.
+`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withChannels(apiKeyChannels).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport, signingKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing).withEventing(docsPlaygroundRevocationEventing).withMigrations(…)`, `src/api-key.module.ts:33`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:114`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
 
 #### `create`
 
@@ -68,10 +68,18 @@ mintAgentSandboxKey(input: MintAgentSandboxKeyInput): Promise<string>;
 
 #### `mintDocsSessionKey`
 
-A docs session key (ADR-185): the member in one project, for at most five minutes and never past their browser session or the organization's session ceiling. Refuses an operator acting as the member and a docs origin this deployment does not register.
+A docs session key (ADR-185): the member in one project, read-only or with all they hold, for the 5 to 60 minutes chosen, never past their browser session or the session ceiling. Refuses an impersonator, an unregistered docs origin and an organization that turned this off.
 
 ```typescript
 mintDocsSessionKey(input: MintDocsSessionKeyInput): Promise<DocsSessionKeyMinted>;
+```
+
+#### `getDocsSessionAvailability`
+
+Whether the project's organization lets the docs playground connect (the consent page).
+
+```typescript
+getDocsSessionAvailability(input: { projectId: string }): Promise<DocsSessionAvailability>;
 ```
 
 #### `revokeDocsSessionKeys`
@@ -80,6 +88,46 @@ Revokes the one docs key named, or every docs key the named browser sessions min
 
 ```typescript
 revokeDocsSessionKeys(input: RevokeDocsSessionKeysInput): Promise<DocsSessionRevoked>;
+```
+
+#### `mintStaffAccessKey`
+
+An approved staff agent's key (ADR-202): ownerless, system-managed, restricted to the staff bags at organization scope, expiring within the hour. Refuses any other permission.
+
+```typescript
+mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
+```
+
+#### `revokeStaffAccessKey`
+
+Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys.
+
+```typescript
+revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+```
+
+#### `revokeSystemManagedKey`
+
+Revokes a key the platform minted for itself (a Langy session key) and releases its grants. Answers false for a key already revoked, unknown or not system-managed.
+
+```typescript
+revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
+```
+
+#### `revokeForSuspension`
+
+Suspension (ADR-209): revokes the person's live keys in every organization and every live key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
+
+```typescript
+revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
+```
+
+#### `revokeLegacyProjectKeys`
+
+Retires the legacy key of each of these projects and forgets its held answer, so it is refused at once (ADR-209). Answers how many it retired; a rerun answers 0.
+
+```typescript
+revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked>;
 ```
 
 #### `resolveOrganizationToken`
@@ -112,6 +160,14 @@ list(input: ApiKeyListInput): Promise<ApiKey[]>;
 
 ```typescript
 listAll(input: ApiKeyListAllInput): Promise<ApiKey[]>;
+```
+
+#### `findKeyFactsForOrganization`
+
+Every key of the organization, system, revoked and staff keys included, as ids, kinds, reach and times only (ADR-202 ops functions). Live keys first, capped at `API_KEY_FACTS_LIMIT`.
+
+```typescript
+findKeyFactsForOrganization(input: ApiKeyFactsInput): Promise<ApiKeyFacts[]>;
 ```
 
 #### `listForCaller`
@@ -245,7 +301,7 @@ findDefaultCliSelection(input: { userId: string; organizationId: string; }): Pro
 #### `mintCliLoginKey`
 
 ```typescript
-mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
+mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; /** * The person's live grants cap the key on every request instead of at mint, so a * whole-organization login key follows their access as it changes (ADR-212). */ followsOwner?: boolean; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
 ```
 
 #### `revokeCliLoginKeysForDevice`
@@ -382,6 +438,54 @@ listOrganizationTeams(input: { organizationId: string }, by: ApiKeyManagementCal
 listOrganizationMembers(input: { organizationId: string }, by: ApiKeyManagementCaller): Promise<ApiKeyUser[]>;
 ```
 
+#### `findSigningKeys`
+
+ADR-201 §4: a project's braid signing keys with their last 24 hours; never a secret.
+
+```typescript
+findSigningKeys(input: FindSigningKeysInput): Promise<SigningKey[]>;
+```
+
+#### `findProjectSigning`
+
+Whether a project signs its calls, for the braid dialog of whoever braids into it.
+
+```typescript
+findProjectSigning(input: FindSigningKeysInput): Promise<ProjectSigning>;
+```
+
+#### `createSigningKey`
+
+Issues a signing key; the answer is the only place its secret is ever returned.
+
+```typescript
+createSigningKey(input: CreateSigningKeyInput): Promise<IssuedSigningKey>;
+```
+
+#### `rotateSigningKey`
+
+Issues a replacement; the old key keeps verifying for `SIGNING_KEY_ROTATION_OVERLAP_MS`.
+
+```typescript
+rotateSigningKey(input: RotateSigningKeyInput): Promise<IssuedSigningKey>;
+```
+
+#### `revokeSigningKey`
+
+Ends a key at once, bounded by the lookup cache (`SIGNING_KEY_LOOKUP_CACHE_MS`).
+
+```typescript
+revokeSigningKey(input: RevokeSigningKeyInput): Promise<SigningKey>;
+```
+
+#### `verifyBraidSignature`
+
+Span admission's check of one `langwatch.signature`; the secret never leaves this module.
+
+```typescript
+verifyBraidSignature(input: VerifyBraidSignatureInput): Promise<BraidSignatureVerdict>;
+```
+
 ## REST transport
 
 ### `apiKeyDocsSessionRest`
@@ -403,7 +507,7 @@ Authenticated: The presenting key is the only thing this route touches, so holdi
 Answers at `/api/docs-session`, `/api/v1/docs-session`; also, undocumented, `/api/docs-session/2026-08-07`, `/api/v1/docs-session/2026-08-07`, `/api/docs-session/latest`, `/api/v1/docs-session/latest`.
 
 ```typescript
-// Response: docsSessionRevokedSchema, ../contract/src/api-key.docs-session.ts:131
+// Response: docsSessionRevokedSchema, ../contract/src/api-key.docs-session.ts:186
 interface Response {
   revoked: true;
 }
@@ -441,7 +545,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 |             |                                             |
 | ----------- | ------------------------------------------- |
-| Declared at | `src/transport/api-key-projects.rest.ts:85` |
+| Declared at | `src/transport/api-key-projects.rest.ts:86` |
 | Base URL    | none: each route's path is its address      |
 | Addressing  | literal                                     |
 | Credential  | organization                                |
@@ -450,7 +554,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 List projects
 
-Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:91`.
+Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:92`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -467,7 +571,7 @@ type Response = z.infer<typeof projectRestPageSchema>; // ../contract/src/api-ke
 
 Create a project
 
-Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:118`.
+Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:119`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -625,22 +729,23 @@ type Response = z.infer<typeof apiKeyRestMintedSchema>; // ../contract/src/api-k
 
 ### `apiKey`
 
-Contract `../contract/src/api-key.trpc.ts:40`, router `src/transport/api-key.trpc.ts:32`.
+Contract `../contract/src/api-key.trpc.ts:42`, router `src/transport/api-key.trpc.ts:32`.
 
-| Procedure                     | Kind     | Gate                                                                                                                                                | Input                                     | Output                       |
-| ----------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------- |
-| `apiKey.myBindings`           | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcOrganizationScopeSchema`       | inline                       |
-| `apiKey.grantablePermissions` | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcGrantableInputSchema`          | inline                       |
-| `apiKey.nameById`             | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcNameByIdInputSchema`           | inline                       |
-| `apiKey.list`                 | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcOrganizationScopeSchema`       | inline                       |
-| `apiKey.create`               | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcCreateInputSchema`             | `apiKeyMintedSchema`         |
-| `apiKey.update`               | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcUpdateInputSchema`             | `apiKeyUpdatedSchema`        |
-| `apiKey.revoke`               | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcRevokeInputSchema`             | `apiKeyRevokedSchema`        |
-| `apiKey.rotate`               | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcRotateInputSchema`             | `apiKeyMintedSchema`         |
-| `apiKey.orgProjects`          | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`       | inline                       |
-| `apiKey.orgTeams`             | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`       | inline                       |
-| `apiKey.orgMembers`           | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`       | inline                       |
-| `apiKey.mintDocsSessionKey`   | mutation | Permission `project:view`                                                                                                                           | `apiKeyTrpcMintDocsSessionKeyInputSchema` | `docsSessionKeyMintedSchema` |
+| Procedure                        | Kind     | Gate                                                                                                                                                | Input                                          | Output                          |
+| -------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------- |
+| `apiKey.myBindings`              | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcOrganizationScopeSchema`            | inline                          |
+| `apiKey.grantablePermissions`    | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcGrantableInputSchema`               | inline                          |
+| `apiKey.nameById`                | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcNameByIdInputSchema`                | inline                          |
+| `apiKey.list`                    | query    | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcOrganizationScopeSchema`            | inline                          |
+| `apiKey.create`                  | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcCreateInputSchema`                  | `apiKeyMintedSchema`            |
+| `apiKey.update`                  | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcUpdateInputSchema`                  | `apiKeyUpdatedSchema`           |
+| `apiKey.revoke`                  | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcRevokeInputSchema`                  | `apiKeyRevokedSchema`           |
+| `apiKey.rotate`                  | mutation | No permission: personal API keys are the caller's own; the application proves organization membership and ownership itself                          | `apiKeyTrpcRotateInputSchema`                  | `apiKeyMintedSchema`            |
+| `apiKey.orgProjects`             | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`            | inline                          |
+| `apiKey.orgTeams`                | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`            | inline                          |
+| `apiKey.orgMembers`              | query    | No permission: any member assigning a key needs the organization's projects, teams and members; the application refuses a non-member before reading | `apiKeyTrpcOrganizationScopeSchema`            | inline                          |
+| `apiKey.mintDocsSessionKey`      | mutation | Permission `project:view`                                                                                                                           | `apiKeyTrpcMintDocsSessionKeyInputSchema`      | `docsSessionKeyMintedSchema`    |
+| `apiKey.docsSessionAvailability` | query    | Permission `project:view`                                                                                                                           | `apiKeyTrpcDocsSessionAvailabilityInputSchema` | `docsSessionAvailabilitySchema` |
 
 ```typescript
 // apiKey.myBindings
@@ -648,7 +753,7 @@ Contract `../contract/src/api-key.trpc.ts:40`, router `src/transport/api-key.trp
 interface Input {
   organizationId: string;
 }
-// Output: inline, ../contract/src/api-key.trpc.ts:43
+// Output: inline, ../contract/src/api-key.trpc.ts:45
 type Output = {
   scopeType: "ORGANIZATION" | "TEAM" | "PROJECT";
   scopeId: string;
@@ -669,7 +774,7 @@ interface Input {
   }[];
   ownerUserId?: string;
 }
-// Output: inline, ../contract/src/api-key.trpc.ts:48
+// Output: inline, ../contract/src/api-key.trpc.ts:50
 type Output = string[];
 
 // apiKey.nameById
@@ -678,7 +783,7 @@ interface Input {
   organizationId: string;
   apiKeyId: string;
 }
-// Output: inline, ../contract/src/api-key.trpc.ts:52
+// Output: inline, ../contract/src/api-key.trpc.ts:54
 type Output = {
   name: string;
   revoked: boolean;
@@ -686,7 +791,7 @@ type Output = {
 
 // apiKey.list
 type Input = z.infer<typeof apiKeyTrpcOrganizationScopeSchema>; // ../contract/src/api-key-trpc.schemas.ts:34
-// Output: apiKeyListEntrySchema.array() (inline, ../contract/src/api-key.trpc.ts:56)
+// Output: apiKeyListEntrySchema.array() (inline, ../contract/src/api-key.trpc.ts:58)
 
 // apiKey.create
 type Input = z.infer<typeof apiKeyTrpcCreateInputSchema>; // ../contract/src/api-key-trpc.schemas.ts:79
@@ -730,7 +835,7 @@ type Output = z.infer<typeof apiKeyMintedSchema>; // ../contract/src/api-key.res
 
 // apiKey.orgProjects
 type Input = z.infer<typeof apiKeyTrpcOrganizationScopeSchema>; // ../contract/src/api-key-trpc.schemas.ts:34
-// Output: inline, ../contract/src/api-key.trpc.ts:77
+// Output: inline, ../contract/src/api-key.trpc.ts:79
 type Output = {
   id: string;
   name: string;
@@ -739,7 +844,7 @@ type Output = {
 
 // apiKey.orgTeams
 type Input = z.infer<typeof apiKeyTrpcOrganizationScopeSchema>; // ../contract/src/api-key-trpc.schemas.ts:34
-// Output: inline, ../contract/src/api-key.trpc.ts:81
+// Output: inline, ../contract/src/api-key.trpc.ts:83
 type Output = {
   id: string;
   name: string;
@@ -747,7 +852,7 @@ type Output = {
 
 // apiKey.orgMembers
 type Input = z.infer<typeof apiKeyTrpcOrganizationScopeSchema>; // ../contract/src/api-key-trpc.schemas.ts:34
-// Output: inline, ../contract/src/api-key.trpc.ts:85
+// Output: inline, ../contract/src/api-key.trpc.ts:87
 type Output = {
   id: string;
   name: string | null;
@@ -755,12 +860,14 @@ type Output = {
 }[];
 
 // apiKey.mintDocsSessionKey
-// Input: apiKeyTrpcMintDocsSessionKeyInputSchema, ../contract/src/api-key.docs-session.ts:30
+// Input: apiKeyTrpcMintDocsSessionKeyInputSchema, ../contract/src/api-key.docs-session.ts:55
 interface Input {
   projectId: string;
   docsOrigin: string;
+  access: "full" | "read";
+  lifetimeMinutes: 5 | 15 | 30 | 60;
 }
-// Output: docsSessionKeyMintedSchema, ../contract/src/api-key.docs-session.ts:46
+// Output: docsSessionKeyMintedSchema, ../contract/src/api-key.docs-session.ts:89
 interface Output {
   token: string;
   expiresAt: string;
@@ -770,6 +877,65 @@ interface Output {
     name: string;
   };
 }
+
+// apiKey.docsSessionAvailability
+// Input: apiKeyTrpcDocsSessionAvailabilityInputSchema, ../contract/src/api-key.docs-session.ts:65
+interface Input {
+  projectId: string;
+}
+// Output: docsSessionAvailabilitySchema, ../contract/src/api-key.docs-session.ts:72
+interface Output {
+  enabled: boolean;
+}
+```
+
+### `signingKeys`
+
+Contract `../contract/src/signing-key.trpc.ts:16`, router `src/transport/signing-key.trpc.ts:13`.
+
+| Procedure                    | Kind     | Gate                                                                    | Input                          | Output                   |
+| ---------------------------- | -------- | ----------------------------------------------------------------------- | ------------------------------ | ------------------------ |
+| `signingKeys.list`           | query    | Permission `braids:manage`                                              | `signingKeyProjectInputSchema` | inline                   |
+| `signingKeys.projectSigning` | query    | Permission `traces:view`                                                | `signingKeyProjectInputSchema` | `projectSigningSchema`   |
+| `signingKeys.create`         | mutation | Permission `braids:manage`; Entitlement `enterprise` (feature `BRAIDS`) | `createSigningKeyInputSchema`  | `issuedSigningKeySchema` |
+| `signingKeys.rotate`         | mutation | Permission `braids:manage`; Entitlement `enterprise` (feature `BRAIDS`) | `signingKeyActionInputSchema`  | `issuedSigningKeySchema` |
+| `signingKeys.revoke`         | mutation | Permission `braids:manage`                                              | `signingKeyActionInputSchema`  | `signingKeySchema`       |
+
+```typescript
+// signingKeys.list
+// Input: signingKeyProjectInputSchema, ../contract/src/signing-key.ts:61
+interface Input {
+  projectId: string;
+}
+// Output: signingKeySchema.array() (inline, ../contract/src/signing-key.trpc.ts:19)
+
+// signingKeys.projectSigning
+type Input = z.infer<typeof signingKeyProjectInputSchema>; // ../contract/src/signing-key.ts:61
+// Output: projectSigningSchema, ../contract/src/signing-key.ts:43
+type Output = {
+  keyName: string;
+  lastUsedAt: unknown | null;
+} | null;
+
+// signingKeys.create
+// Input: createSigningKeyInputSchema, ../contract/src/signing-key.ts:71
+interface Input {
+  projectId: string;
+  name: string;
+}
+type Output = z.infer<typeof issuedSigningKeySchema>; // ../contract/src/signing-key.ts:53
+
+// signingKeys.rotate
+// Input: signingKeyActionInputSchema, ../contract/src/signing-key.ts:81
+interface Input {
+  projectId: string;
+  keyId: string;
+}
+type Output = z.infer<typeof issuedSigningKeySchema>; // ../contract/src/signing-key.ts:53
+
+// signingKeys.revoke
+type Input = z.infer<typeof signingKeyActionInputSchema>; // ../contract/src/signing-key.ts:81
+type Output = z.infer<typeof signingKeySchema>; // ../contract/src/signing-key.ts:35
 ```
 
 ## Sockets
@@ -780,21 +946,29 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `agent_sandbox_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/api-key.pipeline.ts:90`.
+Declared at `src/eventing/api-key.pipeline.ts:93`.
 
 | Kind            | Name                  | Handles                                                                                    | Declared at                            |
 | --------------- | --------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:99`  |
-| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:109` |
+| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:102` |
+| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:112` |
+
+### Pipeline `api_key_docs_playground_revocation` (aggregate `global`)
+
+Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
+
+| Kind            | Name                                   | Handles                                                                                               | Declared at                                              |
+| --------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| peer subscriber | `apiKeyDocsPlaygroundSessionsDisabled` | `lw.organization.docs_playground_sessions_disabled` from [organization](../../organization/README.md) | `src/eventing/docs-playground-revocation.pipeline.ts:44` |
 
 ## Configuration
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:180`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:181`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:182`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:184`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:215`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:216`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:217`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:219`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

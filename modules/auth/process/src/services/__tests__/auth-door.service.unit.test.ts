@@ -158,6 +158,75 @@ describe("AuthDoorService", () => {
     });
   });
 
+  describe("when the browser calls a Better Auth endpoint with a session cookie", () => {
+    const call = (path: string) =>
+      new Request(`${BASE_URL}/api/auth/${path}`, {
+        method: "POST",
+        headers: {
+          origin: BASE_URL,
+          "content-type": "application/json",
+          cookie: `${SESSION_COOKIE}; theme=dark`,
+        },
+        body: JSON.stringify({ provider: "github" }),
+      });
+    const refused = async (): Promise<BrowserSessionResolution> => ({ kind: "anonymous" });
+
+    /** @scenario A Better Auth endpoint is not handed a session the session check refuses */
+    it("hands Better Auth the request without the session cookie the check refused", async () => {
+      const world = door({ resolveBrowserSession: refused });
+
+      await world.service.betterAuthHandshake(call("link-social"));
+
+      const stated = world.handler.mock.calls[0]![0];
+      expect(stated.headers.get("cookie")).toBe("theme=dark");
+      await expect(stated.text()).resolves.toBe(JSON.stringify({ provider: "github" }));
+    });
+
+    /** @scenario A Better Auth endpoint keeps a session the session check accepts */
+    it("hands Better Auth the session cookie unchanged when the check accepts it", async () => {
+      const world = door();
+
+      await world.service.betterAuthHandshake(call("link-social"));
+
+      expect(world.handler.mock.calls[0]![0].headers.get("cookie")).toBe(
+        `${SESSION_COOKIE}; theme=dark`,
+      );
+    });
+
+    /** @scenario Signing out through Better Auth keeps the cookie so its copies go */
+    it("keeps the cookie on a sign-out, so Better Auth deletes its own copies", async () => {
+      const world = door({ resolveBrowserSession: refused });
+
+      await world.service.betterAuthHandshake(call("sign-out"));
+
+      expect(world.handler.mock.calls[0]![0].headers.get("cookie")).toBe(
+        `${SESSION_COOKIE}; theme=dark`,
+      );
+    });
+
+    /** @scenario A session check that cannot answer leaves the session off Better Auth's request */
+    it("hands Better Auth no session cookie when the session check fails", async () => {
+      const world = door({
+        resolveBrowserSession: async () => {
+          throw new Error("session store unavailable");
+        },
+      });
+
+      const response = await world.service.betterAuthHandshake(call("link-social"));
+
+      expect(response.status).toBe(200);
+      expect(world.handler.mock.calls[0]![0].headers.get("cookie")).toBe("theme=dark");
+    });
+
+    it("asks nothing of the session check when no session cookie is presented", async () => {
+      const world = door({ resolveBrowserSession: refused });
+
+      await world.service.betterAuthHandshake(signIn());
+
+      expect(world.verifyBrowserSession).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when a state-changing call comes from another origin", () => {
     /** @scenario "A cross-site sign-in post reaches no further than the refusal" */
     it("refuses it and never reaches Better Auth", async () => {
@@ -385,6 +454,33 @@ describe("AuthDoorService", () => {
       expect(new URL(admitted.headers.get("location") ?? "").searchParams.get("error")).toBe(
         "SSO_PROVIDER_NOT_ALLOWED",
       );
+    });
+  });
+
+  describe("when a sign-in fails with a provider code we have not written down", () => {
+    /** @scenario "The logged cause names the provider's code" */
+    it("logs a SignInRefusal cause carrying that code", async () => {
+      loggerSpies.error.mockClear();
+      const world = door({
+        betterAuth: async () => ({
+          handler: async () =>
+            new Response(null, {
+              status: 302,
+              headers: { location: `${BASE_URL}/auth/error?error=state_not_found` },
+            }),
+        }),
+      });
+
+      await world.service.betterAuthHandshake(
+        new Request(`${BASE_URL}/api/auth/sso/callback/conn_1?code=c`),
+      );
+
+      expect(loggerSpies.error).toHaveBeenCalledTimes(1);
+      const [fields] = loggerSpies.error.mock.calls[0] ?? [];
+      const cause = (fields as { error?: Error & { code?: string } }).error;
+      expect(cause?.constructor.name).toBe("SignInRefusal");
+      expect(cause?.name).toBe("SignInRefusal");
+      expect(cause?.code).toBe("state_not_found");
     });
   });
 

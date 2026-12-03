@@ -14,9 +14,9 @@ description: How many rows a query returns, how large and long it can be, how ma
 | Result size | About 8,000,000 bytes | 413 `lwql_result_too_large`, with no partial result |
 | Response size with extraction functions | About 32,000,000 bytes after the content is read | Trailing rows are dropped, and the response includes the `APP_FUNCTION_RESULT_TRUNCATED` diagnostic |
 | Statement length | 50,000 characters | 422 `validation_error` |
-| Run time | 10 seconds | 504 `query_timeout` |
+| Run time | 60 seconds | 504 `query_timeout` |
 | Memory | 1 GB | 422 `query_memory_exceeded` |
-| Data read | 1,000,000,000 rows or 10,000,000,000 bytes | 422 `query_scan_limit_exceeded` |
+| Data read | 1,000,000,000 rows or 30,000,000,000 bytes | 422 `query_scan_limit_exceeded` |
 | Threads | 4 per query | |
 | Queries running at once | 10, shared by the whole deployment, not per project or per key | 503 `lwql_busy` |
 {/* lwql-limits-end */}
@@ -41,7 +41,7 @@ Page through the result. Order by a time column and an id, alias those two colum
 
 ```sql
 SELECT OccurredAt AS after_ts, TraceId AS after_id, CapturedInput, CapturedOutput
-FROM langwatch.traces
+FROM traces
 WHERE OccurredAt >= subtractDays(now(), 7)
   AND (OccurredAt, TraceId) > ({after_ts:DateTime64(3)}, {after_id:String})
 ORDER BY OccurredAt, TraceId
@@ -88,6 +88,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 503 | `lwql_app_function_hydration_failed` | The query ran, but the conversation or trace content could not be read |
 | 503 | `lwql_app_function_unavailable` | The functions this query uses are not set up on this deployment yet. Contact support, or your administrator if you self-host |
 | 503 | `lwql_provisioning_incomplete` | LangWatchQL could not read one of the datasets the query needs. Contact support, or your administrator if you self-host |
+| 503 | `lwql_source_unavailable` | A table the query reads could not be reached right now. The query itself is fine: retry it in a few seconds |
 | 503 | `lwql_unavailable` | LangWatchQL is not set up on this deployment. Contact support, or your administrator if you self-host |
 | 503 | `clickhouse_unavailable` | The database is down for a moment. Retry in a few seconds |
 | 504 | `query_timeout` | The query ran past the run time limit in [Limits](#limits) |

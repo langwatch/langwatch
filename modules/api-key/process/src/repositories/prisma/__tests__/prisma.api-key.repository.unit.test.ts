@@ -22,9 +22,14 @@ function repositoryWithSpy() {
 }
 
 function repositoryWithSweepSpy(count = 0) {
-  const sweep = vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => count);
+  const revoked = Array.from({ length: count }, (_, index) => ({
+    id: `key-${index}`,
+    organizationId: "org-1",
+    lookupId: `lookup-${index}`,
+  }));
+  const sweep = vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => revoked);
   const database = prismaDouble({
-    $executeRaw: (query, ...values) => {
+    $queryRaw: (query, ...values) => {
       if ("sql" in query) throw new Error("the sweep writes through a tagged template");
       return sweep(query, ...values);
     },
@@ -44,6 +49,24 @@ function excludedNames(findMany: ReturnType<typeof vi.fn>): string[] {
 }
 
 describe("PrismaApiKeyRepository", () => {
+  describe("when a key is looked up by its lookup id", () => {
+    it("asks only for an ownerless key or one whose owner is not deactivated", async () => {
+      const findFirst = vi.fn(async () => null);
+      const repository = PrismaApiKeyRepository.create({
+        prisma: prismaDouble({ apiKey: { findFirst } }),
+      });
+
+      await repository.findByLookupId({ lookupId: "lookup-1" });
+
+      expect(findFirst).toHaveBeenCalledWith({
+        where: {
+          lookupId: "lookup-1",
+          OR: [{ userId: null }, { user: { deactivatedAt: null } }],
+        },
+      });
+    });
+  });
+
   describe("when listing an organization's keys", () => {
     it("excludes every system-managed name the contract reserves", async () => {
       const { repository, findMany } = repositoryWithSpy();
@@ -109,12 +132,16 @@ describe("PrismaApiKeyRepository", () => {
     });
 
     /** @scenario "The sandbox sweep reports how many keys it retired" */
-    it("answers the row count Postgres reported", async () => {
-      const { repository } = repositoryWithSweepSpy(3);
+    it("answers the rows Postgres returned, so their grants can be released", async () => {
+      const { repository, sweep } = repositoryWithSweepSpy(3);
 
-      await expect(
-        repository.revokeExpiredByName({ name: "Agent sandbox run", now: nowInstant() }),
-      ).resolves.toBe(3);
+      const revoked = await repository.revokeExpiredByName({
+        name: "Agent sandbox run",
+        now: nowInstant(),
+      });
+
+      expect(revoked.map((key) => key.id)).toEqual(["key-0", "key-1", "key-2"]);
+      expect(sweptSql(sweep).text).toContain('RETURNING "id", "organizationId", "lookupId"');
     });
 
     it("keeps to marked rows for a name a customer key could also carry", async () => {

@@ -5,7 +5,7 @@
  * @see modules/organization/specs/seat-requests.feature
  */
 import type { AuthzGrantsService } from "@langwatch/authz-contract";
-import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
+import type { EntitlementApi, MemberType, Plan } from "@langwatch/entitlement-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationMemberSeats } from "@langwatch/organization-contract";
 import {
@@ -20,7 +20,10 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MemorySeatApprovalPaymentRepository } from "../../repositories/memory/memory.seat-approval-payment.repository.ts";
 import {
+  type CountedSeatHold,
+  type OrganizationSeatHolding,
   OrganizationSeatRepository,
   type SeatLease,
 } from "../../repositories/organization-seat.repository.ts";
@@ -73,6 +76,33 @@ class DelayedCountSeatRepository extends OrganizationSeatRepository {
 
   findFullSeatHolderIds(organizationId: string): Promise<string[]> {
     return this.inner.findFullSeatHolderIds(organizationId);
+  }
+
+  findSeatHolders(organizationId: string): Promise<OrganizationSeatHolding[]> {
+    return this.inner.findSeatHolders(organizationId);
+  }
+
+  findMemberSeat(input: { organizationId: string; userId: string }): Promise<MemberType | null> {
+    return this.inner.findMemberSeat(input);
+  }
+
+  findCountedHold(input: {
+    organizationId: string;
+    userId: string;
+    ignoringInviteId?: string;
+  }): Promise<CountedSeatHold[]> {
+    return this.inner.findCountedHold(input);
+  }
+
+  findHoldUserIdsByEmail(input: { organizationId: string; email: string }): Promise<string[]> {
+    return this.inner.findHoldUserIdsByEmail(input);
+  }
+
+  findInvitationSeat(input: {
+    organizationId: string;
+    inviteId: string;
+  }): Promise<MemberType | null> {
+    return this.inner.findInvitationSeat(input);
   }
 
   withSeatLock<T>(input: {
@@ -203,7 +233,12 @@ describe.skipIf(!DB_URL)("two seat-taking writes for the last free full seat", (
           seatRequests: requests,
         }),
         seats,
-        seatNotices: { memberDisabled: async () => {}, memberEnabled: async () => {} },
+        seatNotices: {
+          memberDisabled: async () => {},
+          memberEnabled: async () => {},
+          memberRoleChanged: () => {},
+          memberAdmitted: () => {},
+        },
         grantCache: { invalidateOrganization: async () => {} },
         ceiling: { assertWithinCaller: async () => {} },
         creations: createApiFixture<Dependencies["creations"]>({}),
@@ -221,8 +256,9 @@ describe.skipIf(!DB_URL)("two seat-taking writes for the last free full seat", (
           findAdministrators: async () => [],
         },
         seats,
-        notices: createApiFixture<OrganizationAccessNoticeService>({}),
+        notices: createApiFixture<OrganizationAccessNoticeService>({ mailAnswer: async () => {} }),
         peers: createApiFixture<SeatRequestPeers>({}),
+        payments: MemorySeatApprovalPaymentRepository.create(),
         isSaas: true,
         now: () => Date.now(),
         newId: () => nanoid(),

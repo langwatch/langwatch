@@ -8,60 +8,95 @@ import {
   formatLatency,
   formatPercent,
   formatUsd,
+  percentOf,
 } from "./digest-parts.tsx";
-import { ActionRow, DataTable, DetailTable, Muted } from "./email-layout.tsx";
-import { defineTemplate } from "./registry.ts";
+import { digestWeekReason } from "./digest-week-rows.ts";
+import { type DigestWeekEvaluator, digestEvaluatorSchema } from "./digest-week.tsx";
+import { ActionRow, CountTiles, DataTable, DetailTable, Muted } from "./email-layout.tsx";
+import { defineTemplate, renderMailTemplate } from "./registry.ts";
 
+const count = z.number().int().nonnegative();
+
+/** Version A of the weekly digest's A/B test (ADR-004): the busiest project's week in numbers. */
 export const digestTracesWeekProps = z.object({
   ...digestCommonFields,
+  organizationName: z.string().min(1).nullable(),
   projectName: z.string().min(1),
-  traces: z.number().int().positive().describe("Traces this week, 1,000 or more"),
-  changePercent: z.number().optional().describe("Against last week, negative when down"),
-  errors: z.number().int().nonnegative(),
+  traces: z.number().int().positive().describe("The busiest visible project's traces this week"),
+  previousTraces: count.optional().describe("Absent when last week could not be read"),
+  errors: count,
   costUsd: z.number().nonnegative(),
-  tokens: z.number().int().nonnegative(),
+  tokens: count,
   p50Milliseconds: z.number().nonnegative(),
   p95Milliseconds: z.number().nonnegative(),
   topModels: z
-    .array(z.object({ name: z.string().min(1), traces: z.number().int().nonnegative() }))
-    .max(3),
-  evaluations: z
-    .array(z.object({ name: z.string().min(1), passRatePercent: z.number().min(0).max(100) }))
+    .array(z.object({ name: z.string().min(1), traces: count }))
     .max(3)
-    .describe("Pass rate per evaluator, empty when none ran"),
-  tracesUrl: z.url().describe("Already a tracked redirect"),
+    .describe("The models the most traces used, the most used first"),
+  evaluations: z
+    .array(
+      z.object({
+        evaluator: digestEvaluatorSchema,
+        passRatePercent: z.number().min(0).max(100),
+      }),
+    )
+    .max(3)
+    .describe("Each evaluator's share of passed checks; empty when none checked anything"),
+  tracesUrl: z.url().describe("A direct link into LangWatch"),
 });
 
 export type DigestTracesWeekProps = z.infer<typeof digestTracesWeekProps>;
 
-export const digestTracesWeekSubject = ({ projectName, traces }: DigestTracesWeekProps): string =>
-  `${projectName}: ${formatCompact(traces)} traces this week`;
+/** No colon of its own: the send prefixes the organization's name with one. */
+export const digestTracesWeekSubject = ({
+  projectName,
+  traces,
+}: Pick<DigestTracesWeekProps, "projectName" | "traces">): string =>
+  `${projectName} sent ${formatCount(traces)} traces this week`;
 
-const changeCaption = (changePercent: number | undefined): string => {
-  if (changePercent === undefined) return "traces this week";
-  const direction = changePercent < 0 ? "down" : "up";
-
-  return `traces this week, ${direction} ${formatPercent(Math.abs(changePercent))} on last week`;
+/** The words under the week's trace count: how it compares with last week, when that was read. */
+export const tracesCaption = ({
+  traces,
+  previousTraces,
+}: Pick<DigestTracesWeekProps, "traces" | "previousTraces">): string => {
+  if (previousTraces === undefined) return "traces this week";
+  if (previousTraces === traces) return "traces, the same as last week";
+  if (previousTraces === 0) return "traces, up from none last week";
+  const change = percentOf({ part: traces - previousTraces, whole: previousTraces });
+  const direction = change < 0 ? "down" : "up";
+  return `traces, ${direction} ${formatPercent(Math.abs(change))} on last week`;
 };
 
+const evaluatorName = (evaluator: DigestWeekEvaluator): string =>
+  evaluator.kind === "custom"
+    ? "Custom evaluations"
+    : evaluator.name.charAt(0).toUpperCase() + evaluator.name.slice(1);
+
 export const DigestTracesWeek = (props: DigestTracesWeekProps) => {
-  const { projectName, traces, errors, costUsd, tokens, topModels, evaluations } = props;
-  const errorRate = traces === 0 ? 0 : (errors / traces) * 100;
+  const { traces, errors, costUsd, topModels, evaluations } = props;
+  const errorRate = percentOf({ part: errors, whole: traces });
+  const preview = [
+    `${formatCount(traces)} traces`,
+    `${formatCount(errors)} errors and ${formatUsd(costUsd)} in model costs`,
+  ].join(", ");
 
   return (
     <DigestFrame
-      preview={`${formatCount(traces)} traces, ${formatCount(errors)} errors, ${formatUsd(costUsd)}`}
-      heading={`${projectName} this week, ${props.weekLabel}`}
-      hero={{ value: formatCount(traces), caption: changeCaption(props.changePercent) }}
-      whatsNew={props.whatsNew}
-      reason={`You are a member of ${projectName}.`}
-      unsubscribeUrl={props.unsubscribeUrl}
+      preview={preview}
+      heading={`${props.projectName} this week, ${props.weekLabel}`}
+      reason={digestWeekReason(props)}
+      preferencesUrl={props.preferencesUrl}
     >
+      <CountTiles
+        tiles={[
+          { value: formatCount(traces), label: tracesCaption(props) },
+          { value: formatCount(errors), label: `errors, ${errorRate.toFixed(1)}% of traces` },
+          { value: formatUsd(costUsd), label: "in model costs" },
+        ]}
+      />
       <DetailTable
         rows={[
-          { label: "Errors", value: `${formatCount(errors)} (${errorRate.toFixed(1)}%)` },
-          { label: "Cost", value: formatUsd(costUsd) },
-          { label: "Tokens", value: formatCompact(tokens) },
+          { label: "Tokens", value: formatCompact(props.tokens) },
           { label: "Latency p50", value: formatLatency(props.p50Milliseconds) },
           { label: "Latency p95", value: formatLatency(props.p95Milliseconds) },
         ]}
@@ -76,82 +111,90 @@ export const DigestTracesWeek = (props: DigestTracesWeekProps) => {
           cells: { model: model.name, traces: formatCount(model.traces) },
         }))}
       />
-      <DataTable
-        columns={[
-          { key: "evaluator", label: "Evaluations", width: "70%" },
-          { key: "rate", label: "Pass rate", align: "right", width: "30%" },
-        ]}
-        rows={evaluations.map((evaluation) => ({
-          key: evaluation.name,
-          cells: { evaluator: evaluation.name, rate: formatPercent(evaluation.passRatePercent) },
-        }))}
-      />
-      {evaluations.length === 0 && <Muted>No evaluations ran on these traces this week.</Muted>}
+      {evaluations.length === 0 ? (
+        <Muted>No evaluator recorded a pass or fail this week.</Muted>
+      ) : (
+        <DataTable
+          columns={[
+            { key: "evaluator", label: "Evaluations", width: "70%" },
+            { key: "rate", label: "Pass rate", align: "right", width: "30%" },
+          ]}
+          rows={evaluations.map((evaluation) => {
+            const name = evaluatorName(evaluation.evaluator);
+            return {
+              key: name,
+              cells: { evaluator: name, rate: formatPercent(evaluation.passRatePercent) },
+            };
+          })}
+        />
+      )}
       <ActionRow primary={{ href: props.tracesUrl, label: "Open the traces" }} />
     </DigestFrame>
   );
 };
 
-const links = {
-  unsubscribeUrl: "https://app.langwatch.ai/api/digest/c/tk_unsub4Zr1",
-  tracesUrl: "https://app.langwatch.ai/api/digest/c/tk_trace1Jd5",
+const BASE = "https://app.langwatch.ai";
+/** The tags the digest's rules add to every link into the app (ADR-004). */
+const TAGS =
+  "utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest" +
+  "&utm_content=digest-traces-week&utm_term=simple-stats";
+const common = {
+  weekLabel: "Nov 16 to 22",
+  preferencesUrl: `${BASE}/settings/profile#email-preferences`,
 } as const;
 
 export const digestTracesWeekTemplate = defineTemplate({
   id: "digest-traces-week",
-  title: "Weekly digest: traces week",
-  sentWhen: "A project member's week, when the project recorded 1,000 or more traces.",
+  title: "Weekly digest: simple stats",
+  sentWhen:
+    "Half the digest's readers (ADR-004), when the feed would send and a project had traces.",
   schema: digestTracesWeekProps,
   subject: digestTracesWeekSubject,
   Component: DigestTracesWeek,
   fixtures: {
     "busy project": {
-      weekLabel: "Sep 22 to 28",
+      ...common,
+      organizationName: "Harbourline",
       projectName: "Support agent",
       traces: 128_430,
-      changePercent: 18,
+      previousTraces: 108_840,
       errors: 1_284,
       costUsd: 642.18,
       tokens: 96_500_000,
       p50Milliseconds: 820,
       p95Milliseconds: 4_350,
       topModels: [
-        { name: "gpt-4.1", traces: 71_200 },
+        { name: "gpt-5", traces: 71_200 },
         { name: "claude-sonnet-4", traces: 42_900 },
-        { name: "gpt-4.1-mini", traces: 14_330 },
+        { name: "gpt-5-mini", traces: 14_330 },
       ],
       evaluations: [
-        { name: "Faithfulness", passRatePercent: 94 },
-        { name: "PII leakage", passRatePercent: 99 },
-        { name: "Tone", passRatePercent: 87 },
+        { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 94 },
+        { evaluator: { kind: "catalogue", name: "pii detection" }, passRatePercent: 99 },
+        { evaluator: { kind: "custom" }, passRatePercent: 87 },
       ],
-      whatsNew: {
-        title: "Online evaluations on every trace",
-        body: "Score live traffic with the same evaluators you test with.",
-        gradient: "sky",
-        linkLabel: "Turn them on",
-        linkUrl: "https://app.langwatch.ai/api/digest/c/tk_onlin4Kc9",
-      },
-      ...links,
+      tracesUrl: `${BASE}/support-agent/traces?${TAGS}`,
     },
-    "just over the threshold, no evaluations": {
-      weekLabel: "Sep 22 to 28",
-      projectName: "Internal tools",
-      traces: 1_120,
+    "small project, no evaluations": {
+      ...common,
+      organizationName: "Oakridge Studio",
+      projectName: "Docs helper",
+      traces: 37,
       errors: 0,
-      costUsd: 4.3,
-      tokens: 880_000,
+      costUsd: 0.41,
+      tokens: 88_000,
       p50Milliseconds: 310,
       p95Milliseconds: 900,
-      topModels: [{ name: "gpt-4.1-mini", traces: 1_120 }],
+      topModels: [{ name: "gpt-5-mini", traces: 37 }],
       evaluations: [],
-      ...links,
+      tracesUrl: `${BASE}/docs-helper/traces?${TAGS}`,
     },
     "quiet week after a spike": {
-      weekLabel: "Sep 22 to 28",
+      ...common,
+      organizationName: null,
       projectName: "Sales copilot",
       traces: 9_860,
-      changePercent: -42,
+      previousTraces: 17_000,
       errors: 310,
       costUsd: 58.9,
       tokens: 7_100_000,
@@ -159,10 +202,20 @@ export const digestTracesWeekTemplate = defineTemplate({
       p95Milliseconds: 12_800,
       topModels: [
         { name: "claude-sonnet-4", traces: 6_100 },
-        { name: "gpt-4.1", traces: 3_760 },
+        { name: "gpt-5", traces: 3_760 },
       ],
-      evaluations: [{ name: "Faithfulness", passRatePercent: 71 }],
-      ...links,
+      evaluations: [
+        { evaluator: { kind: "catalogue", name: "faithfulness" }, passRatePercent: 71 },
+      ],
+      tracesUrl: `${BASE}/sales-copilot/traces?${TAGS}`,
     },
   },
 });
+
+/** Rendered by the digest module, which owns the envelope and its one-click unsubscribe. */
+export const renderDigestTracesWeekEmail = async (
+  props: DigestTracesWeekProps,
+): Promise<{ subject: string; html: string }> => {
+  const { subject, html } = await renderMailTemplate(digestTracesWeekTemplate, props);
+  return { subject, html };
+};

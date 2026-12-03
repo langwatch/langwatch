@@ -25,18 +25,29 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
   readonly reads: string[] = [];
   readonly updates: { subscriptionId: string; change: BillingSubscriptionChange }[] = [];
   readonly cancellations: { subscriptionId: string; prorate?: boolean }[] = [];
-  readonly checkoutSessions: { request: BillingCheckoutRequest; url: string }[] = [];
+  readonly checkoutSessions: {
+    request: BillingCheckoutRequest;
+    url: string;
+    id: string;
+    status: "open" | "complete" | "expired";
+  }[] = [];
+  readonly expirations: string[] = [];
+  /** What each give-back of a latest invoice did, in order. */
+  readonly refunds: { subscriptionId: string; outcome: "voided" | "refunded" | "nothing" }[] = [];
   readonly portalSessions: { customerId: string; returnUrl: string; url: string }[] = [];
   readonly previews: { subscriptionId: string; change: BillingSubscriptionPreviewChange }[] = [];
   private readonly held = new Map<string, BillingSubscription>();
+  /** Which customer each seeded subscription bills; one seeded without a customer has none. */
+  private readonly customers = new Map<string, string>();
   private readonly lineItems = new Map<string, BillingPurchasedLineItem[]>();
   private readonly refusals = new Map<
     Operation,
-    { error: Error; allowed: number; times: number }
+    { error: Error; allowed: number; times: number; endedElsewhere: boolean }
   >();
   private readonly subscriptionCheckouts = new Map<string, BillingSubscriptionCheckout>();
   readonly checkoutLookups: string[] = [];
   private preview: BillingInvoicePreview | undefined;
+  /** The invoice the next change held for payment waits on, as a test scripts it. */
   private readonly previewsByQuantity = new Map<number, BillingInvoicePreview>();
 
   private constructor() {
@@ -47,9 +58,16 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     return new MemoryStripeSubscriptionsChannel();
   }
 
-  /** Puts a subscription at the provider, as a test declares it. */
-  seed({ subscription }: { subscription: BillingSubscription }): void {
+  /** Puts a subscription at the provider, as a test declares it, for `customerId` when given. */
+  seed({
+    subscription,
+    customerId,
+  }: {
+    subscription: BillingSubscription;
+    customerId?: string;
+  }): void {
     this.held.set(subscription.id, subscription);
+    if (customerId !== void 0) this.customers.set(subscription.id, customerId);
   }
 
   /** Puts a completed checkout session's line items at the provider. */
@@ -82,20 +100,23 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
 
   /**
    * Makes `operation` throw `error`, as a failing provider would: after `allowed` more calls
-   * succeed (default none), for `times` calls (default every one from then on).
+   * succeed (default none), for `times` calls (default every one from then on). With
+   * `endedElsewhere`, the refused call finds its subscription already cancelled by another caller.
    */
   refuse({
     operation,
     error,
     allowed = 0,
     times = Number.POSITIVE_INFINITY,
+    endedElsewhere = false,
   }: {
     operation: Operation;
     error: Error;
     allowed?: number;
     times?: number;
+    endedElsewhere?: boolean;
   }): void {
-    this.refusals.set(operation, { error, allowed, times });
+    this.refusals.set(operation, { error, allowed, times, endedElsewhere });
   }
 
   async getSubscription({
@@ -106,6 +127,17 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     this.throwIfRefused("getSubscription");
     this.reads.push(subscriptionId);
     return this.find(subscriptionId);
+  }
+
+  async listCustomerSubscriptions({
+    customerId,
+  }: {
+    customerId: string;
+  }): Promise<BillingSubscription[]> {
+    this.throwIfRefused("listCustomerSubscriptions");
+    return [...this.held.values()].filter(
+      (subscription) => this.customers.get(subscription.id) === customerId,
+    );
   }
 
   async updateSubscription({
@@ -129,7 +161,7 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     subscriptionId: string;
     prorate?: boolean;
   }): Promise<BillingSubscription> {
-    this.throwIfRefused("cancelSubscription");
+    this.throwIfRefused("cancelSubscription", subscriptionId);
     const cancelled: BillingSubscription = { ...this.find(subscriptionId), status: "canceled" };
     this.held.set(subscriptionId, cancelled);
     this.cancellations.push(
@@ -162,9 +194,49 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
 
   async createCheckoutSession(request: BillingCheckoutRequest): Promise<{ url: string | null }> {
     this.throwIfRefused("createCheckoutSession");
-    const url = `https://checkout.memory.test/cs_memory_${this.checkoutSessions.length + 1}`;
-    this.checkoutSessions.push({ request, url });
+    const id = `cs_memory_${this.checkoutSessions.length + 1}`;
+    const url = `https://checkout.memory.test/${id}`;
+    this.checkoutSessions.push({ request, url, id, status: "open" });
     return { url };
+  }
+
+  /** Marks a session paid, as Stripe does when the customer completes it. */
+  completeCheckout({ checkoutSessionId }: { checkoutSessionId: string }): void {
+    const session = this.checkoutSessions.find((s) => s.id === checkoutSessionId);
+    if (session) session.status = "complete";
+  }
+
+  async expireOpenCheckouts({
+    customerId,
+    clientReferenceIds,
+  }: {
+    customerId: string;
+    clientReferenceIds: string[];
+  }): Promise<string[]> {
+    this.throwIfRefused("expireOpenCheckouts");
+    const expired: string[] = [];
+    for (const session of this.checkoutSessions) {
+      if (session.status !== "open" || session.request.customerId !== customerId) continue;
+      if (!clientReferenceIds.includes(session.request.clientReferenceId)) continue;
+      session.status = "expired";
+      expired.push(session.id);
+    }
+    this.expirations.push(...expired);
+    return expired;
+  }
+
+  async refundLatestInvoice({
+    subscriptionId,
+  }: {
+    subscriptionId: string;
+  }): Promise<"voided" | "refunded" | "nothing"> {
+    this.throwIfRefused("refundLatestInvoice");
+    const status = this.find(subscriptionId).latestInvoice?.status;
+    let outcome: "voided" | "refunded" | "nothing" = "nothing";
+    if (status === "open") outcome = "voided";
+    if (status === "paid") outcome = "refunded";
+    this.refunds.push({ subscriptionId, outcome });
+    return outcome;
   }
 
   async createBillingPortalSession({
@@ -196,7 +268,7 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     return preview;
   }
 
-  private throwIfRefused(operation: Operation): void {
+  private throwIfRefused(operation: Operation, subscriptionId?: string): void {
     const refusal = this.refusals.get(operation);
     if (!refusal) return;
     if (refusal.allowed > 0) {
@@ -205,6 +277,9 @@ export class MemoryStripeSubscriptionsChannel extends StripeSubscriptionsChannel
     }
     refusal.times -= 1;
     if (refusal.times <= 0) this.refusals.delete(operation);
+    if (refusal.endedElsewhere && subscriptionId) {
+      this.held.set(subscriptionId, { ...this.find(subscriptionId), status: "canceled" });
+    }
     throw refusal.error;
   }
 

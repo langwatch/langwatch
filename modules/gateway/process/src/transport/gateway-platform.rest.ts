@@ -377,9 +377,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   })
   .withMiddlewareContext(gatewayVirtualKeyCaller)
   .handle(async ({ app, input }, caller) => {
-    const { actor, actorUserId, organizationId, projectId } = await app.getVirtualKeyCaller({
-      caller,
-    });
+    const { actor, actorUserId, organizationId, projectId, requestedBy } =
+      await app.getVirtualKeyCaller({ caller });
     const scopes = scopesFromWire(input.scopes, projectId);
     await app.authorizeVirtualKeyCreate({
       actor,
@@ -405,6 +404,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       metadata: input.metadata,
       actorUserId,
       revealOnce: input.reveal_once === true,
+      requestedBy,
     });
     return createdVirtualKeyWire(await app.toVirtualKeySnakeDto(minted.virtualKey), minted);
   })

@@ -35,7 +35,7 @@ These functions return message content, so the project's [data privacy policy](/
 
 ```sql
 SELECT ConversationId, conversation_bounded(ConversationId, 8000, '') AS transcript
-FROM langwatch.trace_metrics
+FROM trace_metrics
 WHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''
 GROUP BY ConversationId
 ORDER BY ConversationId
