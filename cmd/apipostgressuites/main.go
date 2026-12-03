@@ -20,6 +20,7 @@ import (
 	"github.com/langwatch/langwatch/tools/apipostgres"
 )
 
+// no-test: wiring over tools/apipostgres, whose tests cover the selection, the tally and the verdict.
 func main() {
 	packageDir := flag.String("package-dir", "apps/api", "the package whose suites run")
 	tests := flag.String("tests", "src/__tests__", "the suites' directory, inside the package")
