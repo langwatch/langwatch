@@ -110,6 +110,7 @@ function loginWorld() {
       [ACME.id, "MEMBER"],
     ]),
     deactivated: false,
+    areRolesUnreadable: false,
     ungoverned: new Set<string>(),
     /** Organizations where a rule turns governance off for the acme.test email domain. */
     ungovernedForAcmeEmails: new Set<string>(),
@@ -144,7 +145,11 @@ function loginWorld() {
     maxSessionDurationDays: (id) => Promise.resolve(world.maxSessionDays.get(id) ?? 0),
     hasActiveMembership: ({ organizationId }) => Promise.resolve(isMember(organizationId)),
     findActiveMemberRole: ({ organizationId }) =>
-      Promise.resolve(isMember(organizationId) ? (world.roles.get(organizationId) ?? null) : null),
+      world.areRolesUnreadable
+        ? Promise.reject(new Error("directory unavailable"))
+        : Promise.resolve(
+            isMember(organizationId) ? (world.roles.get(organizationId) ?? null) : null,
+          ),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
     getLiveProjectByRef: ({ projectRef, organizationId }) => {
       const found = projects.find(
@@ -1041,6 +1046,23 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
 
       expect((await refresh(world, child.body.refresh_token)).status).toBe(401);
     });
+
+    it("refuses to open a project whose login key ran out, and keeps the login elsewhere", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      for (const key of world.liveKeys()) {
+        if (key.organizationId === LANGWATCH.id) key.expiresAt = new Date(Date.now() - 1);
+      }
+
+      expect((await refresh(world, session.refresh_token, BILLING.id)).status).toBe(403);
+
+      const plain = await refresh(world, session.refresh_token);
+      expect(plain.status).toBe(200);
+      expect(reached(plain.body.login)).toEqual([PERSONAL.id, ACME.id].toSorted());
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).not.toContain(
+        LANGWATCH.id,
+      );
+    });
   });
 
   describe("when he left the project's organization and a refresh names the project", () => {
@@ -1059,22 +1081,43 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
   });
 
   describe("when a refresh that added an organization fails before it answers", () => {
-    /** @scenario "A refresh that fails leaves no key it added" */
-    it("retires the key it added and keeps the login to refresh again", async () => {
-      const world = loginWorld();
-      const session = await logIn(world);
+    let world: ReturnType<typeof loginWorld>;
+    let session: Awaited<ReturnType<typeof logIn>>;
+    const tokensOnFile = () => world.sessions.findTokenRecordsForUser({ userId: USER_ID });
+
+    beforeEach(async () => {
+      world = loginWorld();
+      session = await logIn(world);
       world.roles.set(LATER.id, "MEMBER");
-      const failing = vi
-        .spyOn(world.sessions, "mintSession")
-        .mockRejectedValueOnce(new Error("store unavailable"));
+      world.areRolesUnreadable = true;
+    });
+
+    /** @scenario "A refresh that fails leaves no key it added" */
+    it("retires the key and pair it added and keeps the login to refresh again", async () => {
+      const before = await tokensOnFile();
 
       expect((await refresh(world, session.refresh_token)).status).toBe(500);
-      expect(failing).toHaveBeenCalledOnce();
+      expect(world.keys.size).toBe(4);
       expect(world.liveKeys().map(({ organizationId }) => organizationId)).not.toContain(LATER.id);
+      await expect(tokensOnFile()).resolves.toEqual(before);
 
+      world.areRolesUnreadable = false;
       const retried = await refresh(world, session.refresh_token);
       expect(retried.status).toBe(200);
       expect(reached(retried.body.login)).toContain(LATER.id);
+    });
+
+    it("keeps its pair on file when the key it added cannot be retired", async () => {
+      world.stuckKeyOrganizations.add(LATER.id);
+
+      expect((await refresh(world, session.refresh_token)).status).toBe(500);
+
+      const added = world.liveKeys().find(({ organizationId }) => organizationId === LATER.id);
+      expect(added).toBeDefined();
+      const listed = await tokensOnFile();
+      expect(listed.flatMap(({ login }) => login?.parts ?? [])).toContainEqual(
+        expect.objectContaining({ organizationId: LATER.id, apiKeyId: added?.id }),
+      );
     });
   });
 

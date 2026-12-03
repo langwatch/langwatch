@@ -7,7 +7,7 @@ import { CliDeviceFlowRefusedError } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { CliLogin } from "../rules/cli-login.rules.ts";
+import { hasLoginKeyRunOut, type CliLogin } from "../rules/cli-login.rules.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceLoginService, CliLoginAdmission } from "./cli-device-login.service.ts";
 import type { CliRotationOutcome } from "./cli-device-rotation-replay.service.ts";
@@ -71,8 +71,8 @@ export async function assertParentKeyHolds({
 }): Promise<void> {
   if (!record.parent_api_key_id) return;
   const key = await flow.apiKeys().findById({ id: record.parent_api_key_id });
-  const ranOut = key?.expiresAt && key.expiresAt.getTime() <= nowInstant().epochMilliseconds;
-  if (key !== null && key.revokedAt === null && !ranOut) return;
+  const nowMs = nowInstant().epochMilliseconds;
+  if (key !== null && key.revokedAt === null && !hasLoginKeyRunOut({ key, nowMs })) return;
   await flow.sessions().dropRefreshToken(refreshToken);
   throw refused("invalid_grant", "The login this session came from has ended", 401);
 }
@@ -191,12 +191,7 @@ async function fileRotation({
 }): Promise<CliRotatedSession> {
   let filed: CliMintedSession | undefined;
   try {
-    const login = await logins.answerFor({
-      userId: record.user_id,
-      login: admitted.login,
-      homeOrganizationId: admitted.homeOrganizationId,
-      minted: admitted.minted,
-    });
+    // Filed first: the pair is what names a new key to the devices page, should its undo fail.
     filed = await flow.sessions().mintSession({
       userId: record.user_id,
       organizationId: admitted.homeOrganizationId,
@@ -205,6 +200,12 @@ async function fileRotation({
       familyId: record.family_id,
       parentFamilyId: record.parent_family_id,
       login: admitted.login,
+    });
+    const login = await logins.answerFor({
+      userId: record.user_id,
+      login: admitted.login,
+      homeOrganizationId: admitted.homeOrganizationId,
+      minted: admitted.minted,
     });
     // Refuses when the session was revoked or logged out while this ran.
     await flow.sessions().getRefreshToken(refreshToken);

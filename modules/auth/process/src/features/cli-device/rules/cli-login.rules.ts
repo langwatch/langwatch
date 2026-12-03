@@ -9,6 +9,7 @@ import {
   categorizablePermissions,
   isNeverOnCliKey,
   isOffByDefaultOnCliKey,
+  type ApiKey,
   type CliKeyScopeSummary,
   type CliKeySelection,
 } from "@langwatch/api-key-contract";
@@ -79,6 +80,17 @@ export function cliLoginSelection({
     bindings: [{ scopeType: "ORGANIZATION" as const, scopeId: organizationId }],
     permissions: [...permissions].toSorted(),
   };
+}
+
+/** A login key past its expiry counts as ended before the hourly sweep revokes it. */
+export function hasLoginKeyRunOut({
+  key,
+  nowMs,
+}: {
+  key: Pick<ApiKey, "expiresAt">;
+  nowMs: number;
+}): boolean {
+  return key.expiresAt !== null && key.expiresAt.getTime() <= nowMs;
 }
 
 /** Whether a reach takes in organizations the person joins after the approval. */

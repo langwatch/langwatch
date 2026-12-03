@@ -13,6 +13,7 @@ import { nowInstant } from "@langwatch/time";
 
 import {
   cliLoginSelection,
+  hasLoginKeyRunOut,
   loginOrganizationOf,
   reachGrowsWithMemberships,
   type CliLogin,
@@ -371,9 +372,8 @@ export class CliDeviceLoginService {
     const maxDays = await this.flow.directory().maxSessionDurationDays(part.organization_id);
     const expired: CliLoginLoss =
       maxDays > 0 ? { reason: "expired", session_limit_days: maxDays } : { reason: "expired" };
-    if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
-      return expired;
-    }
+    const nowMs = nowInstant().epochMilliseconds;
+    if (maxDays > 0 && nowMs - sessionAnchorMs > maxDays * DAY_MS) return expired;
     const isMember = await this.flow
       .directory()
       .hasActiveMembership({ userId, organizationId: part.organization_id });
@@ -385,7 +385,7 @@ export class CliDeviceLoginService {
       if (key?.revocationCause === "offboarded") return { reason: "offboarded" };
       return { reason: "revoked" };
     }
-    return null;
+    return hasLoginKeyRunOut({ key, nowMs }) ? expired : null;
   }
 
   private async retirePart({
