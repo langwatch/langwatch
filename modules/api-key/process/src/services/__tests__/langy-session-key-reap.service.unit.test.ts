@@ -1,28 +1,49 @@
 /**
- * What the Langy session-key sweep may touch: the reserved name and the clock, once.
+ * @vitest-environment node
+ * What the Langy session-key sweep may touch, on real key rows.
  * Spec: modules/api-key/specs/api-key.feature
  */
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { ExpiredKeySweep } from "../../repositories/api-key.repository.ts";
 import { LangySessionKeyReapService } from "../langy-session-key-reap.service.ts";
+import { type SystemKeysOverMemory, systemKeysOverMemory } from "./system-keys.fixture.ts";
 
-function sweepDouble(count = 0) {
-  const revokeExpiredByName = vi.fn<ExpiredKeySweep["revokeExpiredByName"]>(async () => count);
-  const sweep: ExpiredKeySweep = { revokeExpiredByName };
-  return { sweep, revokeExpiredByName };
-}
+const NOW = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
+// Written out rather than read from the constant the service passes: a sweep pointed at another
+// name has to fail here.
+const NAME = "Langy session";
 
 describe("the Langy session key sweep", () => {
+  let world: SystemKeysOverMemory;
+
+  beforeEach(async () => {
+    world = await systemKeysOverMemory();
+  });
+  afterEach(() => world.stop());
+
   /** @scenario "The sweep retires elapsed Langy session keys" */
-  it("asks for the reserved Langy session name and the instant it read once, and counts the result", async () => {
-    const { sweep, revokeExpiredByName } = sweepDouble(3);
-    const now = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
+  it("revokes its own elapsed keys as of the instant it read once, and counts them", async () => {
+    const elapsed = [
+      await world.key({ name: NAME, expiresAt: NOW.subtract({ hours: 1 }) }),
+      await world.key({ name: NAME, expiresAt: NOW }),
+    ];
+    const left = [
+      await world.key({ name: NAME, expiresAt: NOW.add({ seconds: 1 }) }),
+      await world.key({ name: NAME }),
+      await world.key({ name: "Agent sandbox run", expiresAt: NOW.subtract({ hours: 1 }) }),
+    ];
+    const ticks = [NOW, NOW.add({ hours: 2 })];
 
-    const count = await LangySessionKeyReapService.create({ sweep, now: () => now }).reap();
+    const count = await LangySessionKeyReapService.create({
+      sweep: world.app,
+      now: () => ticks.shift()!,
+    }).reap();
 
-    expect(count).toBe(3);
-    expect(revokeExpiredByName).toHaveBeenCalledWith({ name: "Langy session", now });
+    expect(count).toBe(2);
+    for (const key of elapsed) {
+      expect((await world.revokedAt(key))?.getTime()).toBe(NOW.epochMilliseconds);
+    }
+    for (const key of left) expect(await world.revokedAt(key)).toBeNull();
   });
 });

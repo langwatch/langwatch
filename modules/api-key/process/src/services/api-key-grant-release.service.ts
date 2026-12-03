@@ -76,17 +76,13 @@ export class ApiKeyGrantReleaseService {
     const actor = callerUserId
       ? { type: "user" as const, id: callerUserId }
       : { type: "system" as const, id: null };
-    await this.grants.revokeBindingsWhere({
-      organizationId: key.organizationId,
-      where: { apiKeyId: key.id },
-      actor,
-      reason: "api key revoked",
-    });
     const customRoleIds = [
       ...new Set(
         key.grants.flatMap((binding) => (binding.customRoleId ? [binding.customRoleId] : [])),
       ),
     ];
+    // Roles before bindings: a failure part-way leaves a binding naming the role, so a retry that
+    // reads the key's grants again finds the role too.
     for (const roleId of customRoleIds) {
       await this.grants.deleteRole({
         organizationId: key.organizationId,
@@ -95,5 +91,11 @@ export class ApiKeyGrantReleaseService {
         awaitProjection,
       });
     }
+    await this.grants.revokeBindingsWhere({
+      organizationId: key.organizationId,
+      where: { apiKeyId: key.id },
+      actor,
+      reason: "api key revoked",
+    });
   }
 }

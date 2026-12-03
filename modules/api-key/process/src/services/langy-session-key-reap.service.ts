@@ -7,7 +7,7 @@ import type { ExpiredKeySweep } from "../repositories/api-key.repository.ts";
 const logger = createLogger("langwatch:api-key:langy-session");
 
 /**
- * Retires the Langy session keys their managers never revoked, grants included. Revocation on
+ * Retires the Langy session keys their managers never revoked. Revocation on
  * turn end is best effort: a manager that is killed outright fires no callback, so this sweep
  * closes the tail.
  */

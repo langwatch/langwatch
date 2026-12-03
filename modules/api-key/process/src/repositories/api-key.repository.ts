@@ -53,7 +53,17 @@ export type ExpiredKeySweepInput = {
   systemManagedOnly?: boolean;
 };
 
-/** The sweep a reaper runs: revokes one name's elapsed keys, releases their grants, counts them. */
+/** One page of the revoked system keys a grant release walks. */
+export type RevokedSystemKeyPage = {
+  names: readonly string[];
+  afterId: string | null;
+  limit: number;
+  now: Instant;
+  /** Every revoked key when absent. */
+  revokedSince?: Instant;
+};
+
+/** The sweep a reaper runs: revokes one name's elapsed keys and counts them. */
 export interface ExpiredKeySweep {
   revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number>;
 }
@@ -146,15 +156,10 @@ export abstract class ApiKeyRepository {
   abstract revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]>;
   /**
    * One page of revoked keys the system minted under the names given, in id order after `afterId`,
-   * leaving out a key still waiting for its activation at `now`. Cross-tenant, like
-   * {@link revokeExpiredByName}: only a background migration step reads it.
+   * leaving out a key still waiting for its activation at `now`; `revokedSince` keeps only keys
+   * revoked from then on. Cross-tenant, like {@link revokeExpiredByName}.
    */
-  abstract findRevokedSystemKeysAfter(input: {
-    names: readonly string[];
-    afterId: string | null;
-    limit: number;
-    now: Instant;
-  }): Promise<SuspensionRevokedKey[]>;
+  abstract findRevokedSystemKeysAfter(input: RevokedSystemKeyPage): Promise<SuspensionRevokedKey[]>;
   /**
    * The live keys minted under one key, inside its organization. Bounded
    * by `organizationId` so the cascade goes through the ordinary tenancy

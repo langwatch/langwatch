@@ -4,10 +4,11 @@ import {
   WORKFLOW_RUN_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
+import { API_KEY_PENDING_WINDOW_MS } from "../rules/api-key-record.rules.ts";
 import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
 
 /** The system keys the hourly sweep retires, which once left their grants behind. */
@@ -18,6 +19,12 @@ const SWEPT_KEY_NAMES: readonly string[] = [
 ];
 
 const DEFAULT_PAGE_SIZE = 500;
+
+/**
+ * How far back the hourly run looks for grants a revoke left. Twice the activation window, so a key
+ * that window hid still gets a day of hourly tries.
+ */
+const RECENT_WINDOW_MS = 2 * API_KEY_PENDING_WINDOW_MS;
 
 /** How far the release has walked: the last key id read, keys read, keys found holding grants. */
 export const revokedKeyGrantSweepReportSchema = z.object({
@@ -61,6 +68,29 @@ export class RevokedSystemKeyGrantSweepService {
     this.repository = parts.repository;
     this.released = parts.released;
     this.pageSize = parts.pageSize;
+  }
+
+  /**
+   * The hourly run: every recently revoked key that still holds grants, whichever revoke left them.
+   * A failed key does not stop the others; it throws at the end, so the caller retries.
+   */
+  async releaseRecent({ now }: { now: Instant }): Promise<void> {
+    const revokedSince = now.subtract({ milliseconds: RECENT_WINDOW_MS });
+    let afterId: string | null = null;
+    let failed = 0;
+    let page: Awaited<ReturnType<ApiKeyRepository["findRevokedSystemKeysAfter"]>>;
+    do {
+      page = await this.repository.findRevokedSystemKeysAfter({
+        names: SWEPT_KEY_NAMES,
+        afterId,
+        limit: this.pageSize,
+        now,
+        revokedSince,
+      });
+      failed += (await this.released.releaseRevoked({ keys: page })).failedKeyIds.length;
+      afterId = page.at(-1)?.id ?? null;
+    } while (page.length === this.pageSize);
+    if (failed > 0) throw new Error(`${failed} revoked keys' grants could not be released`);
   }
 
   /**

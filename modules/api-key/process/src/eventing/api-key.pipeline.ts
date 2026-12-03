@@ -11,6 +11,7 @@ import {
   type EventingSetup,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 
 import type { ApiKeyModule } from "../app/api-key.app.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
@@ -59,8 +60,12 @@ export const apiKeyEventing = defineEventingModule({
     });
     return buildAgentSandboxMaintenancePipeline({
       sandboxKeyReap: {
-        reap: async () =>
-          (await reap.reap()) + (await workflowRunReap.reap()) + (await langySessionReap.reap()),
+        reap: async () => {
+          const count =
+            (await reap.reap()) + (await workflowRunReap.reap()) + (await langySessionReap.reap());
+          await app.releaseRecentlyRevokedGrants({ now: nowInstant() });
+          return count;
+        },
         deleteDispatchedBefore: (params) => processStore.deleteDispatchedBefore(params),
       },
       cliLoginKeyReap: {
@@ -100,9 +105,9 @@ function buildAgentSandboxMaintenancePipeline({
         .schedule({ everyMs: AGENT_SANDBOX_KEY_REAP_INTERVAL_MS })
         .onWake(agentSandboxKeyReapWake)
         .intent("reap", agentSandboxKeyReapSchema, runAgentSandboxKeyReap(sandboxKeyReap))
-        // One bounded UPDATE over the (name, revokedAt, expiresAt) index, so
-        // the default-ish lease is ample.
-        .outbox({ leaseDurationMs: 60 * 1000, maxAttempts: 3 }),
+        // Three bounded UPDATEs, then one authz release per revoked key that still holds
+        // grants. A release that fails throws, and the retry finds the key again.
+        .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 3 }),
     )
     .withProcessManager(CLI_LOGIN_KEY_REAP_PROCESS_NAME, (pm) =>
       pm

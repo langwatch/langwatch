@@ -404,9 +404,13 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
   }
-  /** The module's own hourly sweep, not a contract operation: revokes and releases elapsed keys. */
+  /** The module's own hourly sweep, not a contract operation: revokes one name's elapsed keys. */
   revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number> {
     return this.#service.revokeExpiredByName(input);
+  }
+  /** The same sweep's last step: what recently revoked system keys still hold is released. */
+  releaseRecentlyRevokedGrants(input: { now: Instant }): Promise<void> {
+    return this.#service.releaseRecentlyRevokedGrants(input);
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {

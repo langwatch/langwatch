@@ -12,7 +12,7 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import { nowEpochMs, nowInstant } from "@langwatch/time";
+import { type Instant, nowEpochMs, nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PrismaApiKeyRepository } from "../prisma.api-key.repository.ts";
@@ -119,23 +119,37 @@ describe.skipIf(!DB_URL)("sweeping system keys on Postgres", () => {
       revokedAt: now,
       revocationCause: "user",
     });
-    const seen: string[] = [];
-    let afterId: string | null = null;
-    for (;;) {
-      const page = await repository.findRevokedSystemKeysAfter({
-        names: [LANGY_SESSION_API_KEY_NAME, WORKFLOW_RUN_API_KEY_NAME],
-        afterId,
-        limit: 200,
-        now: nowInstant(),
-      });
-      seen.push(
-        ...page.filter((row) => row.organizationId === organizationId).map((row) => row.id),
-      );
-      if (page.length < 200) break;
-      afterId = page[page.length - 1]!.id;
-    }
+    await key("longRevokedLangy", {
+      name: LANGY_SESSION_API_KEY_NAME,
+      isSystemManaged: true,
+      expiresAt: null,
+      revokedAt: new Date(nowEpochMs() - 3 * 24 * 60 * 60_000),
+      revocationCause: "user",
+    });
+    const pagedIds = async (revokedSince?: Instant) => {
+      const seen: string[] = [];
+      let afterId: string | null = null;
+      for (;;) {
+        const page = await repository.findRevokedSystemKeysAfter({
+          names: [LANGY_SESSION_API_KEY_NAME, WORKFLOW_RUN_API_KEY_NAME],
+          afterId,
+          limit: 200,
+          now: nowInstant(),
+          ...(revokedSince ? { revokedSince } : {}),
+        });
+        seen.push(
+          ...page.filter((row) => row.organizationId === organizationId).map((row) => row.id),
+        );
+        if (page.length < 200) return seen;
+        afterId = page[page.length - 1]!.id;
+      }
+    };
+    const seen = await pagedIds();
+    const recent = await pagedIds(nowInstant().subtract({ hours: 48 }));
 
-    expect(seen).toContain(ids.revokedLangy);
+    expect(recent).toContain(ids.revokedLangy);
+    expect(recent).not.toContain(ids.longRevokedLangy);
+    expect(seen).toEqual(expect.arrayContaining([ids.revokedLangy, ids.longRevokedLangy]));
     for (const left of [ids.pendingLangy, ids.liveLangy, ids.revokedCustomerRunNamed]) {
       expect(seen).not.toContain(left);
     }

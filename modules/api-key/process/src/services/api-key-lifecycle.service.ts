@@ -392,27 +392,24 @@ export class ApiKeyLifecycleService {
     organizationIds: readonly string[];
   }): Promise<{ revoked: number }> {
     const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
-    await this.releaseRevoked(revoked);
+    await this.forgetRevoked(revoked);
+    await this.released.releaseRevoked({ keys: revoked });
     return { revoked: revoked.length };
   }
 
-  /** The hourly sweep: every elapsed key of one reserved name, then the same release. */
+  /** The hourly sweep of one reserved name; `releaseRecent` releases the grants afterwards. */
   async revokeExpiredByName(
     input: Parameters<ApiKeyRepository["revokeExpiredByName"]>[0],
   ): Promise<number> {
     const revoked = await this.repository.revokeExpiredByName(input);
-    await this.releaseRevoked(revoked);
+    await this.forgetRevoked(revoked);
     return revoked.length;
   }
 
-  /** What `retire` does after its row, for keys one statement revoked; a grant left is logged. */
-  private async releaseRevoked(
-    revoked: readonly Pick<StoredApiKey, "id" | "organizationId" | "lookupId">[],
-  ): Promise<void> {
+  private async forgetRevoked(revoked: readonly Pick<StoredApiKey, "lookupId">[]): Promise<void> {
     for (const key of revoked) {
       await this.answers.forget({ lookupId: key.lookupId, revoked: true });
     }
-    await this.released.releaseRevoked({ keys: revoked });
   }
 
   /** Retires the live keys minted under one key and answers how many it retired. */

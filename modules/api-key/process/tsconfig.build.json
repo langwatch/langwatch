@@ -82,6 +82,7 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/authz-process",
         "@langwatch/handled-error",
         "@langwatch/process-stores",
         "@langwatch/test-harness"

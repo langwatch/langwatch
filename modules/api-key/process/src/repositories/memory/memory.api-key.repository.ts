@@ -19,6 +19,7 @@ import type {
   ApiKeyUpdateRecord,
   ExpiredKeySweepInput,
   KeyLiveness,
+  RevokedSystemKeyPage,
   SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
@@ -294,14 +295,10 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     return elapsed.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
-  async findRevokedSystemKeysAfter(input: {
-    names: readonly string[];
-    afterId: string | null;
-    limit: number;
-    now: Instant;
-  }): Promise<SuspensionRevokedKey[]> {
+  async findRevokedSystemKeysAfter(input: RevokedSystemKeyPage): Promise<SuspensionRevokedKey[]> {
     const afterId = input.afterId;
     const now = toDate(input.now).getTime();
+    const since = input.revokedSince ? toDate(input.revokedSince).getTime() : 0;
     const stillPending = (key: ApiKeyRow) =>
       key.revocationCause === null &&
       key.revokedAt !== null &&
@@ -313,6 +310,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
         (key) =>
           input.names.includes(key.name) &&
           key.revokedAt !== null &&
+          key.revokedAt.getTime() >= since &&
           (key.isSystemManaged === true || HIDDEN_SYSTEM_KEY_NAMES.includes(key.name)) &&
           (afterId === null || key.id > afterId) &&
           !stillPending(key),
