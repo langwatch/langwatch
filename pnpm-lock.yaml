@@ -15781,6 +15781,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../coding-agent/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract

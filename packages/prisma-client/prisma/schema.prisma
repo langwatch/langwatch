@@ -8625,3 +8625,15 @@ model BannedEmailDomain {
 
   @@index([createdAt])
 }
+
+/// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
+/// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
+model PiiRedactionDailyOutcome {
+  day            DateTime @db.Date
+  organizationId String
+  outcome        String
+  batches        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([day, organizationId, outcome])
+}

@@ -55,6 +55,7 @@ import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
+import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
@@ -160,6 +161,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #acceptance: PiiRedactionModelAcceptanceService;
   #googleCredentials: GoogleCredentialsUse;
   readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+  readonly #outcomes: PiiRedactionOutcomeTallyService;
 
   private constructor(services: {
     privacy: DataPrivacyService;
@@ -172,6 +174,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     acceptance: PiiRedactionModelAcceptanceService;
     googleCredentials: GoogleCredentialsUse;
     spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+    outcomes: PiiRedactionOutcomeTallyService;
   }) {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
@@ -183,6 +186,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#acceptance = services.acceptance;
     this.#googleCredentials = services.googleCredentials;
     this.#spendCommands = services.spendCommands;
+    this.#outcomes = services.outcomes;
   }
 
   static async create({
@@ -198,7 +202,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
         (build) =>
           build(credential),
     );
-    const metrics = PiiAnalysisMetricsOtelService.create();
+    const outcomes = PiiRedactionOutcomeTallyService.create({ repository: repositories.outcomes });
+    const metrics = PiiAnalysisMetricsOtelService.create({ outcomes });
     const presidio = PresidioRedactionService.create({
       presidio: channels.presidio,
       metrics,
@@ -289,6 +294,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       acceptance,
       googleCredentials,
       spendCommands,
+      outcomes,
     });
   }
 
@@ -391,6 +397,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
   async dropsAnyContent(input: { projectId: string }): Promise<boolean> {
     return this.#contentDrop.dropsAnyContent(await this.#privacy.getResolvedForProject(input));
   }
+
+  countPiiRedactionOutcomes: DataPrivacyApi["countPiiRedactionOutcomes"] = (input) =>
+    this.#outcomes.findOutcomes(input);
 
   redactLog(
     input: DataPrivacyLogRecord,
