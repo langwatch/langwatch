@@ -1,61 +1,43 @@
-import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
-import type { PIIRedactionLevel } from "@langwatch/trace-contract";
-
-import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
-import {
-  clearingOfAnswer,
-  PII_ANALYSIS_TEXT_BUDGET,
-  presidioEntitiesFor,
-} from "../rules/pii-analysis.rules.ts";
-import type {
-  PiiAnalysisMethod,
-  PiiAnalysisMetricsOtelService,
-} from "./pii-analysis-metrics-otel.service.ts";
+import { type PiiModelChannel, PiiRedactionModelError } from "../channels/pii-model.channel.ts";
+import { clearingOfAnswer, piiModelEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 
 /** One batch for `clear`, as the redaction pass hands it over. */
-type PresidioClearInput = {
+type ModelClearInput = {
   texts: readonly string[];
-  piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
   projectId?: string | undefined;
   /** Per text: a model, provider or tool name, spared name and place findings. */
   spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** The step's own deadline: the call stops with it. */
+  signal?: AbortSignal | undefined;
 };
 
-type PresidioRedactionDependencies = {
-  presidio: PresidioChannel;
+type PiiModelExchangeDependencies = {
+  channel: PiiModelChannel;
   metrics: Pick<
     PiiAnalysisMetricsOtelService,
     "analysisCalled" | "analysisObserved" | "analysisFinished"
   >;
   timeoutMs: number;
-  /** The `method` label each call is counted under, and the evaluator label it is timed under. */
-  method: PiiAnalysisMethod;
 };
 
 /**
- * A batch through langevals' Presidio, reached directly (R5, 2026-10-06): `clearPresidio`.
- * The PII redaction model answers the same exchange, so it runs through a second instance.
+ * The HTTP exchange with the PII model: a whole batch (`clearCounting`), one evaluator text
+ * (`answerText`) or the pieces of a split text (`answers`). Any refusal throws.
  */
-export class PresidioRedactionService {
-  static create(
-    input: Omit<PresidioRedactionDependencies, "method"> & { method?: PiiAnalysisMethod },
-  ): PresidioRedactionService {
-    return new PresidioRedactionService({ ...input, method: input.method ?? "presidio" });
+export class PiiModelExchangeService {
+  static create(input: PiiModelExchangeDependencies): PiiModelExchangeService {
+    return new PiiModelExchangeService(input);
   }
 
   #configured: Promise<boolean> | undefined;
 
-  private constructor(private readonly deps: PresidioRedactionDependencies) {}
-
-  /** Whether its channel takes split calls: the model's Lambda channel does (ADR-207). */
-  canSplit(): boolean {
-    return canSplit(this.deps.presidio);
-  }
+  private constructor(private readonly deps: PiiModelExchangeDependencies) {}
 
   /** Asked once, with an empty batch that sends nothing; a failed answer is asked again. */
   isConfigured(): Promise<boolean> {
-    this.#configured ??= this.deps.presidio
+    this.#configured ??= this.deps.channel
       .detect({ texts: [], entities: [], signal: new AbortController().signal })
       .then((outcome) => outcome.kind !== "not_configured")
       .catch((error: unknown) => {
@@ -65,50 +47,42 @@ export class PresidioRedactionService {
     return this.#configured;
   }
 
-  /** One anonymized text per input, or null where Presidio left it as it was. */
-  async clear(input: PresidioClearInput): Promise<(string | null)[]> {
-    return (await this.clearCounting(input)).cleared;
-  }
-
-  /** As `clear`, plus how many findings the service reported across the batch, for a usage log. */
+  /**
+   * One cleared text per input, or null where the model left it as it was, plus how many
+   * findings the model reported across the batch, for the usage line.
+   */
   async clearCounting(
-    input: PresidioClearInput,
+    input: ModelClearInput,
   ): Promise<{ cleared: (string | null)[]; findings: number }> {
     if (input.texts.length === 0) return { cleared: [], findings: 0 };
 
-    this.deps.metrics.analysisCalled(this.deps.method);
-    const truncated = input.texts.map((text) => ({
-      input: text.slice(0, PII_ANALYSIS_TEXT_BUDGET),
-      remaining: text.slice(PII_ANALYSIS_TEXT_BUDGET),
-    }));
+    this.deps.metrics.analysisCalled("pii_redaction_model");
     const startedAt = performance.now();
-    const outcome = await this.#detect({ ...input, texts: truncated.map((t) => t.input) });
-    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    const outcome = await this.#detect(input);
+    this.deps.metrics.analysisObserved(performance.now() - startedAt);
 
-    if (outcome.kind === "not_configured") {
-      throw new Error("LANGEVALS_ENDPOINT is not set, PII check cannot be performed");
-    }
+    if (outcome.kind === "not_configured") throw new Error("the model is not configured");
 
     let findings = 0;
-    const cleared = truncated.map((entry, i) => {
+    const cleared = input.texts.map((text, i) => {
       const result = outcome.results[i];
-      if (!result) throw new Error(`Presidio returned no result for text ${i}`);
-      this.deps.metrics.analysisFinished(result.status, this.deps.method);
+      if (!result) throw new Error(`the model returned no result for text ${i}`);
+      this.deps.metrics.analysisFinished(result.status);
       if (result.status === "error") throw new Error(result.details);
       if (result.status !== "processed") return null;
       findings += findingsIn(result.raw_response);
       const clearing = clearingOfAnswer({
-        input: entry.input,
+        input: text,
         rawResponse: result.raw_response,
         spareNamesAndPlaces: input.spareNamesAndPlaces?.[i] ?? false,
       });
-      return clearing.kind === "redacted" ? clearing.text + entry.remaining : null;
+      return clearing.kind === "redacted" ? clearing.text : null;
     });
     return { cleared, findings };
   }
 
   /**
-   * The service's raw answer for one evaluator text (ADR-211): its findings and its own masked
+   * The model's raw answer for one evaluator text (ADR-211): its findings and its own masked
    * text, looked for with exactly the entities and threshold given. A refusal throws.
    */
   async answerText(input: {
@@ -118,21 +92,20 @@ export class PresidioRedactionService {
     projectId: string;
     signal?: AbortSignal | undefined;
   }): Promise<{ findings: unknown; anonymized: unknown }> {
-    this.deps.metrics.analysisCalled(this.deps.method);
+    this.deps.metrics.analysisCalled("pii_redaction_model");
     const startedAt = performance.now();
     const outcome = await this.#detect({
       texts: [input.text],
-      piiRedactionLevel: "STRICT",
       entities: input.entities,
       minThreshold: input.minThreshold,
       projectId: input.projectId,
       signal: input.signal,
     });
-    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    this.deps.metrics.analysisObserved(performance.now() - startedAt);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");
     const result = outcome.results[0];
     if (!result) throw new Error("the model returned no result for the evaluator text");
-    this.deps.metrics.analysisFinished(result.status, this.deps.method);
+    this.deps.metrics.analysisFinished(result.status);
     if (result.status === "error") throw new Error(result.details);
     if (result.status !== "processed") throw new Error("the model skipped the evaluator text");
     const response =
@@ -146,39 +119,35 @@ export class PresidioRedactionService {
   }
 
   /**
-   * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
-   * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
-   * refusal, a missing result or a channel that cannot split throws.
+   * The model's raw answer per piece of a split text (ADR-207): its findings and its own masked
+   * text, sent as a split call. Aborted by `signal` or at the time cap; any refusal or a missing
+   * result throws.
    */
   async answers<Piece>(input: {
     pieces: readonly Piece[];
     textOf: (piece: Piece) => string;
-    piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
-    const channel = this.deps.presidio;
-    if (!canSplit(channel)) throw new Error("the model's channel takes no split calls");
-    this.deps.metrics.analysisCalled(this.deps.method);
+    this.deps.metrics.analysisCalled("pii_redaction_model");
     const startedAt = performance.now();
     const outcome = await this.#detect({
       texts: input.pieces.map(input.textOf),
-      piiRedactionLevel: input.piiRedactionLevel,
       entities: input.entities,
       minThreshold: input.minThreshold,
       projectId: input.projectId,
       signal: input.signal,
-      send: (request) => channel.detect(request, { context: "split" }),
+      context: "split",
     });
-    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    this.deps.metrics.analysisObserved(performance.now() - startedAt);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");
     return input.pieces.map((piece, i) => {
       const result = outcome.results[i];
       if (!result) throw new Error(`the model returned no result for split text ${i}`);
-      this.deps.metrics.analysisFinished(result.status, this.deps.method);
+      this.deps.metrics.analysisFinished(result.status);
       if (result.status === "error") throw new Error(result.details);
       const response =
         result.status === "processed" && typeof result.raw_response === "object"
@@ -195,12 +164,11 @@ export class PresidioRedactionService {
 
   async #detect(input: {
     texts: readonly string[];
-    piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal?: AbortSignal | undefined;
-    send?: PresidioChannel["detect"];
+    context?: "single" | "split";
   }) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.deps.timeoutMs);
@@ -210,18 +178,20 @@ export class PresidioRedactionService {
     outer?.addEventListener("abort", abort, { once: true });
     const startedAt = performance.now();
     try {
-      const send = input.send ?? ((request) => this.deps.presidio.detect(request));
-      return await send({
-        texts: input.texts,
-        entities: presidioEntitiesFor(input.piiRedactionLevel, input.entities),
-        signal: controller.signal,
-        ...(input.minThreshold === undefined ? {} : { minThreshold: input.minThreshold }),
-        ...(input.projectId ? { projectId: input.projectId } : {}),
-      });
+      return await this.deps.channel.detect(
+        {
+          texts: input.texts,
+          entities: piiModelEntitiesFor(input.entities),
+          signal: controller.signal,
+          ...(input.minThreshold === undefined ? {} : { minThreshold: input.minThreshold }),
+          ...(input.projectId ? { projectId: input.projectId } : {}),
+        },
+        { context: input.context ?? "single" },
+      );
     } catch (error) {
-      if (error instanceof LangevalsPiiDetectionError) {
-        this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
-        this.deps.metrics.analysisFinished("error", this.deps.method);
+      if (error instanceof PiiRedactionModelError) {
+        this.deps.metrics.analysisObserved(performance.now() - startedAt);
+        this.deps.metrics.analysisFinished("error");
       }
       throw error;
     } finally {

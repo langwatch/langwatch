@@ -1,6 +1,6 @@
 /**
  * The PII evaluator and guardrail on the PII model, as the evaluation runs them: the model's
- * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
+ * answer shaped as a PII evaluator result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import {
@@ -27,7 +27,7 @@ import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.s
 const PII = "presidio/pii_detection";
 const PROJECT_ID = "project-1";
 
-const PRESIDIO_RESULT: SingleEvaluationResult = {
+const LANGEVALS_RESULT: SingleEvaluationResult = {
   status: "processed",
   score: 1,
   passed: false,
@@ -72,7 +72,7 @@ function executionOver({
     langevalsClient: {
       evaluate: async (input) => {
         langevalsCalls.push(input);
-        return PRESIDIO_RESULT;
+        return LANGEVALS_RESULT;
       },
     },
     evaluators: createApiFixture<EvaluatorApi>({
@@ -104,7 +104,7 @@ const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" 
 
 describe("given the PII evaluator on the PII model", () => {
   describe("when the model finds a phone number and an email address", () => {
-    /** @scenario "A model answer is shaped as the Presidio evaluator's result" */
+    /** @scenario "A model answer is shaped as a PII evaluator result" */
     it("fails with a score of 2, names each finding and never calls langevals", async () => {
       const run = executionOver({ answer: PHONE_AND_EMAIL });
 
@@ -219,7 +219,7 @@ describe("given the PII evaluator on the PII model", () => {
   });
 
   describe("when data-privacy refuses the check for the organization's plan", () => {
-    /** @scenario "The refusal reaches the caller instead of a Presidio result" */
+    /** @scenario "The refusal reaches the caller instead of a result" */
     it("fails with pii_model_plan_required and never calls langevals", async () => {
       const run = executionOver({ answer: new PiiModelPlanRequiredError({ selfHosted: false }) });
 

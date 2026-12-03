@@ -5,12 +5,10 @@ import { readEnvFile } from "../services/env-file.ts";
 export type FeatureToggles = {
   // Langy assistant: ~45MB runtime (fetched once). Default ON.
   isLangyEnabled: boolean;
-  // PII detection evaluator: ~670MB model. Default OFF.
-  isPresidioEnabled: boolean;
   /**
    * The language detection evaluator. Costs ~95MB of language models.
-   * Default OFF for the same reason as the PII detector: a niche evaluator
-   * should not tax every install that never runs it.
+   * Default OFF: a niche evaluator should not tax every install that never
+   * runs it.
    */
   isLinguaEnabled: boolean;
 };
@@ -36,7 +34,6 @@ function toggle({
 }
 
 export const LANGY_ENV_KEY = "LANGWATCH_ENABLE_LANGY";
-export const PRESIDIO_ENV_KEY = "LANGWATCH_ENABLE_PRESIDIO";
 export const LINGUA_ENV_KEY = "LANGWATCH_ENABLE_LINGUA";
 
 export function resolveFeatures(
@@ -44,7 +41,6 @@ export function resolveFeatures(
 ): FeatureToggles {
   return {
     isLangyEnabled: toggle({ env, key: LANGY_ENV_KEY, defaultEnabled: true }),
-    isPresidioEnabled: toggle({ env, key: PRESIDIO_ENV_KEY, defaultEnabled: false }),
     isLinguaEnabled: toggle({ env, key: LINGUA_ENV_KEY, defaultEnabled: false }),
   };
 }
@@ -53,7 +49,6 @@ export function resolveFeatures(
 export function featureEnv(features: FeatureToggles): Record<string, string> {
   return {
     [LANGY_ENV_KEY]: String(features.isLangyEnabled),
-    [PRESIDIO_ENV_KEY]: String(features.isPresidioEnabled),
     [LINGUA_ENV_KEY]: String(features.isLinguaEnabled),
   };
 }

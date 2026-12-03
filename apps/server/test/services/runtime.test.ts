@@ -331,7 +331,6 @@ describe("services/runtime", () => {
       const childEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
       // Explicit values, so an install whose .env predates a toggle still
       // gets the truth rather than the app's assume-available default.
-      expect(childEnv.LANGWATCH_ENABLE_PRESIDIO).toBe("false");
       expect(childEnv.LANGWATCH_ENABLE_LINGUA).toBe("false");
     });
   });

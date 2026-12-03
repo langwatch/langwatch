@@ -599,27 +599,25 @@ const evaluatorsSchemaDefinition = z.object({
           "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
         )
         .default(2048),
-      rubrics: z
-        .array(z.object({ description: z.string() }))
-        .default([
-          { description: "The response is incorrect, irrelevant." },
-          {
-            description:
-              "The response partially answers the question but includes significant errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response partially answers the question but includes minor errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response fully answers the question and includes minor errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response fully answers the question and includes no errors, omissions, or irrelevant information.",
-          },
-        ]),
+      rubrics: z.array(z.object({ description: z.string() })).default([
+        { description: "The response is incorrect, irrelevant." },
+        {
+          description:
+            "The response partially answers the question but includes significant errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response partially answers the question but includes minor errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response fully answers the question and includes minor errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response fully answers the question and includes no errors, omissions, or irrelevant information.",
+        },
+      ]),
     }),
   }),
   "ragas/sql_query_equivalence": z.object({
@@ -827,13 +825,14 @@ export const AVAILABLE_EVALUATORS: {
   [K in EvaluatorTypes]: EvaluatorDefinition<K>;
 } = {
   "presidio/pii_detection": {
-    name: `Presidio PII Detection`,
+    name: `PII Detection`,
     description: `
-Detects personally identifiable information in text, including phone numbers, email addresses, and
-social security numbers. It allows customization of the detection threshold and the specific types of PII to check.
+Detects personally identifiable information in text, such as phone numbers, email addresses,
+credit card numbers and names, with the LangWatch PII model. Needs a paid plan on LangWatch
+Cloud, or the PII model endpoint on a self-hosted deployment.
 `,
     category: "safety",
-    docsUrl: "https://microsoft.github.io/presidio",
+    docsUrl: "https://docs.langwatch.ai/api-reference/evaluators/pii-detection",
     isGuardrail: true,
     requiredFields: [],
     optionalFields: ["input", "output"],

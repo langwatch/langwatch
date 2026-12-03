@@ -27,14 +27,12 @@ openai = ["langevals-openai"]
 ragas = ["langevals-ragas"]
 lingua = ["langevals-lingua"]
 langevals = ["langevals-langevals"]
-presidio = ["langevals-presidio"]
 topic_clustering = ["langevals-topic_clustering"]
 all = [
   "langevals-azure",
   "langevals-langevals",
   "langevals-lingua",
   "langevals-ragas",
-  "langevals-presidio",
   "langevals-openai",
   "langevals-topic_clustering",
 ]
@@ -181,7 +179,6 @@ langevals-openai = { workspace = true }
 langevals-ragas = { workspace = true }
 langevals-lingua = { workspace = true }
 langevals-langevals = { workspace = true }
-langevals-presidio = { workspace = true }
 langevals-topic_clustering = { workspace = true }
 
 # PyTorch CPU index for Linux

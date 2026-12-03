@@ -30,12 +30,11 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario Outline: A batch the model did not answer is not priced
       Given an organization allowlisted for the PII redaction model
-      When a strict batch falls back to Presidio because of <reason>
+      When a strict batch fails its redaction step because of <reason>
       Then no priced fact is recorded
 
       Examples:
         | reason       |
-        | too_long     |
         | breaker_open |
         | timeout      |
         | throttled    |
@@ -150,10 +149,10 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the free list is not read again
 
     @unit
-    Scenario: A batch whose free list cannot be read goes to Presidio and is priced for nobody
+    Scenario: A batch whose free list cannot be read fails and is priced for nobody
       Given an organization whose free-list entry cannot be read
       When a strict batch of 1,000 characters is routed
-      Then Presidio answers it, the model is not called and no priced fact is recorded
+      Then the step fails, the model is not called and no priced fact is recorded
       And the batch is counted with the reason routing_error
 
     @unit
@@ -240,15 +239,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then one priced fact is recorded with its 7,900 characters, a price of zero and our cost above zero
 
     @unit
-    Scenario: A span over the model's length cap is redacted by Presidio and priced for nobody
-      Given an organization with a Strict project, on the free list or not, and splitting off
-      When it sends a span of 12,000 characters
-      Then Presidio redacts the span and the model is not called
-      And no priced fact is recorded
-
-    @unit
     Scenario: A split span is priced once on its characters, never on its overlap
-      Given a paying Cloud organization with a Strict project and splitting on (ADR-207)
+      Given a paying Cloud organization with a Strict project (ADR-207)
       When the model answers a span of 20,000 characters in several split calls
       Then one priced fact is recorded with 20,000 characters and the price of 20,000 characters
       And our cost on it is the duration charge of every call plus one request fee per call
@@ -262,21 +254,20 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario: A split span with a failed call is priced for nobody
       Given a split span one of whose calls fails
-      When Presidio redacts it instead
+      When the redaction step fails
       Then no priced fact is recorded
 
     @unit
-    Scenario: A span over 32,000 characters is redacted by Presidio and priced for nobody
-      Given an organization with a Strict project and splitting on
-      When it sends a span of 40,000 characters
-      Then Presidio redacts the span and no model is called
-      And no priced fact is recorded
+    Scenario: A span over 32,000 characters is split and priced on all its characters
+      Given an organization with a Strict project
+      When the model answers a span of 40,000 characters in split calls
+      Then one priced fact is recorded with 40,000 characters
 
     @unit
     Scenario: An organization that declined Strict at a price stays on Essential and is never priced
       Given an organization with the flag whose level stayed Essential, because it cancelled Strict's price
       When it sends a long span and a simple span
-      Then neither the model nor Presidio is called and no priced fact is recorded
+      Then the model is not called and no priced fact is recorded
 
     @integration
     Scenario: A paying organization's month reaches Stripe at 0.50 dollars per million characters

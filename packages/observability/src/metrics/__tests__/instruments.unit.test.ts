@@ -139,11 +139,11 @@ describe("metric instruments", () => {
     });
 
     it("adds the value it is given", () => {
-      counter({ name: "pii_checks", description: "PII checks" }).inc({ method: "presidio" }, 7);
+      counter({ name: "pii_checks", description: "PII checks" }).inc({ method: "model" }, 7);
       expect(harness.recorded[0]).toEqual({
         instrument: "pii_checks",
         value: 7,
-        attributes: { method: "presidio" },
+        attributes: { method: "model" },
       });
     });
   });

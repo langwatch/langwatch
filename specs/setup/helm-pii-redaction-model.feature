@@ -1,17 +1,17 @@
 Feature: The chart can run the PII redaction model for strict PII analysis
   As someone running LangWatch on my own cluster,
   I want the chart to deploy the PII redaction model and point the app and workers at it,
-  so that organizations on Strict get the model instead of Presidio, as on LangWatch Cloud.
+  so that Strict PII redaction and the PII evaluator run on the model, as on LangWatch Cloud.
 
   # Cross-references:
   #   charts/langwatch/templates/pii_redaction_model/ - Deployment, Service, PDB.
   #   charts/langwatch/templates/_helpers.tpl - langwatch.piiRedactionModel.endpoint, processEnv.
   #   charts/langwatch/tests/pii-redaction-model.sh - renders the chart and asserts these.
-  #   modules/data-privacy/README.md - "PII redaction model": routing, time cap, fallbacks.
+  #   modules/data-privacy/README.md - "PII redaction model": routing and time cap.
 
   # The model is one public multi-arch image, off by default in every profile. It answers
-  # the Presidio route on port 8080 and /healthz once its models have loaded. Any failure
-  # of the model falls back to Presidio, so a pod that is not ready never stops redaction.
+  # the PII detection route (/presidio/pii_detection/evaluate) on port 8080 and /healthz once
+  # its models have loaded. Strict redaction and the PII evaluator need it.
 
   Rule: The model is off unless the operator turns it on
 

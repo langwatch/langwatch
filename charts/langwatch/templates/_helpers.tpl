@@ -803,7 +803,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
+- name: OPS_PII_STRICT_REDACTION_DISABLED
   value: "1"
 {{- end }}
 
@@ -2143,8 +2143,9 @@ here, once, by name, so both consuming templates agree.
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
-{{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.
-       Only the app and workers call it, so it is not in sharedEnv. */}}
+{{- /* Strict PII analysis and the PII evaluator run on this model; unset,
+       neither has a detector. Only the app and workers call it, so it is not
+       in sharedEnv. */}}
 {{- with (include "langwatch.piiRedactionModel.endpoint" .) }}
 - name: PII_REDACTION_MODEL_ENDPOINT
   value: {{ . | quote }}

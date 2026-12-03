@@ -1,15 +1,16 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { readObjectLiteral, type Literal } from "./ts-object-literal.ts";
 
 /**
- * Generates openapi-evals.json from AVAILABLE_EVALUATORS: fetches
- * evaluators.generated.ts from langwatch/langevals and builds the OpenAPI
- * spec with code samples. Run with: npx tsx scripts/generate-openapi-evals.ts
+ * Generates openapi-evals.json from services/langevals/ts-integration/evaluators.generated.ts,
+ * with code samples. Run from docs/: node scripts/generate-openapi-evals.ts
  */
 
-const EVALUATORS_URL =
-  "https://raw.githubusercontent.com/langwatch/langevals/main/ts-integration/evaluators.generated.ts";
+const EVALUATORS_PATH = fileURLToPath(
+  new URL("../../services/langevals/ts-integration/evaluators.generated.ts", import.meta.url),
+);
 
 /** The part of one catalogue entry this script reads. */
 type EvaluatorDefinition = {
@@ -371,14 +372,9 @@ const closingBraceEnd = ({
 };
 
 const generateOpenAPISpec = async (): Promise<void> => {
-  console.log(`Fetching evaluators from ${EVALUATORS_URL}...`);
+  console.log(`Reading evaluators from ${EVALUATORS_PATH}...`);
 
-  const response = await fetch(EVALUATORS_URL);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch evaluators: ${response.statusText}`);
-  }
-
-  const content = await response.text();
+  const content = readFileSync(EVALUATORS_PATH, "utf8");
 
   // Extract the AVAILABLE_EVALUATORS object using regex
   // Find the start of the object

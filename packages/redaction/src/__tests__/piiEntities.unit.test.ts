@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "../markers.ts";
 import {
   ESSENTIAL_PII_ENTITIES,
-  PRESIDIO_STRICT_ENTITIES,
+  STRICT_PII_ENTITIES,
   STRICT_ONLY_PII_ENTITIES,
 } from "../piiEntities.ts";
 
@@ -41,8 +41,8 @@ describe("given the identifiers the native engine covers", () => {
 
 describe("given the identifiers the strict analyzer covers", () => {
   /** @scenario "The two identifier lists say the same thing in both processes" */
-  it("is exactly the application's Presidio list, in its order", () => {
-    expect([...PRESIDIO_STRICT_ENTITIES]).toEqual([
+  it("is exactly the application's strict list, in its order", () => {
+    expect([...STRICT_PII_ENTITIES]).toEqual([
       "CREDIT_CARD",
       "CRYPTO",
       "EMAIL_ADDRESS",
@@ -96,17 +96,17 @@ describe("given the split between the native floor and the analysis service", ()
   it("covers the whole strict list between the two sides", () => {
     const essential = new Set<string>(ESSENTIAL_PII_ENTITIES);
     const covered = new Set<string>([
-      ...PRESIDIO_STRICT_ENTITIES.filter((entity) => essential.has(entity)),
+      ...STRICT_PII_ENTITIES.filter((entity) => essential.has(entity)),
       ...STRICT_ONLY_PII_ENTITIES,
     ]);
-    expect([...covered].toSorted()).toEqual([...PRESIDIO_STRICT_ENTITIES].toSorted());
+    expect([...covered].toSorted()).toEqual([...STRICT_PII_ENTITIES].toSorted());
   });
 });
 
 describe("given a redaction marker naming an identifier", () => {
   /** @scenario "The two identifier lists say the same thing in both processes" */
   it("can name every identifier either engine detects", () => {
-    const detectable = new Set<string>([...ESSENTIAL_PII_ENTITIES, ...PRESIDIO_STRICT_ENTITIES]);
+    const detectable = new Set<string>([...ESSENTIAL_PII_ENTITIES, ...STRICT_PII_ENTITIES]);
     for (const entity of detectable) {
       expect(REDACTION_MARKER_ENTITIES.has(entity)).toBe(true);
     }
@@ -114,7 +114,7 @@ describe("given a redaction marker naming an identifier", () => {
 
   /** @scenario "The two identifier lists say the same thing in both processes" */
   it("names nothing the engines cannot produce, apart from the secrets marker", () => {
-    const detectable = new Set<string>([...ESSENTIAL_PII_ENTITIES, ...PRESIDIO_STRICT_ENTITIES]);
+    const detectable = new Set<string>([...ESSENTIAL_PII_ENTITIES, ...STRICT_PII_ENTITIES]);
     const unexplained = [...REDACTION_MARKER_ENTITIES].filter(
       (entity) => entity !== SECRET_MARKER_ENTITY && !detectable.has(entity),
     );
@@ -123,7 +123,7 @@ describe("given a redaction marker naming an identifier", () => {
 
   /** @scenario "The settings picker offers each identifier under the level that detects it" */
   it("keeps the Brazilian CPF as the one native-only identifier", () => {
-    const analyzer = new Set<string>(PRESIDIO_STRICT_ENTITIES);
+    const analyzer = new Set<string>(STRICT_PII_ENTITIES);
     expect(ESSENTIAL_PII_ENTITIES.filter((entity) => !analyzer.has(entity))).toEqual(["BR_CPF"]);
   });
 });

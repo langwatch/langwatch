@@ -247,15 +247,6 @@ func wire(logger *zap.Logger, isAgent bool, worktree, target string) deps {
 		obsConsoleLevel = ""
 	}
 
-	// Resolved through the operator's own .env as well as the shell, because a
-	// knob read only from the shell would let haven's default beat a .env line
-	// that says otherwise — and the opt-in would silently not work. This is the
-	// one knob haven both reads and writes, and it can be read from .env safely
-	// only because haven's overlay is never written to a file: there is no
-	// output of haven's for this to read back as if it were the operator's
-	// preference.
-	disableDLP, disableDLPSet := dotenvLookup("LANGWATCH_DISABLE_GOOGLE_DLP")
-
 	cfg := app.Config{
 		CheckEnv:      slotCheckEnv(),
 		CheckPressure: os.Getenv("CHECK_PRESSURE"),
@@ -303,7 +294,6 @@ func wire(logger *zap.Logger, isAgent bool, worktree, target string) deps {
 		LocalAPIKey:                envOr("LANGWATCH_LOCAL_API_KEY", domain.DefaultLocalAPIKey),
 		RepoRoot:                   worktree,
 		ObservabilityConsoleLevel:  obsConsoleLevel,
-		ShouldDisableGoogleDLP:     shouldDisableGoogleDLP(disableDLP, disableDLPSet),
 		ShouldMockInstantEvalJudge: devEnv(domain.InstantEvalMockJudgeEnv) == "1",
 		LaneMemory: domain.LaneMemoryCaps{
 			UIMB:     envInt(domain.UILaneMemoryEnv, domain.DefaultUILaneMemoryMB),
@@ -1056,21 +1046,6 @@ func devEnv(key string) string {
 // empty" from "not set at all".
 func dotenvLookup(key string) (string, bool) {
 	return resolveKnob(key, processKnobs())
-}
-
-// shouldDisableGoogleDLP decides whether haven forces
-// LANGWATCH_DISABLE_GOOGLE_DLP=true into every stack's overlay.
-//
-// Google DLP is off by default locally: no local workflow should ship trace text
-// to Google, and the app then skips loading the @google-cloud/dlp SDK entirely.
-// A value the operator did set is read exactly the way the app reads it — the
-// repo's boolean rule is a case-insensitive "true", everything else false (see
-// env-create.mjs) — so "false", "FALSE" and "0" mean the same thing on both
-// sides of the boundary. Only an absent or "true" value makes haven force the
-// override; anything else leaves .env to govern, which is how you opt back in to
-// exercising DLP locally against real credentials.
-func shouldDisableGoogleDLP(value string, isSet bool) bool {
-	return !isSet || strings.EqualFold(value, "true")
 }
 
 // knobLayers are the sources a knob resolves from, highest first. The dotenv

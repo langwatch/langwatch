@@ -41,7 +41,8 @@ deployment plan.
 | Single unified trace store + append-only event_log | ✅ | ✅ |
 | Per-project tenancy + RBAC catalog (5 default roles) | ✅ | ✅ |
 | Custom roles via `CustomRolePermissions` | ❌ | ✅ |
-| PII redaction at trace ingest (Presidio) | ✅ | ✅ |
+| PII redaction at trace ingest, Essential level (in-process) | ✅ | ✅ |
+| PII redaction at trace ingest, Strict level, and the PII evaluator (PII redaction model, needs `PII_REDACTION_MODEL_ENDPOINT`) | ❌ | ✅ |
 | Personal IDE keys + CLI device-flow login | ✅ | ✅ |
 | AI Tools Portal at `/coding-agents` (3-tile types, admin catalog) | ✅ | ✅ |
 | Routing policies for the AI Gateway | ✅ | ✅ |
@@ -57,6 +58,12 @@ deployment plan.
 | Audit log, org-wide cross-team | ❌ | ✅ |
 | SCIM provisioning | ❌ | ✅ |
 | Tamper-evidence (Merkle-root publication) | ❌ | Enterprise (post-GA follow-up) |
+
+The Strict PII level and the PII evaluator run on the LangWatch PII redaction
+model and need `PII_REDACTION_MODEL_ENDPOINT`. The Helm chart runs the model in
+your cluster with `piiRedactionModel.enabled: true`, or points at one it does
+not deploy with `piiRedactionModel.externalEndpoint`. See
+[PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
 The split is enforced at three layers, see
 [Open-core licensing](/ai-governance/open-core-licensing) for
@@ -98,7 +105,8 @@ require Enterprise.
 
 | Article | Mechanism | Tier |
 |---|---|---|
-| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest (Presidio) | Apache 2.0 |
+| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest, Essential level | Apache 2.0 |
+| Art. 32(1)(a), pseudonymisation (names, locations) | PII redaction at trace ingest, Strict level, on the PII redaction model | **Enterprise** |
 | Art. 32(1)(b), confidentiality | Per-org tenancy + Layer-1 cross-org guards | Apache 2.0 |
 | Art. 32(1)(d), restoration | Backups (env-configured), trace store replay | Apache 2.0 |
 | Art. 30, record of processing | event_log @ 49d retention | Apache 2.0 |
@@ -159,7 +167,7 @@ provider/deployer record-keeping (Art. 18) map onto:
 - **Art. 12(1) automatic recording of events**: Apache 2.0 unified trace store + 49d retention
 - **Art. 12(2)(a) period of operation**: Apache 2.0 (trace timestamps in event_log)
 - **Art. 12(2)(b) reference DB used**: Apache 2.0 (`gen_ai.system` + `gen_ai.request.model` attrs on each span)
-- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted via Presidio)
+- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted at ingest, Essential level; Strict level on Enterprise)
 - **Art. 12(2)(d) human oversight**: **Enterprise** anomaly-rule webhook dispatch (it delivers the flagged event to a URL you control; the human review of what arrives there is your receiving process, not something LangWatch performs or records today), with OCSF/SIEM forwarding of governance events alongside it. The two are separate paths: anomaly alerts arrive over the webhook, never as a record in the OCSF export
 - **Art. 18(1) record-keeping ≥10y**: Enterprise extended retention policies, with windows set in years to match the record-keeping clause your assessment requires.
 

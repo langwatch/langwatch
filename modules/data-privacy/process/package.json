@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@aws-sdk/client-lambda": "catalog:",
-    "@google-cloud/dlp": "^6.7.0",
     "@langwatch/api": "workspace:*",
     "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",

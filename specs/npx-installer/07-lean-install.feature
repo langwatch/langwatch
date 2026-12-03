@@ -2,16 +2,13 @@ Feature: A laptop install only pays for what it uses
   As someone installing LangWatch on my own machine
   I want the install to skip the parts I am not going to use
   So that I am running the product in minutes instead of waiting on a download
-    the size of the rest of the install put together
+    I do not need
 
   See _shared/contract.md §1, the promise is "~3 minutes to the full stack".
 
   # Context. The evaluator environment installs every evaluator LangWatch can
-  # run, and two dominate everything else: the PII detector ships a
-  # natural-language model larger than the entire rest of that environment,
-  # and language detection carries its own stack of language models. Almost
-  # nobody installing LangWatch for the first time needs either, and the
-  # people who do can say so.
+  # run, and language detection carries its own stack of language models that
+  # most first installs never use. The people who need it can say so.
   #
   # This is not about removing evaluators. It is about when they arrive, and
   # about the difference between "LangWatch cannot do this" and "this install
@@ -22,18 +19,17 @@ Feature: A laptop install only pays for what it uses
   # The default install is the lean one
   # ===========================================================================
 
-  Scenario: The heavyweight evaluators are not downloaded by default
+  Scenario: The language detection models are not downloaded by default
     Given someone runs the installer for the first time
     When the evaluator environment is prepared
-    Then the PII detector's language model is not downloaded
-    And the language detection models are not downloaded
+    Then the language detection models are not downloaded
     And the install finishes materially faster than it would have with them
 
   Scenario: Every other evaluator still works
     Given a default install
-    When they run any evaluator outside those two families
+    When they run any evaluator other than language detection
     Then it runs normally
-    # Dropping some evaluators must not disturb the rest of the environment.
+    # Dropping one evaluator must not disturb the rest of the environment.
 
   Scenario: The install carries no build tooling at rest
     Given the installer has finished preparing the application
@@ -47,16 +43,16 @@ Feature: A laptop install only pays for what it uses
   # Absent is not the same as broken
   # ===========================================================================
 
-  Scenario: Choosing the PII detector explains that it is not installed here
+  Scenario: Choosing language detection explains that it is not installed here
     Given a default install
-    When they go to set up the PII detection evaluator
+    When they go to set up the language detection evaluator
     Then the product tells them it is not installed in this install
     And it tells them exactly how to get it
     And it does not present the evaluator as though it were ready to run
 
   Scenario: Running it anyway fails with the same explanation
     Given a default install
-    And an evaluation that uses the PII detector
+    And an evaluation that uses language detection
     When it runs
     Then the failure says the evaluator is not installed in this install
     And says how to install it
@@ -68,14 +64,14 @@ Feature: A laptop install only pays for what it uses
   # ===========================================================================
 
   Scenario: Turning it on installs it
-    Given someone has asked for the PII detector
+    Given someone has asked for language detection
     When they restart the server
-    Then its language model is downloaded once
-    And the PII detection evaluator works
+    Then its language models are downloaded once
+    And the language detection evaluator works
     And the product no longer says it is missing
 
   Scenario: Turning it back off does not break an install that used it
-    Given an install that has the PII detector
+    Given an install that has language detection
     When they turn it off and restart
     Then the rest of the install keeps working
     And the product goes back to saying the evaluator is not installed here

@@ -24,7 +24,7 @@ export function formatPiiMarker(entity: string): string {
 }
 
 /**
- * Every entity name a redaction marker can carry: the Presidio strict set,
+ * Every entity name a redaction marker can carry: the strict set the PII model detects,
  * native-only identifiers the analyzer lacks (Brazilian CPF), and `SECRET`.
  * Tells a real marker apart from incidental text like `[INFO]` or `<div>`.
  */
@@ -70,7 +70,7 @@ const NUMBERED_MARKER_ALIASES: ReadonlyMap<string, string> = new Map([
 ]);
 
 // Both bracket styles: `[ENTITY]` (native, normalized strict, secrets) and `<ENTITY>` (raw
-// Presidio output on older traces). The type may hold underscores and may be followed by a
+// PII model output, and older traces). The type may hold underscores and may be followed by a
 // number from 1 (`[PHONE_NUMBER_2]`); the lazy type leaves that number to the second group.
 const MARKER_REGEX = /[[<]([A-Z][A-Z0-9_]*?)(?:_([1-9]\d*))?[\]>]/g;
 
@@ -103,11 +103,11 @@ export function hasRedactionMarker(text: string | null | undefined): boolean {
 }
 
 /**
- * Normalize the raw Presidio anonymizer output (`<ENTITY>`) to the bracket
+ * Normalize the PII model's raw anonymized output (`<ENTITY>`) to the bracket
  * marker the rest of the platform uses (`[ENTITY]`), for known entities only so
  * legitimate angle-bracket content is left untouched.
  */
-export function normalizePresidioMarkers(text: string): string {
+export function normalizeAngleMarkers(text: string): string {
   if (typeof text !== "string" || text.length === 0) return text;
   return text.replace(
     /<([A-Z][A-Z0-9_]*?)(_[1-9]\d*)?>/g,

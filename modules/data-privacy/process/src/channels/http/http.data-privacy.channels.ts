@@ -3,50 +3,40 @@ import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
-import type { ScopedSecrets } from "@langwatch/secrets";
 
 import { piiRedactionModelTargetOf } from "../../rules/pii-redaction-model.rules.ts";
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
 import type { DataPrivacyChannels } from "../data-privacy.channels.ts";
-import { googleApplicationCredentials } from "../google-dlp.channel.ts";
-import type { PresidioChannel } from "../presidio.channel.ts";
-import { HttpGoogleDlpChannel } from "./http.google-dlp.channel.ts";
-import { HttpPresidioChannel } from "./http.presidio.channel.ts";
+import type { PiiModelChannel } from "../pii-model.channel.ts";
+import { HttpPiiModelChannel } from "./http.pii-model.channel.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 
-/** PII detection goes to the langevals Presidio endpoint, the redaction model and Google DLP. */
+/** PII detection goes to the PII model, by Lambda ARN or HTTP address. */
 export class HttpDataPrivacyChannels {
   static readonly requires = [] as const;
   static readonly binds = { apiKeys: ApiKeyApi } as const;
 
-  static async create({
+  static create({
     config,
-    secrets,
     bound,
   }: {
     config: DataPrivacyServerConfig;
-    secrets: ScopedSecrets;
     bound: BoundApis<typeof HttpDataPrivacyChannels.binds>;
-  }): Promise<DataPrivacyChannels> {
-    const dlp = await secrets.into(googleApplicationCredentials, (credential) =>
-      HttpGoogleDlpChannel.create({ credential }),
-    );
+  }): DataPrivacyChannels {
     return {
-      presidio: HttpPresidioChannel.create({ endpoint: config.langevalsEndpoint }),
       piiRedactionModel: piiRedactionModelChannel({ config }),
-      dlp,
       apiKeys: bound.apiKeys,
     };
   }
 }
 
-/** An unusable setting is logged and leaves the model unconfigured: batches stay on Presidio. */
+/** An unusable setting is logged and leaves the model unconfigured: Strict redaction then fails. */
 function piiRedactionModelChannel({
   config,
 }: {
   config: DataPrivacyServerConfig;
-}): PresidioChannel {
+}): PiiModelChannel {
   const target = piiRedactionModelTargetOf(config.piiRedactionModelEndpoint);
 
   if (target.kind === "lambda") {
@@ -58,11 +48,11 @@ function piiRedactionModelChannel({
   if (target.kind === "invalid") {
     logger.error(
       { reason: target.reason },
-      "PII redaction model setting is unusable; using Presidio",
+      "PII redaction model setting is unusable; no PII model is configured",
     );
   }
 
-  return HttpPresidioChannel.create({
+  return HttpPiiModelChannel.create({
     endpoint: target.kind === "http" ? target.endpoint : void 0,
   });
 }

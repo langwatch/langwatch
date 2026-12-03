@@ -10,6 +10,8 @@ from langevals_core.base_evaluator import (
 
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefinedType
+
+from app_evaluators import APP_EVALUATORS
 from langevals.utils import (
     EvaluatorDefinitions,
     get_evaluator_classes,
@@ -314,7 +316,10 @@ def generate_definitions(evaluators_info: Dict[str, Dict[str, Any]]) -> str:
 
 def main():
     evaluators = load_evaluator_packages()
-    evaluators_info = {}
+    evaluators_info = {
+        key: extract_evaluator_info(get_evaluator_definitions(evaluator_cls))
+        for key, evaluator_cls in APP_EVALUATORS.items()
+    }
 
     for _, evaluator_module in evaluators.items():
         for evaluator_cls in get_evaluator_classes(evaluator_module):
@@ -326,16 +331,20 @@ def main():
 
     ts_content = generate_definitions(evaluators_info)
 
+    # Through stdin, because the repository's oxfmt ignore list skips *.generated.* files.
+    repository_root = Path(__file__).resolve().parents[3]
+    formatted = subprocess.run(
+        ["pnpm", "exec", "oxfmt", "--stdin-filepath=evaluators.ts"],
+        cwd=repository_root,
+        input=ts_content,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
     output_path = Path("ts-integration/evaluators.generated.ts")
     with output_path.open("w") as ts_file:
-        ts_file.write(ts_content)
-
-    repository_root = Path(__file__).resolve().parents[3]
-    subprocess.run(
-        ["pnpm", "exec", "oxfmt", "--write", str(output_path.resolve())],
-        cwd=repository_root,
-        check=True,
-    )
+        ts_file.write(formatted)
 
     print("Zod evaluator schemas generated successfully.")
 

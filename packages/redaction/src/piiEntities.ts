@@ -28,10 +28,10 @@ export const ESSENTIAL_PII_ENTITIES = [
 ] as const;
 
 /**
- * Entities the Presidio analyzer detects at the strict level. Exported so the
+ * Entities the PII model detects at the strict level. Exported so the
  * settings tooltip's entity labels are test-pinned to this list.
  */
-export const PRESIDIO_STRICT_ENTITIES = [
+export const STRICT_PII_ENTITIES = [
   "CREDIT_CARD",
   "CRYPTO",
   "EMAIL_ADDRESS",
@@ -64,6 +64,6 @@ export const PRESIDIO_STRICT_ENTITIES = [
  * (names, locations, a few national IDs). For custom, these are the only
  * selections still requiring the analysis service; everything else is native.
  */
-export const STRICT_ONLY_PII_ENTITIES: readonly string[] = PRESIDIO_STRICT_ENTITIES.filter(
+export const STRICT_ONLY_PII_ENTITIES: readonly string[] = STRICT_PII_ENTITIES.filter(
   (entity) => !new Set<string>(ESSENTIAL_PII_ENTITIES).has(entity),
 );

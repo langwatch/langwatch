@@ -1,6 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
-import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -13,15 +12,12 @@ const ARN =
 function channelsFor(settings: Partial<DataPrivacyServerConfig>) {
   return HttpDataPrivacyChannels.create({
     config: {
-      googleDlpDisabled: undefined,
       enforcement: undefined,
       nodeEnvironment: undefined,
       isSaas: true,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: undefined,
       ...settings,
     },
-    secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     bound: { apiKeys: createApiFixture<ApiKeyApi>() },
   });
 }
@@ -30,9 +26,9 @@ const probe = { texts: [], entities: [], signal: new AbortController().signal };
 
 describe("HttpDataPrivacyChannels", () => {
   describe("given no model setting", () => {
-    /** @scenario "A deployment that names no model behaves exactly as today" */
+    /** @scenario "A deployment that names no model refuses Strict in production" */
     it("composes a model channel that answers not configured", async () => {
-      const { piiRedactionModel } = await channelsFor({});
+      const { piiRedactionModel } = channelsFor({});
 
       await expect(piiRedactionModel.detect(probe)).resolves.toEqual({ kind: "not_configured" });
     });
@@ -41,14 +37,14 @@ describe("HttpDataPrivacyChannels", () => {
   describe("given the model's Lambda alias ARN", () => {
     /** @scenario "One setting names the model by Lambda ARN or by address" */
     it("composes the Lambda channel", async () => {
-      const { piiRedactionModel } = await channelsFor({ piiRedactionModelEndpoint: ARN });
+      const { piiRedactionModel } = channelsFor({ piiRedactionModelEndpoint: ARN });
 
       expect(piiRedactionModel).toBeInstanceOf(AwsPiiRedactionModelChannel);
     });
 
     /** @scenario "One setting names the model by Lambda ARN or by address" */
     it("leaves the model unconfigured when the ARN is not a Lambda function ARN", async () => {
-      const { piiRedactionModel } = await channelsFor({
+      const { piiRedactionModel } = channelsFor({
         piiRedactionModelEndpoint: "arn:aws:s3:::not-a-function",
       });
 
@@ -59,7 +55,7 @@ describe("HttpDataPrivacyChannels", () => {
   describe("given the model's address", () => {
     /** @scenario "One setting names the model by Lambda ARN or by address" */
     it("composes an HTTP channel that counts as configured", async () => {
-      const { piiRedactionModel } = await channelsFor({
+      const { piiRedactionModel } = channelsFor({
         piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
       });
 

@@ -1,13 +1,13 @@
 export {
   ESSENTIAL_PII_ENTITIES,
-  PRESIDIO_STRICT_ENTITIES,
+  STRICT_PII_ENTITIES,
   STRICT_ONLY_PII_ENTITIES,
 } from "./piiEntities.ts";
 export {
   findRedactionMarkers,
   formatPiiMarker,
   hasRedactionMarker,
-  normalizePresidioMarkers,
+  normalizeAngleMarkers,
   REDACTION_MARKER_ENTITIES,
   SECRET_MARKER,
   SECRET_MARKER_ENTITY,

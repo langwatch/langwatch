@@ -1,7 +1,6 @@
 import { AuthzApi } from "@langwatch/authz-contract";
 import { ConfigParseError } from "@langwatch/config";
 import {
-  DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
   DataPrivacyApi,
   type DataPrivacyCallerInput,
   type DataPrivacyConfig,
@@ -14,7 +13,6 @@ import {
   type DataPrivacyScopeTarget,
   type DataPrivacyServerConfig,
   type DataPrivacySnapshot,
-  isGoogleDlpDisabled,
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
   type PiiEvaluationOnModelInput,
@@ -32,12 +30,12 @@ import {
   apiKeyPepper,
   credentialsSecret,
   intoKeyPepper,
+  Secret,
   type ScopedSecrets,
   sessionSecret,
 } from "@langwatch/secrets";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
-import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
 import {
   buildPiiRedactionSpendPipeline,
   type PiiRedactionSpendPipeline,
@@ -51,16 +49,14 @@ import { DataPrivacyProjectScopeService } from "../services/data-privacy-project
 import { DataPrivacyScopeAuthorizationService } from "../services/data-privacy-scope-authorization.service.ts";
 import { DataPrivacySnapshotService } from "../services/data-privacy-snapshot.service.ts";
 import { DataPrivacyService } from "../services/data-privacy.service.ts";
-import { GoogleDlpRedactionService } from "../services/google-dlp-redaction.service.ts";
 import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.service.ts";
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
+import { PiiModelExchangeService } from "../services/pii-model-exchange.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
-import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** A project's place in the organization chain, plus the name it renders under. */
 export type DataPrivacyProjectLineage = Readonly<{
@@ -108,6 +104,11 @@ type DataPrivacySetup = FeatureSetup<
   DataPrivacyChannels
 >;
 
+/** A Google service account's key; model-provider's Vertex dispatch borrows it. */
+const googleApplicationCredentials = Secret.load("GOOGLE_APPLICATION_CREDENTIALS", {
+  optional: true,
+});
+
 /** Applies a closure to the resolved credential without handing the value out. */
 type GoogleCredentialsUse = <Out>(build: (credential: string | undefined) => Out) => Out;
 
@@ -145,7 +146,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   };
   static readonly config = dataPrivacyConfig;
   static readonly secrets = {
-    /** The DLP service account's key; model-provider's Vertex dispatch borrows it. */
+    /** A Google service account's key; model-provider's Vertex dispatch borrows it. */
     googleApplicationCredentials,
     /** The request-id key's pepper, first set wins, as api-key's chain (ADR-201). */
     requestIdKey: apiKeyPepper,
@@ -205,11 +206,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
           build(credential),
     );
     const metrics = PiiAnalysisMetricsOtelService.create();
-    const presidio = PresidioRedactionService.create({
-      presidio: channels.presidio,
-      metrics,
-      timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
-    });
     const projectScopes = DataPrivacyProjectScopeService.create({
       repository: repositories.projectScopes,
     });
@@ -228,13 +224,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
       },
     });
     const piiModel = PiiRedactionModelService.create({
-      model: PresidioRedactionService.create({
-        presidio: channels.piiRedactionModel,
-        // Its calls, durations and outcomes carry its own method and evaluator labels, so
-        // Presidio's series stay Presidio's.
+      model: PiiModelExchangeService.create({
+        channel: channels.piiRedactionModel,
         metrics,
         timeoutMs: MODEL_CALL_RULES.single.budgetMs,
-        method: "pii_redaction_model",
       }),
       featureFlags: dependencies.featureFlags,
       organizations: dependencies.organizations,
@@ -243,16 +236,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
       entitlements: dependencies.entitlements,
       spend,
       metrics,
-    });
-    const analysis = PiiAnalysisService.create({
-      presidio,
-      model: piiModel,
-      metrics,
-      dlp: GoogleDlpRedactionService.create({
-        dlp: channels.dlp,
-        disabled: isGoogleDlpDisabled({ config }),
-        metrics,
-      }),
     });
     const privacy = DataPrivacyService.create({
       repository: repositories.policies,
@@ -269,8 +252,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
-        transport: analysis,
-        isLangevalsConfigured: () => analysis.isPresidioConfigured(),
+        model: piiModel,
         isProduction: config.nodeEnvironment === "production",
         piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
         nativePolicyEnforced: config.enforcement !== "off",

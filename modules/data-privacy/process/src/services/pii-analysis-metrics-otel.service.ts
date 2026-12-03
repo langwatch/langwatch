@@ -6,7 +6,9 @@ import {
   type HistogramHandle,
 } from "@langwatch/observability/metrics";
 
-/** How a Presidio batch ended, as the counter labels it. */
+import type { PiiModelRedactionFailure } from "../rules/pii-redaction-model.rules.ts";
+
+/** How a PII model text ended, as the counter labels it. */
 export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
 
 /**
@@ -16,39 +18,15 @@ export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
 export const PII_CHECKS_METRIC_NAME = "pii_checks";
 export const PII_ANALYSIS_DURATION_METRIC_NAME = "evaluation_duration_milliseconds";
 export const PII_ANALYSIS_STATUS_METRIC_NAME = "evaluation_status_counter";
-export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
-/** The PII redaction model's own label on the duration and status series. */
+/** The PII model's label on the duration and status series. */
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
-export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
 export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model_repeats_held";
+/** Redaction steps the PII model did not answer, by reason: each is retried, alerted on. */
+export const PII_MODEL_REDACTION_FAILURES_METRIC_NAME = "pii_model_redaction_failures";
 /** Evaluator and guardrail checks the model did not answer, by reason (ADR-211). */
 export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
-/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-211). */
-export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
 
-/** Which analysis service answered a batch; each keeps its own label on the shared series. */
-export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
-
-const EVALUATOR_TYPE_BY_METHOD: Readonly<Record<PiiAnalysisMethod, string>> = {
-  presidio: PII_ANALYSIS_EVALUATOR_TYPE,
-  pii_redaction_model: PII_REDACTION_MODEL_EVALUATOR_TYPE,
-};
-
-/** Why a batch routed to the PII redaction model went to Presidio instead. */
-export type PiiRedactionModelFallbackReason =
-  | "too_long"
-  | "timeout"
-  | "throttled"
-  | "error"
-  | "breaker_open"
-  | "routing_error"
-  | "not_licensed"
-  | "busy"
-  | "unplaceable"
-  /** Cloud, priced, and no organization admin accepted the model's price yet. */
-  | "not_accepted";
-
-/** External PII analysis counts and durations, pushed over OTLP. */
+/** PII model counts and durations, pushed over OTLP. */
 export class PiiAnalysisMetricsOtelService {
   static create(): PiiAnalysisMetricsOtelService {
     return new PiiAnalysisMetricsOtelService({
@@ -64,9 +42,9 @@ export class PiiAnalysisMetricsOtelService {
         name: PII_ANALYSIS_STATUS_METRIC_NAME,
         description: "Count of evaluations status results",
       }),
-      modelFallbacks: counter({
-        name: PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
-        description: "Batches routed to the PII redaction model that went to Presidio, by reason",
+      redactionFailures: counter({
+        name: PII_MODEL_REDACTION_FAILURES_METRIC_NAME,
+        description: "PII redaction steps the PII model did not answer, retried, by reason",
       }),
       modelRepeatsHeld: counter({
         name: PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
@@ -77,10 +55,6 @@ export class PiiAnalysisMetricsOtelService {
         name: PII_EVALUATION_MODEL_FAILURES_METRIC_NAME,
         description: "PII evaluator and guardrail checks the PII model did not answer, by reason",
       }),
-      presidioCalls: counter({
-        name: PII_PRESIDIO_CALLS_METRIC_NAME,
-        description: "PII redaction batches analysed by Presidio, by the PII level in force",
-      }),
     });
   }
 
@@ -89,10 +63,9 @@ export class PiiAnalysisMetricsOtelService {
       checks: CounterHandle;
       duration: HistogramHandle;
       status: CounterHandle;
-      modelFallbacks: CounterHandle;
+      redactionFailures: CounterHandle;
       modelRepeatsHeld: CounterHandle;
       evaluationFailures: CounterHandle;
-      presidioCalls: CounterHandle;
     },
   ) {}
 
@@ -100,25 +73,22 @@ export class PiiAnalysisMetricsOtelService {
     this.series.checks.inc({ method });
   }
 
-  analysisObserved(durationMs: number, method: PiiAnalysisMethod): void {
-    this.series.duration.observe(durationMs, { evaluator_type: EVALUATOR_TYPE_BY_METHOD[method] });
+  analysisObserved(durationMs: number): void {
+    this.series.duration.observe(durationMs, {
+      evaluator_type: PII_REDACTION_MODEL_EVALUATOR_TYPE,
+    });
   }
 
-  analysisFinished(outcome: PiiAnalysisOutcome, method: PiiAnalysisMethod): void {
-    this.series.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
+  analysisFinished(outcome: PiiAnalysisOutcome): void {
+    this.series.status.inc({ evaluator_type: PII_REDACTION_MODEL_EVALUATOR_TYPE, status: outcome });
   }
 
-  modelFellBack(reason: PiiRedactionModelFallbackReason): void {
-    this.series.modelFallbacks.inc({ reason });
+  redactionFailed(reason: PiiModelRedactionFailure): void {
+    this.series.redactionFailures.inc({ reason });
   }
 
   evaluationFailed(reason: PiiEvaluationFailure): void {
     this.series.evaluationFailures.inc({ reason });
-  }
-
-  /** `level`: the effective PII level, or `unresolved` when none was resolved. */
-  presidioCalled(level: string): void {
-    this.series.presidioCalls.inc({ level });
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */

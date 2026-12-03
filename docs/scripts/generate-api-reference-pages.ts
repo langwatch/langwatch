@@ -1201,7 +1201,7 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "azure-jailbreak-detection",
     "azure-prompt-shield",
     "openai-moderation",
-    "presidio-pii-detection",
+    "pii-detection",
     "competitor-blocklist",
     "competitor-allowlist-check",
     "competitor-llm-check",

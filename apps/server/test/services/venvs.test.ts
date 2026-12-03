@@ -45,7 +45,7 @@ function extrasFrom(args: string[]): string[] {
 }
 
 describe("evaluator environment", () => {
-  const TOGGLE_KEYS = ["LANGWATCH_ENABLE_PRESIDIO", "LANGWATCH_ENABLE_LINGUA"];
+  const TOGGLE_KEYS = ["LANGWATCH_ENABLE_LINGUA"];
 
   beforeEach(() => {
     execCalls.length = 0;
@@ -61,7 +61,7 @@ describe("evaluator environment", () => {
   });
 
   describe("when none of the heavyweight evaluators were asked for", () => {
-    it("installs the base set and skips PII and language detection", async () => {
+    it("installs the base set and skips language detection", async () => {
       await syncVenvs(ctxWith("ENVIRONMENT=local\n"), bus);
 
       const extras = extrasFrom(execCalls[0]!.args);
@@ -74,32 +74,14 @@ describe("evaluator environment", () => {
     });
   });
 
-  describe("when a heavyweight evaluator has been asked for", () => {
-    it("adds exactly the one asked for", async () => {
-      await syncVenvs(ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\n"), bus);
-      const extras = extrasFrom(execCalls[0]!.args);
-      expect(extras).toContain("presidio");
-      expect(extras).not.toContain("lingua");
-    });
-
-    it("installs both extras when both toggles are enabled", async () => {
-      await syncVenvs(
-        ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\nLANGWATCH_ENABLE_LINGUA=true\n"),
-        bus,
-      );
+  describe("when language detection has been asked for", () => {
+    it("adds exactly the lingua extra to the base set", async () => {
+      await syncVenvs(ctxWith("LANGWATCH_ENABLE_LINGUA=true\n"), bus);
       const extras = extrasFrom(execCalls[0]!.args);
       // Exact set rather than a containment check: this pins the whole extras
-      // list, so an extra nobody asked for cannot slip in unnoticed.
+      // list, so an extra no one asked for cannot slip in unnoticed.
       expect([...extras].toSorted()).toEqual(
-        [
-          "azure",
-          "langevals",
-          "lingua",
-          "openai",
-          "presidio",
-          "ragas",
-          "topic_clustering",
-        ].toSorted(),
+        ["azure", "langevals", "lingua", "openai", "ragas", "topic_clustering"].toSorted(),
       );
     });
   });
@@ -121,11 +103,11 @@ describe("evaluator environment", () => {
       expect(syncCalls()).toHaveLength(1);
 
       // Same lockfile, different answer: the recorded hash covers the extras
-      // list too, so asking for the PII model actually installs it instead of
+      // list too, so asking for language detection actually installs it instead of
       // silently keeping the lean environment.
-      await syncVenvs(ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\n"), bus);
+      await syncVenvs(ctxWith("LANGWATCH_ENABLE_LINGUA=true\n"), bus);
       expect(syncCalls()).toHaveLength(2);
-      expect(extrasFrom(syncCalls()[1]!.args)).toContain("presidio");
+      expect(extrasFrom(syncCalls()[1]!.args)).toContain("lingua");
     });
   });
 });

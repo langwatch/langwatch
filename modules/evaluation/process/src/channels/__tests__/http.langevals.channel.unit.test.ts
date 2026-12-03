@@ -126,12 +126,12 @@ describe("given a deployment that parks payloads over a threshold", () => {
       expect(headersOf(0)[STAGED_PAYLOAD_HEADER.toLowerCase()]).toContain("signed=yes");
     });
 
-    /** @scenario "A tenantless PII batch over the staging threshold posts inline" */
+    /** @scenario "A tenantless call over the staging threshold posts inline" */
     it("posts a call that names no project inline, since there is no project to park it under", async () => {
       const staging = new RecordingStaging();
 
       await adapterWith(staging).post({
-        url: "https://langevals.test/presidio/pii_detection/evaluate",
+        url: "https://langevals.test/langevals/exact_match/evaluate",
         body: { data: "x".repeat(2_000) },
         kind: "evaluation",
       });

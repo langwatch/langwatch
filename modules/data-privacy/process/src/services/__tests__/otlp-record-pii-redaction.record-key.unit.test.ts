@@ -8,9 +8,8 @@ import { createTenantId } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 
 const TENANT = createTenantId("project-web-app");
 const TEXT = "the ticket was raised by Jane Doe in Berlin";
@@ -24,20 +23,18 @@ const STRICT: ResolvedDataPrivacy = {
   customAttributes: [],
 };
 
-/** The redaction service with only the analysis transport doubled; `recordKeys` is its intake. */
+/** The redaction service with only the PII model doubled; `recordKeys` is its intake. */
 function makeService() {
   const recordKeys: (string | undefined)[] = [];
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
-    clearPresidio: async ({ texts, recordKey }) => {
+  const model: Pick<PiiRedactionModelService, "clear" | "isConfigured"> = {
+    clear: async ({ texts, recordKey }) => {
       recordKeys.push(recordKey);
       return texts.map(() => null);
     },
-    close: async () => undefined,
+    isConfigured: async () => true,
   };
   const service = OtlpSpanPiiRedactionService.create({
-    transport,
-    isLangevalsConfigured: async () => true,
+    model,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 250_000,

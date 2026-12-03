@@ -4,18 +4,19 @@
 
 **Status:** Accepted
 
-> One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
-> PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
-> organizations. Organizations without a paid plan get an upgrade error. Presidio never answers a
-> check, and every Presidio PII call that remains elsewhere logs at error and is counted.
+> One line: the LangWatch PII model is the only detector behind Strict trace redaction and the PII
+> evaluator and guardrail. A check runs through data-privacy's `evaluatePiiOnModel`, billed per
+> character for paid organizations; organizations without a paid plan get an upgrade error. A
+> redaction step the model cannot answer fails and is retried, never answered by anything else.
 
 ## Context
 
-- Strict trace redaction runs on the PII model for routed organizations and is priced per
-  character (ADR-201). The PII evaluator and guardrail ran Presidio in langevals, so a check could
-  miss what Strict redaction catches on the same text.
-- The model answers the same exchange as langevals' Presidio evaluator: route
-  `/presidio/pii_detection/evaluate`, body `{ data: [{ input }], settings: { entities,
+- Strict trace redaction runs on the PII model and is priced per character (ADR-201). The PII
+  evaluator and guardrail ran a rule-based detector in langevals, so a check could miss what
+  Strict redaction catches on the same text.
+- The levels below Strict (Essential, and the native part of a custom level) run in process in
+  TypeScript (the native floor), with no external call.
+- The model answers one exchange: route `/presidio/pii_detection/evaluate` (a wire path), body `{ data: [{ input }], settings: { entities,
 min_threshold } }`, and a result with the findings and the anonymized text.
 - The model's routing, breaker, split slots (ADR-207), usage log and spend recording live in
   data-privacy. Evaluation may only reach data-privacy through its `*Api`.
@@ -30,14 +31,15 @@ min_threshold } }`, and a result with the findings and the anonymized text.
 2. **Routing is by plan only.** On Cloud, an organization whose active plan is not free is routed
    and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict redaction.
    The model flag, the free list and the price acceptance are not read for a check: they gate the
-   trace redaction rollout, and a check without Presidio behind it has nowhere else to go.
-3. **Never Presidio.** No model on the deployment, the breaker open, a timeout (the model's, or
+   trace redaction rollout, and a check has no other detector to go to.
+3. **No other detector.** No model on the deployment, the breaker open, a timeout (the model's, or
    the caller's deadline), a throttle, a refusal, an answer without a list of findings or a full
    split queue all answer `failed`. Evaluation turns it into an error result
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
    billed for a failed check.
-4. **Long texts are split, with no length cap.** Up to 8,000 characters is one call under the
-   single-call breaker. Longer texts are cut by ADR-207's rules (4,000-character pieces,
+4. **Long texts are split, up to 1,000,000 characters.** A check over 1,000,000 characters is
+   refused with `PiiTextTooLongError` (`pii_text_too_long`, 413, the customer's fault). Up to
+   8,000 characters is one call under the single-call breaker. Longer texts are cut by ADR-207's rules (4,000-character pieces,
    200-character overlaps) into as many calls as they need, run on the split slots under the split
    breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
@@ -50,18 +52,34 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    `evaluation:<key>`: the evaluation's idempotency key when it has one, so a retry is billed once,
    else a random one.
 6. **Evaluation shapes the result.** The text is the input and output joined as langevals joins
-   them; an empty one passes with no call. The result is the Presidio evaluator's: score is the
+   them; an empty one passes with no call. The result keeps the PII evaluator's shape: score is the
    number of findings at or over the threshold, details name each with its likelihood, and the
    raw response carries the findings and the masked text. The ingestion augmenter runs on it.
 7. **The picker says why.** `listEvaluators` marks PII detection unavailable for an organization
    without a plan (with `upgrade: true`, so the card links to the plans page) or on a deployment
    with no model. `LANGWATCH_ENABLE_PRESIDIO` no longer decides the evaluator's availability.
-8. **Every remaining Presidio PII call is visible.** Trace redaction batches that Presidio
-   analyses (Strict fallbacks, and the levels that run Presidio by design) increment
-   `pii_presidio_calls{level}` and log at error with `event: pii_presidio_called` and the message
-   `PII check ran on Presidio at level <level>`, at most one line per level per minute per
-   process, carrying the batch count. The message differs per level so a Strict fallback is its
-   own error signature. Evaluator failures count in `pii_evaluation_model_failures{reason}`.
+8. **Strict trace redaction has no fallback.** A Strict batch, or a custom level's model-only
+   identifiers, goes to the model only. When the model cannot answer it (no model on the
+   deployment, an organization the routing refuses, a failed routing read, the breaker open, a
+   timeout, a throttle, a refusal, a piece it cannot place, a full slot queue, or the step's
+   five-minute deadline) the redaction step throws `PiiModelRedactionFailed` naming the reason.
+   The span, log or metric event is retried by its queue and dead-lettered once its retries are
+   spent; nothing is stored unredacted. The model's rollout flag and split flag are no longer read
+   for redaction. Outside production, a deployment with no model leaves the native floor and marks
+   the span incomplete, for local stacks.
+9. **Routing refuses what it cannot price.** On Cloud, an organization on the free list is routed
+   unpriced and one whose admin accepted the price is routed priced; any other Strict
+   organization fails as `not_accepted`. Self-hosted, an organization without the Enterprise
+   licence fails as `not_licensed`.
+10. **A span is redacted up to 1,000,000 characters.** Each span, log record or metric point
+    sends at most its first 1,000,000 characters to the model, split as decision 4 cuts it, its
+    calls waiting in the slot queue. The value that crosses the limit keeps its redacted head
+    followed by `[TRUNCATED]`; every value after it is stored as `[TRUNCATED]` alone.
+11. **The alert is on model failures.** A failed redaction step increments
+    `pii_model_redaction_failures{reason}` and logs at error with `event: pii_model_redaction_failed`,
+    at most one line per reason and organization per minute per process, carrying the failure
+    count. A failed check increments `pii_evaluation_model_failures{reason}` and logs at error
+    with `event: pii_model_evaluation_failed`. Dead letters are counted by the queue itself.
 
 ## Rationale / Trade-offs
 
@@ -69,14 +87,18 @@ Putting the routing behind data-privacy keeps one place that decides who is on t
 pays. Failing a check instead of falling back means a result always comes from the same detector,
 and a guardrail already has a policy for an evaluator that errors.
 
-Splitting shares the process's split slots with trace redaction. A long check waits for a slot
-instead of failing, because failing a long text is not an answer a customer can act on; the
-caller's deadline bounds the wait. Trace redaction spans never wait: they take free slots or go to
-Presidio, so a check queued behind them is served as slots free. Only a full slot queue (1,000
-waiting calls) fails a check as `busy`.
+Splitting shares the process's split slots between trace redaction and checks. A long text waits
+for a slot instead of failing, because failing a long text is not an answer anyone can act on; the
+caller's deadline, or the redaction step's five minutes, bounds the wait. Only a full slot queue
+(1,000 waiting calls) fails a text as `busy`.
 
-Rate-limiting the error line keeps Loki usable while the levels that run Presidio by design still
-exist; the counter keeps the exact number.
+Failing the step instead of storing a less redacted span trades latency for privacy: a model
+outage delays Strict traces until the model answers, and the queue's dead letters keep what the
+retries could not redact for an operator to replay. Truncating past 1,000,000 characters keeps
+one step inside its deadline and never stores an unredacted tail.
+
+Rate-limiting the error line keeps Loki usable during an outage; the counter keeps the exact
+number.
 
 ## Consequences
 
@@ -86,8 +108,11 @@ exist; the counter keeps the exact number.
 - Self-hosted deployments with no `PII_REDACTION_MODEL_ENDPOINT` can no longer run the PII
   evaluator; the picker says so.
 - The platform health probe runs a PII evaluation; its project's organization needs a paid plan.
-- The prod "New Error Signature" Grafana alert fires the first time each level's line appears in
-  24 hours; a dedicated alert on `pii_presidio_calls{level="strict"}` can follow.
+- A Cloud organization on Strict that never accepted the price, and a self-hosted one without
+  the licence, have their Strict spans fail until an admin accepts or the licence is added.
+- A deployment without `PII_REDACTION_MODEL_ENDPOINT` cannot run Strict in production.
+- The alert matches `pii_model_redaction_failed` and `pii_model_evaluation_failed`, and
+  `pii_model_redaction_failures` beside the queue's dead-letter count.
 
 ## References
 

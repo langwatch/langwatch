@@ -78,7 +78,7 @@ describe("redactSparingNamesAndPlaces", () => {
 
 describe("clearingOfAnswer", () => {
   describe("given a spared text that starts with whitespace only Python strips", () => {
-    /** @scenario "A model name the analysis service would strip keeps the full redaction" */
+    /** @scenario "A model name the PII model would strip keeps the full redaction" */
     it.each([
       [
         "a card",

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import {
   clearSplitSpan,
-  fitsSpanBudget,
   isAnsweredAsAlone,
   isPlaceablePiece,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
@@ -19,23 +18,23 @@ function callCharacters({ call }: { call: SplitCall }): number {
 }
 
 function splitCalls(texts: readonly string[]): readonly SplitCall[] {
-  const plan = planSpan({ texts, splitting: true });
+  const plan = planSpan({ texts });
   if (plan.kind !== "split") throw new Error(`expected a split plan, got ${plan.kind}`);
   return plan.calls;
 }
 
 describe("planSpan", () => {
-  /** @scenario "The 8,000 and 32,000 character limits route a batch to one call, split calls or Presidio" */
-  it("sends 8,000 in one call, splits 8,001 and 32,000, and sends 32,001 to Presidio", () => {
-    const kindOf = (length: number) => planSpan({ texts: [filler(length)], splitting: true }).kind;
+  /** @scenario "The 8,000 character limit routes a batch to one call or split calls" */
+  it("sends 8,000 in one call and splits 8,001, 32,001 and 40,000, refusing none for length", () => {
+    const kindOf = (length: number) => planSpan({ texts: [filler(length)] }).kind;
 
-    expect([8_000, 8_001, 32_000, 32_001].map(kindOf)).toEqual([
+    expect([8_000, 8_001, 32_001, 40_000].map(kindOf)).toEqual([
       "single",
       "split",
       "split",
-      "too_long",
+      "split",
     ]);
-    expect(planSpan({ texts: [filler(4_000), filler(4_001)], splitting: true }).kind).toBe("split");
+    expect(planSpan({ texts: [filler(4_000), filler(4_001)] }).kind).toBe("split");
     const cut = splitCalls([filler(4_000), filler(4_001)]).flatMap((call) =>
       call.pieces.filter((piece) => piece.text === 1),
     );
@@ -48,13 +47,7 @@ describe("planSpan", () => {
     ]);
   });
 
-  /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
-  it("keeps today's 8,000 cap when splitting is off, and splits when it is on", () => {
-    expect(planSpan({ texts: [filler(8_001)], splitting: false }).kind).toBe("too_long");
-    expect(planSpan({ texts: [filler(8_001)], splitting: true }).kind).toBe("split");
-  });
-
-  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  /** @scenario "A long batch is split across model calls and masked where the model found it" */
   it("cuts a long text at whitespace into pieces of at most 4,000 that overlap by 200", () => {
     const text = filler(20_000);
     const calls = splitCalls([text]);
@@ -83,7 +76,7 @@ describe("planSpan", () => {
     }
   });
 
-  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  /** @scenario "A long batch is split across model calls and masked where the model found it" */
   it("packs texts of 4,000 or less whole, sharing calls, never past 4,000 characters a call", () => {
     const texts = [filler(9_000), filler(1_500), filler(2_000), filler(4_000)];
     const calls = splitCalls(texts);
@@ -117,7 +110,7 @@ describe("planSpan", () => {
     }
   });
 
-  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  /** @scenario "A long batch is split across model calls and masked where the model found it" */
   it("cuts at whitespace that leaves 2,000 characters, and inside a word when it leaves 1,999", () => {
     const firstPiece = (head: number) =>
       splitCalls([`${"a".repeat(head)} ${"b".repeat(7_000)}`]).flatMap((call) => call.pieces)[0];
@@ -129,7 +122,7 @@ describe("planSpan", () => {
     });
   });
 
-  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  /** @scenario "A long batch is split across model calls and masked where the model found it" */
   it("repeats less only after a whitespace run covering the 800 characters before the overlap", () => {
     // A cut at 3,950 puts the overlap at 3,750; the run ends at 3,900, before 50 y's.
     const secondStart = (run: number) =>
@@ -151,7 +144,7 @@ describe("planSpan", () => {
     }
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape fails the step" */
   it("starts the next piece on a whole emoji, not the space after it", () => {
     const text = `${"x".repeat(3_698)}😀${" ".repeat(250)}${"b".repeat(50)} ${"y".repeat(5_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -164,7 +157,7 @@ describe("planSpan", () => {
     expect(text.codePointAt(3_698)).toBe(0x1f600);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape fails the step" */
   it("moves past a whitespace run longer than a piece instead of cutting it again", () => {
     const text = `a${" ".repeat(8_000)}b`;
 
@@ -174,7 +167,7 @@ describe("planSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape fails the step" */
   it("starts no piece on a space after a piece that is mostly one long word", () => {
     const text = `${"w".repeat(3_900)} ${"ab ".repeat(3_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -184,7 +177,7 @@ describe("planSpan", () => {
     }
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape fails the step" */
   it("never cuts a piece to start or end on a character the model trims, U+0085 included", () => {
     const text = `${filler(3_990)}\u0085 ${"x".repeat(20)} ${filler(6_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -197,18 +190,8 @@ describe("planSpan", () => {
   });
 });
 
-describe("fitsSpanBudget", () => {
-  /** @scenario "A split span runs up to six calls at once and its later pieces on the slots it holds" */
-  it("fits 32,000 characters on two slots and not on one", () => {
-    const calls = splitCalls([filler(32_000)]);
-
-    expect(fitsSpanBudget({ calls, slots: 2 })).toBe(true);
-    expect(fitsSpanBudget({ calls, slots: 1 })).toBe(false);
-  });
-});
-
 describe("isPlaceablePiece", () => {
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape fails the step" */
   it("refuses a piece with a backslash that reads as JSON, or a trimmed edge, and accepts an emoji", () => {
     expect(isPlaceablePiece('{"log":"a\\nb","payee":"x"}')).toBe(false);
     expect(isPlaceablePiece('"Maria\\nlives here"')).toBe(false);
@@ -229,7 +212,7 @@ describe("isPlaceablePiece", () => {
       0,
       20_000,
     );
-    const plan = planSpan({ texts: [text], splitting: true });
+    const plan = planSpan({ texts: [text] });
 
     expect(text).toContain("\\n");
     expect(plan.kind).toBe("split");
@@ -316,7 +299,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece fails the step" */
   it("refuses a piece whose findings do not rebuild the model's own masked piece", () => {
     const answers: PieceAnswer[] = [
       {
@@ -336,7 +319,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece fails the step" */
   it("places a name after an emoji on the name, the model counting code points", () => {
     const text = "hi 😀 Maria ok";
     const answers: PieceAnswer[] = [
@@ -350,7 +333,7 @@ describe("clearSplitSpan", () => {
     expect(clearSplitSpan({ texts: [text], answers })).toEqual([`hi 😀 ${PERSON} ok`]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece fails the step" */
   it("refuses a finding that ends past the piece, even where the emoji conversion would clamp it", () => {
     const text = "hi 😀 Maria";
     const answers: PieceAnswer[] = [
@@ -383,7 +366,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece fails the step" */
   it("refuses a whole text the model answered without its masked text, unless it is blank", () => {
     const answer = (
       text: string,

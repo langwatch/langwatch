@@ -1,17 +1,14 @@
 /**
- * Opaque identifiers and reserved trace addresses are held back from analysis;
+ * Opaque identifiers and reserved trace addresses are held back from the PII model;
  * names, prose and customer identifiers still go.
  * Spec: specs/data-privacy/pii-redaction.feature
  */
 import { EMPTY_AUDIENCE, type ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
 import { createTenantId } from "@langwatch/eventing";
 import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
-import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { FakePiiModel, spanServiceWith } from "./otlp-span-pii-redaction.fixture.ts";
 
 const TENANT = createTenantId("project-web-app");
 const DECIMAL_TRACE_ADDRESS = "17575001234540000091234567890123";
@@ -29,28 +26,18 @@ function policyAt(level: "essential" | "strict"): ResolvedDataPrivacy {
   };
 }
 
-/** The redaction service with only the analysis transport doubled; `submitted()` is its intake. */
+/** The redaction service over a PII model double; `submitted()` is what the model received. */
 function makeService(level: "essential" | "strict") {
-  const batchSpy = vi.fn(async (texts: string[]): Promise<(string | null)[]> =>
-    texts.map(() => null),
-  );
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
-    clearPresidio: async ({ texts }) => batchSpy(texts),
-    close: async () => undefined,
-  };
-  const service = OtlpSpanPiiRedactionService.create({
-    transport,
-    isLangevalsConfigured: async () => true,
-    isProduction: false,
-    nativePolicyEnforced: true,
-    piiRedactionMaxAttributeLength: 250_000,
-    dataPrivacy: new DataPrivacyResolutionFake(policyAt(level)),
+  const detector = { namesAll: false };
+  const model = new FakePiiModel({
+    answer: (texts) => texts.map(() => (detector.namesAll ? "[PERSON]" : null)),
   });
-  const submitted = (): string[] => batchSpy.mock.calls.flatMap(([texts]) => texts);
-  /** From here on the detector reads every value it receives as a person's name. */
-  const namesEverything = () =>
-    batchSpy.mockImplementation(async (texts: string[]) => texts.map(() => "[PERSON]"));
+  const service = spanServiceWith({ model, policy: policyAt(level) });
+  const submitted = (): string[] => model.sentTexts();
+  /** From here on the model reads every value it receives as a person's name. */
+  const namesEverything = () => {
+    detector.namesAll = true;
+  };
 
   return { service, submitted, namesEverything };
 }

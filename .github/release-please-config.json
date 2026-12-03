@@ -248,11 +248,6 @@
           "type": "toml",
           "path": "evaluators/langevals/pyproject.toml",
           "jsonpath": "$.project.version"
-        },
-        {
-          "type": "toml",
-          "path": "evaluators/presidio/pyproject.toml",
-          "jsonpath": "$.project.version"
         }
       ]
     },

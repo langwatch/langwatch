@@ -154,3 +154,28 @@ describe("given an operator clears a flag", () => {
     });
   });
 });
+
+describe("given a flag was renamed and an operator row exists only under its old stored key", () => {
+  const RENAMED = "ops_pii_strict_redaction_disabled";
+  const OLD_KEY = "ops_pii_strict_presidio_redaction_disabled";
+  const TARGET = { kind: "project", projectId: PROJECT_ID } as const;
+
+  describe("when the flag resolves", () => {
+    it("reads the row under the old key", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+    });
+  });
+
+  describe("when a row also exists under the new key", () => {
+    it("reads the new key's row", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
+    });
+  });
+});

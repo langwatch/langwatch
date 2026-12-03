@@ -1,25 +1,55 @@
-/** The per-organization switch that routes strict PII analysis to the model. */
-export const PII_REDACTION_MODEL_FLAG = "release_pii_redaction_model_enabled";
-
 /** The organizations whose model calls are recorded at a price of zero (ADR-201 decision 7). */
 export const PII_REDACTION_MODEL_FREE_FLAG = "release_pii_redaction_model_free";
 
-/** The organizations whose long strict spans are split across model calls (ADR-207 v3). */
-export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split_enabled";
-
-/**
- * When a model call is aborted and its batch goes to Presidio. The two calls share no budget:
- * Presidio then gets its own 60 s timer, so a batch can wait up to 110 s before Google DLP.
- * A cold start falls back.
- */
+/** How long one model call may take before it is aborted. A cold start can hit it. */
 export const PII_REDACTION_MODEL_TIMEOUT_MS = 50_000;
 
 /**
- * After a model call times out or is throttled, this process sends every routed batch straight
- * to Presidio for this long; then one batch tries the model again. Without it a slow model costs
- * every batch the full time cap, one after another.
+ * After a model call times out or is throttled, this process fails every routed batch at once for
+ * this long, so the queue retries it later; then one batch tries the model again. Without it a
+ * slow model costs every batch the full time cap, one after another.
  */
 export const PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS = 2 * 60_000;
+
+/**
+ * The most one redaction step waits for the model, split slots included; then it fails and the
+ * queue retries the event. Under the queue's own lease, so a slow step never runs twice at once.
+ */
+export const PII_REDACTION_STEP_DEADLINE_MS = 5 * 60_000;
+
+/** The stable event name of the error line a failed redaction step leaves, alerted on. */
+export const PII_MODEL_REDACTION_FAILED_EVENT = "pii_model_redaction_failed";
+
+/** The stable event name of the error line a failed evaluator or guardrail check leaves. */
+export const PII_MODEL_EVALUATION_FAILED_EVENT = "pii_model_evaluation_failed";
+
+/**
+ * Why a redaction step got no answer from the model. Each one fails the step: the event is
+ * retried by its queue and, once its retries are spent, dead-lettered. Nothing is stored unmasked.
+ */
+export type PiiModelRedactionFailure =
+  | "not_configured"
+  | "not_licensed"
+  | "not_accepted"
+  | "no_project"
+  | "routing_error"
+  | "breaker_open"
+  | "timeout"
+  | "throttled"
+  | "error"
+  | "busy"
+  | "unplaceable";
+
+/** The error a failed redaction step throws: its name and reason only, never the text. */
+export function piiModelRedactionFailure({
+  reason,
+}: {
+  reason: PiiModelRedactionFailure;
+}): Error & { reason: PiiModelRedactionFailure } {
+  const error = Object.assign(new Error(`PII model redaction failed: ${reason}`), { reason });
+  error.name = "PiiModelRedactionFailed";
+  return error;
+}
 
 /** Which call to the one model endpoint this is: a whole batch, or a piece of a split span. */
 export type ModelCallContext = "single" | "split";
@@ -28,8 +58,8 @@ export type ModelCallContext = "single" | "split";
 type ModelCallRules = Readonly<{ budgetMs: number; slots: number | null }>;
 
 /**
- * Every per-context rule (ADR-207 decision 9); each context also has its own breaker. A split
- * span has 50 s for all its calls and takes free slots, never queueing; a single call is unlimited.
+ * Every per-context rule (ADR-207 decision 9); each context also has its own breaker. Each call
+ * has 50 s; split calls share the process's six slots, waiting in its queue for one.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
   single: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: null },

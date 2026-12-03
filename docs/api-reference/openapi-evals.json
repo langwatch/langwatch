@@ -17,24 +17,24 @@
     }
   ],
   "paths": {
-    "/openai/moderation/evaluate": {
+    "/presidio/pii_detection/evaluate": {
       "post": {
-        "summary": "OpenAI Moderation",
-        "description": "This evaluator uses OpenAI's moderation API to detect potentially harmful content in text,\nincluding harassment, hate speech, self-harm, sexual content, and violence.",
-        "operationId": "openai_moderation_evaluate",
+        "summary": "PII Detection",
+        "description": "Detects personally identifiable information in text, such as phone numbers, email addresses,\ncredit card numbers and names, with the LangWatch PII model. Needs a paid plan on LangWatch\nCloud, or the PII model endpoint on a self-hosted deployment.",
+        "operationId": "presidio_pii_detection_evaluate",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/openai_moderationRequest"
+                    "$ref": "#/components/schemas/presidio_pii_detectionRequest"
                   },
                   {
                     "type": "object",
                     "properties": {
                       "settings": {
-                        "$ref": "#/components/schemas/openai_moderationSettings"
+                        "$ref": "#/components/schemas/presidio_pii_detectionSettings"
                       }
                     }
                   }
@@ -90,22 +90,301 @@
           {
             "lang": "python",
             "label": "Experiment",
-            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"openai/moderation\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"presidio/pii_detection\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
           },
           {
             "lang": "python",
             "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"openai/moderation\",\n        name=\"My OpenAI Moderation Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"presidio/pii_detection\",\n        name=\"My PII Detection Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
           },
           {
             "lang": "typescript",
             "label": "Experiment",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"openai/moderation\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"presidio/pii_detection\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
           },
           {
             "lang": "typescript",
             "label": "Online Evaluation",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"openai/moderation\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"presidio/pii_detection\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
+    "/azure/content_safety/evaluate": {
+      "post": {
+        "summary": "Azure Content Safety",
+        "description": "This evaluator detects potentially unsafe content in text, including hate speech,\nself-harm, sexual content, and violence. It allows customization of the severity\nthreshold and the specific categories to check.",
+        "operationId": "azure_content_safety_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/azure_content_safetyRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/azure_content_safetySettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/content_safety\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/content_safety\",\n        name=\"My Azure Content Safety Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/content_safety\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/content_safety\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
+    "/azure/jailbreak/evaluate": {
+      "post": {
+        "summary": "Azure Jailbreak Detection",
+        "description": "This evaluator checks for jailbreak-attempt in the input using Azure's Content Safety API.",
+        "operationId": "azure_jailbreak_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/azure_jailbreakRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/azure_jailbreakSettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/jailbreak\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/jailbreak\",\n        name=\"My Azure Jailbreak Detection Check\",\n        data={\n            \"input\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/jailbreak\", {\n      index,\n      data: {\n        input: item.input,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/jailbreak\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
+    "/azure/prompt_injection/evaluate": {
+      "post": {
+        "summary": "Azure Prompt Shield",
+        "description": "This evaluator checks for prompt injection attempt in the input and the contexts using Azure's Content Safety API.",
+        "operationId": "azure_prompt_injection_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/azure_prompt_injectionRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/azure_prompt_injectionSettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/prompt_injection\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"contexts\": row[\"contexts\"],\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/prompt_injection\",\n        name=\"My Azure Prompt Shield Check\",\n        data={\n            \"input\": \"\",\n            \"contexts\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/prompt_injection\", {\n      index,\n      data: {\n        input: item.input,\n        contexts: item.contexts,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/prompt_injection\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      contexts: \"\", // your contexts value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
           }
         ]
       }
@@ -1040,6 +1319,99 @@
         ]
       }
     },
+    "/langevals/pairwise_compare/evaluate": {
+      "post": {
+        "summary": "Pairwise Compare (deprecated)",
+        "description": "Compare two candidate outputs against a reference answer and pick the\nbetter one. Superseded by Comparison, which judges two or more candidates.",
+        "operationId": "langevals_pairwise_compare_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/langevals_pairwise_compareRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/langevals_pairwise_compareSettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"langevals/pairwise_compare\",\n        index=index,\n        data={\n            \"candidate_a_id\": \"\",\n            \"candidate_a_output\": \"\",\n            \"candidate_b_id\": \"\",\n            \"candidate_b_output\": \"\",\n            \"input\": row[\"input\"],\n            \"golden\": \"\",\n            \"candidate_a_cost\": \"\",\n            \"candidate_a_duration\": \"\",\n            \"candidate_b_cost\": \"\",\n            \"candidate_b_duration\": \"\",\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"langevals/pairwise_compare\",\n        name=\"My Pairwise Compare (deprecated) Check\",\n        data={\n            \"candidate_a_id\": \"\",\n            \"candidate_a_output\": \"\",\n            \"candidate_b_id\": \"\",\n            \"candidate_b_output\": \"\",\n            \"input\": \"\",\n            \"golden\": \"\",\n            \"candidate_a_cost\": \"\",\n            \"candidate_a_duration\": \"\",\n            \"candidate_b_cost\": \"\",\n            \"candidate_b_duration\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"langevals/pairwise_compare\", {\n      index,\n      data: {\n        candidate_a_id: item.candidate_a_id,\n        candidate_a_output: item.candidate_a_output,\n        candidate_b_id: item.candidate_b_id,\n        candidate_b_output: item.candidate_b_output,\n        input: item.input,\n        golden: item.golden,\n        candidate_a_cost: item.candidate_a_cost,\n        candidate_a_duration: item.candidate_a_duration,\n        candidate_b_cost: item.candidate_b_cost,\n        candidate_b_duration: item.candidate_b_duration,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"langevals/pairwise_compare\", {\n    name: \"my-evaluation\",\n    data: {\n      candidate_a_id: \"\", // your candidate_a_id value\n      candidate_a_output: \"\", // your candidate_a_output value\n      candidate_b_id: \"\", // your candidate_b_id value\n      candidate_b_output: \"\", // your candidate_b_output value\n      input: \"\", // your input value\n      golden: \"\", // your golden value\n      candidate_a_cost: \"\", // your candidate_a_cost value\n      candidate_a_duration: \"\", // your candidate_a_duration value\n      candidate_b_cost: \"\", // your candidate_b_cost value\n      candidate_b_duration: \"\", // your candidate_b_duration value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
     "/langevals/query_resolution/evaluate": {
       "post": {
         "summary": "Query Resolution",
@@ -1129,6 +1501,192 @@
             "lang": "typescript",
             "label": "Online Evaluation",
             "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"langevals/query_resolution\", {\n    name: \"my-evaluation\",\n    data: {\n      conversation: \"\", // your conversation value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
+    "/langevals/select_best_compare/evaluate": {
+      "post": {
+        "summary": "Comparison",
+        "description": "Compare two or more candidate outputs and pick the best one, optionally\nagainst a reference answer. The judge sees every candidate at once and\nexplains why the winner is better. Candidate order is shuffled so that a\ncandidate's position never sways the verdict, and by default each row is\nchecked twice — once more with the order reversed — recording no result\nfor that row when the two checks disagree, rather than guessing.",
+        "operationId": "langevals_select_best_compare_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/langevals_select_best_compareRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/langevals_select_best_compareSettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"langevals/select_best_compare\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"golden\": \"\",\n            \"candidates\": \"\",\n            \"row_index\": \"\",\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"langevals/select_best_compare\",\n        name=\"My Comparison Check\",\n        data={\n            \"input\": \"\",\n            \"golden\": \"\",\n            \"candidates\": \"\",\n            \"row_index\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"langevals/select_best_compare\", {\n      index,\n      data: {\n        input: item.input,\n        golden: item.golden,\n        candidates: item.candidates,\n        row_index: item.row_index,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"langevals/select_best_compare\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      golden: \"\", // your golden value\n      candidates: \"\", // your candidates value\n      row_index: \"\", // your row_index value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+          }
+        ]
+      }
+    },
+    "/langevals/sentiment/evaluate": {
+      "post": {
+        "summary": "Sentiment Evaluator",
+        "description": "Analyzes the sentiment of the input text by comparing its embedding similarity\nto positive and negative reference phrases. Returns a score from -1.0 (very negative)\nto 1.0 (very positive) and a corresponding label.",
+        "operationId": "langevals_sentiment_evaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/langevals_sentimentRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "settings": {
+                        "$ref": "#/components/schemas/langevals_sentimentSettings"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful evaluation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "python",
+            "label": "Experiment",
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"langevals/sentiment\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n        },\n        settings={}\n    )\n"
+          },
+          {
+            "lang": "python",
+            "label": "Online Evaluation",
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"langevals/sentiment\",\n        name=\"My Sentiment Evaluator Check\",\n        data={\n            \"input\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+          },
+          {
+            "lang": "typescript",
+            "label": "Experiment",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"langevals/sentiment\", {\n      index,\n      data: {\n        input: item.input,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+          },
+          {
+            "lang": "typescript",
+            "label": "Online Evaluation",
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"langevals/sentiment\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
           }
         ]
       }
@@ -2621,24 +3179,24 @@
         ]
       }
     },
-    "/azure/content_safety/evaluate": {
+    "/openai/moderation/evaluate": {
       "post": {
-        "summary": "Azure Content Safety",
-        "description": "This evaluator detects potentially unsafe content in text, including hate speech,\nself-harm, sexual content, and violence. It allows customization of the severity\nthreshold and the specific categories to check.",
-        "operationId": "azure_content_safety_evaluate",
+        "summary": "OpenAI Moderation",
+        "description": "This evaluator uses OpenAI's moderation API to detect potentially harmful content in text,\nincluding harassment, hate speech, self-harm, sexual content, and violence.",
+        "operationId": "openai_moderation_evaluate",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/azure_content_safetyRequest"
+                    "$ref": "#/components/schemas/openai_moderationRequest"
                   },
                   {
                     "type": "object",
                     "properties": {
                       "settings": {
-                        "$ref": "#/components/schemas/azure_content_safetySettings"
+                        "$ref": "#/components/schemas/openai_moderationSettings"
                       }
                     }
                   }
@@ -2694,301 +3252,22 @@
           {
             "lang": "python",
             "label": "Experiment",
-            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/content_safety\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
+            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"openai/moderation\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
           },
           {
             "lang": "python",
             "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/content_safety\",\n        name=\"My Azure Content Safety Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"openai/moderation\",\n        name=\"My OpenAI Moderation Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
           },
           {
             "lang": "typescript",
             "label": "Experiment",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/content_safety\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"openai/moderation\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
           },
           {
             "lang": "typescript",
             "label": "Online Evaluation",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/content_safety\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
-          }
-        ]
-      }
-    },
-    "/azure/jailbreak/evaluate": {
-      "post": {
-        "summary": "Azure Jailbreak Detection",
-        "description": "This evaluator checks for jailbreak-attempt in the input using Azure's Content Safety API.",
-        "operationId": "azure_jailbreak_evaluate",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/azure_jailbreakRequest"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "settings": {
-                        "$ref": "#/components/schemas/azure_jailbreakSettings"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful evaluation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvaluationResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-codeSamples": [
-          {
-            "lang": "python",
-            "label": "Experiment",
-            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/jailbreak\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n        },\n        settings={}\n    )\n"
-          },
-          {
-            "lang": "python",
-            "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/jailbreak\",\n        name=\"My Azure Jailbreak Detection Check\",\n        data={\n            \"input\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
-          },
-          {
-            "lang": "typescript",
-            "label": "Experiment",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/jailbreak\", {\n      index,\n      data: {\n        input: item.input,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
-          },
-          {
-            "lang": "typescript",
-            "label": "Online Evaluation",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/jailbreak\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
-          }
-        ]
-      }
-    },
-    "/azure/prompt_injection/evaluate": {
-      "post": {
-        "summary": "Azure Prompt Shield",
-        "description": "This evaluator checks for prompt injection attempt in the input and the contexts using Azure's Content Safety API.",
-        "operationId": "azure_prompt_injection_evaluate",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/azure_prompt_injectionRequest"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "settings": {
-                        "$ref": "#/components/schemas/azure_prompt_injectionSettings"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful evaluation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvaluationResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-codeSamples": [
-          {
-            "lang": "python",
-            "label": "Experiment",
-            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"azure/prompt_injection\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"contexts\": row[\"contexts\"],\n        },\n        settings={}\n    )\n"
-          },
-          {
-            "lang": "python",
-            "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"azure/prompt_injection\",\n        name=\"My Azure Prompt Shield Check\",\n        data={\n            \"input\": \"\",\n            \"contexts\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
-          },
-          {
-            "lang": "typescript",
-            "label": "Experiment",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"azure/prompt_injection\", {\n      index,\n      data: {\n        input: item.input,\n        contexts: item.contexts,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
-          },
-          {
-            "lang": "typescript",
-            "label": "Online Evaluation",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"azure/prompt_injection\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      contexts: \"\", // your contexts value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
-          }
-        ]
-      }
-    },
-    "/presidio/pii_detection/evaluate": {
-      "post": {
-        "summary": "Presidio PII Detection",
-        "description": "Detects personally identifiable information in text, including phone numbers, email addresses, and\nsocial security numbers. It allows customization of the detection threshold and the specific types of PII to check.",
-        "operationId": "presidio_pii_detection_evaluate",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/presidio_pii_detectionRequest"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "settings": {
-                        "$ref": "#/components/schemas/presidio_pii_detectionSettings"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful evaluation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvaluationResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-codeSamples": [
-          {
-            "lang": "python",
-            "label": "Experiment",
-            "source": "import langwatch\n\ndf = langwatch.datasets.get_dataset(\"dataset-id\").to_pandas()\n\nexperiment = langwatch.experiment.init(\"my-experiment\")\n\nfor index, row in experiment.loop(df.iterrows()):\n    # your execution code here\n    experiment.evaluate(\n        \"presidio/pii_detection\",\n        index=index,\n        data={\n            \"input\": row[\"input\"],\n            \"output\": output,\n        },\n        settings={}\n    )\n"
-          },
-          {
-            "lang": "python",
-            "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"presidio/pii_detection\",\n        name=\"My Presidio PII Detection Check\",\n        data={\n            \"input\": \"\",\n            \"output\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
-          },
-          {
-            "lang": "typescript",
-            "label": "Experiment",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\n// Fetch dataset from LangWatch\nconst dataset = await langwatch.datasets.get(\"your-dataset-slug\");\n\nconst experiment = await langwatch.experiments.init(\"my-experiment\");\n\nawait experiment.run(\n  dataset.entries.map((e) => e.entry),\n  async ({ item, index }) => {\n    // Run your LLM/agent\n    const output = await myLLM(item.input);\n\n    // Evaluate the output\n    await experiment.evaluate(\"presidio/pii_detection\", {\n      index,\n      data: {\n        input: item.input,\n        output: output,\n      },\n    });\n  },\n  { concurrency: 4 }\n);"
-          },
-          {
-            "lang": "typescript",
-            "label": "Online Evaluation",
-            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"presidio/pii_detection\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
+            "source": "import { LangWatch } from \"langwatch\";\n\nconst langwatch = new LangWatch();\n\nasync function myLLMStep(input: string): Promise<string> {\n  // ... your existing code\n\n  // Call the evaluator\n  const result = await langwatch.evaluations.evaluate(\"openai/moderation\", {\n    name: \"my-evaluation\",\n    data: {\n      input: \"\", // your input value\n      output: \"\", // your output value\n    },\n    settings: {},\n  });\n\n  console.log(result);\n  return result;\n}"
           }
         ]
       }
@@ -3001,7 +3280,11 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["processed", "skipped", "error"]
+            "enum": [
+              "processed",
+              "skipped",
+              "error"
+            ]
           },
           "score": {
             "type": "number",
@@ -3032,7 +3315,7 @@
           }
         }
       },
-      "openai_moderationRequest": {
+      "presidio_pii_detectionRequest": {
         "type": "object",
         "properties": {
           "trace_id": {
@@ -3054,34 +3337,164 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
-      "openai_moderationSettings": {
+      "presidio_pii_detectionSettings": {
         "type": "object",
         "properties": {
-          "model": {
-            "description": "The model version to use, `text-moderation-latest` will be automatically upgraded over time, while `text-moderation-stable` will only be updated with advanced notice by OpenAI.",
-            "type": "string",
-            "default": "text-moderation-stable"
-          },
-          "categories": {
-            "description": "The categories of content to check for moderation.",
+          "entities": {
+            "description": "The types of PII to check for in the input.",
             "type": "object",
             "default": {
-              "harassment": true,
-              "harassment_threatening": true,
-              "hate": true,
-              "hate_threatening": true,
-              "self_harm": true,
-              "self_harm_instructions": true,
-              "self_harm_intent": true,
-              "sexual": true,
-              "sexual_minors": true,
-              "violence": true,
-              "violence_graphic": true
+              "credit_card": true,
+              "crypto": true,
+              "email_address": true,
+              "iban_code": true,
+              "ip_address": true,
+              "location": false,
+              "person": false,
+              "phone_number": true,
+              "medical_license": true,
+              "us_bank_number": false,
+              "us_driver_license": false,
+              "us_itin": false,
+              "us_passport": false,
+              "us_ssn": false,
+              "uk_nhs": false,
+              "sg_nric_fin": false,
+              "au_abn": false,
+              "au_acn": false,
+              "au_tfn": false,
+              "au_medicare": false,
+              "in_pan": false,
+              "in_aadhaar": false,
+              "in_vehicle_registration": false,
+              "in_voter": false,
+              "in_passport": false
             }
+          },
+          "min_threshold": {
+            "description": "The minimum confidence required for failing the evaluation on a PII match.",
+            "type": "number",
+            "default": 0.5
           }
         }
+      },
+      "azure_content_safetyRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              },
+              "output": {
+                "type": "string",
+                "description": "The output/response text to evaluate"
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "azure_content_safetySettings": {
+        "type": "object",
+        "properties": {
+          "severity_threshold": {
+            "description": "The minimum severity level to consider content as unsafe, from 1 to 7.",
+            "type": "number",
+            "default": 1
+          },
+          "categories": {
+            "description": "The categories of moderation to check for.",
+            "type": "object",
+            "default": {
+              "Hate": true,
+              "SelfHarm": true,
+              "Sexual": true,
+              "Violence": true
+            }
+          },
+          "output_type": {
+            "description": "The type of severity levels to return on the full 0-7 severity scale, it can be either the trimmed version with four values (0, 2, 4, 6 scores) or the whole range.",
+            "type": "string",
+            "default": "FourSeverityLevels"
+          }
+        }
+      },
+      "azure_jailbreakRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "azure_jailbreakSettings": {
+        "type": "object",
+        "properties": {}
+      },
+      "azure_prompt_injectionRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              },
+              "contexts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Array of context strings used for RAG evaluation"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "azure_prompt_injectionSettings": {
+        "type": "object",
+        "properties": {}
       },
       "langevals_basicRequest": {
         "type": "object",
@@ -3105,7 +3518,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_basicSettings": {
         "type": "object",
@@ -3145,7 +3560,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_competitor_blocklistSettings": {
         "type": "object",
@@ -3153,7 +3570,11 @@
           "competitors": {
             "description": "The competitors that must not be mentioned.",
             "type": "array",
-            "default": ["OpenAI", "Google", "Microsoft"]
+            "default": [
+              "OpenAI",
+              "Google",
+              "Microsoft"
+            ]
           }
         }
       },
@@ -3179,7 +3600,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_competitor_llmSettings": {
         "type": "object",
@@ -3187,12 +3610,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "name": {
             "description": "The name of your company",
@@ -3228,7 +3650,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_competitor_llm_function_callSettings": {
         "type": "object",
@@ -3236,12 +3660,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "name": {
             "description": "The name of your company",
@@ -3256,7 +3679,11 @@
           "competitors": {
             "description": "The competitors that must not be mentioned.",
             "type": "array",
-            "default": ["OpenAI", "Google", "Microsoft"]
+            "default": [
+              "OpenAI",
+              "Google",
+              "Microsoft"
+            ]
           }
         }
       },
@@ -3279,10 +3706,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["output", "expected_output"]
+            "required": [
+              "output",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_exact_matchSettings": {
         "type": "object",
@@ -3327,10 +3759,15 @@
                 "description": "The input text to evaluate"
               }
             },
-            "required": ["output", "expected_output"]
+            "required": [
+              "output",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_llm_answer_matchSettings": {
         "type": "object",
@@ -3338,12 +3775,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "prompt": {
             "description": "Prompt for the comparison",
@@ -3381,7 +3817,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_llm_booleanSettings": {
         "type": "object",
@@ -3389,12 +3827,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "prompt": {
             "description": "The system prompt to use for the LLM to run the evaluation",
@@ -3432,7 +3869,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_llm_categorySettings": {
         "type": "object",
@@ -3440,12 +3879,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "prompt": {
             "description": "The system prompt to use for the LLM to run the evaluation",
@@ -3497,7 +3935,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_llm_scoreSettings": {
         "type": "object",
@@ -3505,12 +3945,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "prompt": {
             "description": "The system prompt to use for the LLM to run the evaluation",
@@ -3519,11 +3958,11 @@
           },
           "min": {
             "description": "The lowest score the prompt asks for; unset reads as 0",
-            "type": "number"
+            "type": "string"
           },
           "max": {
             "description": "The highest score the prompt asks for; unset reads as 1",
-            "type": "number"
+            "type": "string"
           }
         }
       },
@@ -3542,10 +3981,14 @@
                 "description": "The input text to evaluate"
               }
             },
-            "required": ["input"]
+            "required": [
+              "input"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_off_topicSettings": {
         "type": "object",
@@ -3553,12 +3996,11 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
-            "type": "number",
-            "default": 128000
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
           },
           "allowed_topics": {
             "description": "The list of topics and their short descriptions that the chatbot is allowed to talk about",
@@ -3573,6 +4015,99 @@
                 "description": "Questions about the company, what we do, etc"
               }
             ]
+          }
+        }
+      },
+      "langevals_pairwise_compareRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "candidate_a_id": {
+                "type": "string"
+              },
+              "candidate_a_output": {
+                "type": "string"
+              },
+              "candidate_b_id": {
+                "type": "string"
+              },
+              "candidate_b_output": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              },
+              "golden": {
+                "type": "string"
+              },
+              "candidate_a_cost": {
+                "type": "string"
+              },
+              "candidate_a_duration": {
+                "type": "string"
+              },
+              "candidate_b_cost": {
+                "type": "string"
+              },
+              "candidate_b_duration": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "candidate_a_id",
+              "candidate_a_output",
+              "candidate_b_id",
+              "candidate_b_output"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "langevals_pairwise_compareSettings": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "description": "The model to use for evaluation",
+            "type": "string",
+            "default": "openai/gpt-5-mini"
+          },
+          "max_tokens": {
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Judge prompt template (golden-aware by default)",
+            "type": "string",
+            "default": "Compare two candidate outputs against a known-good reference (golden answer).\n\nTask:           {input}\nGolden answer:  {golden}\n\nCandidate A:    {candidate_a_output}\nCandidate B:    {candidate_b_output}\n\nReason step-by-step about how closely each candidate matches the\ngolden answer in correctness, completeness, and style. Then pick\nthe better candidate, or \"tie\" if equivalent.\nPrefer cheaper/faster only when quality is comparable.\n"
+          },
+          "has_golden_answer": {
+            "description": "Compare each candidate against a reference answer. Turn off to have the judge compare Candidate A and Candidate B directly on their own merits, with no reference answer involved.",
+            "type": "boolean",
+            "default": true
+          },
+          "swap_and_confirm": {
+            "description": "Run two judge calls with A/B positions swapped; tie on disagreement. Doubles judge cost but materially reduces position bias (PandaLM: 68% -> 51%).",
+            "type": "boolean",
+            "default": true
+          },
+          "allow_tie": {
+            "description": "Allow the judge to return 'tie' when candidates are equivalent",
+            "type": "boolean",
+            "default": true
+          },
+          "include_metrics": {
+            "description": "Per-candidate metrics to inject into the judge prompt",
+            "type": "array",
+            "default": []
           }
         }
       },
@@ -3602,10 +4137,14 @@
                 "description": "Array of conversation turns for multi-turn evaluation"
               }
             },
-            "required": ["conversation"]
+            "required": [
+              "conversation"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_query_resolutionSettings": {
         "type": "object",
@@ -3613,12 +4152,140 @@
           "model": {
             "description": "The model to use for evaluation",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
-            "description": "Max tokens allowed for evaluation",
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
+          }
+        }
+      },
+      "langevals_select_best_compareRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              },
+              "golden": {
+                "type": "string"
+              },
+              "candidates": {
+                "type": "string"
+              },
+              "row_index": {
+                "type": "string"
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "langevals_select_best_compareSettings": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "description": "The model to use for evaluation",
+            "type": "string",
+            "default": "openai/gpt-5-mini"
+          },
+          "max_tokens": {
+            "description": "Max tokens allowed for evaluation; unset reads as 128000",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Judge prompt template. Placeholders: {input}, {golden}, {candidates} (a pre-rendered bulleted list with slot labels and optional per-candidate metrics).",
+            "type": "string",
+            "default": "Pick the best of N candidate replies to the task.\n\nTask:       {input}\nReference:  {golden}\n\nCandidates:\n{candidates}\n\nLook across the candidates and decide which one is the best reply.\nBriefly explain WHY it's better than the others, then pick the winning\nslot label. Use \"tie\" only when no candidate is clearly better.\n"
+          },
+          "has_golden_answer": {
+            "description": "Compare each candidate against a reference answer. Turn off to have the judge compare the candidates directly on their own merits, with no reference answer involved.",
+            "type": "boolean",
+            "default": false
+          },
+          "randomize_order": {
+            "description": "Shuffle candidate order per row (deterministically, seeded by row_index) before presenting them to the judge. Reduces position bias when the judge is called once per row.",
+            "type": "boolean",
+            "default": true
+          },
+          "allow_tie": {
+            "description": "Allow the judge to return 'tie' when candidates are equivalent",
+            "type": "boolean",
+            "default": true
+          },
+          "include_metrics": {
+            "description": "Per-candidate metrics to inject into the judge prompt",
+            "type": "array",
+            "default": []
+          },
+          "temperature": {
+            "description": "Sampling temperature for the judge call. Lower is more deterministic.",
             "type": "number",
-            "default": 128000
+            "default": 0
+          },
+          "swap_and_reconcile": {
+            "description": "Check each row twice, the second time with the candidate order reversed, and record no result for that row when the two disagree — rather than a tie, which would claim the candidates are equally good. Doubles judge-call cost per row (literature: swapping candidate order alone flips 10-30% of verdicts on contested rows).",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "langevals_sentimentRequest": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "description": "Optional trace ID to associate this evaluation with a trace"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The input text to evaluate"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "langevals_sentimentSettings": {
+        "type": "object",
+        "properties": {
+          "embeddings_model": {
+            "description": "The embeddings model to use for sentiment analysis",
+            "type": "string",
+            "default": "openai/text-embedding-3-small"
+          },
+          "positive_reference": {
+            "description": "Reference phrase representing the positive end of the sentiment scale",
+            "type": "string",
+            "default": "Comment of a very happy and satisfied user"
+          },
+          "negative_reference": {
+            "description": "Reference phrase representing the negative end of the sentiment scale",
+            "type": "string",
+            "default": "Comment of a user who is extremely dissatisfied"
+          },
+          "normalization_factor": {
+            "description": "Controls sentiment sensitivity. Decrease to make scores more extreme (fewer neutrals), increase to make scores more moderate (more neutrals)",
+            "type": "number",
+            "default": 0.1
           }
         }
       },
@@ -3644,7 +4311,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_similaritySettings": {
         "type": "object",
@@ -3689,7 +4358,9 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "langevals_valid_formatSettings": {
         "type": "object",
@@ -3723,10 +4394,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["output", "expected_output"]
+            "required": [
+              "output",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_bleu_scoreSettings": {
         "type": "object",
@@ -3757,10 +4433,15 @@
                 "description": "The expected contexts for comparison"
               }
             },
-            "required": ["contexts", "expected_contexts"]
+            "required": [
+              "contexts",
+              "expected_contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_context_f1Settings": {
         "type": "object",
@@ -3796,10 +4477,15 @@
                 "description": "The expected contexts for comparison"
               }
             },
-            "required": ["contexts", "expected_contexts"]
+            "required": [
+              "contexts",
+              "expected_contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_context_precisionSettings": {
         "type": "object",
@@ -3835,10 +4521,15 @@
                 "description": "The expected contexts for comparison"
               }
             },
-            "required": ["contexts", "expected_contexts"]
+            "required": [
+              "contexts",
+              "expected_contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_context_recallSettings": {
         "type": "object",
@@ -3868,10 +4559,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["output", "expected_output"]
+            "required": [
+              "output",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_factual_correctnessSettings": {
         "type": "object",
@@ -3879,7 +4575,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -3929,10 +4625,15 @@
                 "description": "The input text to evaluate"
               }
             },
-            "required": ["output", "contexts"]
+            "required": [
+              "output",
+              "contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_faithfulnessSettings": {
         "type": "object",
@@ -3940,7 +4641,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -3984,10 +4685,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["input", "contexts"]
+            "required": [
+              "input",
+              "contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_response_context_precisionSettings": {
         "type": "object",
@@ -3995,7 +4701,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4034,10 +4740,17 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["input", "output", "contexts", "expected_output"]
+            "required": [
+              "input",
+              "output",
+              "contexts",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_response_context_recallSettings": {
         "type": "object",
@@ -4045,7 +4758,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4073,10 +4786,15 @@
                 "description": "The output/response text to evaluate"
               }
             },
-            "required": ["input", "output"]
+            "required": [
+              "input",
+              "output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_response_relevancySettings": {
         "type": "object",
@@ -4084,7 +4802,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4117,10 +4835,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["output", "expected_output"]
+            "required": [
+              "output",
+              "expected_output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_rouge_scoreSettings": {
         "type": "object",
@@ -4160,10 +4883,15 @@
                 "description": "The expected output for comparison"
               }
             },
-            "required": ["input", "output"]
+            "required": [
+              "input",
+              "output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_rubrics_based_scoringSettings": {
         "type": "object",
@@ -4171,7 +4899,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4226,10 +4954,16 @@
                 "description": "The expected contexts for comparison"
               }
             },
-            "required": ["output", "expected_output", "expected_contexts"]
+            "required": [
+              "output",
+              "expected_output",
+              "expected_contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_sql_query_equivalenceSettings": {
         "type": "object",
@@ -4237,7 +4971,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4268,10 +5002,15 @@
                 "description": "Array of context strings used for RAG evaluation"
               }
             },
-            "required": ["output", "contexts"]
+            "required": [
+              "output",
+              "contexts"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "ragas_summarization_scoreSettings": {
         "type": "object",
@@ -4279,7 +5018,7 @@
           "model": {
             "description": "The model to use for evaluation.",
             "type": "string",
-            "default": "openai/gpt-5"
+            "default": "openai/gpt-5-mini"
           },
           "max_tokens": {
             "description": "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
@@ -4307,10 +5046,14 @@
                 "description": "The input text to evaluate"
               }
             },
-            "required": ["output"]
+            "required": [
+              "output"
+            ]
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
       "lingua_language_detectionSettings": {
         "type": "object",
@@ -4336,7 +5079,7 @@
           }
         }
       },
-      "azure_content_safetyRequest": {
+      "openai_moderationRequest": {
         "type": "object",
         "properties": {
           "trace_id": {
@@ -4358,150 +5101,34 @@
             "required": []
           }
         },
-        "required": ["data"]
+        "required": [
+          "data"
+        ]
       },
-      "azure_content_safetySettings": {
+      "openai_moderationSettings": {
         "type": "object",
         "properties": {
-          "severity_threshold": {
-            "description": "The minimum severity level to consider content as unsafe, from 1 to 7.",
-            "type": "number",
-            "default": 1
+          "model": {
+            "description": "The model version to use, `text-moderation-latest` will be automatically upgraded over time, while `text-moderation-stable` will only be updated with advanced notice by OpenAI.",
+            "type": "string",
+            "default": "text-moderation-stable"
           },
           "categories": {
-            "description": "The categories of moderation to check for.",
+            "description": "The categories of content to check for moderation.",
             "type": "object",
             "default": {
-              "Hate": true,
-              "SelfHarm": true,
-              "Sexual": true,
-              "Violence": true
+              "harassment": true,
+              "harassment_threatening": true,
+              "hate": true,
+              "hate_threatening": true,
+              "self_harm": true,
+              "self_harm_instructions": true,
+              "self_harm_intent": true,
+              "sexual": true,
+              "sexual_minors": true,
+              "violence": true,
+              "violence_graphic": true
             }
-          },
-          "output_type": {
-            "description": "The type of severity levels to return on the full 0-7 severity scale, it can be either the trimmed version with four values (0, 2, 4, 6 scores) or the whole range.",
-            "type": "string",
-            "default": "FourSeverityLevels"
-          }
-        }
-      },
-      "azure_jailbreakRequest": {
-        "type": "object",
-        "properties": {
-          "trace_id": {
-            "type": "string",
-            "description": "Optional trace ID to associate this evaluation with a trace"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "input": {
-                "type": "string",
-                "description": "The input text to evaluate"
-              }
-            },
-            "required": ["input"]
-          }
-        },
-        "required": ["data"]
-      },
-      "azure_jailbreakSettings": {
-        "type": "object",
-        "properties": {}
-      },
-      "azure_prompt_injectionRequest": {
-        "type": "object",
-        "properties": {
-          "trace_id": {
-            "type": "string",
-            "description": "Optional trace ID to associate this evaluation with a trace"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "input": {
-                "type": "string",
-                "description": "The input text to evaluate"
-              },
-              "contexts": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Array of context strings used for RAG evaluation"
-              }
-            },
-            "required": ["input"]
-          }
-        },
-        "required": ["data"]
-      },
-      "azure_prompt_injectionSettings": {
-        "type": "object",
-        "properties": {}
-      },
-      "presidio_pii_detectionRequest": {
-        "type": "object",
-        "properties": {
-          "trace_id": {
-            "type": "string",
-            "description": "Optional trace ID to associate this evaluation with a trace"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "input": {
-                "type": "string",
-                "description": "The input text to evaluate"
-              },
-              "output": {
-                "type": "string",
-                "description": "The output/response text to evaluate"
-              }
-            },
-            "required": []
-          }
-        },
-        "required": ["data"]
-      },
-      "presidio_pii_detectionSettings": {
-        "type": "object",
-        "properties": {
-          "entities": {
-            "description": "The types of PII to check for in the input.",
-            "type": "object",
-            "default": {
-              "credit_card": true,
-              "crypto": true,
-              "email_address": true,
-              "iban_code": true,
-              "ip_address": true,
-              "location": false,
-              "person": false,
-              "phone_number": true,
-              "medical_license": true,
-              "us_bank_number": false,
-              "us_driver_license": false,
-              "us_itin": false,
-              "us_passport": false,
-              "us_ssn": false,
-              "uk_nhs": false,
-              "sg_nric_fin": false,
-              "au_abn": false,
-              "au_acn": false,
-              "au_tfn": false,
-              "au_medicare": false,
-              "in_pan": false,
-              "in_aadhaar": false,
-              "in_vehicle_registration": false,
-              "in_voter": false,
-              "in_passport": false
-            }
-          },
-          "min_threshold": {
-            "description": "The minimum confidence required for failing the evaluation on a PII match.",
-            "type": "number",
-            "default": 0.5
           }
         }
       }

@@ -1269,7 +1269,7 @@
                   "api-reference/evaluators/azure-jailbreak-detection",
                   "api-reference/evaluators/azure-prompt-shield",
                   "api-reference/evaluators/openai-moderation",
-                  "api-reference/evaluators/presidio-pii-detection",
+                  "api-reference/evaluators/pii-detection",
                   "api-reference/evaluators/competitor-blocklist",
                   "api-reference/evaluators/competitor-allowlist-check",
                   "api-reference/evaluators/competitor-llm-check"
@@ -1908,6 +1908,10 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/presidio-pii-detection",
+      "destination": "/api-reference/evaluators/pii-detection"
+    },
     {
       "source": "/api-reference/traces/discover-what-the-trace-filter-fields-ho",
       "destination": "/api-reference/traces/discover-what-the-trace-filter-fields-hold"

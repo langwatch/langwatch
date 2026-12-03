@@ -10,11 +10,12 @@ Feature: PII Redaction in Trace Processing
     Then the attribute value is redacted
 
   @unit
-  Scenario: Operator kill switch skips the strict analysis-service redaction
-    Given the strict PII analysis-service redaction is turned off by the operator
-    And a span with no resolvable privacy policy
-    When the span is processed at any PII redaction level
-    Then no redaction occurs
+  Scenario: Operator kill switch skips the strict model redaction
+    Given the strict PII model redaction is turned off by the operator
+    And a span with no tenant
+    When the span is processed with PII redaction level "STRICT"
+    Then the PII model is not called
+    And the native floor still redacts what it detects
 
   @unit
   Scenario: Skips redaction when level is DISABLED
@@ -45,20 +46,6 @@ Feature: PII Redaction in Trace Processing
     Given a command with span data
     When the command is handled with PII redaction
     Then the original command data is unchanged
-
-  @unit
-  Scenario: Marks span with "partial" status when some attributes exceed size
-    Given a span with one oversized and one normal PII-bearing attribute
-    When the span is processed with PII redaction level "STRICT"
-    Then the span has attribute "langwatch.reserved.pii_redaction_status" set to "partial"
-    And the normal attribute is redacted
-    And the oversized attribute is left unmodified
-
-  @unit
-  Scenario: Marks span with "none" status when all attributes exceed size
-    Given a span where all PII-bearing attributes exceed the max PII redaction length
-    When the span is processed with PII redaction level "STRICT"
-    Then the span has attribute "langwatch.reserved.pii_redaction_status" set to "none"
 
   @unit
   Scenario: Does not mark span when all attributes are within size

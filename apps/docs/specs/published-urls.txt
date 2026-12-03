@@ -281,6 +281,7 @@
 /api-reference/evaluators/off-topic-evaluator
 /api-reference/evaluators/openai-moderation
 /api-reference/evaluators/overview
+/api-reference/evaluators/pii-detection
 /api-reference/evaluators/presidio-pii-detection
 /api-reference/evaluators/query-resolution
 /api-reference/evaluators/ragas-faithfulness

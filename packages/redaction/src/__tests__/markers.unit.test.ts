@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findRedactionMarkers, hasRedactionMarker, normalizePresidioMarkers } from "../markers";
+import { findRedactionMarkers, hasRedactionMarker, normalizeAngleMarkers } from "../markers";
 
 describe("findRedactionMarkers", () => {
   describe("given plain markers", () => {
@@ -53,16 +53,16 @@ describe("findRedactionMarkers", () => {
   });
 });
 
-describe("normalizePresidioMarkers", () => {
+describe("normalizeAngleMarkers", () => {
   it("rewrites angle markers to brackets", () => {
-    expect(normalizePresidioMarkers("hi <PERSON>")).toBe("hi [PERSON]");
+    expect(normalizeAngleMarkers("hi <PERSON>")).toBe("hi [PERSON]");
   });
 
   it("keeps a numbered marker's number", () => {
-    expect(normalizePresidioMarkers("hi <PERSON_2> <NAME_1>")).toBe("hi [PERSON_2] [NAME_1]");
+    expect(normalizeAngleMarkers("hi <PERSON_2> <NAME_1>")).toBe("hi [PERSON_2] [NAME_1]");
   });
 
   it("leaves unknown angle content alone", () => {
-    expect(normalizePresidioMarkers("<TICKET_1> <NAME> <div>")).toBe("<TICKET_1> <NAME> <div>");
+    expect(normalizeAngleMarkers("<TICKET_1> <NAME> <div>")).toBe("<TICKET_1> <NAME> <div>");
   });
 });

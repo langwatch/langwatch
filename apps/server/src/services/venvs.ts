@@ -101,22 +101,15 @@ async function syncVenv({
 }
 
 // The extras every install gets (see services/langevals/pyproject.toml for the full
-// set). `--extra all` is the union of these plus the three optional ones
-// below; naming them individually is how we drop some without dropping the
-// rest.
+// set). `--extra all` is the union of these plus the optional one below;
+// naming them individually is how we drop it without dropping the rest.
 const LANGEVALS_BASE_EXTRAS = ["azure", "langevals", "openai", "ragas", "topic_clustering"];
 
 function resolveVenvSpecs(ctx: RuntimeContext): VenvSpec[] {
   const root = appRoot();
-  // Two evaluator families are opt-in for weight: PII detection (~620MB
-  // spacy) and language detection (~95MB). Unrelated to LangWatch's own
-  // ingestion-pipeline PII redaction, which doesn't use presidio.
+  // Language detection (~95MB of models) is opt-in for weight.
   const features = resolveEffectiveFeatures(ctx.envFile);
-  const extras = [
-    ...LANGEVALS_BASE_EXTRAS,
-    ...(features.isLinguaEnabled ? ["lingua"] : []),
-    ...(features.isPresidioEnabled ? ["presidio"] : []),
-  ];
+  const extras = [...LANGEVALS_BASE_EXTRAS, ...(features.isLinguaEnabled ? ["lingua"] : [])];
   // langevals is the only Python venv we build — nlpgo runs from the
   // aigateway monobinary and needs no uv environment.
   const specs: VenvSpec[] = [

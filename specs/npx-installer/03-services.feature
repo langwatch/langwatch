@@ -221,9 +221,9 @@ Feature: Service orchestration after pre-deps are installed
 
   @unit
   Scenario: A changed evaluator toggle rebuilds LangEvals' environment
-    Given LangEvals' environment was built without the PII detection evaluator
+    Given LangEvals' environment was built without the language detection evaluator
     When the user turns that evaluator on and starts again
-    Then "uv sync" runs again with the PII detection extra
+    Then "uv sync" runs again with the language detection extra
 
   # =========================================================================
   # Re-entrancy guard

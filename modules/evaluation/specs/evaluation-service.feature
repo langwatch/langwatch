@@ -282,44 +282,6 @@ Feature: Evaluation service boundary
     Then the call rejects with the abort and nothing is posted
 
   @unit
-  Scenario: PII detection sends nothing when the deployment names no langevals endpoint
-    Given a deployment with no langevals endpoint configured
-    When data privacy asks evaluation to detect PII in a batch of texts
-    Then the answer is not configured
-    And nothing is posted to langevals
-
-  @unit
-  Scenario: PII detection posts a batch to langevals' Presidio evaluator and returns one result per text
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in two texts for a set of entities
-    Then the texts are posted to the Presidio PII detection route with each entity lowercased and switched on
-    And the answer carries one result per text
-
-  @unit
-  Scenario: An empty PII batch reaches no langevals
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in no texts
-    Then the answer carries no results and nothing is posted
-
-  @unit
-  Scenario: A langevals PII detection failure is refused with the answer's body
-    Given langevals answers a PII batch with a server error
-    When data privacy asks evaluation to detect PII
-    Then it is refused carrying the body langevals answered
-
-  @unit
-  Scenario: A PII answer that is not one result per text is refused
-    Given langevals answers a PII batch of two texts with one result
-    When data privacy asks evaluation to detect PII
-    Then it is refused naming the expected and received result counts
-
-  @unit
-  Scenario: A PII answer whose unset fields langevals sends as null is accepted as sent
-    Given langevals answers a PII batch with label, details and cost set to null
-    When data privacy asks evaluation to detect PII
-    Then the answer carries each result with its unset fields still null
-
-  @unit
   Scenario: An evaluator result whose unset fields langevals sends as null is accepted as sent
     Given langevals answers an evaluation with a processed result whose label and cost are null
     When an evaluator is run over the data
@@ -347,9 +309,9 @@ Feature: Evaluation service boundary
     And the failure names the evaluator and carries the validation issues as its reason
 
   @unit
-  Scenario: A tenantless PII batch over the staging threshold posts inline
+  Scenario: A tenantless call over the staging threshold posts inline
     Given a deployment that stages langevals payloads over a threshold
-    When a PII batch that names no project and is over the threshold is posted
+    When a call that names no project and is over the threshold is posted
     Then it is posted inline and nothing is staged
 
   @unit

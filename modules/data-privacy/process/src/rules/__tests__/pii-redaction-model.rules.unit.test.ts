@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   batchCharactersOf,
+  failureOutcomeOf,
   MODEL_CALL_RULES,
+  PII_REDACTION_STEP_DEADLINE_MS,
+  piiModelRedactionFailure,
   piiRedactionModelTargetOf,
 } from "../pii-redaction-model.rules.ts";
 import { planSpan } from "../pii-redaction-split.rules.ts";
@@ -29,7 +32,7 @@ describe("piiRedactionModelTargetOf", () => {
     });
   });
 
-  /** @scenario "A deployment that names no model behaves exactly as today" */
+  /** @scenario "A deployment that names no model refuses Strict in production" */
   it("names no target when the setting is unset or blank", () => {
     expect(piiRedactionModelTargetOf(void 0)).toEqual({ kind: "none" });
     expect(piiRedactionModelTargetOf("  ")).toEqual({ kind: "none" });
@@ -42,33 +45,64 @@ describe("piiRedactionModelTargetOf", () => {
     );
   });
 });
-describe("planSpan with splitting off", () => {
-  /** @scenario "A long batch skips the model and goes to Presidio" */
-  it("keeps a batch of exactly 8,000 characters on the model", () => {
+describe("planSpan at the 8,000 character limit", () => {
+  /** @scenario "The 8,000 character limit routes a batch to one call or split calls" */
+  it("keeps a batch of exactly 8,000 characters in one call", () => {
     expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
-    expect(planSpan({ texts: ["a".repeat(8_000)], splitting: false }).kind).toBe("single");
+    expect(planSpan({ texts: ["a".repeat(8_000)] }).kind).toBe("single");
   });
 
-  /** @scenario "A long batch skips the model and goes to Presidio" */
-  it("sends one text over 8,000 characters to Presidio", () => {
-    expect(planSpan({ texts: ["a".repeat(8_001)], splitting: false }).kind).toBe("too_long");
+  /** @scenario "The 8,000 character limit routes a batch to one call or split calls" */
+  it("splits one text over 8,000 characters", () => {
+    expect(planSpan({ texts: ["a".repeat(8_001)] }).kind).toBe("split");
   });
 
-  /** @scenario "A long batch skips the model and goes to Presidio" */
-  it("counts the whole batch, so many short texts add up", () => {
+  /** @scenario "The 8,000 character limit routes a batch to one call or split calls" */
+  it("counts the whole batch, so many short texts add up to a split", () => {
     const texts = Array.from({ length: 5 }, () => "a".repeat(2_000));
 
     expect(batchCharactersOf(texts)).toBe(10_000);
-    expect(planSpan({ texts, splitting: false }).kind).toBe("too_long");
+    expect(planSpan({ texts }).kind).toBe("split");
+  });
+});
+
+describe("piiModelRedactionFailure", () => {
+  /** @scenario "A model failure fails the redaction step, never stores unredacted text" */
+  it("names the error and carries the reason, never any text", () => {
+    const error = piiModelRedactionFailure({ reason: "breaker_open" });
+
+    expect(error).toMatchObject({ name: "PiiModelRedactionFailed", reason: "breaker_open" });
+    expect(error).toBeInstanceOf(Error);
+  });
+});
+
+describe("failureOutcomeOf", () => {
+  /** @scenario "A model failure fails the redaction step, never stores unredacted text" */
+  it("reads an abort as timeout, a Lambda throttle as throttled and anything else as error", () => {
+    const named = (name: string) => Object.assign(new Error("x"), { name });
+
+    expect(failureOutcomeOf(named("AbortError"))).toBe("timeout");
+    expect(failureOutcomeOf(named("TimeoutError"))).toBe("timeout");
+    expect(failureOutcomeOf(named("TooManyRequestsException"))).toBe("throttled");
+    expect(failureOutcomeOf(named("ThrottlingException"))).toBe("throttled");
+    expect(failureOutcomeOf(new Error("refused"))).toBe("error");
+    expect(failureOutcomeOf("refused")).toBe("error");
   });
 });
 
 describe("MODEL_CALL_RULES", () => {
-  /** @scenario "A split span runs up to six calls at once and its later pieces on the slots it holds" */
-  it("holds every per-context rule: a single call unlimited, a split span six slots, 50 s each", () => {
+  /** @scenario "A long batch waits for split slots until the step's deadline" */
+  it("holds every per-context rule: a single call unlimited, split calls six slots, 50 s each", () => {
     expect(MODEL_CALL_RULES).toEqual({
       single: { budgetMs: 50_000, slots: null },
       split: { budgetMs: 50_000, slots: 6 },
     });
+  });
+});
+
+describe("PII_REDACTION_STEP_DEADLINE_MS", () => {
+  /** @scenario "A long batch waits for split slots until the step's deadline" */
+  it("gives a redaction step five minutes for the model, split slots included", () => {
+    expect(PII_REDACTION_STEP_DEADLINE_MS).toBe(5 * 60_000);
   });
 });

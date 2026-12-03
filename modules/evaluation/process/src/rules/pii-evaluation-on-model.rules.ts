@@ -1,6 +1,6 @@
 /**
- * The PII evaluator's text, settings and result on the PII model (ADR-211), shaped as langevals'
- * Presidio evaluator shaped them.
+ * The PII evaluator's text, settings and result on the PII model (ADR-211), in the shape stored
+ * evaluator configs and results already use.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import type {
@@ -12,9 +12,10 @@ import { convertTo } from "@langwatch/dataset-contract";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import { AVAILABLE_EVALUATORS, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
+/** The wire id stored evaluator configs and API callers use. */
 export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
 
-/** The threshold langevals' Presidio evaluator defaults to. */
+/** The threshold when the catalogue names none. */
 const DEFAULT_MIN_THRESHOLD = 0.5;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,7 +53,7 @@ export function piiEvaluationSettingsOf(settings: Record<string, unknown> | unde
   };
 }
 
-/** The model's answer as the Presidio evaluator's result: one point of score per finding. */
+/** The model's answer as the evaluator's result: one point of score per finding. */
 export function piiEvaluationResultOf({
   answer,
   minThreshold,
@@ -82,7 +83,7 @@ const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
   routing_error: "the organization's plan could not be read",
 };
 
-/** A check the model did not answer, as an error result: never a Presidio one (ADR-211). */
+/** A check the model did not answer, as an error result (ADR-211). */
 export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvaluationResult {
   return {
     status: "error",

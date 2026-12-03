@@ -102,7 +102,7 @@ export async function createDataPrivacyTestApp({
   dependencies: Omit<DataPrivacyTestDependencies, "organizations"> &
     Partial<Pick<DataPrivacyTestDependencies, "organizations">>;
   enforcement?: string;
-  /** Deployment settings over the defaults, such as the analysis endpoints. */
+  /** Deployment settings over the defaults, such as the model's endpoint. */
   settings?: Partial<DataPrivacyServerConfig>;
   /** Channels composed from the settings; memory channels when absent. */
   channels?: (config: DataPrivacyServerConfig) => Promise<Omit<DataPrivacyChannels, "apiKeys">>;
@@ -113,11 +113,9 @@ export async function createDataPrivacyTestApp({
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
-    googleDlpDisabled: undefined,
     enforcement,
     nodeEnvironment: undefined,
     isSaas: true,
-    langevalsEndpoint: undefined,
     piiRedactionModelEndpoint: undefined,
     ...settings,
   };

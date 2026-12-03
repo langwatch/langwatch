@@ -108,3 +108,20 @@ export class PiiModelPlanRequiredError extends HandledError {
     this.name = "PiiModelPlanRequiredError";
   }
 }
+
+/**
+ * An evaluator, guardrail or API text over the PII model's limit (`PII_MODEL_MAX_TEXT_CHARACTERS`).
+ * The caller can act: send a shorter text.
+ */
+export class PiiTextTooLongError extends HandledError {
+  declare readonly code: "pii_text_too_long";
+
+  constructor({ maxCharacters }: { maxCharacters: number }) {
+    super(
+      "pii_text_too_long",
+      `PII detection takes at most ${maxCharacters.toLocaleString("en-US")} characters per text.`,
+      { httpStatus: 413, fault: "customer", ...remediation("pii_text_too_long") },
+    );
+    this.name = "PiiTextTooLongError";
+  }
+}

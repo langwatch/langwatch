@@ -1,5 +1,4 @@
 import { ConcurrencyLimiter, QueueFullError } from "@langwatch/limiter";
-import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { failureOutcomeOf, MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
 import {
@@ -8,49 +7,43 @@ import {
   pieceTextOf,
   type SplitCall,
 } from "../rules/pii-redaction-split.rules.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+import type { PiiModelExchangeService } from "./pii-model-exchange.service.ts";
 
-/** How a split span's calls ended: every answer, or the first failure that ends the span. */
-type SpanOutcome =
+/** How one call of a split text ended, once it ends the run: every answer, or the first failure. */
+type CallOutcome =
   | Readonly<{ kind: "answered"; answers: PieceAnswer[]; callDurationsMs: number[] }>
   | Readonly<{ kind: "failed"; reason: "timeout" | "throttled" | "error"; error?: unknown }>;
 
 /**
- * How an evaluator text's queued calls ended: as a span's, or `deadline` (the caller's deadline
+ * How a split text's queued calls ended: as its calls did, or `deadline` (the caller's deadline
  * passed first; the model is not blamed) or `busy` (the slot queue itself was full).
  */
-type SplitOutcome =
-  | SpanOutcome
+export type SplitOutcome =
+  | CallOutcome
   | Readonly<{ kind: "failed"; reason: "deadline" | "busy"; error?: unknown }>;
 
-/** What a split span's calls send of its batch. */
+/** What a split text's calls send of its batch. */
 type SplitCallsInput = {
   texts: readonly string[];
-  piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
   /** An evaluator's threshold (ADR-211); a redaction span keeps the exchange's default. */
   minThreshold?: number | undefined;
   projectId?: string | undefined;
-  /** The caller's own deadline or cancel: every call of the span stops with it. */
-  signal?: AbortSignal | undefined;
 };
 
 /** Split slots a process has: the split row of the context table (ADR-207 decision 9). */
 const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
 
-/**
- * Evaluator calls that may wait for a split slot at once (ADR-211). A span never queues: it takes
- * free slots or none, and a slot is handed to a waiting call first, so a span sees it as taken.
- */
+/** Split calls that may wait for a slot at once, spans and evaluator checks alike. */
 const SPLIT_QUEUE = 1_000;
 
 /**
- * A split span's calls to the one model endpoint (ADR-207) over the process's split slots: the
- * free slots taken at once, never waited for, and one budget for every call of the span.
+ * A split text's calls to the one model endpoint (ADR-207) over the process's split slots, each
+ * call waiting in the slot queue until the caller's deadline.
  */
 export class PiiRedactionSplitCallsService {
   static create(input: {
-    model: PresidioRedactionService;
+    model: PiiModelExchangeService;
     slots?: ConcurrencyLimiter | undefined;
   }): PiiRedactionSplitCallsService {
     return new PiiRedactionSplitCallsService({
@@ -61,23 +54,18 @@ export class PiiRedactionSplitCallsService {
     });
   }
 
-  private readonly model: PresidioRedactionService;
+  private readonly model: PiiModelExchangeService;
   /** Per process: the split calls in flight, the same slots for every span (decision 9). */
   private readonly slots: ConcurrencyLimiter;
 
-  private constructor(input: { model: PresidioRedactionService; slots: ConcurrencyLimiter }) {
+  private constructor(input: { model: PiiModelExchangeService; slots: ConcurrencyLimiter }) {
     this.model = input.model;
     this.slots = input.slots;
   }
 
-  /** Whether the model's one channel takes split calls (decision 8). */
-  canSplit(): boolean {
-    return this.model.canSplit();
-  }
-
   /**
-   * An evaluator text's calls (ADR-211), each waiting in the slot queue, so a busy process delays
-   * the check instead of failing it. Resolves at the first failure, or as `deadline` aborts.
+   * A split text's calls, each waiting in the slot queue, so a busy process delays the text
+   * instead of failing it. Resolves at the first failure, or as `deadline` aborts.
    */
   runQueued({
     input,
@@ -131,7 +119,6 @@ export class PiiRedactionSplitCallsService {
         model.answers({
           pieces: splitCall.pieces,
           textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
-          piiRedactionLevel: input.piiRedactionLevel,
           entities: input.entities,
           minThreshold: input.minThreshold,
           projectId: input.projectId,
@@ -146,74 +133,13 @@ export class PiiRedactionSplitCallsService {
     };
     return run;
   }
-
-  /** How many split slots are free now. */
-  freeSlots(): number {
-    return this.slots.capacity() - this.slots.stats().inFlight;
-  }
-
-  /**
-   * The span's calls over `slots` slots it takes now, each slot running calls one after another.
-   * Resolves at the first failure or the budget's end; calls still running finish on their own.
-   */
-  run({
-    input,
-    calls,
-    slots,
-    onUnavailable,
-  }: {
-    input: SplitCallsInput;
-    calls: readonly SplitCall[];
-    slots: number;
-    onUnavailable: () => void;
-  }): Promise<SpanOutcome> {
-    const model = this.model;
-    const abort = new AbortController();
-    if (input.signal?.aborted) abort.abort();
-    input.signal?.addEventListener("abort", () => abort.abort(), { once: true });
-    return new Promise<SpanOutcome>((resolve) => {
-      const run: SplitRun = {
-        calls,
-        next: 0,
-        answers: [],
-        callDurationsMs: [],
-        ended: false,
-        onUnavailable,
-        signal: abort.signal,
-        answer: (splitCall) =>
-          model.answers({
-            pieces: splitCall.pieces,
-            textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
-            piiRedactionLevel: input.piiRedactionLevel,
-            entities: input.entities,
-            minThreshold: input.minThreshold,
-            projectId: input.projectId,
-            signal: abort.signal,
-          }),
-        end: (outcome) => {
-          if (run.ended) return;
-          run.ended = true;
-          clearTimeout(budget);
-          if (outcome.kind === "failed" && outcome.reason === "timeout") abort.abort();
-          resolve(outcome);
-        },
-      };
-      const budget = setTimeout(
-        () => run.end({ kind: "failed", reason: "timeout" }),
-        MODEL_CALL_RULES.split.budgetMs,
-      );
-      for (let slot = 0; slot < slots; slot++) {
-        void this.slots.run({ task: () => runSplitSlot(run) }).catch(() => void 0);
-      }
-    });
-  }
 }
 
-/** An evaluator text's run: a span's, ending on its own outcomes too, settling `settled`. */
+/** A split text's run, ending on its calls' outcomes or the deadline, settling `settled`. */
 type QueuedRun = SplitRun &
   Readonly<{ end: (outcome: SplitOutcome) => void; settled: Promise<SplitOutcome> }>;
 
-/** One split span's calls as its slots share them. */
+/** One split text's calls as the slots share them. */
 type SplitRun = {
   readonly calls: readonly SplitCall[];
   next: number;
@@ -221,20 +147,12 @@ type SplitRun = {
   readonly callDurationsMs: number[];
   ended: boolean;
   readonly answer: (call: SplitCall) => Promise<PieceAnswer[]>;
-  readonly end: (outcome: SpanOutcome) => void;
-  /** A call timed out or was throttled, even after the span ended: the breaker must hear it. */
+  readonly end: (outcome: CallOutcome) => void;
+  /** A call timed out or was throttled, even after the run ended: the breaker must hear it. */
   readonly onUnavailable: () => void;
   /** Aborts when the run cut its own calls: such a failure says nothing about the model. */
   readonly signal: AbortSignal;
 };
-
-/** One slot: the span's next call until none is left, the span ended or a call failed. */
-async function runSplitSlot(run: SplitRun): Promise<void> {
-  while (!run.ended && run.next < run.calls.length) {
-    const splitCall = run.calls[run.next++];
-    if (!splitCall || !(await runSplitCall({ run, splitCall }))) return;
-  }
-}
 
 /**
  * One call; false when it failed. A call our abort rejected keeps its slot until the model's

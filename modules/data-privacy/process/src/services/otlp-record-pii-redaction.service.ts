@@ -3,9 +3,8 @@
  * The span half lives in `otlp-span-pii-redaction.service.ts`, which composes this one.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type { ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
-import { createLogger } from "@langwatch/observability";
 import {
   isHeldOutIdentifierAttribute,
   redactAttributeNative,
@@ -14,6 +13,11 @@ import {
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import {
+  type BudgetedText,
+  budgetedTextOf,
+  storedTextOf,
+} from "../rules/pii-redaction-budget.rules.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -22,18 +26,12 @@ import type {
 } from "./pii-redaction-policy.service.ts";
 
 /**
- * Accumulator used by the record-shaped redaction paths (logs, metrics). Tracks parallel arrays
- * of texts and their write-backs plus a cumulative length budget enforced by `tryPush`.
+ * Accumulator used by the record-shaped redaction paths (logs, metrics): each value within the
+ * record's character budget, in order, with its write-back.
  */
 type RedactionBatch = {
-  items: PiiAnalysisItem[];
-  writes: ((redacted: string) => void)[];
-  tryPush: (entry: {
-    key: string;
-    value: string;
-    isNameExempt: boolean;
-    write: (redacted: string) => void;
-  }) => void;
+  entries: { budgeted: BudgetedText; isNameExempt: boolean; write: (stored: string) => void }[];
+  push: (entry: { value: string; isNameExempt: boolean; write: (stored: string) => void }) => void;
 };
 
 export class OtlpRecordPiiRedactionService {
@@ -43,8 +41,6 @@ export class OtlpRecordPiiRedactionService {
   }): OtlpRecordPiiRedactionService {
     return new OtlpRecordPiiRedactionService(options.deps, options.policy);
   }
-
-  private readonly logger = createLogger("langwatch:trace-processing:record-pii-redaction-service");
 
   private constructor(
     private readonly deps: OtlpSpanPiiRedactionServiceDependencies,
@@ -127,9 +123,8 @@ export class OtlpRecordPiiRedactionService {
   }
 
   /**
-   * Redacts the body + attributes of a log record in place. Native secrets +
-   * essential PII run in-process when a policy is resolvable; strict still uses
-   * the analysis-service batch; the no-policy path keeps the legacy behavior.
+   * Redacts the body + attributes of a log record in place: the native pass, then the PII model
+   * for Strict and a custom level's model-only identifiers. A model failure throws.
    */
   async redactLog(
     log: {
@@ -148,63 +143,26 @@ export class OtlpRecordPiiRedactionService {
     tenantId?: TenantId,
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
-    if (native.kind === "analysis") {
-      await this.lambdaRedactLog(log, piiRedactionLevel, { projectId: tenantId });
-
-      return;
-    }
-
     this.applyNativeLogPass(log, native.policy);
-    const lambda = this.policy.deriveLambdaAfterNative(native.policy);
-    if (lambda) {
-      await this.lambdaRedactLog(log, "STRICT", {
-        entities: lambda.entities,
-        exceptPatterns: lambda.exceptPatterns,
-        projectId: tenantId,
-        effectivePiiLevel: native.level,
-      });
-    }
-  }
+    const modelPass = this.policy.deriveModelPassAfterNative(native.policy);
+    if (!modelPass) return;
 
-  private async lambdaRedactLog(
-    log: {
-      body: string;
-      attributes: Record<string, string>;
-      resourceAttributes: Record<string, string>;
-      attributeNames?: Record<string, string>;
-      recordKey?: string;
-    },
-    piiRedactionLevel: PIIRedactionLevel,
-    lambda?: {
-      entities?: readonly string[];
-      exceptPatterns?: readonly string[];
-      projectId?: string | undefined;
-      effectivePiiLevel?: PiiLevel | undefined;
-    },
-  ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
-      piiRedactionLevel,
-      entities: lambda?.entities,
-      exceptPatterns: lambda?.exceptPatterns,
-      projectId: lambda?.projectId,
-      effectivePiiLevel: lambda?.effectivePiiLevel,
+      entities: modelPass.entities,
+      projectId: tenantId,
     });
-    if (redaction.kind === "skip_redaction") {
-      return;
-    }
-    const { options } = redaction;
+    if (redaction.kind === "skip_redaction") return;
 
     const batch = this.createRedactionBatch();
     // The body is free text, not an attribute value, so no hold-out applies:
     // an identifier written in a sentence sits next to content that may well
     // hold personal data.
     if (log.body) {
-      batch.tryPush({
-        key: "body",
+      batch.push({
         value: log.body,
         isNameExempt: false,
-        write: (redacted) => {
-          log.body = redacted;
+        write: (stored) => {
+          log.body = stored;
         },
       });
     }
@@ -212,13 +170,12 @@ export class OtlpRecordPiiRedactionService {
     this.collectRecordEntries(batch, log.attributes, log.attributeNames);
     this.collectRecordEntries(batch, log.resourceAttributes);
 
-    await this.applyRedactionBatch(batch, options, log.recordKey);
+    await this.applyRedactionBatch(batch, redaction.options, log.recordKey);
   }
 
   /**
    * Redacts metric + resource attributes in place. Metric values are numeric;
-   * only the string attributes carry user content. Native secrets + essential
-   * PII run in-process when a policy is resolvable; strict uses the batch.
+   * only the string attributes carry user content: the native pass, then the PII model.
    */
   async redactMetricAttributes(
     metric: {
@@ -232,12 +189,6 @@ export class OtlpRecordPiiRedactionService {
     tenantId?: TenantId,
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
-    if (native.kind === "analysis") {
-      await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, { projectId: tenantId });
-
-      return;
-    }
-
     if (this.policy.nativePassActive(native.policy)) {
       const compiled = this.policy.compileNativePatterns(native.policy);
       this.redactRecordNative({
@@ -253,80 +204,33 @@ export class OtlpRecordPiiRedactionService {
       });
     }
 
-    const lambda = this.policy.deriveLambdaAfterNative(native.policy);
-    if (lambda) {
-      await this.lambdaRedactMetricAttributes(metric, "STRICT", {
-        entities: lambda.entities,
-        exceptPatterns: lambda.exceptPatterns,
-        projectId: tenantId,
-        effectivePiiLevel: native.level,
-      });
-    }
-  }
+    const modelPass = this.policy.deriveModelPassAfterNative(native.policy);
+    if (!modelPass) return;
 
-  private async lambdaRedactMetricAttributes(
-    metric: {
-      attributes: Record<string, string>;
-      resourceAttributes: Record<string, string>;
-      attributeNames?: Record<string, string>;
-      /** The point's own key; see `DataPrivacyMetricAttributes.recordKey`. */
-      recordKey?: string;
-    },
-    piiRedactionLevel: PIIRedactionLevel,
-    lambda?: {
-      entities?: readonly string[];
-      exceptPatterns?: readonly string[];
-      projectId?: string | undefined;
-      effectivePiiLevel?: PiiLevel | undefined;
-    },
-  ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
-      piiRedactionLevel,
-      entities: lambda?.entities,
-      exceptPatterns: lambda?.exceptPatterns,
-      projectId: lambda?.projectId,
-      effectivePiiLevel: lambda?.effectivePiiLevel,
+      entities: modelPass.entities,
+      projectId: tenantId,
     });
-    if (redaction.kind === "skip_redaction") {
-      return;
-    }
-    const { options } = redaction;
+    if (redaction.kind === "skip_redaction") return;
 
     const batch = this.createRedactionBatch();
     this.collectRecordEntries(batch, metric.attributes, metric.attributeNames);
     this.collectRecordEntries(batch, metric.resourceAttributes);
 
-    await this.applyRedactionBatch(batch, options, metric.recordKey);
+    await this.applyRedactionBatch(batch, redaction.options, metric.recordKey);
   }
 
   private createRedactionBatch(): RedactionBatch {
-    const items: PiiAnalysisItem[] = [];
-    const writes: ((redacted: string) => void)[] = [];
-    const maxLen = this.deps.piiRedactionMaxAttributeLength;
-    const logger = this.logger;
-    const state = { totalLength: 0 };
+    const entries: RedactionBatch["entries"] = [];
+    const budget = this.deps.piiRedactionMaxAttributeLength;
+    const state = { used: 0 };
 
     return {
-      items,
-      writes,
-      tryPush({ key, value, isNameExempt, write }) {
-        if (state.totalLength + value.length > maxLen) {
-          logger.warn(
-            {
-              key,
-              valueLength: value.length,
-              totalLength: state.totalLength,
-              maxLength: maxLen,
-            },
-            "Skipping PII redaction — cumulative batch size would exceed limit",
-          );
-
-          return;
-        }
-
-        items.push({ text: value, isNameExempt });
-        writes.push(write);
-        state.totalLength += value.length;
+      entries,
+      push({ value, isNameExempt, write }) {
+        const budgeted = budgetedTextOf({ text: value, used: state.used, budget });
+        state.used += budgeted.sent.length;
+        entries.push({ budgeted, isNameExempt, write });
       },
     };
   }
@@ -346,12 +250,11 @@ export class OtlpRecordPiiRedactionService {
       if (!value) continue;
       const name = attributeNames?.[key] ?? key;
       if (isHeldOutIdentifierAttribute({ key: name, value })) continue;
-      batch.tryPush({
-        key,
+      batch.push({
         value,
         isNameExempt: reservesModelOrToolName({ key: name, value }),
-        write: (redacted) => {
-          record[key] = redacted;
+        write: (stored) => {
+          record[key] = stored;
         },
       });
     }
@@ -359,25 +262,32 @@ export class OtlpRecordPiiRedactionService {
 
   /**
    * `recordKey` names the log record or metric point, so the same text sent again in another
-   * record is priced as another model call rather than folded into the first (ADR-201).
+   * record is priced as another model call rather than folded into the first (ADR-201). A value
+   * past the record's budget keeps its redacted head and the truncation marker.
    */
   private async applyRedactionBatch(
     batch: RedactionBatch,
     options: PIICheckOptions,
     recordKey: string | undefined,
   ): Promise<void> {
-    if (batch.items.length === 0) {
-      return;
+    const sent = batch.entries.filter((entry) => entry.budgeted.sent.length > 0);
+    const items: PiiAnalysisItem[] = sent.map((entry) => ({
+      text: entry.budgeted.sent,
+      isNameExempt: entry.isNameExempt,
+    }));
+    const results =
+      items.length === 0
+        ? []
+        : await this.policy.clearBatch(
+            items,
+            recordKey === undefined ? options : { ...options, recordKey },
+          );
+    const cleared = new Map(sent.map((entry, i) => [entry, results[i] ?? null]));
+
+    for (const entry of batch.entries) {
+      const result = cleared.get(entry);
+      if (result == null && !entry.budgeted.truncated) continue;
+      entry.write(storedTextOf({ budgeted: entry.budgeted, cleared: result }));
     }
-
-    const results = await this.policy.clearBatch(
-      batch.items,
-      recordKey === undefined ? options : { ...options, recordKey },
-    );
-
-    batch.writes.forEach((write, index) => {
-      const redacted = results[index];
-      if (redacted != null) write(redacted);
-    });
   }
 }

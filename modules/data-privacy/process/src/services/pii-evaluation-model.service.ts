@@ -1,10 +1,12 @@
 import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
   type PiiEvaluationAccess,
   type PiiEvaluationFailure,
   type PiiEvaluationOnModel,
   type PiiEvaluationOnModelInput,
   type PiiModelFinding,
   PiiModelPlanRequiredError,
+  PiiTextTooLongError,
 } from "@langwatch/data-privacy-contract";
 import { generate } from "@langwatch/ksuid";
 
@@ -17,6 +19,7 @@ import {
   batchCharactersOf,
   failureName,
   failureOutcomeOf,
+  PII_MODEL_EVALUATION_FAILED_EVENT,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
@@ -25,11 +28,11 @@ import {
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiModelExchangeService } from "./pii-model-exchange.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 /** The longest a check may wait for slots and run, whatever the caller's deadline. */
 const PII_EVALUATION_DEFAULT_DEADLINE_MS = 5 * 60 * 1000;
@@ -50,12 +53,14 @@ export type PiiEvaluationModelUsage = Readonly<{
   calls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
+  /** On a failure only: the stable event the alert matches. */
+  event?: typeof PII_MODEL_EVALUATION_FAILED_EVENT;
 }>;
 
 /** Where an evaluator check's usage line goes: the module's logger, or a recorder in a test. */
 type EvaluationLogger = {
   info(fields: PiiEvaluationModelUsage, message: string): void;
-  warn(fields: PiiEvaluationModelUsage, message: string): void;
+  error(fields: PiiEvaluationModelUsage, message: string): void;
 };
 
 /** One evaluator check, as its usage line names it. */
@@ -77,7 +82,7 @@ type EvaluationAnswer =
   | Extract<PiiEvaluationOnModel, { kind: "failed" }>;
 
 type EvaluationDependencies = {
-  model: PresidioRedactionService;
+  model: PiiModelExchangeService;
   splitCalls: PiiRedactionSplitCallsService;
   routing: PiiRedactionModelRoutingService;
   breakers: PiiRedactionModelBreakersService;
@@ -90,14 +95,14 @@ type EvaluationDependencies = {
 
 /**
  * An evaluator or guardrail text checked on the PII model (ADR-211), sharing the redaction
- * model's channel, split slots and breakers. Never Presidio: a failure is `failed`.
+ * model's channel, split slots and breakers. A failure is `failed`; nothing else answers it.
  */
 export class PiiEvaluationModelService {
   static create(input: EvaluationDependencies): PiiEvaluationModelService {
     return new PiiEvaluationModelService(input);
   }
 
-  private readonly model: PresidioRedactionService;
+  private readonly model: PiiModelExchangeService;
   private readonly splitCalls: PiiRedactionSplitCallsService;
   private readonly routing: PiiRedactionModelRoutingService;
   private readonly breakers: PiiRedactionModelBreakersService;
@@ -118,12 +123,15 @@ export class PiiEvaluationModelService {
   }
 
   /**
-   * One evaluator or guardrail text on the model (ADR-211), for a paid or licensed organization,
-   * else `PiiModelPlanRequiredError`. A text of any length; split calls wait for slots until the
-   * deadline. Priced when answered; any failure is `failed`, unpriced, never Presidio.
+   * One evaluator or guardrail text on the model for a paid or licensed organization (ADR-211).
+   * Refused with `PiiModelPlanRequiredError` or, past 1,000,000 characters, `PiiTextTooLongError`.
+   * A long text is split, waiting for slots until the deadline; any failure is `failed`, unpriced.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
+    if (text.length > PII_MODEL_MAX_TEXT_CHARACTERS) {
+      throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
+    }
     const routing = await this.routing.evaluationRoutingOf({ projectId });
     if (routing.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
@@ -254,7 +262,6 @@ export class PiiEvaluationModelService {
     const outcome = await this.splitCalls.runQueued({
       input: {
         texts: [input.text],
-        piiRedactionLevel: "STRICT",
         entities: input.entities,
         minThreshold: input.minThreshold,
         projectId: input.projectId,
@@ -292,7 +299,7 @@ export class PiiEvaluationModelService {
     return { kind: "answered", findings, anonymized, callDurationsMs: outcome.callDurationsMs };
   }
 
-  /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */
+  /** A check the model did not answer: counted and logged at error by reason, with its event. */
   #evaluationFailed({
     call,
     reason,
@@ -305,9 +312,10 @@ export class PiiEvaluationModelService {
     errorName?: string | undefined;
   }): Extract<PiiEvaluationOnModel, { kind: "failed" }> {
     this.metrics.evaluationFailed(reason);
-    this.log.warn(
+    this.log.error(
       {
         ...call,
+        event: PII_MODEL_EVALUATION_FAILED_EVENT,
         findings: 0,
         outcome: reason,
         durationMs,

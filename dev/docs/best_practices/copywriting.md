@@ -34,7 +34,7 @@ belong in the UI.
 | `Saved. Cache invalidated.`                                    | `Saved.`                                               |
 
 One exception: naming a recognized third-party standard or model can build
-trust ("Uses the Microsoft Presidio PII model"). Keep that in a tooltip, not
+trust ("Uses the LangWatch PII model"). Keep that in a tooltip, not
 the main label.
 
 ## Never leak history

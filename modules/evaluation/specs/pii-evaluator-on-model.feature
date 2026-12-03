@@ -7,7 +7,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
   ADR-211. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
   on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
-  organization without a paid plan is refused with an upgrade error. Presidio never answers a
+  organization without a paid plan is refused with an upgrade error. No other detector answers a
   check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
 
   Rule: A paid organization's check runs on the model and is billed
@@ -18,7 +18,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the PII evaluator checks a text of 40 characters
       Then the model answers the check
       And one priced fact of 20,000 nano dollars is recorded for the organization and the project
-      And Presidio is not called
+      And langevals is not called
 
     @unit
     Scenario: No flag, free list or price acceptance is asked for an evaluator check
@@ -61,7 +61,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check is refused with the code pii_model_plan_required
 
     @unit
-    Scenario: The refusal reaches the caller instead of a Presidio result
+    Scenario: The refusal reaches the caller instead of a result
       Given data-privacy refuses the check with the code pii_model_plan_required
       When the evaluation runs
       Then the evaluation fails with the code pii_model_plan_required
@@ -73,7 +73,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When a user picks PII detection in the evaluator drawer
       Then the drawer says PII detection needs a paid plan and links to the plans page
 
-  Rule: A check the model does not answer ends in error, never on Presidio
+  Rule: A check the model does not answer ends in error
 
     @unit
     Scenario: A model failure ends the check in error and is not billed
@@ -81,7 +81,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the model fails the call
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed
-      And nothing is recorded and Presidio is not called
+      And nothing is recorded and langevals is not called
 
     @unit
     Scenario: A timeout opens the breaker, so the next check fails without a call
@@ -149,10 +149,10 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check fails without calling the model
       And the breaker is not opened
 
-  Rule: Callers see the same result shape as the Presidio evaluator
+  Rule: Callers see the result shape stored PII evaluations already have
 
     @unit
-    Scenario: A model answer is shaped as the Presidio evaluator's result
+    Scenario: A model answer is shaped as a PII evaluator result
       Given the model found a phone number and an email address in the evaluated input and output
       When the evaluation runs
       Then the result is processed, failed, with a score of 2
@@ -184,18 +184,3 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       When the gateway or the API runs a PII guardrail check
       Then the model answers the check and the call is billed
-
-  Rule: Every Presidio PII call that remains is logged at error and counted
-
-    @unit
-    Scenario: A redaction batch Presidio analyses logs an error line and counts the call
-      Given a trace redaction batch the PII model did not clear
-      When Presidio analyses it
-      Then one error line with the event pii_presidio_called and the PII level is logged
-      And the pii_presidio_calls counter goes up for that level
-
-    @unit
-    Scenario: Repeated Presidio calls log one line per level per minute
-      Given Presidio analysed many batches of one level within a minute
-      Then one error line is logged for that level, carrying how many batches it stands for
-      And every batch is counted

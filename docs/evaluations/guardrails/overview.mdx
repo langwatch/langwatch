@@ -30,7 +30,7 @@ Guardrails are evaluators that run in real-time and **act** on the results - blo
 | Use Case                   | Evaluator                 | Action                   |
 | -------------------------- | ------------------------- | ------------------------ |
 | Block jailbreak attempts   | Azure Jailbreak Detection | Reject input             |
-| Prevent PII exposure       | Presidio PII Detection    | Block or redact response |
+| Prevent PII exposure       | PII Detection             | Block or redact response |
 | Enforce content policy     | OpenAI Moderation         | Return safe response     |
 | Block competitor mentions  | Competitor Blocklist      | Modify or reject         |
 | Ensure valid output format | Valid Format Evaluator    | Retry or reject          |
@@ -202,7 +202,7 @@ Guardrails add latency. For time-sensitive applications:
 | ------------------------- | ---------------------------- | --------- |
 | Azure Jailbreak Detection | Blocking prompt injection    | Fast      |
 | Azure Prompt Shield       | Blocking prompt attacks      | Fast      |
-| Presidio PII Detection    | Blocking PII exposure        | Fast      |
+| PII Detection             | Blocking PII exposure        | Medium    |
 | OpenAI Moderation         | Content policy enforcement   | Fast      |
 | Competitor Blocklist      | Blocking competitor mentions | Very Fast |
 | Valid Format              | Ensuring structured output   | Very Fast |

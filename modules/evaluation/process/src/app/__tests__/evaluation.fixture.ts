@@ -34,7 +34,6 @@ import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
-import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationInputsOffloadService } from "../../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
@@ -249,11 +248,6 @@ export function createEvaluationTestApp(
         langevals: MemoryLangevalsChannel.create(),
         staging: repositories.langevalsStaging,
       }),
-    piiDetection: LangevalsPiiDetectionService.create({
-      endpoint: undefined,
-      langevals: MemoryLangevalsChannel.create(),
-      staging: repositories.langevalsStaging,
-    }),
     executionIntent: {
       execute: () => Promise.reject(new Error("this test composed no evaluation execution intent")),
     },
@@ -292,7 +286,6 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   inputsInlineMaxBytes: EVAL_INPUTS_INLINE_MAX_BYTES,
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,
-  enablePresidio: undefined,
   enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
 };

@@ -1,5 +1,4 @@
 import type { InvokeCommand } from "@aws-sdk/client-lambda";
-import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
@@ -37,7 +36,7 @@ const batch = (texts: readonly string[] = ["hi Ana", "nothing"]) => ({
 describe("AwsPiiRedactionModelChannel", () => {
   describe("when the model answers a framed 2xx", () => {
     /** @scenario "The model's Lambda answer is read through the Web Adapter prelude" */
-    it("invokes the alias with an HTTP event for the Presidio route and reads the body", async () => {
+    it("invokes the alias with an HTTP event for the model's detection route and reads the body", async () => {
       const { channel, sent } = channelAnswering({
         Payload: framed({ status: 200, body: ANSWER }),
       });
@@ -114,7 +113,9 @@ describe("AwsPiiRedactionModelChannel", () => {
     ])("refuses %s", async (_case, answer) => {
       const { channel } = channelAnswering(answer);
 
-      await expect(channel.detect(batch())).rejects.toBeInstanceOf(LangevalsPiiDetectionError);
+      await expect(channel.detect(batch())).rejects.toMatchObject({
+        name: "PiiRedactionModelError",
+      });
     });
 
     it("passes on an invoke the SDK refused", async () => {

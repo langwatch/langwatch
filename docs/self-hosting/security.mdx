@@ -352,7 +352,9 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The essential level runs inside the app and workers and calls no other service
+- The strict level adds a pass through the PII redaction model, which needs an Enterprise license and `PII_REDACTION_MODEL_ENDPOINT`. The chart deploys the model with `piiRedactionModel.enabled: true`, or points at one it does not deploy with `piiRedactionModel.externalEndpoint`; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model)
+- The PII evaluator and guardrail run on the same model and need the same endpoint
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 

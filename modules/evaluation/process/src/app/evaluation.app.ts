@@ -69,7 +69,6 @@ import { EvaluatorEnvironmentService } from "../features/evaluators/services/eva
 import { EvaluatorModelEnvService } from "../features/evaluators/services/evaluator-model-env.service.ts";
 import { LangevalsClusteringService } from "../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
-import { LangevalsPiiDetectionService } from "../features/evaluators/services/langevals-pii-detection.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
@@ -308,7 +307,6 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #guardrails: EvaluationGuardrailCheckService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
-  readonly #piiDetection: LangevalsPiiDetectionService;
   readonly #monitorTrend: MonitorTrendService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
@@ -321,7 +319,6 @@ export class EvaluationModule implements EvaluationApiContract {
     members,
     commands,
     clustering,
-    piiDetection,
     executionIntent,
     eventing,
     lifecycle,
@@ -331,7 +328,6 @@ export class EvaluationModule implements EvaluationApiContract {
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
-    piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
     lifecycle: EvaluationLifecycleService | undefined;
@@ -343,7 +339,6 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#lifecycle = lifecycle;
     this.#clustering = clustering;
-    this.#piiDetection = piiDetection;
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
     this.#azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
@@ -517,11 +512,6 @@ export class EvaluationModule implements EvaluationApiContract {
         staging,
         spend: providerSpend,
       }),
-      piiDetection: LangevalsPiiDetectionService.create({
-        endpoint: config.langevalsEndpoint,
-        langevals,
-        staging,
-      }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
         traces: dependencies.traces,
@@ -573,7 +563,6 @@ export class EvaluationModule implements EvaluationApiContract {
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
     clustering: LangevalsClusteringService;
-    piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
   }): EvaluationModule {
@@ -584,7 +573,6 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       clustering,
-      piiDetection,
       executionIntent,
       eventing,
     } = setup;
@@ -605,7 +593,6 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       clustering,
-      piiDetection,
       executionIntent,
       eventing,
     });
@@ -686,7 +673,6 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#filterMatching.matchesEvaluationFilters(input);
   requestTopicClustering: EvaluationApiContract["requestTopicClustering"] = (input) =>
     this.#clustering.request(input);
-  detectPii: EvaluationApiContract["detectPii"] = (input) => this.#piiDetection.detect(input);
 
   async reportEvaluation(data: ReportEvaluationCommandData): Promise<void> {
     await this.#report.reportEvaluation(data);

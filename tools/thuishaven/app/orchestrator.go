@@ -251,7 +251,6 @@ func (o *Orchestrator) provision(ctx context.Context, p UpParams, opts PlanOptio
 		Refresh:              opts.Selection.Refresh,
 		AppOff:               opts.Selection.AppOff,
 		LangyImage:           opts.langyImageTag,
-		DisableGoogleDLP:     o.cfg.ShouldDisableGoogleDLP,
 		MockInstantEvalJudge: o.cfg.ShouldMockInstantEvalJudge,
 		PortlessDisabled:     o.cfg.PortlessDisabled,
 	}

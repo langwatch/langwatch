@@ -1,7 +1,10 @@
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { formatPiiMarker } from "@langwatch/redaction";
 
-import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import type {
+  PiiModelChannel,
+  PiiRedactionModelOutcome,
+  PiiRedactionModelRequest,
+} from "../../channels/pii-model.channel.ts";
 
 /** A value the fake model finds wherever it appears in the content it is sent. */
 export type PlantedValue = Readonly<{ value: string; entity: string; score: number }>;
@@ -105,7 +108,7 @@ export type FakeTurn = "answer" | "fail" | "throttle" | "hold" | "lie" | { slowM
 type HeldCall = { release: () => void; throttle: () => void };
 
 /**
- * A stand-in for the PII redaction model that prepares each text as its Presidio route does
+ * A stand-in for the PII redaction model that prepares each text as its detection route does
  * (Python strip, JSON unfold), finds the planted values, and answers with code point offsets
  * and its own masked text, folded back for JSON. `lie` shifts every offset by one.
  */
@@ -121,7 +124,7 @@ export function fakePiiModel({
   let inFlight = 0;
   let maxInFlight = 0;
 
-  const answer = (texts: readonly string[], lie: boolean): PiiDetectionOutcome => ({
+  const answer = (texts: readonly string[], lie: boolean): PiiRedactionModelOutcome => ({
     kind: "detected",
     results: texts.map((text) => {
       const stripped = pythonStrip(text);
@@ -138,8 +141,8 @@ export function fakePiiModel({
     }),
   });
 
-  const channel: PresidioChannel = {
-    detect: (input: PiiDetectionRequest) => {
+  const channel: PiiModelChannel = {
+    detect: (input: PiiRedactionModelRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       calls.push([...input.texts]);
       const turn = turns.shift() ?? "answer";
@@ -160,7 +163,7 @@ export function fakePiiModel({
       if (turn === "answer" || turn === "lie") {
         return Promise.resolve(settle(answer(input.texts, turn === "lie")));
       }
-      return new Promise<PiiDetectionOutcome>((resolve, reject) => {
+      return new Promise<PiiRedactionModelOutcome>((resolve, reject) => {
         const onAbort = () => {
           const aborted = new Error("Request aborted");
           aborted.name = "AbortError";

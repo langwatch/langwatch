@@ -3,6 +3,12 @@
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 
+/**
+ * The longest text the PII model takes from any caller. A longer evaluator, guardrail or API text
+ * is refused with `PiiTextTooLongError`; trace processing redacts this much and truncates the rest.
+ */
+export const PII_MODEL_MAX_TEXT_CHARACTERS = 1_000_000;
+
 /** The text an evaluator checks, with the entities and threshold its settings name. */
 export type PiiEvaluationOnModelInput = Readonly<{
   projectId: string;

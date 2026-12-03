@@ -27,7 +27,7 @@ name: publish-docker-ecr
 #   - Service images (app, nlp-service, langevals, gateway, langy-agent,
 #     clickhouse-serverless): the bare tag is a one-entry image index over a
 #     `-arm64` manifest, written last by create-manifest.
-#   - Lambda images (langwatch-nlp-lambda and the seven langwatch-eval-<pkg>
+#   - Lambda images (langwatch-nlp-lambda and the six langwatch-eval-<pkg>
 #     evaluator functions): the bare tag is a plain single-platform manifest,
 #     because a Lambda function image cannot be an index. They have no `-arm64`
 #     child. A consumer must not read a Lambda tag until this workflow's run for
@@ -271,7 +271,6 @@ jobs:
             {"image":"langwatch-eval-langevals",        "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"langevals"},
             {"image":"langwatch-eval-lingua",           "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"lingua"},
             {"image":"langwatch-eval-openai",           "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"openai"},
-            {"image":"langwatch-eval-presidio",         "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"presidio"},
             {"image":"langwatch-eval-ragas",            "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"ragas"},
             {"image":"langwatch-eval-topic_clustering", "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"topic_clustering"}
           ]
@@ -850,7 +849,7 @@ jobs:
           for IMAGE in langwatch-app langwatch-nlp-service langwatch-langevals langwatch-gateway langwatch-langy-agent \
               langwatch-clickhouse-serverless \
               langwatch-nlp-lambda langwatch-eval-azure langwatch-eval-langevals langwatch-eval-lingua \
-              langwatch-eval-openai langwatch-eval-presidio langwatch-eval-ragas langwatch-eval-topic_clustering; do
+              langwatch-eval-openai langwatch-eval-ragas langwatch-eval-topic_clustering; do
             echo "::group::${IMAGE}"
             # Not `if ! ( ... )`: bash ignores `set -e` inside a subshell whose
             # status a condition tests, so a failed command would not stop it.

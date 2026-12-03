@@ -1,10 +1,10 @@
 {{- if .Values.piiRedactionModel.enabled }}
 {{- $image := .Values.images.pii_redaction_model }}
 {{- if or (not $image.repository) (not $image.tag) }}
-{{- fail "piiRedactionModel.enabled needs images.pii_redaction_model.repository and images.pii_redaction_model.tag: they default to the public langwatch/pii-redaction-model image at the chart's release. Set both (and piiRedactionModel.imagePullSecrets for a private mirror), or set piiRedactionModel.enabled=false to keep strict PII analysis on Presidio." }}
+{{- fail "piiRedactionModel.enabled needs images.pii_redaction_model.repository and images.pii_redaction_model.tag: they default to the public langwatch/pii-redaction-model image at the chart's release. Set both (and piiRedactionModel.imagePullSecrets for a private mirror), or set piiRedactionModel.enabled=false and point piiRedactionModel.externalEndpoint at a model you run." }}
 {{- end }}
-# The PII redaction model: the strict PII detector the app and the workers call
-# instead of Presidio. It stores nothing and calls nothing.
+# The PII redaction model: the strict PII detector the app and the workers call,
+# also for the PII evaluator. It stores nothing and calls nothing.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

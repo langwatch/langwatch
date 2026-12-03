@@ -1,29 +1,26 @@
 /**
- * The PII redaction model's Lambda alias, invoked directly. The function runs the Presidio
+ * The PII redaction model's Lambda alias, invoked directly. The function runs the detection
  * route behind the Lambda Web Adapter, so the request is an HTTP event and the answer opens
  * with a status prelude. Anything but a framed 2xx with one result per text is a refusal.
  */
 import { InvokeCommand, type LambdaClient } from "@aws-sdk/client-lambda";
 import { readLwaResponsePayload } from "@langwatch/aws-client";
-import {
-  LangevalsPiiDetectionError,
-  type PiiDetectionOutcome,
-  type PiiDetectionRequest,
-} from "@langwatch/evaluation-contract";
 
+import { PII_DETECTION_PATH, piiModelDetectionBody } from "../rules/pii-model-exchange.rules.ts";
 import type { ModelCallContext } from "../rules/pii-redaction-model.rules.ts";
 import {
-  PII_DETECTION_PATH,
-  presidioDetectionBody,
-  readPresidioDetectionAnswer,
-} from "../rules/presidio-exchange.rules.ts";
-import type { SplittingPresidioChannel } from "./presidio.channel.ts";
+  type PiiModelChannel,
+  readPiiModelDetectionAnswer,
+  PiiRedactionModelError,
+  type PiiRedactionModelOutcome,
+  type PiiRedactionModelRequest,
+} from "./pii-model.channel.ts";
 
-export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
-  /** Each invocation runs on its own, so a span's pieces never queue (ADR-207 decision 8). */
-  readonly splits = true;
-
-  /** `lambda` must be built with `maxAttempts: 1`: a failed call falls back, it is not re-run. */
+export class AwsPiiRedactionModelChannel implements PiiModelChannel {
+  /**
+   * `lambda` must be built with `maxAttempts: 1`: a failed call fails the redaction step, which
+   * the queue retries.
+   */
   static create(input: {
     lambda: Pick<LambdaClient, "send">;
     functionArn: string;
@@ -37,16 +34,16 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
   ) {}
 
   async detect(
-    input: PiiDetectionRequest,
+    input: PiiRedactionModelRequest,
     { context }: { context: ModelCallContext } = { context: "single" },
-  ): Promise<PiiDetectionOutcome> {
+  ): Promise<PiiRedactionModelOutcome> {
     if (input.texts.length === 0) return { kind: "detected", results: [] };
 
     const payload = JSON.stringify({
       rawPath: PII_DETECTION_PATH,
       requestContext: { http: { method: "POST" } },
       headers: { "content-type": "application/json", "x-langwatch-pii-call-context": context },
-      body: presidioDetectionBody(input),
+      body: piiModelDetectionBody(input),
     });
 
     const response = await this.lambda.send(
@@ -58,22 +55,20 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
       { abortSignal: input.signal },
     );
     if (response.FunctionError) {
-      throw new LangevalsPiiDetectionError(
-        `PII redaction model failed with ${response.FunctionError}`,
-      );
+      throw new PiiRedactionModelError(`PII redaction model failed with ${response.FunctionError}`);
     }
 
     const { status, body } = readLwaResponsePayload(response.Payload);
     if (status === null) {
-      throw new LangevalsPiiDetectionError("PII redaction model answered with no status prelude");
+      throw new PiiRedactionModelError("PII redaction model answered with no status prelude");
     }
     if (status < 200 || status >= 300) {
-      throw new LangevalsPiiDetectionError(`PII redaction model answered ${status}`);
+      throw new PiiRedactionModelError(`PII redaction model answered ${status}`);
     }
 
     return {
       kind: "detected",
-      results: readPresidioDetectionAnswer({
+      results: readPiiModelDetectionAnswer({
         answer: parsedJson(body),
         expected: input.texts.length,
       }),
@@ -85,8 +80,6 @@ function parsedJson(body: string): unknown {
   try {
     return JSON.parse(body) as unknown;
   } catch {
-    throw new LangevalsPiiDetectionError(
-      "PII redaction model answered with a body that is not JSON",
-    );
+    throw new PiiRedactionModelError("PII redaction model answered with a body that is not JSON");
   }
 }

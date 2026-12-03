@@ -4,14 +4,18 @@
  * check until the caller's deadline instead of failing it.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
+
 import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type {
+  PiiModelChannel,
+  PiiRedactionModelOutcome,
+  PiiRedactionModelRequest,
+} from "../../channels/pii-model.channel.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
+import { PiiModelExchangeService } from "../pii-model-exchange.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { metrics } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler } from "./pii-redaction-split.fixture.ts";
 
@@ -22,10 +26,9 @@ const flush = () => new Promise<void>((done) => setTimeout(done, 0));
 
 /** Split calls over one slot another task holds until `free`, on a model finding nothing. */
 function busyProcess() {
-  const sent: PiiDetectionRequest[] = [];
-  const channel: SplittingPresidioChannel = {
-    splits: true,
-    detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => {
+  const sent: PiiRedactionModelRequest[] = [];
+  const channel: PiiModelChannel = {
+    detect: async (request: PiiRedactionModelRequest): Promise<PiiRedactionModelOutcome> => {
       sent.push(request);
       return {
         kind: "detected",
@@ -40,7 +43,7 @@ function busyProcess() {
   let release: () => void = () => undefined;
   const holder = slots.run({ task: () => new Promise<void>((done) => (release = done)) });
   const splitCalls = PiiRedactionSplitCallsService.create({
-    model: PresidioRedactionService.create({ presidio: channel, metrics, timeoutMs: 60_000 }),
+    model: PiiModelExchangeService.create({ channel, metrics, timeoutMs: 60_000 }),
     slots,
   });
   const plan = planEvaluationText({ text: TEXT });
@@ -65,7 +68,7 @@ describe("PiiRedactionSplitCallsService.runQueued, an evaluator text waiting for
 
   const check = () =>
     process.splitCalls.runQueued({
-      input: { texts: [TEXT], piiRedactionLevel: "STRICT" },
+      input: { texts: [TEXT] },
       calls: process.calls,
       deadline: deadline.signal,
       onUnavailable: () => (unavailable += 1),

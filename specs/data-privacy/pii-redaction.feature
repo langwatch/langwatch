@@ -8,8 +8,8 @@ Feature: Redacting personal data from traces
   # pattern-based identifiers - emails, phone numbers, credit cards, IP
   # addresses, national IDs (including the Brazilian CPF) - and runs natively in
   # the ingestion pipeline with no external call, so it is fast and cheap.
-  # "Strict" additionally catches names and locations, which need the heavier
-  # analysis service. "Custom" lets a team pick exactly which identifiers to
+  # "Strict" additionally catches names and locations, which need the
+  # PII model. "Custom" lets a team pick exactly which identifiers to
   # redact: the pattern-based ones run natively, and any that need the analysis
   # service (names, locations) are sent there only when selected. "Disabled"
   # turns it off. Like secrets, detected PII is replaced with a redaction
@@ -20,11 +20,11 @@ Feature: Redacting personal data from traces
     Given an organization "acme" with a project "web-app"
 
   @integration
-  Scenario: Essential PII is redacted natively without calling the analysis service
+  Scenario: Essential PII is redacted natively without calling the PII model
     Given the resolved PII level for "web-app" is essential
     When a trace is ingested whose input contains an email address and a phone number
     Then the stored input has the email and phone number redacted
-    And the analysis service was not called
+    And the PII model was not called
 
   @integration
   Scenario: Essential level leaves names untouched
@@ -33,38 +33,31 @@ Feature: Redacting personal data from traces
     Then the stored input still contains the name
 
   @integration
-  Scenario: Strict level redacts names using the analysis service
+  Scenario: Strict level redacts names using the PII model
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested whose input contains a person's name
     Then the stored input has the name redacted
-    And the analysis service was called
+    And the PII model was called
 
-  # Strict stores what the analysis service redacts, and that service reads
-  # capitals as evidence of a name. How a name in capitals is still found:
-  # specs/evaluators/langevals-presidio-allcaps-person-names.feature
-
-  # Strict layers names and locations on top of the essential entities. If the
-  # analysis service is unreachable (or simply not configured in development),
-  # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers, so the failure
-  # mode is "names slip through" rather than "all personal data is stored".
+  # Strict layers names and locations on top of the essential entities, and the
+  # PII model is the only detector for them. When the model cannot answer, the
+  # redaction step fails and the queue retries it: nothing is stored with names
+  # left in.
   @integration
-  Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
+  Scenario: A strict trace the PII model cannot answer is not stored
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And the PII model cannot answer
     When a trace is ingested whose input contains an email address and a person's name
-    Then the stored input has the email address redacted
-    And the stored input still contains the name
+    Then the redaction step fails so the queue retries it
+    And nothing is stored
 
-  # Falling back silently would let names slip through with no sign that strict
-  # redaction did not fully run, so a reader assumes the trace is fully scrubbed
-  # when it is not. When strict cannot reach the analysis service the trace is
-  # marked: the view tells the reader that name and location redaction did not
-  # run, so the gap is visible rather than silent.
+  # A development stack may run with no PII model at all. Its traces keep the
+  # native floor and are marked: the view tells the reader that name and
+  # location redaction did not run, so the gap is visible rather than silent.
   @integration
   Scenario: An incomplete strict redaction is marked on the trace
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And a development stack that names no PII model
     When a trace is ingested whose input contains a person's name
     Then the trace is marked that strict PII redaction did not complete
     And the marker explains that names and locations may not be redacted
@@ -103,14 +96,14 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains an email, a CPF, and a credit card number
     Then the stored input has the email and CPF redacted
     And the stored input still contains the credit card number
-    And the analysis service was not called
+    And the PII model was not called
 
   @integration
-  Scenario: A custom level reaches the analysis service only for the identifiers that need it
+  Scenario: A custom level reaches the PII model only for the identifiers that need it
     Given a rule on "web-app" with a custom PII level selecting person names
     When a trace is ingested whose input contains a person's name
     Then the stored input has the name redacted
-    And the analysis service was called
+    And the PII model was called
 
   # Phone numbers are the one essential identifier with neither a checksum nor a
   # nearby word to confirm them: any digit run that reads as a dialable number
@@ -317,14 +310,14 @@ Feature: Redacting personal data from traces
   Scenario: An opaque identifier attribute value is never sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with an attribute whose whole value is a hex span identifier
-    Then the analysis service never received that value
+    Then the PII model never received that value
     And the stored attribute still reads as it was sent
 
   @unit
   Scenario: A reserved trace identifier attribute is never sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a reserved trace identifier attribute
-    Then the analysis service never received that value
+    Then the PII model never received that value
 
   # Model, provider and tool names are set by code, never typed by the end user,
   # and the name detector misreads them: a bare model id such as
@@ -338,64 +331,51 @@ Feature: Redacting personal data from traces
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a model name attribute whose value reads like a first name
     Then any name found in that value is dropped
-    And the analysis service still looked for other identifiers in it
+    And the PII model still looked for other identifiers in it
     And the stored attribute still reads as it was sent
 
   @unit
   Scenario: A model name attribute costs no extra analysis request
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a model name attribute and a free text attribute
-    Then both values go to the analysis service in one request
+    Then both values go to the PII model in one request
 
   @unit
   Scenario: A name found in a model name is dropped while a phone number beside it is redacted
-    Given the analysis service finds a person and a phone number in a model name value
+    Given the PII model finds a person and a phone number in a model name value
     When the value is redacted
     Then only the phone number is replaced by its marker
 
   @unit
   Scenario: Overlapping findings in a model name are redacted as one span
-    Given the analysis service finds two overlapping identifiers in a model name value
+    Given the PII model finds two overlapping identifiers in a model name value
     When the value is redacted
     Then the whole overlapping span is replaced by one marker
 
   @unit
   Scenario: A model name whose findings cannot be placed keeps the full redaction
-    Given an older analysis service that returns no finding positions for a model name value
+    Given an older PII model that returns no finding positions for a model name value
     When the value is redacted
-    Then the analysis service's own redaction is kept, names included
+    Then the PII model's own redaction is kept, names included
 
   @unit
-  Scenario: A model name the analysis service would strip keeps the full redaction
-    Given a model name value that starts or ends with whitespace the analysis service strips, such as a next-line character
+  Scenario: A model name the PII model would strip keeps the full redaction
+    Given a model name value that starts or ends with whitespace the PII model strips, such as a next-line character
     When the value is redacted
-    Then the analysis service's own redaction is kept, and no character of an identifier is left raw
-
-  @unit
-  Scenario: The fallback detector also keeps a model name's name findings
-    Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
-    When a trace is ingested with a model name attribute and a free text attribute
-    Then the fallback detector keeps name findings on the model name only
-
-  @unit
-  Scenario: A spared name an exception keeps still blocks an overlapping finding on the fallback detector
-    Given the fallback detector finds a name the policy's exceptions keep and a phone number that overlaps it in a model name value
-    When the value is redacted
-    Then the name stays readable and only the phone number beyond it is masked
+    Then the PII model's own redaction is kept, and no character of an identifier is left raw
 
   @unit
   Scenario: Prose written under a model name attribute is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a model name attribute whose value is a person name with a space
-    Then the analysis service received that value
+    Then the PII model received that value
 
   @unit
   Scenario: An email address written under a model name attribute is still redacted
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a model name attribute whose value is an email address
     Then the stored attribute has the email address redacted
-    And the analysis service never received the email address in the clear
+    And the PII model never received the email address in the clear
 
   @unit
   Scenario: A phone number written under a model name attribute is still redacted
@@ -405,19 +385,19 @@ Feature: Redacting personal data from traces
 
   # Only name and place detection is skipped, so the native pass is never
   # relied on for the rest: where it does not run, or does not cover an
-  # identifier, the analysis service still looks for it.
+  # identifier, the PII model still looks for it.
   @unit
   Scenario: Without a resolved policy a model name attribute is still scanned for other identifiers
     Given no PII policy can be resolved for the project
     When a trace is ingested with a model name attribute whose value is a phone number
-    Then the analysis service looked for phone numbers in that value
+    Then the PII model looked for phone numbers in that value
 
   @unit
   Scenario: A model name attribute is still scanned for the non-name identifiers a custom level selects
     Given the resolved PII level for "web-app" is custom with a name and a national id selected
     And secrets redaction is off
     When a trace is ingested with a model name attribute
-    Then the analysis service looked for the national id in that value
+    Then the PII model looked for the national id in that value
     And any name found in that value is dropped
 
   @unit
@@ -425,7 +405,7 @@ Feature: Redacting personal data from traces
     Given the resolved PII level for "web-app" is custom with only a name selected
     And secrets redaction is off
     When a trace is ingested with a model name attribute
-    Then the analysis service never received that value
+    Then the PII model never received that value
     And the stored attribute still reads as it was sent
 
   # The span kind is one word from a fixed list - "agent", "workflow", "llm" and
@@ -438,7 +418,7 @@ Feature: Redacting personal data from traces
   Scenario: A known span kind is never sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a span kind attribute holding a known kind
-    Then the analysis service never received that value
+    Then the PII model never received that value
     And the stored attribute still reads as it was sent
 
   @unit
@@ -458,7 +438,7 @@ Feature: Redacting personal data from traces
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a reserved trace identifier attribute whose value is an email address
     Then the stored attribute has the email address redacted
-    And the analysis service never received the email address in the clear
+    And the PII model never received the email address in the clear
 
   @unit
   Scenario: A reserved trace identifier name holding an email address is still redacted
@@ -545,31 +525,31 @@ Feature: Redacting personal data from traces
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested whose caller metadata holds a reserved trace identifier written in decimal
     Then the stored metadata still reads as it was sent
-    And the analysis service never received that value
+    And the PII model never received that value
 
   @unit
   Scenario: A corpus of opaque identifiers is never sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with attributes holding hex identifiers, dashed uuids and prefixed ULIDs
-    Then the analysis service received none of them
+    Then the PII model received none of them
 
   @unit
   Scenario: A corpus of short opaque tokens is almost never sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with twelve hundred short hex span identifiers and prefixed ULIDs
-    Then the analysis service received fewer than one in a hundred of them
+    Then the PII model received fewer than one in a hundred of them
 
   @unit
   Scenario: A corpus of written names is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with two thousand generated names as attribute values
-    Then the analysis service received every one of them
+    Then the PII model received every one of them
 
   @unit
   Scenario: Prose that holds a name is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with an attribute whose value is a sentence naming a person
-    Then the analysis service received that sentence
+    Then the PII model received that sentence
 
   # Holding a value back is decided on the WHOLE value, never on a part of it.
   # Carrying an identifier is not the same as being one: a sentence that quotes
@@ -580,25 +560,25 @@ Feature: Redacting personal data from traces
   Scenario: Prose that quotes an opaque identifier is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with an attribute whose value is a sentence naming a person next to a trace identifier
-    Then the analysis service received that sentence
+    Then the PII model received that sentence
 
   @unit
   Scenario: A customer identifier that holds a person name is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with a user identifier attribute whose value is a person name
-    Then the analysis service received that value
+    Then the PII model received that value
 
   @unit
   Scenario: A hyphenated or run-together name is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with attributes holding names written with hyphens, with dots and with no separator at all
-    Then the analysis service received every one of them
+    Then the PII model received every one of them
 
   @unit
   Scenario: A place written as one hyphenated token is still sent for analysis
     Given the resolved PII level for "web-app" is strict
     When a trace is ingested with an attribute whose value is a hyphenated place name
-    Then the analysis service received that value
+    Then the PII model received that value
 
   @unit
   Scenario: A reserved identifier attribute survives even when its value is all digits
@@ -610,15 +590,15 @@ Feature: Redacting personal data from traces
   Scenario: Log attributes hold opaque identifiers back from analysis
     Given the resolved PII level for "web-app" is strict
     When a log record is ingested with an attribute whose whole value is a hex identifier
-    Then the analysis service never received that value
-    And the analysis service received the log body
+    Then the PII model never received that value
+    And the PII model received the log body
 
   @unit
   Scenario: Metric attributes hold opaque identifiers back from analysis
     Given the resolved PII level for "web-app" is strict
     When a metric is ingested with one attribute holding a hex identifier and another holding prose
-    Then the analysis service never received the identifier
-    And the analysis service received the prose
+    Then the PII model never received the identifier
+    And the PII model received the prose
 
   # A record can arrive keyed by a flattened path rather than by the attribute's
   # own name, with a side table carrying the real names. The hold-out decides on
@@ -628,8 +608,8 @@ Feature: Redacting personal data from traces
   Scenario: A flattened attribute is held out under its real name
     Given the resolved PII level for "web-app" is strict
     When a log record is ingested with two flattened attributes carrying the same identifier, one named as a reserved trace address and one not
-    Then the analysis service received that value exactly once
-    And the analysis service received the log body
+    Then the PII model received that value exactly once
+    And the PII model received the log body
 
   # Detection heuristics over-trigger on business identifiers that merely look
   # like PII: a 14-digit reservation number reads as a credit card, an
@@ -661,7 +641,7 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains a reservation number and an internal queue address
     Then the stored input still contains both identifiers
 
-  # At the strict level the analysis service re-scans for names and locations.
+  # At the strict level the PII model re-scans for names and locations.
   # When exceptions are configured, the pattern-based identifiers are handled
   # exclusively by the native pass (where exceptions apply), and the analysis
   # service is scoped to the identifiers only it can detect, so it cannot
