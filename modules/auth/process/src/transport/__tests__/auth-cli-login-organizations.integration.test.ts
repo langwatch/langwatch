@@ -114,6 +114,7 @@ function loginWorld() {
     /** Organizations where a rule turns governance off for the acme.test email domain. */
     ungovernedForAcmeEmails: new Set<string>(),
     suspended: new Set<string>(),
+    /** Organizations whose keys can be neither read nor revoked. */
     stuckKeyOrganizations: new Set<string>(),
     /** Runs inside a refresh, after its keys are minted and before its tokens are. */
     duringRefresh: () => Promise.resolve(),
@@ -211,7 +212,12 @@ function loginWorld() {
       return Promise.resolve(input.selection);
     },
     findDefaultCliSelection: () => Promise.resolve({ bindings: [], permissions: [] }),
-    findById: ({ id }) => Promise.resolve(world.keys.get(id) ?? null),
+    findById: ({ id }) => {
+      const key = world.keys.get(id) ?? null;
+      return key && world.stuckKeyOrganizations.has(key.organizationId)
+        ? Promise.reject(new Error("api-key unavailable"))
+        : Promise.resolve(key);
+    },
     extendCliLoginKeyExpiry: () => world.duringRefresh(),
     revokeCliLoginKeyForLogout: async ({ apiKeyId, organizationId }) => {
       const { duringLogout } = world;
@@ -735,6 +741,7 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
 
       const refreshed = await refresh(world, session.refresh_token);
 
+      expect(refreshed.status).toBe(200);
       expect(reached(refreshed.body.login)).not.toContain(LATER.id);
     });
 
@@ -856,6 +863,8 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       const retried = await world.api.post("/api/auth/cli/logout", tokens);
       expect(retried.status).toBe(200);
       expect(world.liveKeys()).toEqual([]);
+      const ended = world.audits.filter(({ action }) => action === "auth.cli_login.ended");
+      expect(ended).toHaveLength(3);
     });
 
     it("keeps the session when only the access token is sent and a key cannot be retired", async () => {
@@ -1023,6 +1032,50 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       expect((await refresh(world, child.body.refresh_token)).status).toBe(401);
       expect((await refresh(world, session.refresh_token)).status).toBe(200);
     });
+
+    it("refuses a project session whose login key ran out", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      const child = await refresh(world, session.refresh_token, BILLING.id);
+      for (const key of world.liveKeys()) key.expiresAt = new Date(Date.now() - 1);
+
+      expect((await refresh(world, child.body.refresh_token)).status).toBe(401);
+    });
+  });
+
+  describe("when he left the project's organization and a refresh names the project", () => {
+    /** @scenario "A refused project refresh leaves the login in place" */
+    it("refuses the project and keeps the login in the other organizations", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.delete(LANGWATCH.id);
+
+      expect((await refresh(world, session.refresh_token, BILLING.id)).status).toBe(403);
+
+      const plain = await refresh(world, session.refresh_token);
+      expect(plain.status).toBe(200);
+      expect(reached(plain.body.login)).toEqual([PERSONAL.id, ACME.id].toSorted());
+    });
+  });
+
+  describe("when a refresh that added an organization fails before it answers", () => {
+    /** @scenario "A refresh that fails leaves no key it added" */
+    it("retires the key it added and keeps the login to refresh again", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.set(LATER.id, "MEMBER");
+      const failing = vi
+        .spyOn(world.sessions, "mintSession")
+        .mockRejectedValueOnce(new Error("store unavailable"));
+
+      expect((await refresh(world, session.refresh_token)).status).toBe(500);
+      expect(failing).toHaveBeenCalledOnce();
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).not.toContain(LATER.id);
+
+      const retried = await refresh(world, session.refresh_token);
+      expect(retried.status).toBe(200);
+      expect(reached(retried.body.login)).toContain(LATER.id);
+    });
   });
 
   describe("when ACME limits sessions to one day", () => {
@@ -1066,6 +1119,7 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       vi.setSystemTime(Date.now() + 0.75 * DAY_MS);
       const second = await refresh(world, first.body.refresh_token);
 
+      expect(second.status).toBe(200);
       expect(reached(second.body.login)).not.toContain(ACME.id);
     });
   });

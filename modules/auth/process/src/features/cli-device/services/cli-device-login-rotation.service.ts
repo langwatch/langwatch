@@ -9,7 +9,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { CliLogin } from "../rules/cli-login.rules.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
-import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
+import type { CliDeviceLoginService, CliLoginAdmission } from "./cli-device-login.service.ts";
 import type { CliRotationOutcome } from "./cli-device-rotation-replay.service.ts";
 import type { CliMintedSession, CliRefreshTokenRecord } from "./cli-device-session.service.ts";
 
@@ -38,20 +38,15 @@ export async function refuseEndedRotation({
   flow,
   refreshToken,
   rotated,
-  undoKeys = () => Promise.resolve([]),
 }: {
   flow: CliDeviceFlowCollaborators;
   refreshToken: string;
   rotated: CliMintedSession;
-  /** Retires the keys this rotation minted; answers the organizations where one is still live. */
-  undoKeys?: () => Promise<readonly string[]>;
 }): Promise<void> {
   try {
     await flow.sessions().getRefreshToken(refreshToken);
   } catch (error) {
-    if (!(error instanceof CliDeviceFlowRefusedError)) throw error;
-    // A key still live keeps its pair on file, so the devices page lists it to revoke again.
-    if ((await undoKeys()).length === 0) await flow.sessions().endSession(rotated);
+    if (error instanceof CliDeviceFlowRefusedError) await flow.sessions().endSession(rotated);
     throw error;
   }
 }
@@ -64,11 +59,8 @@ export function findLoginKeyIds(record: CliRefreshTokenRecord): readonly string[
   return record.parent_api_key_id ? [record.parent_api_key_id] : [];
 }
 
-/**
- * Refuses a project session once the login's key in that organization was revoked: opening one
- * from the login, and refreshing one already open, which ends it.
- */
-export async function assertLoginKeyHolds({
+/** Ends a project session whose login's key in its organization was revoked or ran out. */
+export async function assertParentKeyHolds({
   flow,
   refreshToken,
   record,
@@ -77,15 +69,64 @@ export async function assertLoginKeyHolds({
   refreshToken: string;
   record: CliRefreshTokenRecord;
 }): Promise<void> {
-  const [id] = findLoginKeyIds(record);
-  if (!id) return;
-  const key = await flow.apiKeys().findById({ id });
-  if (key !== null && key.revokedAt === null) return;
-  if (record.login) {
-    throw refused("forbidden", "Project not found or you do not have access to it", 403);
+  if (!record.parent_api_key_id) return;
+  const key = await flow.apiKeys().findById({ id: record.parent_api_key_id });
+  const ranOut = key?.expiresAt && key.expiresAt.getTime() <= nowInstant().epochMilliseconds;
+  if (key !== null && key.revokedAt === null && !ranOut) return;
+  await flow.sessions().dropRefreshToken(refreshToken);
+  throw refused("invalid_grant", "The login this session came from has ended", 401);
+}
+
+/**
+ * Refuses a project session from a login whose part in that organization no longer stands. The
+ * login's token stays: its next plain refresh drops that part and keeps the others.
+ */
+export async function assertLoginOpensProject({
+  flow,
+  logins,
+  refreshToken,
+  record,
+  login,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
+  refreshToken: string;
+  record: CliRefreshTokenRecord;
+  login: CliLogin;
+}): Promise<void> {
+  await refuseExpiredLogin({ flow, logins, refreshToken, record, login });
+  const home = login.parts.filter(
+    ({ organization_id }) => organization_id === record.organization_id,
+  );
+  const sessionAnchorMs = record.client_info?.session_started_at ?? record.issued_at;
+  for (const part of home) {
+    if (await logins.holdsPart({ userId: record.user_id, part, sessionAnchorMs })) return;
+  }
+  throw refused("forbidden", "Project not found or you do not have access to it", 403);
+}
+
+/** An expired login's refresh retires its keys, and only then drops its token. */
+async function refuseExpiredLogin({
+  flow,
+  logins,
+  refreshToken,
+  record,
+  login,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
+  refreshToken: string;
+  record: CliRefreshTokenRecord;
+  login: CliLogin;
+}): Promise<void> {
+  if (nowInstant().epochMilliseconds <= record.expires_at) return;
+  const failed = await logins.endLogin({ userId: record.user_id, login });
+  if (failed.length > 0) {
+    // The record stays, so the next refresh or a revoke from devices retires what is left.
+    throw refused("temporarily_unavailable", "Could not end the expired login. Try again.", 503);
   }
   await flow.sessions().dropRefreshToken(refreshToken);
-  throw refused("invalid_grant", "The login this session came from was revoked", 401);
+  throw refused("invalid_grant", "Refresh token has expired", 401);
 }
 
 /**
@@ -107,15 +148,7 @@ export async function rotateLogin({
   login: CliLogin;
   remember: (rotated: CliRotatedSession) => Promise<void>;
 }): Promise<CliRotationOutcome> {
-  if (nowInstant().epochMilliseconds > record.expires_at) {
-    const failed = await logins.endLogin({ userId: record.user_id, login });
-    if (failed.length > 0) {
-      // The record stays, so the next refresh or a revoke from devices retires what is left.
-      throw refused("temporarily_unavailable", "Could not end the expired login. Try again.", 503);
-    }
-    await flow.sessions().dropRefreshToken(refreshToken);
-    throw refused("invalid_grant", "Refresh token has expired", 401);
-  }
+  await refuseExpiredLogin({ flow, logins, refreshToken, record, login });
 
   const admitted = await logins.admitLogin({ record, login });
   if (admitted.kind === "lost_everywhere") {
@@ -131,42 +164,62 @@ export async function rotateLogin({
     );
   }
 
-  const rotated = await flow.sessions().mintSession({
-    userId: record.user_id,
-    organizationId: admitted.homeOrganizationId,
-    clientInfo: record.client_info,
-    cliApiKeyId: admitted.homeApiKeyId,
-    familyId: record.family_id,
-    parentFamilyId: record.parent_family_id,
-    login: admitted.login,
-  });
-  const mintedIn = new Set(admitted.minted.map(({ organizationId }) => organizationId));
-  await refuseEndedRotation({
-    flow,
-    refreshToken,
-    rotated,
-    undoKeys: () =>
-      logins.endLogin({
-        userId: record.user_id,
-        login: {
-          ...admitted.login,
-          parts: admitted.login.parts.filter((part) => mintedIn.has(part.organization_id)),
-        },
-      }),
-  });
-  const answered: CliRotatedSession = {
-    ...rotated,
-    login: await logins.answerFor({
+  const answered = await fileRotation({ flow, logins, refreshToken, record, admitted, remember });
+  await flow.sessions().dropRefreshToken(refreshToken);
+
+  return { rotated: answered };
+}
+
+/**
+ * Files an admitted login's new pair and shares it, before the old token is dropped, so a retry
+ * never finds the token gone and its pair not yet held. A failure undoes what this refresh added.
+ */
+async function fileRotation({
+  flow,
+  logins,
+  refreshToken,
+  record,
+  admitted,
+  remember,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
+  refreshToken: string;
+  record: CliRefreshTokenRecord;
+  admitted: Extract<CliLoginAdmission, { kind: "admitted" }>;
+  remember: (rotated: CliRotatedSession) => Promise<void>;
+}): Promise<CliRotatedSession> {
+  let filed: CliMintedSession | undefined;
+  try {
+    const login = await logins.answerFor({
       userId: record.user_id,
       login: admitted.login,
       homeOrganizationId: admitted.homeOrganizationId,
       minted: admitted.minted,
-    }),
-  };
-
-  // Shared before the drop, so a retry never finds the token gone and its pair not yet held.
-  await remember(answered);
-  await flow.sessions().dropRefreshToken(refreshToken);
-
-  return { rotated: answered };
+    });
+    filed = await flow.sessions().mintSession({
+      userId: record.user_id,
+      organizationId: admitted.homeOrganizationId,
+      clientInfo: record.client_info,
+      cliApiKeyId: admitted.homeApiKeyId,
+      familyId: record.family_id,
+      parentFamilyId: record.parent_family_id,
+      login: admitted.login,
+    });
+    // Refuses when the session was revoked or logged out while this ran.
+    await flow.sessions().getRefreshToken(refreshToken);
+    const answered: CliRotatedSession = { ...filed, login };
+    await remember(answered);
+    return answered;
+  } catch (error) {
+    const mintedIn = new Set(admitted.minted.map(({ organizationId }) => organizationId));
+    const parts = admitted.login.parts.filter((part) => mintedIn.has(part.organization_id));
+    const live = await logins.endLogin({
+      userId: record.user_id,
+      login: { ...admitted.login, parts },
+    });
+    // A key still live keeps its pair on file, so the devices page lists it to revoke again.
+    if (filed && live.length === 0) await flow.sessions().endSession(filed);
+    throw error;
+  }
 }

@@ -421,6 +421,27 @@ Feature: One CLI login reaches every organization you can access
     And the login itself goes on in its other organizations
 
   @integration @cli
+  Scenario: A refused project refresh leaves the login in place
+    Given he is no longer a member of "LangWatch"
+    When the CLI refreshes its token for a project in "LangWatch"
+    Then the refresh is refused
+    And the next plain refresh drops "LangWatch" and keeps the other organizations
+
+  @integration @cli @security
+  Scenario: An expired login ends in every organization whatever the refresh names
+    Given his login has expired
+    When the CLI refreshes its token for a project in "LangWatch"
+    Then the refresh is refused
+    And the login's key in every organization is revoked
+
+  @integration @cli @security
+  Scenario: A refresh that fails leaves no key it added
+    Given he joined an organization since his last refresh
+    When the next refresh fails before it answers
+    Then the key it added there is revoked
+    And refreshing again reaches that organization
+
+  @integration @cli
   Scenario: A login that reaches nothing leaves the device's earlier login alone
     Given his device is logged in to "LangWatch"
     And he approved a new login on it for "ACME" only, and was then removed from "ACME"

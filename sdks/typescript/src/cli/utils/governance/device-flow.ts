@@ -611,8 +611,20 @@ export async function logout(
   // 401/404 mean "already gone" — that's success for logout.
   if (res.status === 200 || res.status === 401 || res.status === 404) return;
   const text = await res.text().catch(() => "");
-  if (res.status === 503) throw new LogoutUnfinishedError(text.slice(0, 256));
+  // Only the server's own refusal keeps the login; a proxy's 503 says nothing about the keys.
+  if (res.status === 503 && refusalOf(text) === "temporarily_unavailable") {
+    throw new LogoutUnfinishedError(text.slice(0, 256));
+  }
   throw new DeviceFlowError("other", `logout failed (${res.status}): ${text.slice(0, 256)}`);
+}
+
+/** The `error` code of a refusal's body, or undefined when the body is not one. */
+function refusalOf(text: string): unknown {
+  try {
+    return (JSON.parse(text) as { error?: unknown } | null)?.error;
+  } catch {
+    return undefined;
+  }
 }
 
 async function postJSON<T>(opts: DeviceFlowOptions, path: string, body: unknown): Promise<T> {

@@ -210,17 +210,13 @@ export class CliDeviceLoginService {
   /** Revokes every key of a login, each end in its audit log; returns organizations left live. */
   async endLogin({ userId, login }: { userId: string; login: CliLogin }): Promise<string[]> {
     const failed: string[] = [];
-    for (const part of login.parts) {
+    for (const part of await this.audits.findUnendedParts(login.parts)) {
       if (!(await this.revokePartKey({ userId, part }))) {
         failed.push(part.organization_id);
         continue;
       }
-      await this.audits.keyRow({
-        userId,
-        part,
-        action: "auth.cli_login.ended",
-        deviceLabel: login.device_label,
-      });
+      const deviceLabel = login.device_label;
+      await this.audits.keyRow({ userId, part, action: "auth.cli_login.ended", deviceLabel });
     }
     return failed;
   }
@@ -355,6 +351,11 @@ export class CliDeviceLoginService {
         );
       }
     }
+  }
+
+  /** Whether a part's membership, session limit and key all still stand. */
+  async holdsPart(input: Parameters<CliDeviceLoginService["lostReason"]>[0]): Promise<boolean> {
+    return (await this.lostReason(input)) === null;
   }
 
   /** Why a part is lost now, with the session limit that ended it, or null while it holds. */

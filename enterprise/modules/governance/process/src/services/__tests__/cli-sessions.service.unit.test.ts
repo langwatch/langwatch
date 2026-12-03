@@ -48,6 +48,41 @@ function inventory(
   return { service, findCliTokenRecordsForUser, revokeCliTokens, loginKeyRevoke, auditRecord };
 }
 
+/** Sessions and keys on file, where a refresh files `late` as the first key is being retired. */
+function refreshedWhileRevoking({
+  held,
+  late,
+}: {
+  held: CliTokenRecordEntry[];
+  late: CliTokenRecordEntry;
+}) {
+  const onFile = new Map(held.map((record) => [record.tokenKey, record]));
+  const liveKeys = new Set(held.flatMap(({ cliApiKeyId }) => cliApiKeyId ?? []));
+  let refreshed = false;
+  const service = DefaultGovernanceCliSessionInventoryService.create({
+    auth: createApiFixture<AuthApi>({
+      findCliTokenRecordsForUser: async () => [...onFile.values()],
+      revokeCliTokens: async ({ tokenKeys = [...onFile.keys()] }) => ({
+        revokedCount: tokenKeys.filter((key) => onFile.delete(key)).length,
+      }),
+    }),
+    loginKeys: createApiFixture<ApiKeyApi>({
+      revokeCliSessionKey: async ({ apiKeyId }) => {
+        if (!refreshed) {
+          refreshed = true;
+          onFile.set(late.tokenKey, late);
+          if (late.cliApiKeyId) liveKeys.add(late.cliApiKeyId);
+        }
+        return { loginKeyRevoked: liveKeys.delete(apiKeyId), ingestKeysRevoked: 0 };
+      },
+    }),
+    auditLog: createApiFixture<AuditLogApi>({
+      record: async () => ({ id: "audit", occurredAt: 0 }),
+    }),
+  });
+  return { service, onFile, liveKeys };
+}
+
 describe("the governance CLI session inventory", () => {
   /** @scenario "User sees only their own credentials on the devices tab (never other users')" */
   it("lists only the sessions of the person asking, never another user's", async () => {
@@ -228,34 +263,27 @@ describe("the governance CLI session inventory", () => {
   });
 
   /** @scenario "A refresh during a revoke from devices is revoked too" */
-  it("revokes a token a refresh minted while the session was being revoked", async () => {
-    const { service, findCliTokenRecordsForUser, revokeCliTokens } = inventory();
-    const minted = { ...records[0]!, tokenKey: "lwcli:refresh:late", issuedAtMs: 150 };
-    findCliTokenRecordsForUser
-      .mockResolvedValueOnce(records)
-      .mockResolvedValueOnce([...records, minted]);
-
-    const revoked = await service.revokeSession({ userId: "user", sessionStartedAtMs: 100 });
-
-    expect(revokeCliTokens).toHaveBeenLastCalledWith({
-      userId: "user",
-      tokenKeys: ["lwcli:refresh:late"],
+  it.each([
+    {
+      revoke: "one session",
+      run: (service: DefaultGovernanceCliSessionInventoryService) =>
+        service.revokeSession({ userId: "user", sessionStartedAtMs: 100 }),
+    },
+    {
+      revoke: "every session",
+      run: (service: DefaultGovernanceCliSessionInventoryService) =>
+        service.revokeAllSessions({ userId: "user" }),
+    },
+  ])("leaves nothing a refresh filed while $revoke was being revoked", async ({ run }) => {
+    const { service, onFile, liveKeys } = refreshedWhileRevoking({
+      held: records,
+      late: { ...records[0]!, tokenKey: "lwcli:refresh:late", cliApiKeyId: "ak_late" },
     });
-    expect(revoked.revokedTokens).toBe(3);
-  });
 
-  /** @scenario "A refresh during a revoke from devices is revoked too" */
-  it("revokes a key and token a refresh minted while every session was being revoked", async () => {
-    const { service, findCliTokenRecordsForUser, loginKeyRevoke } = inventory();
-    const minted = { ...records[0]!, tokenKey: "lwcli:refresh:late", cliApiKeyId: "ak_late" };
-    findCliTokenRecordsForUser.mockResolvedValueOnce(records).mockResolvedValue([minted]);
+    const revoked = await run(service);
 
-    const revoked = await service.revokeAllSessions({ userId: "user" });
-
-    expect(loginKeyRevoke.mock.calls.map(([input]) => input.apiKeyId)).toEqual([
-      "ak_login",
-      "ak_late",
-    ]);
+    expect([...onFile.keys()]).toEqual([]);
+    expect([...liveKeys]).toEqual([]);
     expect(revoked.revokedTokens).toBe(3);
   });
 

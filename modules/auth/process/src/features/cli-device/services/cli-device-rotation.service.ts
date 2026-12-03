@@ -18,7 +18,8 @@ import { loginReachesProject } from "../rules/cli-login.rules.ts";
 import type { AuthDirectoryProject } from "./cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import {
-  assertLoginKeyHolds,
+  assertLoginOpensProject,
+  assertParentKeyHolds,
   findLoginKeyIds,
   refuseEndedRotation,
   rotateLogin,
@@ -93,6 +94,9 @@ async function rotateRefreshToken({
       const record = await flow.sessions().getRefreshToken(refreshToken);
       if (record.login && projectRef === undefined && record.project_id === undefined) {
         return rotateLogin({ flow, logins, refreshToken, record, login: record.login, remember });
+      }
+      if (record.login) {
+        await assertLoginOpensProject({ flow, logins, refreshToken, record, login: record.login });
       }
       return rotateClaimed({ flow, refreshToken, record, projectRef, remember });
     },
@@ -299,7 +303,7 @@ async function rotateClaimed({
     record,
   });
 
-  await assertLoginKeyHolds({ flow, refreshToken: refresh_token, record });
+  await assertParentKeyHolds({ flow, refreshToken: refresh_token, record });
   // Checked before anything is dropped: a refusal leaves the refresh token valid. A bound
   // project is re-proved on every rotation; a locked one never moves.
   const targetRef = projectRef ?? record.project_id;

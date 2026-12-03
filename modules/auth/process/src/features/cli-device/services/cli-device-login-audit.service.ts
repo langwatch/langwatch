@@ -63,6 +63,25 @@ export class CliDeviceLoginAuditService {
     });
   }
 
+  /**
+   * The parts whose key is not known to be revoked, so ending a login twice notes each end once.
+   * A key that cannot be read counts as live: its revoke is still tried, and reported if it fails.
+   */
+  async findUnendedParts(parts: readonly CliLoginPart[]): Promise<CliLoginPart[]> {
+    const unended: CliLoginPart[] = [];
+    for (const part of parts) {
+      const isEnded = await this.flow
+        .apiKeys()
+        .findById({ id: part.api_key_id })
+        .then(
+          (key) => key === null || key.revokedAt !== null,
+          () => false,
+        );
+      if (!isEnded) unended.push(part);
+    }
+    return unended;
+  }
+
   private async write(entry: CliLoginAuditEntry): Promise<void> {
     try {
       await this.flow.audit(entry);
