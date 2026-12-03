@@ -12,6 +12,7 @@ export * from "./features/execution/scenario-infra-error.ts";
 export * from "./scenario.parameters.ts";
 export * from "./scenario.api.ts";
 export * from "./scenario.config.ts";
+export * from "./scenario-trace-erasure.constants.ts";
 export * from "./scenario.trpc.ts";
 export * from "./scenario.version.ts";
 export * from "./features/execution/scenario-execution-data.ts";

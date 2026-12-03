@@ -16,6 +16,7 @@ import { GovernanceModule } from "./app/governance.app.ts";
 import { codingAssistantBillingEventing } from "./eventing/coding-assistant-billing.pipeline.ts";
 import { governanceActivityMonitorEventing } from "./eventing/governance-activity-monitor.pipeline.ts";
 import { GOVERNANCE_COST_CHARGE_PROJECTION_NAME } from "./eventing/governance-cost-charge.projection.ts";
+import { governanceTraceErasureEventing } from "./eventing/governance-trace-erasure.pipeline.ts";
 import { ingestionPullReconcileEventing } from "./eventing/ingestion-pull-reconcile.pipeline.ts";
 import { ingestionPullEventing } from "./eventing/ingestion-pull.pipeline.ts";
 import { ingestionSourceLifecycleEventing } from "./eventing/ingestion-source-lifecycle.pipeline.ts";
@@ -147,6 +148,8 @@ export const governanceProcessModule: PublishedProcessModule<"governance", Gover
     .withEventing(agentRegistryEventing)
     .withEventing(agentStopEventing)
     .withEventing(ocsfPushEventing)
+    // Its part of a GDPR erasure: a trace's OCSF events and KPI rows (ADR-217).
+    .withEventing(governanceTraceErasureEventing)
     // Background, after old writers are gone: an older image edits coding-assistant configs
     // without a fact and appends pulled usage without a charge (governance-deploy-steps.feature).
     .withMigrations(({ app, replayer }) => [

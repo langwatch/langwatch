@@ -12,6 +12,8 @@ describe("CanonicalLogRecordStore", () => {
     const repository = {
       ensureLogRecord,
       ensureLogRecords,
+      findRecordIdsOfTraces: async () => [],
+      eraseTraces: async () => {},
     } satisfies CanonicalLogRecordAppendRepository;
     const records = [
       { recordId: "a".repeat(64) },

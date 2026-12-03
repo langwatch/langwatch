@@ -10,6 +10,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { ScenarioModule } from "./app/scenario.app.ts";
 import { scenarioChannels } from "./channels/scenario-channels.registry.ts";
 import { scenarioLifecycleEventing } from "./eventing/scenario-lifecycle.pipeline.ts";
+import { scenarioTraceErasureEventing } from "./eventing/scenario-trace-erasure.pipeline.ts";
 import { simulationProcessingEventing } from "./eventing/simulation-processing.pipeline.ts";
 import {
   SCENARIO_ID_INDEXES,
@@ -61,6 +62,8 @@ export const scenarioProcessModule: PublishedProcessModule<
   })
   .withEventing(scenarioLifecycleEventing)
   .withEventing(simulationProcessingEventing)
+  // Its part of a GDPR erasure: a run that produced an erased trace goes whole (ADR-217).
+  .withEventing(scenarioTraceErasureEventing)
   .withMigrations(({ repositories, app }) => [
     defineMigrationStep({
       id: "scenario:close-stalled-runs",

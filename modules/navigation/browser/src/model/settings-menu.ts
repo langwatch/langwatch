@@ -45,6 +45,7 @@ import {
   Ticket,
   UserSearch,
   BookUser,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -344,6 +345,7 @@ function dataControlsGroup({ hasPermission }: SettingsMenuGates): SettingsMenuGr
         icon: Archive,
       },
       { label: "Data privacy", href: "/settings/data-privacy", icon: EyeOff },
+      { label: "Data deletion", href: "/settings/data-deletion", icon: Trash2 },
       ...(hasPermission("triggers:view")
         ? [
             {

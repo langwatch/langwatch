@@ -86,6 +86,8 @@ import type {
   TraceQueryFieldCatalogueInput,
 } from "./features/query/trace-query.contract.ts";
 import type { RouteSearchInput, RouteSearchResult } from "./features/query/trace-search-route.ts";
+import type { TraceRemovalReadsApi } from "./features/removal/trace-removal-reads.ts";
+import type { TraceRemovalApi } from "./features/removal/trace-removal.api.ts";
 import type { LogTraceContribution } from "./features/span/trace-log-contribution.ts";
 import type {
   SpanSummaryRow,
@@ -203,7 +205,7 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi {
+export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;

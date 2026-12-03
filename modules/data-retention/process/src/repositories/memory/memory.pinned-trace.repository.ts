@@ -74,6 +74,20 @@ export class MemoryPinnedTraceRepository implements PinnedTraceRepository {
     this.#pins.delete(pinKey(input));
   }
 
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    let erased = 0;
+    for (const traceId of traceIds) {
+      if (this.#pins.delete(pinKey({ projectId, traceId }))) erased += 1;
+    }
+    return erased;
+  }
+
   async hasManualPin(input: UnpinTraceInput): Promise<boolean> {
     return this.#pins.get(pinKey(input))?.source === "manual";
   }

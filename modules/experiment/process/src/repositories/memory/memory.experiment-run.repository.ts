@@ -6,6 +6,7 @@ import type {
   ExperimentRunWorkflowVersion,
 } from "@langwatch/experiment-contract";
 
+import type { ExperimentRunCell } from "../../rules/experiment-run-erasure.rules.ts";
 import { ExperimentRunRepository } from "../experiment-run.repository.ts";
 import type { ExperimentWorkflowVersionRepository } from "../experiment-workflow-version.repository.ts";
 
@@ -22,6 +23,19 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
 
   private constructor(private readonly workflowVersions: ExperimentWorkflowVersionRepository) {
     super();
+  }
+
+  /** The memory tier keeps no run items, so there is nothing to find or erase. */
+  findCellsOfTraces(): Promise<ExperimentRunCell[]> {
+    return Promise.resolve([]);
+  }
+
+  eraseVerdicts(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  eraseTraces(): Promise<void> {
+    return Promise.resolve();
   }
 
   findAll(): Promise<Record<string, ExperimentRun[]>> {

@@ -342,6 +342,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/settings/data-privacy",
           },
           {
+            path: "/settings/data-deletion",
+            page: "pages/settings/data-deletion",
+          },
+          {
             path: "/settings/audit-log",
             page: "pages/settings/audit-log",
           },

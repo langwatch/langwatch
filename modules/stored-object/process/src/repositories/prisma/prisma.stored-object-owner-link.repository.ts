@@ -75,6 +75,30 @@ export class PrismaStoredObjectOwnerLinkRepository implements StoredObjectOwnerL
     });
   }
 
+  async endForOwners(input: {
+    tenantId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+    at: Instant;
+  }): Promise<StoredObjectId[]> {
+    if (input.ownerIds.length === 0) return [];
+    const owners = { ownerKind: input.ownerKind, ownerId: { in: [...input.ownerIds] } };
+    const at = toDate(input.at);
+    await this.prisma.storedObjectOwner.updateMany({
+      where: {
+        tenantId: input.tenantId,
+        ...owners,
+        OR: [{ retainUntil: null }, { retainUntil: { gt: at } }],
+      },
+      data: { retainUntil: at, updatedAt: at },
+    });
+    const links = await this.prisma.storedObjectOwner.findMany({
+      where: { tenantId: input.tenantId, ...owners },
+      select: { objectId: true },
+    });
+    return [...new Set(links.map((link) => link.objectId as StoredObjectId))];
+  }
+
   async deleteForTenant(input: { tenantId: StoredObjectProjectId }): Promise<void> {
     await this.prisma.storedObjectOwner.deleteMany({ where: { tenantId: input.tenantId } });
   }

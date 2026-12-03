@@ -15,6 +15,7 @@ import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
+  EventingCommands,
   EventingCommandSender,
   EventingParticipation,
   Projection,
@@ -204,6 +205,7 @@ import {
   EventingGatewaySpendAdapter,
   GatewaySpendProducerAdapter,
 } from "../eventing/gateway-spend.pipeline.ts";
+import type { GatewayTraceErasurePipeline } from "../eventing/gateway-trace-erasure.pipeline.ts";
 import { GatewayApplicableBudgetsService } from "../features/budget/services/gateway-applicable-budgets.service.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
@@ -219,6 +221,7 @@ import {
   type GatewayEndUserCap,
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
+import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
   realtimeSessionReconciliationConfig,
@@ -298,6 +301,7 @@ import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
+import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
@@ -737,6 +741,7 @@ type GatewayVoiceServices = Readonly<{
   elevenLabsCredential: GatewayElevenLabsCredentialService;
   twilioCredential: TwilioCredentialService;
   reconciliation: GatewayRealtimeSessionReconciliationService;
+  erasureSweep: GatewayRealtimeSessionErasureSweepService;
 }>;
 
 /** A grouped spend command record, as the queue takes it; anything else is a composition bug. */
@@ -1348,6 +1353,9 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           config: realtimeSessionReconciliationConfig,
           clock: { now: () => nowInstant() },
         }),
+        erasureSweep: GatewayRealtimeSessionErasureSweepService.create({
+          sessions: repositories.realtimeSessions,
+        }),
       },
       internalProtocol,
       internalDoor: GatewayInternalIdentityService.create({ secret: secrets.internalSecret }),
@@ -1397,6 +1405,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         projects: setup.dependencies.projects,
         facts: governanceEvents,
       }),
+      traceErasure: GatewayTraceErasureService.create({ sessions: repositories.realtimeSessions }),
     });
   }
 
@@ -1422,6 +1431,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #oneTimeReveals: SecretApi | undefined;
   #governanceEvents: GatewayGovernanceEventsService | undefined;
   #unbudgetedSpend: GatewayUnbudgetedSpendService | undefined;
+  #traceErasure: GatewayTraceErasureService | undefined;
 
   private constructor({
     infrastructure,
@@ -1440,6 +1450,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals,
     governanceEvents,
     unbudgetedSpend,
+    traceErasure,
   }: {
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
@@ -1453,7 +1464,9 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals?: SecretApi;
     governanceEvents?: GatewayGovernanceEventsService;
     unbudgetedSpend?: GatewayUnbudgetedSpendService;
+    traceErasure?: GatewayTraceErasureService;
   }) {
+    this.#traceErasure = traceErasure;
     this.#addresses = addresses;
     this.#oneTimeReveals = oneTimeReveals;
     this.#governanceEvents = governanceEvents;
@@ -1474,6 +1487,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       ? GatewayAgentCacheService.create({ store: infrastructure.agentCache })
       : void 0;
     this.#voice = voice;
+  }
+
+  /** gateway_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): GatewayTraceErasurePipeline {
+    if (!this.#traceErasure) {
+      throw new Error("Gateway was asked for its trace erasure pipeline, but none was composed");
+    }
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<GatewayTraceErasurePipeline>): void {
+    this.#traceErasure?.connect(commands);
   }
 
   /** gateway_spend as this role registers it: the worker folds the ledger, the api only sends. */
@@ -1828,6 +1853,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     estimated: number;
   }> {
     return this.#voice.reconciliation.poll();
+  }
+
+  /** One sweep deleting erased voice sessions' tombstones past the late-report window. */
+  sweepErasedRealtimeSessions(): Promise<{ deleted: number }> {
+    return this.#voice.erasureSweep.sweep();
   }
 
   // ── The billing reconciliation family (ADR-072) ─────────────────────────

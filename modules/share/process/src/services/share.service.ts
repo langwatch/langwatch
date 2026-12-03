@@ -374,6 +374,33 @@ export class ShareService {
     await this.#options.repository.deleteAllTraceShares(projectId);
   }
 
+  /**
+   * Stops serving the cached payloads of links to archived, restored or erased traces, so the
+   * next open reads the trace's state now (ADR-217 §4). The links themselves stay.
+   */
+  async holdRemovedTracePayloads({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    const shared = new Set(await this.#options.repository.findAllTraceShareResourceIds(projectId));
+    const links = await Promise.all(
+      traceIds
+        .filter((traceId) => shared.has(traceId))
+        .map((resourceId) =>
+          this.#options.repository.findAllByResource({
+            projectId,
+            resourceType: "TRACE",
+            resourceId,
+          }),
+        ),
+    );
+    const tokens = links.flat().map((link) => link.token);
+    if (tokens.length > 0) await this.#options.cache.holdPayloads(tokens);
+  }
+
   async unpinTrace(input: TracePinInput): Promise<void> {
     const parsed = tracePinInputSchema.parse(input);
     const activeShares = await this.#options.repository.countActiveForResource({
@@ -438,6 +465,7 @@ export class ShareService {
 
   async findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {
     const parsed = sharedPayloadCacheInputSchema.parse(input);
+    if (await this.#options.cache.isPayloadHeld(parsed.token)) return null;
     const key = ShareService.buildPayloadCacheKey(parsed);
 
     return this.#options.cache.findPayload(key);
@@ -448,6 +476,7 @@ export class ShareService {
       token: input.token,
       protections: input.protections,
     });
+    if (await this.#options.cache.isPayloadHeld(parsed.token)) return;
     const key = ShareService.buildPayloadCacheKey(parsed);
 
     await this.#options.cache.setPayload(key, input.payload);

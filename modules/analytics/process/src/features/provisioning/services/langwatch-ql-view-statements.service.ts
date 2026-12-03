@@ -4,7 +4,10 @@
  * @see specs/lwql/api.feature
  */
 
-import { twinViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { removedTraceKeys, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
+
+import { LWQL_COLUMNS_MANIFEST } from "../../../rules/lwql-columns-manifest.rules.ts";
+import { LWQL_TRACE_ID_COLUMN, twinViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
@@ -31,6 +34,16 @@ const viewDedup = LangWatchQLViewDedupService.create();
  * preference.
  */
 export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = "final";
+
+/**
+ * Spend ledgers and rollups over a trace-bearing source: they keep a removed trace's cost in every
+ * total and only blank its `TraceId` (trace-removal.feature, spend totals).
+ */
+export const LWQL_SPEND_VIEWS: ReadonlySet<string> = new Set([
+  "gateway_request_spend",
+  "governance_hourly_kpis",
+  "simulation_metric_rollups",
+]);
 
 /**
  * Alias every view body gives its source table. Load-bearing, not cosmetic.
@@ -263,6 +276,73 @@ function preFilterClause(view: LangWatchQLViewDefinition, where: string): string
   return where ? `\n  AND (${view.where})` : `\nWHERE ${view.where}`;
 }
 
+/** Whether a ClickHouse source carries `TraceId` in the committed manifest. */
+function sourceCarriesTraceId(view: LangWatchQLViewDefinition): boolean {
+  if (catalogShapes.isPostgresResident(view)) return false;
+  const table = LWQL_COLUMNS_MANIFEST.tables.find((entry) => entry.name === view.sourceTable);
+  return table?.columns.some((column) => column.name === LWQL_TRACE_ID_COLUMN) ?? false;
+}
+
+/** Whether a view's source row is one of a removed trace's, over the source's removals table. */
+function removedTracePredicate({
+  view,
+  sourceDatabase,
+  negated,
+}: {
+  view: LangWatchQLViewDefinition;
+  sourceDatabase: string;
+  negated: boolean;
+}): string {
+  const removals = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${TRACE_REMOVALS_TABLE}`;
+  const keys = `(${sourceColumn(view.tenantColumn ?? TENANT_COLUMN)}, ifNull(${sourceColumn(LWQL_TRACE_ID_COLUMN)}, ''))`;
+  return `${keys} ${negated ? "NOT IN" : "IN"} (${removedTraceKeys({ table: removals })})`;
+}
+
+/**
+ * The removed-trace anti-join (ADR-217 §4) of a trace-level view, opening the clause when nothing
+ * before it did; a spend view keeps its rows. The invoker's row policy bounds the removals table.
+ */
+function removedTracesClause({
+  view,
+  sourceDatabase,
+  opened,
+}: {
+  view: LangWatchQLViewDefinition;
+  sourceDatabase: string;
+  opened: boolean;
+}): string {
+  if (!sourceCarriesTraceId(view) || LWQL_SPEND_VIEWS.has(view.name)) return "";
+  if (!catalogShapes.viewSourceColumns(view).includes(LWQL_TRACE_ID_COLUMN)) {
+    throw new Error(
+      `LangWatchQL view ${view.name} reads ${view.sourceTable} but not its ${LWQL_TRACE_ID_COLUMN}, ` +
+        `so it cannot leave archived and deleted traces out`,
+    );
+  }
+  const predicate = removedTracePredicate({ view, sourceDatabase, negated: true });
+  return opened ? `\n  AND ${predicate}` : `\nWHERE ${predicate}`;
+}
+
+/** A spend view's `TraceId`, empty for a removed trace so its cost stays without naming it. */
+function maskedTraceIdExpression({
+  view,
+  column,
+  expression,
+  sourceDatabase,
+}: {
+  view: LangWatchQLViewDefinition;
+  column: LangWatchQLViewColumn;
+  expression: string;
+  sourceDatabase: string;
+}): string {
+  if (!LWQL_SPEND_VIEWS.has(view.name) || column.name !== LWQL_TRACE_ID_COLUMN) return expression;
+  if (!sourceCarriesTraceId(view)) {
+    throw new Error(
+      `LangWatchQL spend view ${view.name} reads ${view.sourceTable}, which carries no ${LWQL_TRACE_ID_COLUMN}`,
+    );
+  }
+  return `if(${removedTracePredicate({ view, sourceDatabase, negated: false })}, '', ${expression})`;
+}
+
 /**
  * Refuses a `where`/`on` predicate whose columns no grant covers. The columns
  * are declared rather than parsed out of the SQL, so a predicate set without its
@@ -303,6 +383,11 @@ export class LangWatchQLViewStatementsService {
 
   private constructor() {}
 
+  /** Whether a view reads the removals table: its source carries `TraceId` (ADR-217 §4). */
+  readsTraceRemovals(view: LangWatchQLViewDefinition): boolean {
+    return sourceCarriesTraceId(view);
+  }
+
   /**
    * The columns the restricted identity is granted on a dataset's source table. The two
    * residences answer this differently because their source tables are different objects.
@@ -325,6 +410,7 @@ export class LangWatchQLViewStatementsService {
     dedup,
     floor,
     traceIds,
+    traceRemovalsGranted = true,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -334,6 +420,8 @@ export class LangWatchQLViewStatementsService {
     floor?: string;
     /** Renders the trace-ids twin, whose dedup reads only these traces. */
     traceIds?: string;
+    /** False until the reader holds its removals grant: the body then reads no removals. */
+    traceRemovalsGranted?: boolean;
   }): string {
     const relation = sourceRelation({ names, sourceDatabase, view });
     // A PostgreSQL-resident source keeps one row per key, so there is no version
@@ -361,7 +449,10 @@ export class LangWatchQLViewStatementsService {
     const settled = !postgres && strategy === "settled";
     const projection = view.columns
       .map((column) => {
-        const expression = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const projected = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const expression = traceRemovalsGranted
+          ? maskedTraceIdExpression({ view, column, expression: projected, sourceDatabase })
+          : projected;
 
         return `  ${expression} AS ${sqlText.quotedColumn(column.name)}`;
       })
@@ -384,6 +475,9 @@ export class LangWatchQLViewStatementsService {
       ? `\n${postgresTenantPredicate({ names, sourceDatabase })}`
       : enginePredicate;
     const preFilter = preFilterClause(view, where);
+    const removed = traceRemovalsGranted
+      ? removedTracesClause({ view, sourceDatabase, opened: `${where}${preFilter}` !== "" })
+      : "";
     const grouping = groupingClause({ view, grouped, settled });
     const collapse = postgres ? postgresFanOutCollapse(view) : "";
 
@@ -393,7 +487,7 @@ export class LangWatchQLViewStatementsService {
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${grouping}${collapse}`
+      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}${collapse}`
     );
   }
 

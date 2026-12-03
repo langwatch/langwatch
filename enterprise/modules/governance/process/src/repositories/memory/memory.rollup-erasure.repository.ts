@@ -9,6 +9,8 @@ export class MemoryRollupErasureRepository extends RollupErasureRepository {
   readonly rollupRows: MemoryRollupActorRow[] = [];
   readonly restatementRows: MemoryRollupActorRow[] = [];
   readonly chargeRows: MemoryRollupActorRow[] = [];
+  /** The OCSF and KPI rows a trace holds, as far as erasure can see them. */
+  readonly traceRows: { tenantId: string; traceId: string }[] = [];
 
   private constructor() {
     super();
@@ -16,6 +18,13 @@ export class MemoryRollupErasureRepository extends RollupErasureRepository {
 
   static create(): MemoryRollupErasureRepository {
     return new MemoryRollupErasureRepository();
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    const kept = this.traceRows.filter(
+      (row) => row.tenantId !== input.tenantId || !input.traceIds.includes(row.traceId),
+    );
+    this.traceRows.splice(0, this.traceRows.length, ...kept);
   }
 
   async findDaysCarryingActor(input: {

@@ -422,6 +422,23 @@ export class MemorySimulationRepository extends SimulationRepository {
     super();
   }
 
+  async findRunIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    return this.runsOf([input.tenantId])
+      .filter(
+        (run) =>
+          run.state.TraceIds.some((traceId) => input.traceIds.includes(traceId)) ||
+          run.state.Messages.some((message) => input.traceIds.includes(message.TraceId)),
+      )
+      .map((run) => run.scenarioRunId);
+  }
+
+  async eraseRuns(input: { tenantId: string; runIds: readonly string[] }): Promise<void> {
+    this.runs.forgetRuns({ tenantId: input.tenantId, aggregateIds: input.runIds });
+  }
+
   private runsOf(tenantIds: readonly string[]): FoldedRun[] {
     return this.runs.findForTenants({ tenantIds }).map((projection) => ({
       state: projection.data,

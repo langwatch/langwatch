@@ -20,7 +20,10 @@ export class ClickHouseInstantEvalRepositories {
 
     return {
       runs: ClickHouseInstantEvalRunRepository.create({ resolveClient }),
-      judgments: ClickHouseInstantEvalJudgmentsRepository.create({ resolveClient }),
+      judgments: ClickHouseInstantEvalJudgmentsRepository.create({
+        resolveClient,
+        clickhouse: members.clickhouse,
+      }),
     };
   }
 }

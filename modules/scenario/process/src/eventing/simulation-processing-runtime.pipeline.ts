@@ -3,6 +3,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import {
   createTenantId,
   type EventingParticipation,
+  type OwnEventStore,
   type PriorEventsRead,
 } from "@langwatch/eventing";
 import type { ResourceOwnership } from "@langwatch/process";
@@ -79,6 +80,8 @@ interface ExecutionPoolBudget {
 export interface SimulationPipelineSetup {
   readonly participation: EventingParticipation;
   readonly priorEvents?: PriorEventsRead;
+  /** The runs' own event store, which the trace erasure deletes through. */
+  readonly eventStore?: OwnEventStore;
   /** Where the consuming executor registers its drain. */
   readonly resources?: Pick<ResourceOwnership, "own">;
 }

@@ -1,0 +1,407 @@
+/**
+ * The erasure request's fold (ADR-217): status, timeline and per-owner progress, pure over the
+ * request's events. A request is done only when every owner in TRACE_ERASURE_OWNERS erased every
+ * chunk of every project, and the `completed` fact says so.
+ */
+import {
+  TRACE_ERASURE_COMPLETED_EVENT_TYPE,
+  TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
+  TRACE_ERASURE_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_OWNERS,
+  TRACE_ERASURE_REQUESTED_EVENT_TYPE,
+  TRACE_ERASURE_RETRIED_EVENT_TYPE,
+  TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
+  TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
+  type ErasureTimelineEntry,
+  type TraceErasureSource,
+  type TraceErasureStatus,
+  type TraceErasureSubjectKind,
+} from "@langwatch/trace-contract";
+import { z } from "zod";
+
+import type { TraceErasureEvent } from "../eventing/trace-removal.events.ts";
+
+export const TRACE_ERASURE_REQUEST_PROJECTION_NAME = "traceErasureRequest";
+export const TRACE_ERASURE_REQUEST_PROJECTION_VERSION = "2026-12-02";
+
+/** Owners that gave up on a chunk, and the chunk's traces so a retry can mark them again. */
+const erasureChunkFailureSchema = z.object({
+  owners: z.array(z.string()),
+  reason: z.string(),
+  traceIds: z.array(z.string()),
+});
+const erasureChunkProgressSchema = z.object({
+  traceCount: z.number().int().nonnegative(),
+  erasedBy: z.array(z.string()),
+  failure: erasureChunkFailureSchema.nullable().optional(),
+});
+type ErasureChunkProgress = z.infer<typeof erasureChunkProgressSchema>;
+const erasureProjectProgressSchema = z.object({
+  chunkCount: z.number().int().nonnegative().nullable(),
+  chunks: z.record(z.string(), erasureChunkProgressSchema),
+  erasedLogged: z.boolean(),
+});
+export const erasureProgressSchema = z.record(z.string(), erasureProjectProgressSchema);
+type ErasureProjectProgress = z.infer<typeof erasureProjectProgressSchema>;
+type ErasureProgress = z.infer<typeof erasureProgressSchema>;
+
+export type TraceErasureRequestState = {
+  requestId: string;
+  organizationId: string;
+  requestedByUserId: string;
+  reference: string | null;
+  subjectKind: TraceErasureSubjectKind;
+  subjectUserId: string | null;
+  source: TraceErasureSource;
+  projectIds: string[];
+  traceCount: number;
+  erasedTraceCount: number;
+  status: TraceErasureStatus;
+  progress: ErasureProgress;
+  timeline: ErasureTimelineEntry[];
+  requestedAt: number;
+  erasingStartedAt: number | null;
+  finishedAt: number | null;
+};
+
+export function initialErasureRequestState(): TraceErasureRequestState {
+  return {
+    requestId: "",
+    organizationId: "",
+    requestedByUserId: "",
+    reference: null,
+    subjectKind: "traces",
+    subjectUserId: null,
+    source: "drawer",
+    projectIds: [],
+    traceCount: 0,
+    erasedTraceCount: 0,
+    status: "marked",
+    progress: {},
+    timeline: [],
+    requestedAt: 0,
+    erasingStartedAt: null,
+    finishedAt: null,
+  };
+}
+
+type EventOf<Type extends TraceErasureEvent["type"]> = Extract<TraceErasureEvent, { type: Type }>;
+
+/** Folds one event; a repeated event changes nothing, so redelivery is harmless. */
+export function applyErasureRequestEvent(
+  state: TraceErasureRequestState,
+  event: TraceErasureEvent,
+): TraceErasureRequestState {
+  switch (event.type) {
+    case TRACE_ERASURE_REQUESTED_EVENT_TYPE:
+      return applyRequested(state, event);
+    case TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE:
+      return applyMarked(state, event);
+    case TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE:
+      return applyErasingStarted(state, event);
+    case TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE:
+      return applyTracesErased(state, event);
+    case TRACE_ERASURE_FAILED_EVENT_TYPE:
+      return applyFailed(state, event);
+    case TRACE_ERASURE_RETRIED_EVENT_TYPE:
+      return applyRetried(state, event);
+    case TRACE_ERASURE_COMPLETED_EVENT_TYPE:
+      return applyCompleted(state, event);
+  }
+}
+
+function applyRequested(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_REQUESTED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  const { data, occurredAt: at } = event;
+  return {
+    ...state,
+    requestId: data.requestId,
+    organizationId: data.organizationId,
+    requestedByUserId: data.requestedByUserId,
+    reference: data.reference,
+    subjectKind: data.subject.kind,
+    subjectUserId: data.subject.userId,
+    source: data.source,
+    projectIds: [...data.projectIds],
+    traceCount: data.traceCount,
+    requestedAt: at,
+    timeline: withEntry(state.timeline, { at, kind: "requested" }),
+  };
+}
+
+function applyMarked(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  const { projectId, chunk, traceIds } = event.data;
+  const project = projectProgress(state.progress, projectId);
+  const key = String(chunk.index);
+  const chunks = project.chunks[key]
+    ? project.chunks
+    : { ...project.chunks, [key]: { traceCount: traceIds.length, erasedBy: [] } };
+  return {
+    ...state,
+    progress: { ...state.progress, [projectId]: { ...project, chunkCount: chunk.count, chunks } },
+    timeline: withEntry(state.timeline, { at: event.occurredAt, kind: "marked" }),
+  };
+}
+
+function applyErasingStarted(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  // Another owner's fact can fold first and already read the request as erasing.
+  if (state.status !== "marked" && state.status !== "erasing") return state;
+  const at = event.occurredAt;
+  return {
+    ...state,
+    status: "erasing",
+    erasingStartedAt: Math.min(state.erasingStartedAt ?? at, at),
+    timeline: withEntry(state.timeline, { at, kind: "erasing_started" }),
+  };
+}
+
+function applyTracesErased(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  const at = event.occurredAt;
+  const { projectId, owner, chunkIndex, erasedTraceCount } = event.data;
+  const project = projectProgress(state.progress, projectId);
+  const key = String(chunkIndex);
+  const chunk = project.chunks[key] ?? { traceCount: erasedTraceCount, erasedBy: [] };
+  if (chunk.erasedBy.includes(owner)) return state;
+  const erasedChunk = withoutFailedOwner({
+    chunk: { ...chunk, erasedBy: [...chunk.erasedBy, owner] },
+    owner,
+  });
+  const updated = { ...project, chunks: { ...project.chunks, [key]: erasedChunk } };
+  const whole = isProjectErased(updated);
+  const progress = {
+    ...state.progress,
+    [projectId]: { ...updated, erasedLogged: updated.erasedLogged || whole },
+  };
+  const timeline =
+    whole && !updated.erasedLogged
+      ? [...state.timeline, { at, kind: "project_erased" as const, projectId }]
+      : state.timeline;
+  return {
+    ...state,
+    status: statusAfterProgress({ status: state.status, progress }),
+    erasingStartedAt: state.erasingStartedAt ?? at,
+    progress,
+    timeline,
+    erasedTraceCount: countErasedTraces(progress),
+  };
+}
+
+function applyFailed(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_FAILED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  if (state.status === "done") return state;
+  const { projectId, owner, chunkIndex, traceIds, reason } = event.data;
+  const project = projectProgress(state.progress, projectId);
+  const key = String(chunkIndex);
+  const chunk = project.chunks[key] ?? { traceCount: traceIds.length, erasedBy: [] };
+  if (chunk.erasedBy.includes(owner) || chunk.failure?.owners.includes(owner)) return state;
+  const failure = {
+    owners: [...(chunk.failure?.owners ?? []), owner],
+    reason,
+    traceIds: [...traceIds],
+  };
+  return {
+    ...state,
+    status: "failed",
+    progress: {
+      ...state.progress,
+      [projectId]: { ...project, chunks: { ...project.chunks, [key]: { ...chunk, failure } } },
+    },
+    timeline: withFailure(state.timeline, {
+      at: event.occurredAt,
+      kind: "failed",
+      projectId,
+      owner,
+      detail: reason,
+    }),
+  };
+}
+
+function applyRetried(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_RETRIED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  if (state.status !== "failed") return state;
+  const progress = event.data.chunks.reduce(withoutFailure, state.progress);
+  return {
+    ...state,
+    status: failedChunks({ progress }).length > 0 ? "failed" : "erasing",
+    progress,
+    timeline: [...state.timeline, { at: event.occurredAt, kind: "retried" }],
+  };
+}
+
+function applyCompleted(
+  state: TraceErasureRequestState,
+  event: EventOf<typeof TRACE_ERASURE_COMPLETED_EVENT_TYPE>,
+): TraceErasureRequestState {
+  if (state.status === "done") return state;
+  const at = event.occurredAt;
+  return {
+    ...state,
+    status: "done",
+    finishedAt: at,
+    erasedTraceCount: state.traceCount,
+    timeline: withEntry(state.timeline, { at, kind: "done" }),
+  };
+}
+
+/** Done stays done; a failed request stays failed while any chunk still names a failure. */
+function statusAfterProgress({
+  status,
+  progress,
+}: {
+  status: TraceErasureStatus;
+  progress: ErasureProgress;
+}): TraceErasureStatus {
+  if (status === "done") return "done";
+  if (status === "failed" && failedChunks({ progress }).length > 0) return "failed";
+  return "erasing";
+}
+
+/** Clears one chunk's failure, as a retry that marks it again does. */
+function withoutFailure(
+  progress: ErasureProgress,
+  { projectId, chunkIndex }: { projectId: string; chunkIndex: number },
+): ErasureProgress {
+  const project = progress[projectId];
+  const key = String(chunkIndex);
+  const chunk = project?.chunks[key];
+  if (!project || !chunk) return progress;
+  return {
+    ...progress,
+    [projectId]: { ...project, chunks: { ...project.chunks, [key]: { ...chunk, failure: null } } },
+  };
+}
+
+/** Every project of the request has all its chunks erased by every owner. */
+export function isErasureComplete(state: TraceErasureRequestState): boolean {
+  if (state.projectIds.length === 0) return false;
+  return state.projectIds.every((projectId) => {
+    const project = state.progress[projectId];
+    return project !== undefined && isProjectErased(project);
+  });
+}
+
+/** A failed chunk as the retry marks it again: where, its traces, and the owners that failed. */
+type FailedErasureChunk = {
+  projectId: string;
+  traceIds: string[];
+  chunk: { index: number; count: number };
+  owners: string[];
+};
+
+/** Every chunk some owner gave up on, in project then chunk order. */
+export function failedChunks({ progress }: { progress: ErasureProgress }): FailedErasureChunk[] {
+  const failed: FailedErasureChunk[] = [];
+  for (const [projectId, project] of Object.entries(progress)) {
+    for (const [key, chunk] of Object.entries(project.chunks)) {
+      if (!chunk.failure || chunk.failure.owners.length === 0) continue;
+      failed.push({
+        projectId,
+        traceIds: chunk.failure.traceIds,
+        chunk: { index: Number(key), count: project.chunkCount ?? Number(key) + 1 },
+        owners: chunk.failure.owners,
+      });
+    }
+  }
+  return failed.toSorted(
+    (a, b) => a.projectId.localeCompare(b.projectId) || a.chunk.index - b.chunk.index,
+  );
+}
+
+/** The number the next retry of this request carries: one more than the retries recorded. */
+export function nextRetryNumber({ timeline }: { timeline: ErasureTimelineEntry[] }): number {
+  return timeline.filter((entry) => entry.kind === "retried").length + 1;
+}
+
+export function erasureProgressPercent(state: TraceErasureRequestState): number {
+  if (state.status === "done") return 100;
+  if (state.traceCount === 0) return 0;
+  return Math.min(99, Math.floor((state.erasedTraceCount / state.traceCount) * 100));
+}
+
+/** Traces of the request not yet erased; none remain once it is done. */
+export function countRemainingTraces(state: TraceErasureRequestState): number {
+  if (state.status === "done") return 0;
+  return Math.max(0, state.traceCount - state.erasedTraceCount);
+}
+
+function isProjectErased(project: ErasureProjectProgress): boolean {
+  if (project.chunkCount === null) return false;
+  for (let index = 0; index < project.chunkCount; index++) {
+    const chunk = project.chunks[String(index)];
+    if (!chunk || !TRACE_ERASURE_OWNERS.every((owner) => chunk.erasedBy.includes(owner))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function countErasedTraces(progress: ErasureProgress): number {
+  let total = 0;
+  for (const project of Object.values(progress)) {
+    for (const chunk of Object.values(project.chunks)) {
+      if (TRACE_ERASURE_OWNERS.every((owner) => chunk.erasedBy.includes(owner))) {
+        total += chunk.traceCount;
+      }
+    }
+  }
+  return total;
+}
+
+function withoutFailedOwner({
+  chunk,
+  owner,
+}: {
+  chunk: ErasureChunkProgress;
+  owner: string;
+}): ErasureChunkProgress {
+  if (!chunk.failure) return chunk;
+  const owners = chunk.failure.owners.filter((failed) => failed !== owner);
+  return { ...chunk, failure: owners.length === 0 ? null : { ...chunk.failure, owners } };
+}
+
+/** One failure line per project between retries, so a chunk that fails twice logs once. */
+function withFailure(
+  timeline: ErasureTimelineEntry[],
+  entry: ErasureTimelineEntry,
+): ErasureTimelineEntry[] {
+  for (let index = timeline.length - 1; index >= 0; index--) {
+    const existing = timeline[index];
+    if (existing?.kind === "retried") break;
+    if (
+      existing?.kind === "failed" &&
+      existing.projectId === entry.projectId &&
+      existing.owner === entry.owner
+    ) {
+      return timeline;
+    }
+  }
+  return [...timeline, entry];
+}
+
+function projectProgress(progress: ErasureProgress, projectId: string): ErasureProjectProgress {
+  return progress[projectId] ?? { chunkCount: null, chunks: {}, erasedLogged: false };
+}
+
+/** Each status change is logged once; a repeated fact leaves the timeline as it was. */
+function withEntry(
+  timeline: ErasureTimelineEntry[],
+  entry: ErasureTimelineEntry,
+): ErasureTimelineEntry[] {
+  if (timeline.some((existing) => existing.kind === entry.kind)) return timeline;
+  return [...timeline, entry];
+}

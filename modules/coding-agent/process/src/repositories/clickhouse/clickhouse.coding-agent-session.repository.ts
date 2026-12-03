@@ -732,6 +732,25 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return record ? fromRecord(record) : null;
   }
 
+  async deleteSession({
+    tenantId,
+    sessionId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+  }): Promise<void> {
+    for (const table of [TABLE_NAME, `${TABLE_NAME}_id_index`]) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}`,
+        params: { tenantId, sessionId },
+        settings: { mutations_sync: 2 },
+      });
+    }
+  }
+
   /**
    * The session plus its applied-event-id watermark (ADR-066, migration 00054).
    * One ClickHouse read — the same query as `findBySessionId` — with the

@@ -18,7 +18,7 @@ import {
 } from "@langwatch/annotation-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 
-import type { AnnotationRepository } from "../annotation.repository.ts";
+import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
 export class MemoryAnnotationRepository implements AnnotationRepository {
   #annotations = new Map<string, Annotation>();
@@ -94,6 +94,17 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     this.#annotations.delete(this.#key(parsed.projectId, parsed.id));
 
     return structuredClone(annotation);
+  }
+
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    let erased = 0;
+    for (const [key, annotation] of this.#annotations) {
+      if (annotation.projectId === projectId && traceIds.includes(annotation.traceId)) {
+        this.#annotations.delete(key);
+        erased += 1;
+      }
+    }
+    return erased;
   }
 
   async findById(input: AnnotationByIdInput): Promise<Annotation> {

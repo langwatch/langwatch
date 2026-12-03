@@ -5,6 +5,7 @@ import {
   type IdBoundOptions,
   queryWindowed,
   type WindowFragment,
+  type ClickHouseQueryClient,
 } from "@langwatch/clickhouse-client";
 import {
   AGENT_TEST_SET_SUFFIX,
@@ -265,9 +266,70 @@ export type SimulationClickHouseClient = {
 
 type SimulationClickHouseClientResolver = (tenantId: string) => Promise<SimulationClickHouseClient>;
 
+/** The run rows and the id index keyed by the run; the batch and set indexes span runs. */
+const ERASED_RUN_TABLES = ["simulation_runs_id_index", "simulation_runs"] as const;
+/** The most run ids one delete names: they travel as one query parameter. */
+const RUNS_PER_ERASE = 1000;
+
 export class SimulationClickHouseRepository extends SimulationRepository {
-  static create(resolveClient: SimulationClickHouseClientResolver): SimulationClickHouseRepository {
-    return new SimulationClickHouseRepository(resolveClient);
+  static create(
+    resolveClient: SimulationClickHouseClientResolver,
+    /** The routed client a GDPR erase deletes through (ADR-217); absent, an erase throws. */
+    erasureClient?: ClickHouseQueryClient,
+  ): SimulationClickHouseRepository {
+    return new SimulationClickHouseRepository(resolveClient, erasureClient);
+  }
+
+  async findRunIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    if (traceIds.length === 0) return [];
+    const found = await this.requireErasureClient().query<{ scenarioRunId: string }>({
+      tenantId,
+      table: "simulation_runs",
+      sql: `
+        SELECT DISTINCT ScenarioRunId AS scenarioRunId
+        FROM simulation_runs
+        WHERE TenantId = {tenantId:String}
+          AND (hasAny(TraceIds, {traceIds:Array(String)})
+            OR hasAny(\`Messages.TraceId\`, {traceIds:Array(String)}))
+      `,
+      params: { tenantId, traceIds: [...traceIds] },
+    });
+    return found.rows.map((row) => row.scenarioRunId);
+  }
+
+  async eraseRuns({
+    tenantId,
+    runIds,
+  }: {
+    tenantId: string;
+    runIds: readonly string[];
+  }): Promise<void> {
+    const clickhouse = this.requireErasureClient();
+    for (let at = 0; at < runIds.length; at += RUNS_PER_ERASE) {
+      // The run rows last: a retry finds the runs through them.
+      for (const table of ERASED_RUN_TABLES) {
+        await clickhouse.command({
+          tenantId,
+          table,
+          kind: "write",
+          sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}`,
+          params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
+          settings: { mutations_sync: 2 },
+        });
+      }
+    }
+  }
+
+  private requireErasureClient(): ClickHouseQueryClient {
+    if (!this.erasureClient)
+      throw new Error("The simulation repository was built without its routed client");
+    return this.erasureClient;
   }
 
   /**
@@ -343,7 +405,10 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     };
   }
 
-  private constructor(private readonly resolveClient: SimulationClickHouseClientResolver) {
+  private constructor(
+    private readonly resolveClient: SimulationClickHouseClientResolver,
+    private readonly erasureClient: ClickHouseQueryClient | undefined,
+  ) {
     super();
   }
 

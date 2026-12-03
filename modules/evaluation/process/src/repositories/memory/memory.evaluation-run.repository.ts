@@ -7,11 +7,13 @@ import {
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
 
+import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
 import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
 import {
   EvaluationRunRepository,
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
+  type OffloadedInputObject,
 } from "../evaluation.repository.ts";
 
 /** `evaluation_runs` over a map: each run's newest version wins, as the dedup read does. */
@@ -32,6 +34,33 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     if (current && current.updatedAt > input.data.updatedAt) return;
 
     this.#runs.set(key, input.data);
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const [key, run] of this.#runs) {
+      const isTenantRun = key.startsWith(`${input.tenantId}\u0000`);
+      if (isTenantRun && run.traceId !== null && input.traceIds.includes(run.traceId)) {
+        this.#runs.delete(key);
+      }
+    }
+  }
+
+  async findInputObjectsOnlyOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<OffloadedInputObject[]> {
+    const erased = new Map<string, OffloadedInputObject>();
+    const keptHashes = new Set<string>();
+    for (const run of this.#tenantRuns(input.tenantId)) {
+      for (const object of offloadedInputObjectsOf(run.inputs)) {
+        if (run.traceId !== null && input.traceIds.includes(run.traceId)) {
+          erased.set(`${object.key}\u0000${object.sha256}`, object);
+        } else if (object.sha256) {
+          keptHashes.add(object.sha256);
+        }
+      }
+    }
+    return [...erased.values()].filter((object) => !keptHashes.has(object.sha256));
   }
 
   async upsertBatch(input: { data: EvaluationRunData; tenantId: string }[]): Promise<void> {
@@ -186,4 +215,17 @@ function byOccurredAtThenId(left: EvaluationOutcome, right: EvaluationOutcome): 
   if (left.occurredAt !== right.occurredAt) return left.occurredAt - right.occurredAt;
   if (left.evaluationId === right.evaluationId) return 0;
   return left.evaluationId < right.evaluationId ? -1 : 1;
+}
+
+/** The object a run's offloaded-inputs marker names, as the ClickHouse read extracts it. */
+function offloadedInputObjectsOf(inputs: EvaluationRunData["inputs"]): OffloadedInputObject[] {
+  const marker = inputs?.[OFFLOADED_INPUTS_MARKER_KEY];
+  if (typeof marker !== "object" || marker === null) return [];
+  const { key, sha256 } = marker as { key?: unknown; sha256?: unknown };
+  return [
+    {
+      key: typeof key === "string" ? key : "",
+      sha256: typeof sha256 === "string" ? sha256 : "",
+    },
+  ];
 }

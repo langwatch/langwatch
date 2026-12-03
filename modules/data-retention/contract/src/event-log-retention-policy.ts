@@ -30,6 +30,8 @@ export const INDEFINITE_EVENT_TYPES = [
   "lw.evaluation.ran",
   "lw.obs.ingestion_pull.configured",
   "lw.obs.ingestion_pull.disabled",
+  "lw.experiment.trace_rows_erased",
+  "lw.experiment.trace_rows_erase_failed",
 ] as const;
 
 /**
@@ -65,6 +67,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   experiment_run: "experiments",
   // Edit and save nudges for a dataset's history; the versions themselves live in Postgres.
   dataset_history: "experiments",
+  // The runs an erasure found, for its retries; its erased and failed facts never expire.
+  experiment_trace_erasure: "experiments",
   simulation_run: "scenarios",
   simulation_set: "scenarios",
   suite_run: "scenarios",
@@ -75,6 +79,18 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   authz_aggregate_read: "indefinite",
   authz_grant: "indefinite",
   authz_member_offboarded: "indefinite",
+  // The erasure record outlives what it erased, and a removal marker outlives its trace (ADR-217).
+  trace_erasure: "indefinite",
+  trace_removal: "indefinite",
+  // Each owner's "rows erased" facts: the erasure's audit trail, ids only (ADR-217).
+  analytics_trace_erasure: "indefinite",
+  instant_eval_trace_erasure: "indefinite",
+  log_trace_erasure: "indefinite",
+  coding_agent_trace_erasure: "indefinite",
+  scenario_trace_erasure: "indefinite",
+  governance_trace_erasure: "indefinite",
+  automation_trace_erasure: "indefinite",
+  gateway_trace_erasure: "indefinite",
   billing_lifecycle: "indefinite",
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",

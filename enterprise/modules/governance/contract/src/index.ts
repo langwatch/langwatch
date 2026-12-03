@@ -23,6 +23,7 @@ export * from "./features/ingestion/governance-ingest-rest.schemas.ts";
 export * from "./governance-rest.schemas.ts";
 export * from "./governance.api.ts";
 export * from "./governance.config.ts";
+export * from "./governance-trace-erasure.constants.ts";
 export * from "./features/cost/governance-cost.ts";
 export * from "./features/cost/governance-cost.trpc.ts";
 export * from "./governance-people.ts";

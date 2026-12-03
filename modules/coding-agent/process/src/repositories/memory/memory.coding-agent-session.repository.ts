@@ -55,6 +55,10 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
     return (await this.findBySessionIdWithApplied(input))?.row ?? null;
   }
 
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.memory.sessions.delete(MemoryCodingAgentDatabase.key(input.tenantId, input.sessionId));
+  }
+
   async findBySessionIdWithApplied(input: {
     tenantId: string;
     sessionId: string;

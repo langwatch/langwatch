@@ -204,8 +204,9 @@ describe("given a private ClickHouse whose admin user the route URL carries", ()
     });
     const users = statements.filter((statement) => /^(CREATE|ALTER) USER/.test(statement));
 
-    expect(users).toHaveLength(1);
-    expect(users[0]).toContain(plan.names.restrictedUser);
+    // Created when absent, then altered in place: both name the derived reader alone.
+    expect(users).toHaveLength(2);
+    for (const statement of users) expect(statement).toContain(plan.names.restrictedUser);
     const all = statements.join("\n");
     expect(all).not.toContain("route-admin");
     expect(all).not.toContain("route-admin-pw");
@@ -593,7 +594,8 @@ const PRIVATE_PLAN = {
   schema: "lwql_scoped",
 };
 
-const ACCESS_ENTITY = /^(CREATE (SETTINGS PROFILE|USER|ROLE|ROW POLICY|QUOTA)|ALTER USER|GRANT) /;
+const ACCESS_ENTITY =
+  /^(CREATE (SETTINGS PROFILE|USER|ROLE|ROW POLICY|QUOTA)|ALTER (SETTINGS PROFILE|USER)|GRANT|REVOKE) /;
 
 describe("given a rendered access model and a two-replica private ClickHouse", () => {
   /** @scenario "In rendered mode a private ClickHouse gets its views and engine tables but no access entity" */
@@ -801,10 +803,13 @@ describe("given a sql access model and a private ClickHouse", () => {
     await convergeLwqlPrivateRepository({ repository, plan });
 
     const user = PRIVATE_PLAN.names.restrictedUser;
-    expect(statements.some((s) => s.startsWith(`CREATE USER OR REPLACE ${user} `))).toBe(true);
-    expect(statements.some((s) => s.startsWith("CREATE SETTINGS PROFILE OR REPLACE"))).toBe(true);
+    expect(statements.some((s) => s.startsWith(`CREATE USER IF NOT EXISTS ${user} `))).toBe(true);
+    expect(statements.some((s) => s.startsWith(`ALTER USER ${user} `))).toBe(true);
+    expect(statements.some((s) => s.startsWith("CREATE SETTINGS PROFILE IF NOT EXISTS"))).toBe(
+      true,
+    );
     expect(statements.some((s) => s.startsWith("CREATE ROW POLICY OR REPLACE"))).toBe(true);
-    expect(statements.some((s) => s.startsWith("GRANT SELECT"))).toBe(true);
+    expect(statements.some((s) => /^GRANT SELECT[\s\S]* WITH REPLACE OPTION$/.test(s))).toBe(true);
   });
 });
 
@@ -876,7 +881,7 @@ describe("given the plan for a private ClickHouse", () => {
     const hashes = sent.flatMap(
       (statement) => statement.match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi) ?? [],
     );
-    expect(hashes).toEqual([readerHash]);
+    expect(new Set(hashes)).toEqual(new Set([readerHash]));
     const createUser = sent.find((statement) => statement.startsWith("CREATE USER")) ?? "";
     expect(createUser).toContain(`'${readerHash}'`);
     expect(sent.filter((statement) => /custom_lwql_key_hash\s*=\s*'[^']/.test(statement))).toEqual(

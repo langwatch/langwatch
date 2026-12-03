@@ -49,6 +49,16 @@ export class MemoryExperimentRunFoldRepository extends ExperimentRunFoldReposito
     return Promise.resolve();
   }
 
+  deletePlan({ runKey }: { runKey: string }): Promise<void> {
+    this.plans.delete(runKey);
+    return Promise.resolve();
+  }
+
+  deleteProgress({ runId }: { runId: string }): Promise<void> {
+    this.progress.delete(runId);
+    return Promise.resolve();
+  }
+
   recordRunStart({ start }: { start: ExperimentRunStartRecord }): Promise<void> {
     this.starts.set(start.runId, start);
     return Promise.resolve();

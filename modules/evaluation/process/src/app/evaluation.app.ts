@@ -99,6 +99,7 @@ import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-l
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
+import { EvaluationTraceErasureService } from "../services/evaluation-trace-erasure.service.ts";
 import { EvaluationService } from "../services/evaluation.service.ts";
 
 export type EvaluationInfrastructure = Readonly<{
@@ -394,11 +395,18 @@ export class EvaluationModule implements EvaluationApiContract {
     environment: EvaluatorEnvironmentService,
   ): EvaluationModule {
     const commands = EvaluationCommandDispatcherService.create();
+    const traceErasure = EvaluationTraceErasureService.create({
+      runs: repositories.runs,
+      inputs: repositories.inputs,
+      record: (fact) => lifecycle.traceRowsErased(fact),
+      recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
+    });
     const lifecycle = EvaluationLifecycleService.create({
       retention: {
         resolve: (tenantId) =>
           dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
+      eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
     const { langevals } = channels;
     const providerSpend = LangevalsProviderSpendService.create({ spend: channels.spend });

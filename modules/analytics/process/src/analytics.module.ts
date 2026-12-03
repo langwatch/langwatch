@@ -7,6 +7,8 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { AnalyticsModule } from "./app/analytics.app.ts";
 import { analyticsChannels } from "./channels/analytics-channels.registry.ts";
 import { lwqlReconvergenceEventing } from "./eventing/analytics-lwql-reconvergence.pipeline.ts";
+import { analyticsTraceErasureEventing } from "./eventing/analytics-trace-erasure.pipeline.ts";
+import { analyticsTraceRemovalHoldsEventing } from "./eventing/analytics-trace-removal-holds.pipeline.ts";
 import { analyticsRepositories } from "./repositories/analytics-repositories.registry.ts";
 import { ANALYTICS_ID_INDEXES } from "./repositories/clickhouse/clickhouse.analytics-id-indexes.database.ts";
 import { keyDoorOfClient } from "./rules/langwatch-ql-key-caller.rules.ts";
@@ -42,6 +44,10 @@ export const analyticsProcessModule: PublishedProcessModule<
   })
   // Worker-hosted: the access-model reconvergence watch (ADR-159) and the key-map row (§9).
   .withEventing(lwqlReconvergenceEventing)
+  // Its part of a GDPR erasure: trace's marked chunks, its own evaluation_analytics rows (ADR-217).
+  .withEventing(analyticsTraceErasureEventing)
+  // Archived, restored or erased traces void their project's cached answers on every replica.
+  .withEventing(analyticsTraceRemovalHoldsEventing)
   .withMigrations(({ app }) => [
     defineMigrationStep({
       id: "analytics:fill-lwql-project-keys",

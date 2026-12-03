@@ -26,7 +26,10 @@ const servedReads = {
   countOrganizationRuns: "countOrganizationRuns",
   findRunCountsByProject: "findRunCountsByProject",
   listRunsForExport: "listRunsForExport",
-} as const satisfies Record<keyof SimulationRepository, keyof SimulationService>;
+} as const satisfies Record<
+  Exclude<keyof SimulationRepository, "findRunIdsOfTraces" | "eraseRuns">,
+  keyof SimulationService
+>;
 
 /** The writes simulation_processing sends, under the service's own names. */
 const sentWrites = [

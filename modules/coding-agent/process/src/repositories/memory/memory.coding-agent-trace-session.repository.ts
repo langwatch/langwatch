@@ -22,6 +22,35 @@ export class MemoryCodingAgentTraceSessionRepository extends CodingAgentTraceSes
     }
   }
 
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const traceId of input.traceIds) {
+      this.memory.traceSessions.delete(MemoryCodingAgentDatabase.key(input.tenantId, traceId));
+    }
+    const kept = this.memory.sessionEvents.filter(
+      (event) => event.tenantId !== input.tenantId || !input.traceIds.includes(event.traceId),
+    );
+    this.memory.sessionEvents.splice(0, this.memory.sessionEvents.length, ...kept);
+  }
+
+  async sessionIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    const sessionIds = new Set<string>();
+    for (const traceId of input.traceIds) {
+      const mapped = this.memory.traceSessions.get(
+        MemoryCodingAgentDatabase.key(input.tenantId, traceId),
+      );
+      if (mapped) sessionIds.add(mapped.sessionId);
+    }
+    for (const event of this.memory.sessionEvents) {
+      if (event.tenantId === input.tenantId && input.traceIds.includes(event.traceId)) {
+        sessionIds.add(event.sessionId);
+      }
+    }
+    return [...sessionIds];
+  }
+
   async findByTraceId(input: {
     tenantId: string;
     traceId: string;

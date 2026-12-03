@@ -16,8 +16,21 @@ export type EvaluationRunProofLookup = Omit<EvaluationRunLookup, "tenantId"> &
 export type EvaluationRunFloorLookup = EvaluationRunProofLookup &
   Readonly<{ retention: EvaluationRetentionLookup }>;
 
+/** An offloaded inputs object a run's marker names, by its key and content hash (ADR-172). */
+export type OffloadedInputObject = Readonly<{ key: string; sha256: string }>;
+
 /** Private persistence port for the Evaluation server package. */
 export abstract class EvaluationRunRepository {
+  /** Erases every run of these traces and its events (ADR-217); safe to repeat, throws to retry. */
+  abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+  /**
+   * The offloaded inputs objects runs of these traces name and no run of another trace names: the
+   * objects are content-addressed, so the same inputs elsewhere keep theirs (ADR-217).
+   */
+  abstract findInputObjectsOnlyOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<OffloadedInputObject[]>;
   abstract upsert(input: {
     data: EvaluationRunData;
     tenantId: string;

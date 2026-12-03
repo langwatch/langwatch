@@ -30,12 +30,18 @@ import {
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { TenantStatementLimiter } from "@langwatch/limiter";
+import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
-import { filtersReadSpanType, type SpanAnalyticsFloor } from "@langwatch/trace-contract";
+import {
+  filtersReadSpanType,
+  type SpanAnalyticsFloor,
+  type TraceRemovalReadsApi,
+} from "@langwatch/trace-contract";
 import { context, SpanStatusCode, trace } from "@opentelemetry/api";
 import { z } from "zod";
 
 import type { AnalyticsEvaluationRepository } from "../repositories/analytics-persistence.repository.ts";
+import type { AnalyticsTraceRemovalHoldRepository } from "../repositories/analytics-trace-removal-hold.repository.ts";
 import type {
   AnalyticsRepository,
   AnalyticsTimeseriesQuery,
@@ -48,7 +54,11 @@ import { LWQL_TENANT_CAPABILITY_MAX_PROJECTS } from "./langwatch-ql-capability.s
 import type { SpanAnalyticsFloorReadService } from "./span-analytics-floor-read.service.ts";
 
 const TIMESERIES_CACHE_TTL_MS = 30_000;
+/** Outlives an answer cached just before a removal and the removal's own write landing. */
+const TRACE_REMOVAL_HOLD_MS = 2 * TIMESERIES_CACHE_TTL_MS;
 const TIMESERIES_READ_CODE_PATH = "analytics.AnalyticsService.getTimeseries";
+
+const logger = createLogger("langwatch:analytics:service");
 
 type CacheEntry = {
   readonly expiresAt: number;
@@ -93,6 +103,10 @@ type AnalyticsServiceDeps = {
   maxMembers?: number | undefined;
   /** Where span_analytics is complete; absent, span types are read from stored_spans. */
   spanAnalyticsFloor?: SpanAnalyticsFloorReadService | undefined;
+  /** Which read projects hold a removed trace; absent, the rollups stay eligible. */
+  removedTraceHolders?: TraceRemovalReadsApi | undefined;
+  /** Projects a removal just voided the cached answers of; absent, an answer lives its TTL. */
+  traceRemovalHolds?: AnalyticsTraceRemovalHoldRepository | undefined;
 };
 
 /** A cost-gated read's proof, refused when forged or expired before any read. */
@@ -113,6 +127,9 @@ export class AnalyticsService {
   private readonly tripwire?: LoggingAnalyticsTripwireService;
   private readonly spanAnalyticsFloor: SpanAnalyticsFloorReadService | undefined;
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly removedTraceHolders: TraceRemovalReadsApi | undefined;
+  private readonly removedHolderAnswers = new Map<string, { holds: boolean; expiresAt: number }>();
+  private readonly traceRemovalHolds: AnalyticsTraceRemovalHoldRepository | undefined;
 
   private constructor(deps: AnalyticsServiceDeps) {
     this.repository = deps.repository;
@@ -124,6 +141,26 @@ export class AnalyticsService {
     this.authz = deps.authz;
     this.tripwire = deps.tripwire;
     this.spanAnalyticsFloor = deps.spanAnalyticsFloor;
+    this.removedTraceHolders = deps.removedTraceHolders;
+    this.traceRemovalHolds = deps.traceRemovalHolds;
+  }
+
+  /** Voids every replica's cached answers for a project whose traces were removed or restored. */
+  async holdRemovedTraceAnswers({ projectId }: { projectId: string }): Promise<void> {
+    await this.traceRemovalHolds?.hold({ projectIds: [projectId], ms: TRACE_REMOVAL_HOLD_MS });
+  }
+
+  /** Whether a removal just voided a read project's cached answers; an unread hold counts. */
+  private async heldByRemoval(authorization: Authorization): Promise<boolean> {
+    if (this.traceRemovalHolds === undefined) return false;
+    const projectIds = projectIdsReadBy(authorization, "analytics:view");
+    if (projectIds.length === 0) return false;
+    try {
+      return (await this.traceRemovalHolds.findHeld({ projectIds })).length > 0;
+    } catch (error) {
+      logger.warn({ error }, "trace removal holds unreadable; answering uncached");
+      return true;
+    }
   }
 
   /** The span_analytics floor field a read naming a span type carries; none for any other read. */
@@ -162,7 +199,8 @@ export class AnalyticsService {
           maxResultRows: options?.maxResultRows ?? null,
           scope: readScopeKeyOf(authorization, "analytics:view"),
         });
-        const cached = this.cache.get(cacheKey);
+        const held = await this.heldByRemoval(authorization);
+        const cached = held ? undefined : this.cache.get(cacheKey);
         if (cached && cached.expiresAt > nowInstant().epochMilliseconds) {
           return cached.result;
         }
@@ -171,11 +209,14 @@ export class AnalyticsService {
         const result = await this.readTimeseries(parsed, {
           authorization,
           maxResultRows: options?.maxResultRows,
+          held,
         });
-        this.cache.set(cacheKey, {
-          result,
-          expiresAt: nowInstant().epochMilliseconds + TIMESERIES_CACHE_TTL_MS,
-        });
+        if (!held) {
+          this.cache.set(cacheKey, {
+            result,
+            expiresAt: nowInstant().epochMilliseconds + TIMESERIES_CACHE_TTL_MS,
+          });
+        }
 
         return result;
       } catch (error) {
@@ -199,14 +240,43 @@ export class AnalyticsService {
     });
   }
 
+  /** Whether a read project holds an archived or deleted trace; cached unless a removal holds. */
+  private async holdsRemovedTraces({
+    authorization,
+    held,
+  }: {
+    authorization: Authorization;
+    held: boolean;
+  }): Promise<boolean> {
+    if (this.removedTraceHolders === undefined) return false;
+    const projectIds = projectIdsReadBy(authorization, "analytics:view").toSorted();
+    if (projectIds.length === 0) return false;
+    const key = projectIds.join(",");
+    const now = nowInstant().epochMilliseconds;
+    const cached = held ? undefined : this.removedHolderAnswers.get(key);
+    if (cached !== undefined && cached.expiresAt > now) return cached.holds;
+    const holders = await this.removedTraceHolders.findProjectsHoldingRemovedTraces({ projectIds });
+    const holds = holders.length > 0;
+    if (!held) {
+      this.removedHolderAnswers.set(key, { holds, expiresAt: now + TIMESERIES_CACHE_TTL_MS });
+    }
+    return holds;
+  }
+
   private async readTimeseries(
     parsed: AnalyticsTimeseriesInput,
-    options: { authorization: Authorization; maxResultRows: number | undefined },
+    options: { authorization: Authorization; maxResultRows: number | undefined; held: boolean },
   ): Promise<AnalyticsTimeseriesResult> {
     const { input: routedInput, ...window } = this.timeseriesRequest.windowOf(parsed);
     // The tripwire is asked of one project's reads; a proof spanning members is left out of it.
     const readsOneProject = projectIdsReadBy(options.authorization, "analytics:view").length === 1;
-    const table = this.repository.tableFor(routedInput, { readsMembers: !readsOneProject });
+    const table = this.repository.tableFor(routedInput, {
+      readsMembers: !readsOneProject,
+      holdsRemovedTraces: await this.holdsRemovedTraces({
+        authorization: options.authorization,
+        held: options.held,
+      }),
+    });
     const query = {
       table,
       authorization: options.authorization,

@@ -101,6 +101,7 @@ export class LogProcessingAdapter {
  */
 export const logEventing = defineEventingModule({
   pipeline: LOG_PROCESSING_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<never, LogModule>) => app.eventingPipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, LogModule>) =>
+    app.eventingPipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });

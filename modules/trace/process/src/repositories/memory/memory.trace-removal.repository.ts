@@ -1,0 +1,133 @@
+import {
+  TraceRemovalRepository,
+  type TraceUserCount,
+} from "../../features/removal/repositories/trace-removal.repository.ts";
+import type { TraceRemovalRow } from "../../features/removal/rules/trace-removal.rules.ts";
+
+/** A trace the memory twin knows: what `trace_summaries` would hold for removal's reads. */
+type MemoryRemovalTrace = {
+  tenantId: string;
+  traceId: string;
+  occurredAt: number;
+  userId: string | null;
+};
+
+/** `trace_removals` and the summary reads removal needs, over seeded traces. */
+export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
+  readonly rows: TraceRemovalRow[] = [];
+  readonly traces: MemoryRemovalTrace[] = [];
+
+  static create(): MemoryTraceRemovalRepository {
+    return new MemoryTraceRemovalRepository();
+  }
+
+  seedTrace(trace: MemoryRemovalTrace): void {
+    this.traces.push(trace);
+  }
+
+  async insertRows({
+    rows,
+  }: {
+    tenantId: string;
+    rows: readonly TraceRemovalRow[];
+  }): Promise<void> {
+    this.rows.push(...rows);
+  }
+
+  async findRows({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceRemovalRow[]> {
+    const wanted = new Set(traceIds);
+    return this.rows.filter((row) => row.tenantId === tenantId && wanted.has(row.traceId));
+  }
+
+  async hasErasedTraces({ tenantId }: { tenantId: string }): Promise<boolean> {
+    return this.rows.some((row) => row.tenantId === tenantId && row.state === "deleted");
+  }
+
+  async findErasedTraceIds({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Set<string>> {
+    const wanted = new Set(traceIds);
+    return new Set(
+      this.rows
+        .filter(
+          (row) => row.tenantId === tenantId && row.state === "deleted" && wanted.has(row.traceId),
+        )
+        .map((row) => row.traceId),
+    );
+  }
+
+  async findOccurredAt({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    const wanted = new Set(traceIds);
+    return new Map(
+      this.traces
+        .filter((trace) => trace.tenantId === tenantId && wanted.has(trace.traceId))
+        .map((trace) => [trace.traceId, trace.occurredAt]),
+    );
+  }
+
+  /** A memory trace arrives when it starts. */
+  async findFirstSeen(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    return this.findOccurredAt(input);
+  }
+
+  async countByUserId({
+    tenantIds,
+    userId,
+  }: {
+    tenantIds: readonly string[];
+    userId: string;
+  }): Promise<TraceUserCount[]> {
+    return tenantIds.flatMap((tenantId) => {
+      const matches = this.traces.filter(
+        (trace) => trace.tenantId === tenantId && trace.userId === userId,
+      );
+      if (matches.length === 0) return [];
+      const times = matches.map((trace) => trace.occurredAt);
+      return [
+        {
+          tenantId,
+          count: new Set(matches.map((trace) => trace.traceId)).size,
+          firstOccurredAt: Math.min(...times),
+          lastOccurredAt: Math.max(...times),
+        },
+      ];
+    });
+  }
+
+  async findTraceIdsByUserId({
+    tenantId,
+    userId,
+    afterTraceId,
+    limit,
+  }: {
+    tenantId: string;
+    userId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const ids = this.traces
+      .filter((trace) => trace.tenantId === tenantId && trace.userId === userId)
+      .map((trace) => trace.traceId)
+      .filter((traceId) => traceId > afterTraceId);
+    return [...new Set(ids)].sort().slice(0, limit);
+  }
+}

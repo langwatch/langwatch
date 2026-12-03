@@ -188,6 +188,7 @@ import {
   type EntitlementOperator,
 } from "@langwatch/entitlement-contract";
 import type {
+  EventingCommands,
   EventingCommandSender,
   EventingParticipation,
   IntentContext,
@@ -241,6 +242,7 @@ import { CostRollupWatchProcess } from "../eventing/cost-rollup-watch.process.ts
 import { GovernanceCostChargeMapProjection } from "../eventing/governance-cost-charge.projection.ts";
 import { GovernanceCostRollupFoldProjection } from "../eventing/governance-cost-rollup.projection.ts";
 import { GovernanceCostRollupStore } from "../eventing/governance-cost-rollup.store.ts";
+import type { GovernanceTraceErasurePipeline } from "../eventing/governance-trace-erasure.pipeline.ts";
 import {
   IngestionPullEventingAdapter,
   type IngestionPullDefinition,
@@ -395,6 +397,7 @@ import { GovernancePlanGateService } from "../services/governance-plan-gate.serv
 import { PostgresGovernancePolicyService } from "../services/governance-policy.service.ts";
 import { DefaultGovernanceSetupStateService } from "../services/governance-setup-state.service.ts";
 import { GovernanceTenantHistoryService } from "../services/governance-tenant-history.service.ts";
+import { GovernanceTraceErasureService } from "../services/governance-trace-erasure.service.ts";
 import { GovernanceTraceFactsService } from "../services/governance-trace-facts.service.ts";
 import { DefaultGovernanceOcsfExportService } from "../services/ocsf-export.service.ts";
 import { OrganizationSessionPolicyService } from "../services/organization-session-policy.service.ts";
@@ -708,6 +711,7 @@ export class GovernanceModule implements GovernanceRestApi {
     bedrockAgentEndpoint: string | undefined;
     isSaas: boolean;
   }) {
+    this.#traceErasure = GovernanceTraceErasureService.create({ rows: repositories.rollupErasure });
     this.deploymentAwsIdentity = deploymentAwsIdentity;
     this.dependencies = dependencies;
     this.vendorBases = vendorBases;
@@ -1371,6 +1375,17 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly ocsfPush: OcsfSiemPushService;
   private readonly ocsfSiemExport: OcsfSiemExportService;
   private readonly ocsfSiemIngest: OcsfSiemIngestService;
+
+  readonly #traceErasure: GovernanceTraceErasureService;
+
+  /** governance_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): GovernanceTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<GovernanceTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
+  }
 
   /** A built pipeline means an outbox: written OCSF batches fan out to SIEM endpoints from here on. */
   connectOcsfPushOutbox({

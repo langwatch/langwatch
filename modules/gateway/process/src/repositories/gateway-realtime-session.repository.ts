@@ -46,6 +46,17 @@ export type NewGatewayRealtimeSessionReport = {
  * not a read and a write, because the cap only holds under one per-key lock.
  */
 export abstract class GatewayRealtimeSessionRepository {
+  /**
+   * Turns the project's sessions of traces deleted forever into tombstones (ADR-217 §10): no trace
+   * link, vendor payload or (once settled) end user, marked erasurePending, so webhook matching
+   * and late reports still work. A repeat changes nothing.
+   */
+  abstract eraseTraces(input: { projectId: string; traceIds: readonly string[] }): Promise<number>;
+  /**
+   * Deletes up to `limit` tombstones, whatever their status, whose close (or mint, when never
+   * closed) is before `endedBefore`; answers how many.
+   */
+  abstract deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number>;
   abstract reserve(input: {
     session: NewGatewayRealtimeSession;
     /** Rows minted before this are expired first, under the same lock. */

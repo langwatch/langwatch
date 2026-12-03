@@ -96,6 +96,21 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve(this.claimed(input));
   }
 
+  eraseSendsOfTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    const before = this.memory.sends.length;
+    const kept = this.memory.sends.filter(
+      (send) => !(send.projectId === projectId && traceIds.includes(send.traceId)),
+    );
+    this.memory.sends.splice(0, before, ...kept);
+    return Promise.resolve(before - kept.length);
+  }
+
   findClaimedTraceIds(input: {
     triggerId: string;
     traceIds: string[];

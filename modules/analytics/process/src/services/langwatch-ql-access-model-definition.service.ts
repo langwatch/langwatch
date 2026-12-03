@@ -8,6 +8,7 @@ import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
   type LangWatchQLResourceLimits,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { TRACE_REMOVAL_READ_COLUMNS, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 
 import type { PostgresNamedCollection } from "../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
 import { LangWatchQLViewProvisioningService } from "../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -205,28 +206,39 @@ export class LangWatchQLAccessModelDefinitionService {
     };
   }
 
-  /** Profile, user, row policies, then grants — the order a SQL access store needs. */
+  /**
+   * Profile, user, row policies, then grants: the order a SQL access store needs. The profile and
+   * user are altered in place and one grant replaces the whole privilege set, so a rerun never
+   * leaves the reader without a grant it held, and a dropped grant is revoked in the same step.
+   */
   renderDdl(definition: LwqlAccessModelDefinition): string[] {
     const user = definition.user.name;
+    const profile = definition.profile.name;
     const settings = definition.profile.settings
       .map(
         (setting) => `${setting.name} = ${settingLiteral(setting)} ${settingConstraint(setting)}`,
       )
       .join(",\n           ");
+    const identity =
+      `IDENTIFIED WITH sha256_hash BY '${definition.user.passwordSha256Hex}' ` +
+      `SETTINGS PROFILE ${profile}`;
+    const privileges = definition.grants
+      .map((grant) => `${selectClause(grant)} ON ${grant.database}.${grant.table}`)
+      .join(",\n  ");
     return [
-      `CREATE SETTINGS PROFILE OR REPLACE ${definition.profile.name}\n  SETTINGS ${settings}`,
-      `CREATE USER OR REPLACE ${user} ` +
-        `IDENTIFIED WITH sha256_hash BY '${definition.user.passwordSha256Hex}' ` +
-        `SETTINGS PROFILE ${definition.profile.name}`,
+      `CREATE SETTINGS PROFILE IF NOT EXISTS ${profile}\n  SETTINGS ${settings}`,
+      `ALTER SETTINGS PROFILE ${profile}\n  SETTINGS ${settings}`,
+      `CREATE USER IF NOT EXISTS ${user} ${identity}`,
+      `ALTER USER ${user} ${identity}`,
       ...definition.rowPolicies.map(
         (policy) =>
           `CREATE ROW POLICY OR REPLACE ${policy.name} ON ${policy.database}.${policy.table}\n` +
           `  USING ${policy.predicate}\n` +
           `  TO ${user}`,
       ),
-      ...definition.grants.map(
-        (grant) => `GRANT ${selectClause(grant)} ON ${grant.database}.${grant.table} TO ${user}`,
-      ),
+      privileges === ""
+        ? `REVOKE ALL ON *.* FROM ${user}`
+        : `GRANT ${privileges}\n  TO ${user} WITH REPLACE OPTION`,
     ];
   }
 
@@ -344,6 +356,13 @@ export class LangWatchQLAccessModelDefinitionService {
         columns: [
           ...new Set([...view.join.sourceColumns, ...(view.join.onSourceColumns?.joined ?? [])]),
         ],
+      });
+    }
+    if (views.some((view) => viewStatements.readsTraceRemovals(view))) {
+      grants.push({
+        database: sourceDatabase,
+        table: TRACE_REMOVALS_TABLE,
+        columns: [...TRACE_REMOVAL_READ_COLUMNS],
       });
     }
     // Before the views, so the views stay the trailing block their catalogue test reads.

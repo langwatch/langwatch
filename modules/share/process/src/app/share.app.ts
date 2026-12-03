@@ -24,6 +24,10 @@ import {
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
 
 import {
+  buildShareTraceRemovalHoldsPipeline,
+  type ShareTraceRemovalHoldsPipeline,
+} from "../eventing/share-trace-removal-holds.pipeline.ts";
+import {
   buildShareTraceSharingRevocationPipeline,
   type ShareTraceSharingRevocationPipeline,
 } from "../eventing/share-trace-sharing-revocation.pipeline.ts";
@@ -75,6 +79,11 @@ export class ShareModule implements ShareApiContract {
   /** Revokes a project's trace links once project records trace sharing disabled. */
   revocationPipeline(): ShareTraceSharingRevocationPipeline {
     return buildShareTraceSharingRevocationPipeline({ shares: this.#shares });
+  }
+
+  /** Holds the cached share pages of traces archived, restored or marked for erasure. */
+  traceRemovalHoldsPipeline(): ShareTraceRemovalHoldsPipeline {
+    return buildShareTraceRemovalHoldsPipeline({ shares: this.#shares });
   }
 
   listForResource(input: ShareResourceInput): Promise<ShareLink[]> {

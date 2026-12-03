@@ -12,6 +12,12 @@ import {
 } from "./clickhouse.mapper.ts";
 
 const TABLE_NAME = "coding_agent_trace_sessions" as const;
+/** Every coding-agent table that carries a trace's own rows, its id index included. */
+const ERASED_TABLES = [
+  TABLE_NAME,
+  "coding_agent_trace_sessions_id_index",
+  "coding_agent_session_events",
+] as const;
 
 /** The columns the by-trace read selects. */
 interface TraceSessionReadRow {
@@ -53,6 +59,47 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
     private readonly clickhouse: ClickHouseQueryClient,
     private readonly defaultTraceRetentionDays: number,
   ) {}
+
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    for (const table of ERASED_TABLES) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+        settings: { mutations_sync: 2 },
+      });
+    }
+  }
+
+  async sessionIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    const sessionIds = new Set<string>();
+    for (const table of [TABLE_NAME, "coding_agent_session_events"]) {
+      const { rows } = await this.clickhouse.query<{ SessionId: string }>({
+        tenantId,
+        table,
+        kind: "read",
+        sql: `SELECT DISTINCT SessionId FROM ${table} WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+      });
+      for (const row of rows) sessionIds.add(row.SessionId);
+    }
+    return [...sessionIds];
+  }
 
   async ensure(records: CodingAgentTraceSessionRecord[], retentionDays?: number): Promise<void> {
     const [first] = records;

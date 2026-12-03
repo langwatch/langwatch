@@ -5,6 +5,10 @@
  * @see ./langwatch-ql-access-model.service.ts — the access model applied over them
  */
 
+import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
+
+import { flooredViewName } from "../../../rules/lwql-dedup-floor.rules.ts";
+import { traceIdsViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG, TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type {
@@ -75,6 +79,14 @@ export class LangWatchQLViewProvisioningService {
         });
       }
     }
+    // The removals table every trace-bearing view reads to leave removed traces out (ADR-217 §4).
+    if (views.some((view) => viewStatements.readsTraceRemovals(view))) {
+      byTable.set(`${sourceDatabase}.${TRACE_REMOVALS_TABLE}`, {
+        table: TRACE_REMOVALS_TABLE,
+        tenantColumn: TENANT_COLUMN,
+        database: sourceDatabase,
+      });
+    }
 
     return [...byTable.values()];
   }
@@ -87,17 +99,49 @@ export class LangWatchQLViewProvisioningService {
     sourceDatabase,
     views = LWQL_VIEW_CATALOG,
     dedup,
+    traceRemovalsGranted = true,
+  }: {
+    names: LangWatchQLNames;
+    sourceDatabase: string;
+    views?: readonly LangWatchQLViewDefinition[];
+    dedup: LangWatchQLDedupStrategy;
+    /** False keeps the bodies that read no removals until the reader holds its grant. */
+    traceRemovalsGranted?: boolean;
+  }): string[] {
+    // Grants and row policies are the access model's (ADR-159), emitted from its definition.
+    const input = { names, sourceDatabase, dedup, traceRemovalsGranted };
+    return views.flatMap((view) => [
+      viewStatements.viewStatement({ ...input, view }),
+      ...twinStatements.flooredViewStatements({ ...input, view }),
+      ...twinStatements.traceIdsViewStatements({ ...input, view }),
+    ]);
+  }
+
+  /** The views, twins included, whose body reads the removals once the reader holds its grant. */
+  removalReadingViewNames({
+    names,
+    sourceDatabase,
+    views = LWQL_VIEW_CATALOG,
+    dedup,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
     views?: readonly LangWatchQLViewDefinition[];
     dedup: LangWatchQLDedupStrategy;
   }): string[] {
-    // Grants and row policies are the access model's (ADR-159), emitted from its definition.
+    const input = { names, sourceDatabase, dedup };
+    const named = (name: string, statements: readonly string[]) =>
+      statements.some((statement) => statement.includes(TRACE_REMOVALS_TABLE)) ? [name] : [];
     return views.flatMap((view) => [
-      viewStatements.viewStatement({ names, sourceDatabase, view, dedup }),
-      ...twinStatements.flooredViewStatements({ names, sourceDatabase, view, dedup }),
-      ...twinStatements.traceIdsViewStatements({ names, sourceDatabase, view, dedup }),
+      ...named(view.name, [viewStatements.viewStatement({ ...input, view })]),
+      ...named(
+        flooredViewName(view.name),
+        twinStatements.flooredViewStatements({ ...input, view }),
+      ),
+      ...named(
+        traceIdsViewName(view.name),
+        twinStatements.traceIdsViewStatements({ ...input, view }),
+      ),
     ]);
   }
 }

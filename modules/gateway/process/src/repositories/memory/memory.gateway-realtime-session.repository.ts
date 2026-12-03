@@ -22,9 +22,34 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
 
   readonly rows = new Map<string, GatewayRealtimeSession>();
   readonly reports: GatewayRealtimeSessionReport[] = [];
+  /** Tombstones of sessions whose trace was erased; the sweep deletes them (ADR-217 §10). */
+  readonly erasurePending = new Set<string>();
 
   private constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
     super();
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    let erased = 0;
+    for (const [id, row] of this.rows) {
+      if (row.projectId !== projectId || row.traceId === null) continue;
+      if (!traceIds.includes(row.traceId)) continue;
+      this.rows.set(id, {
+        ...row,
+        traceId: null,
+        vendorCostRaw: null,
+        endUserId: row.status === "OPEN" ? row.endUserId : null,
+      });
+      this.erasurePending.add(id);
+      erased += 1;
+    }
+    return erased;
   }
 
   async reserve({
@@ -99,6 +124,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       status: input.status,
       closedAt: now,
       closeReason: input.closeReason,
+      endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
       updatedAt: now,
     });
 
@@ -192,10 +218,26 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason: input.closeReason,
       vendorCostRaw:
         input.vendorCostRaw === undefined ? row.vendorCostRaw : toJson(input.vendorCostRaw),
+      endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
       updatedAt: nowInstant(),
     });
 
     return 1;
+  }
+
+  async deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number> {
+    const due = this.all()
+      .filter((row) => this.erasurePending.has(row.id))
+      .filter(
+        (row) =>
+          (row.closedAt ?? row.mintedAt).epochMilliseconds < input.endedBefore.epochMilliseconds,
+      )
+      .slice(0, input.limit);
+    for (const row of due) {
+      this.rows.delete(row.id);
+      this.erasurePending.delete(row.id);
+    }
+    return due.length;
   }
 
   async findReport(input: {
@@ -309,6 +351,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         status: "EXPIRED",
         closedAt: input.now,
         closeReason: input.closeReason,
+        endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
         updatedAt: nowInstant(),
       });
     }

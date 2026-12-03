@@ -16,7 +16,10 @@ import {
   type JudgmentRow,
   toJudgment,
 } from "./clickhouse.instant-eval-judgments.mapper.ts";
-import type { InstantEvalClickHouseResolver } from "./clickhouse.instant-eval-session.store.ts";
+import type {
+  InstantEvalClickHouseMember,
+  InstantEvalClickHouseResolver,
+} from "./clickhouse.instant-eval-session.store.ts";
 
 const TABLE_NAME = "instant_eval_judgments" as const;
 
@@ -45,14 +48,42 @@ const VERDICT_COLUMNS = `
           argMax(OccurredAt, UpdatedAt) AS OccurredAt`;
 
 export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudgmentsRepository {
-  private constructor(private readonly resolveClient: InstantEvalClickHouseResolver) {}
+  private constructor(
+    private readonly resolveClient: InstantEvalClickHouseResolver,
+    private readonly clickhouse: Pick<InstantEvalClickHouseMember, "command"> | undefined,
+  ) {}
 
   static create({
     resolveClient,
+    clickhouse,
   }: {
     resolveClient: InstantEvalClickHouseResolver;
+    /** The routing member, for statements that return no rows (the erasure's delete). */
+    clickhouse?: Pick<InstantEvalClickHouseMember, "command">;
   }): ClickHouseInstantEvalJudgmentsRepository {
-    return new ClickHouseInstantEvalJudgmentsRepository(resolveClient);
+    return new ClickHouseInstantEvalJudgmentsRepository(resolveClient, clickhouse);
+  }
+
+  /** Deletes every judgment of these traces, waiting for every replica (ADR-217). */
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    if (!this.clickhouse) {
+      throw new Error("The Instant Eval judgments repository was built without its writer");
+    }
+    await this.clickhouse.command({
+      tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+      params: { tenantId, traceIds: [...traceIds] },
+      settings: { mutations_sync: 2 },
+    });
   }
 
   /** Per project, so each read routes to the tenant's server; FINAL, as the report always read. */

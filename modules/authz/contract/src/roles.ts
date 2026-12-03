@@ -145,6 +145,8 @@ const ADMIN_ADDITIONS: readonly AuthzPermission[] = [
   "playground:view",
   // Project admins may braid out of their own project (Alex, 2026-10-21, ADR-201 §2).
   "braids:manage",
+  // Archiving traces and filing GDPR erasure requests (ADR-217).
+  "traces:delete",
 ];
 
 /**

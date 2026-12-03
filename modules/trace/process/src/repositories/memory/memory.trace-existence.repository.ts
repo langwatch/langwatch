@@ -40,6 +40,12 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
     return input.projectIds.filter((projectId) => holding.has(projectId));
   }
 
+  async findProjectsHoldingRemovedTraces(_input: {
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    return [];
+  }
+
   /** A trace's cost is the sum of its written spans' costs, as the summary fold adds them. */
   async findTraceCosts(input: {
     projectId: string;

@@ -268,21 +268,39 @@ export type AuthzResource = z.infer<typeof authzResourceSchema>;
 export const authzScopeTypeSchema = z.enum(["project", "team", "organization", "platform"]);
 export type AuthzScopeType = z.infer<typeof authzScopeTypeSchema>;
 
+/**
+ * Actions added to a resource after later resources were declared. Appending one to the
+ * resource's own `actions` would move every later bitset index, so it is listed here and
+ * takes the next index after every resource's actions, in this order.
+ */
+export const APPENDED_RESOURCE_ACTIONS = [
+  // Archive and GDPR erasure of traces; Admin by default (ADR-217).
+  { resource: "traces", action: "delete" },
+] as const satisfies readonly { resource: AuthzResource; action: string }[];
+
+type AppendedPermission =
+  `${(typeof APPENDED_RESOURCE_ACTIONS)[number]["resource"]}:${(typeof APPENDED_RESOURCE_ACTIONS)[number]["action"]}`;
+
 /** Only VALID resource:action pairs — `traces:rotate` is a type error. */
-type RegistryPermission = {
-  [R in AuthzResource]: `${R}:${(typeof AUTHZ_RESOURCES)[R]["actions"][number]}`;
-}[AuthzResource];
+type RegistryPermission =
+  | {
+      [R in AuthzResource]: `${R}:${(typeof AUTHZ_RESOURCES)[R]["actions"][number]}`;
+    }[AuthzResource]
+  | AppendedPermission;
 
 /**
  * Stable, append-only enumeration of every valid permission. Declaration
  * order IS the bitset index (stage F passports depend on indices never
  * moving), enforced by sentinel tests.
  */
-export const ALL_PERMISSIONS: readonly RegistryPermission[] = Object.entries(
-  AUTHZ_RESOURCES,
-).flatMap(([resource, def]) =>
-  def.actions.map((action) => `${resource}:${action}` as RegistryPermission),
-);
+export const ALL_PERMISSIONS: readonly RegistryPermission[] = [
+  ...Object.entries(AUTHZ_RESOURCES).flatMap(([resource, def]) =>
+    def.actions.map((action) => `${resource}:${action}` as RegistryPermission),
+  ),
+  ...APPENDED_RESOURCE_ACTIONS.map(
+    ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
+  ),
+];
 
 export const authzPermissionSchema = z.enum(
   ALL_PERMISSIONS as [RegistryPermission, ...RegistryPermission[]],

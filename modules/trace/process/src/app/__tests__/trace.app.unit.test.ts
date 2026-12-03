@@ -134,6 +134,7 @@ function harness(
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
       existence: {
         findProjectsHoldingTrace: async () => [],
+        findProjectsHoldingRemovedTraces: async () => [],
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],

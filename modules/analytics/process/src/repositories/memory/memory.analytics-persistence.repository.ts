@@ -96,6 +96,15 @@ export class MemoryAnalyticsEvaluationRepository extends AnalyticsEvaluationRepo
     refuseMixedTenants({ tenantId, rows: parsed.rows, operation: "appendRollupBatch" });
   }
 
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    const evaluations = this.#table.get(input.tenantId);
+    if (!evaluations) return;
+    for (const [evaluationId, versions] of evaluations) {
+      const traceId = versions[0]?.row.traceId;
+      if (traceId && input.traceIds.includes(traceId)) evaluations.delete(evaluationId);
+    }
+  }
+
   #keep(
     tenantId: string,
     entries: readonly Readonly<{ row: AnalyticsEvaluationRow; appliedEventIds?: string[] }>[],

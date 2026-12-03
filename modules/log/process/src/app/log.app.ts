@@ -1,6 +1,6 @@
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import {
   LogApi,
   LOG_DEFAULT_RETENTION_DAYS,
@@ -19,10 +19,12 @@ import { type OtlpIngestCredential } from "@langwatch/otlp/door";
 import type { FeatureSetup } from "@langwatch/process";
 import { TraceApi } from "@langwatch/trace-contract";
 
+import type { LogTraceErasurePipeline } from "../eventing/log-trace-erasure.pipeline.ts";
 import { LogProcessingAdapter, type LogProcessingPipeline } from "../eventing/log.pipeline.ts";
 import type { LogRepositories } from "../repositories/log.repositories.ts";
 import { CanonicalLogService } from "../services/canonical-log.service.ts";
 import { LogRequestCollectionService } from "../services/log-request-collection.service.ts";
+import { LogTraceErasureService } from "../services/log-trace-erasure.service.ts";
 import { OtlpLogReceiverService } from "../services/otlp-log-receiver.service.ts";
 
 type LogDependencies = Readonly<{
@@ -47,6 +49,7 @@ export class LogModule implements LogApiContract {
   readonly #pipeline: LogProcessingPipeline;
   readonly #receiver: OtlpLogReceiverService;
   readonly #collection: LogRequestCollectionService;
+  readonly #traceErasure: LogTraceErasureService;
   #commands: EventingCommands<LogProcessingPipeline> | undefined;
 
   private constructor(parts: {
@@ -54,11 +57,13 @@ export class LogModule implements LogApiContract {
     pipeline: LogProcessingPipeline;
     receiver: OtlpLogReceiverService;
     collection: LogRequestCollectionService;
+    traceErasure: LogTraceErasureService;
   }) {
     this.#service = parts.service;
     this.#pipeline = parts.pipeline;
     this.#receiver = parts.receiver;
     this.#collection = parts.collection;
+    this.#traceErasure = parts.traceErasure;
   }
 
   static create({ dependencies, repositories, config }: LogSetup): LogModule {
@@ -85,6 +90,7 @@ export class LogModule implements LogApiContract {
       pipeline,
       receiver: OtlpLogReceiverService.create({ traces: dependencies.traces, collection }),
       collection,
+      traceErasure: LogTraceErasureService.create({ rows: repository }),
     });
     return app;
   }
@@ -118,13 +124,23 @@ export class LogModule implements LogApiContract {
     await this.#commands.recordLogRecord.sendBatch([...records]);
   }
 
-  /** The pipeline this module registers, built once by {@link create}. */
-  eventingPipeline(): LogProcessingPipeline {
+  /** The pipeline this module registers, built once; its event store goes to the trace erasure. */
+  eventingPipeline({ eventStore }: { eventStore?: OwnEventStore } = {}): LogProcessingPipeline {
+    this.#traceErasure.bindRecordEvents(eventStore);
     return this.#pipeline;
   }
 
   /** Binds the built pipeline's own senders; every write goes through them. */
   connectCommands(commands: EventingCommands<LogProcessingPipeline>): void {
     this.#commands = commands;
+  }
+
+  /** log_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): LogTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<LogTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
   }
 }

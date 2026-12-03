@@ -20,6 +20,9 @@ import {
   type ReserveResult,
 } from "../gateway-realtime-session.repository.ts";
 
+/** A settled erased session drops its end user: billing no longer needs it (ADR-217 §10). */
+const ERASED_END_USER = Prisma.sql`CASE WHEN "erasurePending" THEN NULL ELSE "endUserId" END`;
+
 /** The client slice realtime sessions are booked and settled through. */
 type GatewayRealtimeSessionDatabase = Pick<
   PrismaClient,
@@ -47,6 +50,30 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
 
   private constructor(private readonly database: GatewayRealtimeSessionDatabase) {
     super();
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const ofTraces = { projectId, traceId: { in: [...traceIds] } };
+    const tombstone = { traceId: null, vendorCostRaw: Prisma.DbNull, erasurePending: true };
+    // An OPEN session still debits its end user's budget, so it keeps endUserId until it settles.
+    const [open, settled] = await this.database.$transaction([
+      this.database.gatewayRealtimeSession.updateMany({
+        where: { ...ofTraces, status: "OPEN" },
+        data: tombstone,
+      }),
+      this.database.gatewayRealtimeSession.updateMany({
+        where: { ...ofTraces, status: { not: "OPEN" } },
+        data: { ...tombstone, endUserId: null },
+      }),
+    ]);
+    return open.count + settled.count;
   }
 
   async reserve({
@@ -150,6 +177,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
          SET "status" = ${status}::"GatewayRealtimeSessionStatus",
              "closedAt" = now(),
              "closeReason" = ${closeReason},
+             "endUserId" = ${ERASED_END_USER},
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
@@ -275,17 +303,43 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     // A report carrying no cost payload keeps the one the row already holds.
     const costPayload = vendorCostRaw === undefined ? null : JSON.stringify(vendorCostRaw);
 
-    return this.database.$executeRaw`
+    const closed = await this.database.$executeRaw`
       UPDATE "GatewayRealtimeSession"
          SET "status" = 'CLOSED',
              "closedAt" = ${toDate(closedAt)},
              "closeReason" = ${closeReason},
              "vendorCostRaw" = COALESCE(${costPayload}::jsonb, "vendorCostRaw"),
              "reportedCostNanoUsd" = "reportedCostNanoUsd" + ${BigInt(settledCostNanoUsd ?? 0)},
+             "endUserId" = ${ERASED_END_USER},
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
          AND "status" IN ('OPEN', 'EXPIRED')
+    `;
+
+    return closed;
+  }
+
+  async deleteErasedEndedBefore({
+    endedBefore,
+    limit,
+  }: {
+    endedBefore: Instant;
+    limit: number;
+  }): Promise<number> {
+    return this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A fleet sweep over erased tombstones past the late-report window (ADR-217 §10).
+        SKIP_TENANT_CHECK: true,
+      })}
+      DELETE FROM "GatewayRealtimeSession"
+       WHERE "id" IN (
+         SELECT "id" FROM "GatewayRealtimeSession"
+          WHERE "erasurePending" = true
+            AND "mintedAt" < ${toDate(endedBefore)}
+            AND COALESCE("closedAt", "mintedAt") < ${toDate(endedBefore)}
+          LIMIT ${limit}
+       )
     `;
   }
 
@@ -473,6 +527,7 @@ function expireOpenSessions(
        SET "status" = 'EXPIRED',
            "closedAt" = ${closedAt},
            "closeReason" = ${closeReason},
+           "endUserId" = ${ERASED_END_USER},
            "updatedAt" = now()
      WHERE "status" = 'OPEN'
        AND "mintedAt" < ${toDate(staleBefore)}

@@ -12,6 +12,7 @@ import { InProcessTenantStatementLimiter } from "@langwatch/limiter";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { clickHouseClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { addDays, differenceInCalendarDays, nowInstant, Temporal } from "@langwatch/time";
+import type { TraceRemovalReadsApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { AnalyticsService } from "../../services/analytics.service.ts";
@@ -28,6 +29,7 @@ import {
 import { ClickHouseAnalyticsEvaluationRepository } from "../clickhouse/clickhouse.analytics-persistence.repository.ts";
 import { pickAnalyticsTable } from "../clickhouse/clickhouse.analytics-route-table.mapper.ts";
 import { ClickHouseAnalyticsRepository } from "../clickhouse/clickhouse.analytics.repository.ts";
+import { MemoryAnalyticsTraceRemovalHoldRepository } from "../memory/memory.analytics-trace-removal-hold.repository.ts";
 import { analyticsProof, analyticsTestAuthz } from "./analytics-proof.fixture.ts";
 
 const tenantLimiter = ({ maxConcurrent = 4 }: { maxConcurrent?: number } = {}) =>
@@ -711,6 +713,70 @@ describe("AnalyticsService under a proof (ADR-177)", () => {
       });
 
       await expect(repeat).rejects.toMatchObject({ code: "authorization_expired" });
+      expect(repository.queries).toHaveLength(1);
+    });
+  });
+});
+
+describe("AnalyticsService after a trace removal (ADR-217 §4)", () => {
+  /** A service over the recording repository whose holder answer the test sets. */
+  function heldService(repository: RecordingRepository, holders: { projectIds: string[] }) {
+    return AnalyticsService.create({
+      repository,
+      evaluationRepository: NullAnalyticsEvaluationRepository.create(),
+      authz: analyticsTestAuthz(),
+      tenantLimiter: tenantLimiter(),
+      removedTraceHolders: createApiFixture<TraceRemovalReadsApi>({
+        findProjectsHoldingRemovedTraces: async () => holders.projectIds,
+      }),
+      traceRemovalHolds: MemoryAnalyticsTraceRemovalHoldRepository.create(),
+    });
+  }
+
+  describe("given a series cached a moment before a trace of its project was archived", () => {
+    /** @scenario "A chart read just before an archive does not show the trace from its cache" */
+    it("reads the series again instead of answering it from the cache", async () => {
+      const repository = new RecordingRepository();
+      const service = heldService(repository, { projectIds: [] });
+      await service.getTimeseries(input());
+      await service.getTimeseries(input());
+      expect(repository.queries).toHaveLength(1);
+
+      await service.holdRemovedTraceAnswers({ projectId: "project-1" });
+      await service.getTimeseries(input());
+
+      expect(repository.queries).toHaveLength(2);
+    });
+
+    /** @scenario "A chart read just before an archive does not show the trace from its cache" */
+    it("asks again whether the project holds removed traces, so the rollup is left at once", async () => {
+      const repository = new RecordingRepository();
+      const holders = { projectIds: [] as string[] };
+      const service = heldService(repository, holders);
+      // A duration chart: cost and token sums keep a removed trace and stay on the rollup.
+      const durations = input({
+        series: [{ metric: "performance.completion_time", aggregation: "avg" }],
+      });
+      await service.getTimeseries(durations);
+      expect(repository.lastQuery?.table).toBe("trace_analytics_rollup");
+
+      holders.projectIds = ["project-1"];
+      await service.holdRemovedTraceAnswers({ projectId: "project-1" });
+      await service.getTimeseries(durations);
+
+      expect(repository.lastQuery?.table).not.toBe("trace_analytics_rollup");
+    });
+  });
+
+  describe("given a series of another project", () => {
+    it("keeps answering it from the cache", async () => {
+      const repository = new RecordingRepository();
+      const service = heldService(repository, { projectIds: [] });
+      await service.getTimeseries(input());
+
+      await service.holdRemovedTraceAnswers({ projectId: "project-2" });
+      await service.getTimeseries(input());
+
       expect(repository.queries).toHaveLength(1);
     });
   });

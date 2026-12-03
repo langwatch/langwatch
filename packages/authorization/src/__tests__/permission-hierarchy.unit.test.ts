@@ -292,7 +292,14 @@ describe("the append-only registry", () => {
       "opsRead:view",
       "opsCopy:create",
       "opsSuspend:create",
+      "traces:delete",
     ]);
+  });
+
+  it("appends traces:delete after every resource's own actions, moving no earlier index", () => {
+    expect(findPermissionIndex("traces:delete")).toBe(ALL_PERMISSIONS.length - 1);
+    expect(findPermissionIndex("traces:share")).toBeLessThan(INDICES_BEFORE_BRAIDS.length);
+    expect(grantablePermissionSchema.validate("traces:delete")).toBe(true);
   });
 
   /** @scenario "The braid permission is appended right after braids:manage and is never grantable" */

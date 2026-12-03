@@ -7,8 +7,14 @@ export interface ErasedRollupDay {
   day: string;
 }
 
-/** The erasure's reach into the daily cost rollup (ADR-128 §9 steps 3 and 5). */
+/**
+ * The erasure's reach into governance's ClickHouse rows: the daily cost rollup for an erased actor
+ * (ADR-128 §9 steps 3 and 5), and the per-trace rows of traces deleted forever (ADR-217).
+ */
 export abstract class RollupErasureRepository {
+  /** Deletes the OCSF events and KPI rows of these traces; rollups without a trace id stay. */
+  abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+
   /** Every day that carries the actor, read before deleting: afterwards nothing can say. */
   abstract findDaysCarryingActor(input: {
     tenantIds: string[];

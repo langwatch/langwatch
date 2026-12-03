@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
@@ -56,6 +57,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
             argMax(TopicId IS NOT NULL AND TopicId != '', UpdatedAt) AS latestAssigned
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({twelveMonthsAgo:UInt64})
           GROUP BY TenantId, TraceId
         )
@@ -123,6 +125,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           SELECT TraceId
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({fetchWindowStartMs:UInt64})
             AND OccurredAt < ${windowEnd}
           GROUP BY TenantId, TraceId

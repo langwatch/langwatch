@@ -8,6 +8,7 @@ import {
 import { MemoryAnalyticsRateLimitRepository } from "./memory.analytics-rate-limit.repository.ts";
 import { MemoryAnalyticsRecencyRepository } from "./memory.analytics-recency.repository.ts";
 import { MemoryAnalyticsSessionsRepository } from "./memory.analytics-sessions.repository.ts";
+import { MemoryAnalyticsTraceRemovalHoldRepository } from "./memory.analytics-trace-removal-hold.repository.ts";
 import { MemoryAnalyticsRepository } from "./memory.analytics.repository.ts";
 import { MemoryLangWatchQLAccessModelAnswerRepository } from "./memory.langwatch-ql-access-model-answer.repository.ts";
 import { MemoryLangWatchQLPlacementRepository } from "./memory.langwatch-ql-placement.repository.ts";
@@ -46,6 +47,7 @@ export class MemoryAnalyticsRepositories {
       appFunctionStore: MemoryLangWatchQLAppFunctionStoreRepository.create(),
       recency: MemoryAnalyticsRecencyRepository.create({ evaluations: evaluationRows }),
       rateLimits: MemoryAnalyticsRateLimitRepository.create(),
+      traceRemovalHolds: MemoryAnalyticsTraceRemovalHoldRepository.create(),
       lwqlPlacement: MemoryLangWatchQLPlacementRepository.create(),
       lwqlAccessModelAnswer: MemoryLangWatchQLAccessModelAnswerRepository.create(),
       langWatchQl: {

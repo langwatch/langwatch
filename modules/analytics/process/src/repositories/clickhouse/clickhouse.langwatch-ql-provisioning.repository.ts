@@ -422,6 +422,47 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     }));
   }
 
+  /** A wider grant (whole table, database or server) counts; any partial revoke there does not. */
+  async holdsSelectGrant({
+    user,
+    database,
+    table,
+    columns,
+  }: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT countIf(is_partial_revoke = 1) = 0 AND (countIf(isNull(column)) > 0 OR ` +
+        `uniqExactIf(assumeNotNull(column), has({columns:Array(String)}, assumeNotNull(column))) ` +
+        `= length({columns:Array(String)})) AS granted FROM system.grants ` +
+        `WHERE user_name = {user:String} AND access_type = 'SELECT' ` +
+        `AND (isNull(database) OR database = {database:String}) ` +
+        `AND (isNull(table) OR table = {table:String})`,
+      { user, database, table, columns: [...columns] },
+    );
+    return Number(row?.granted) > 0;
+  }
+
+  async findViewsNaming({
+    database,
+    views,
+    relation,
+  }: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]> {
+    const rows = await this.client.rows(
+      `SELECT name FROM system.tables WHERE database = {database:String} ` +
+        `AND has({views:Array(String)}, name) AND position(create_table_query, {relation:String}) > 0`,
+      { database, views: [...views], relation },
+    );
+    return rows.map((row) => String(row.name));
+  }
+
   /** @param table Already qualified and validated by `keyMapTableQualifiedName`. */
   async findKeyMapHashes({
     table,

@@ -21,6 +21,17 @@ export class MemorySimulationRunStateRepository<ProjectionType extends Projectio
     return `${tenantId}:${aggregateId}`;
   }
 
+  /** Forgets these runs of the tenant, as a GDPR erase deletes their rows (ADR-217). */
+  forgetRuns({
+    tenantId,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): void {
+    for (const aggregateId of aggregateIds) this.store.delete(this.getKey(tenantId, aggregateId));
+  }
+
   /** The latest fold of every run the given tenants hold, in the order they were first stored. */
   findForTenants({ tenantIds }: { tenantIds: readonly string[] }): ProjectionType[] {
     const wanted = new Set(tenantIds);

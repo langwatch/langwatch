@@ -106,6 +106,8 @@ describe("classifyEventLogRowRetention", () => {
       ["governance_subject", "lw.governance.budget_crossing"],
       ["ingestion_pull", "lw.obs.ingestion_pull.configured"],
       ["ingestion_pull", "lw.obs.ingestion_pull.disabled"],
+      ["experiment_trace_erasure", "lw.experiment.trace_rows_erased"],
+      ["experiment_trace_erasure", "lw.experiment.trace_rows_erase_failed"],
       ["trace_project_milestone", "lw.trace.first_trace_recorded"],
       ["trace_project_milestone", "lw.trace.project_traced"],
       ["evaluation_lifecycle", "lw.evaluation.ran"],
@@ -156,6 +158,16 @@ describe("classifyEventLogRowRetention", () => {
         ).toBe(expected);
       },
     );
+  });
+
+  /** @scenario "Customer telemetry event families remain policy-bound" */
+  it("ages the runs an erasure found with the experiments category", () => {
+    expect(
+      classifyEventLogRowRetention({
+        AggregateType: "experiment_trace_erasure",
+        EventType: "lw.experiment.trace_runs_found",
+      }),
+    ).toBe("experiments");
   });
 
   /** @scenario "An aggregate type the policy does not list is retained indefinitely" */

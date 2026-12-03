@@ -29,4 +29,29 @@ export class MemoryCanonicalLogRecordAppendRepository extends CanonicalLogRecord
   async ensureLogRecords(records: CanonicalLogRecord[]): Promise<void> {
     for (const record of records) await this.ensureLogRecord(record);
   }
+
+  async findRecordIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    return this.#ofTraces(input).map(([, record]) => record.recordId);
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const [key] of this.#ofTraces(input)) this.#records.delete(key);
+  }
+
+  #ofTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): [string, CanonicalLogRecord][] {
+    return [...this.#records].filter(
+      ([, record]) =>
+        record.tenantId === tenantId &&
+        (traceIds.includes(record.correlationTraceId) || traceIds.includes(record.wireTraceId)),
+    );
+  }
 }

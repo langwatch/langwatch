@@ -38,6 +38,15 @@ export type AllSimulationSuitesRunData =
 
 /** Simulation's own persistence port. No consumer receives this through App. */
 export abstract class SimulationRepository {
+  /** The simulation runs that produced one of these traces; each is its own aggregate. */
+  abstract findRunIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]>;
+
+  /** Deletes these runs whole: a run's transcript is its traces' content (ADR-217). */
+  abstract eraseRuns(input: { tenantId: string; runIds: readonly string[] }): Promise<void>;
+
   abstract findScenarioSetsData(
     input: SimulationProjectDateRangeInput,
   ): Promise<SimulationSetData[]>;
@@ -87,6 +96,10 @@ export abstract class SimulationRepository {
 
 /** Deliberate disabled-store implementation for local and test composition. */
 export class NullSimulationRepository extends SimulationRepository {
+  async findRunIdsOfTraces(): Promise<string[]> {
+    return [];
+  }
+  async eraseRuns(): Promise<void> {}
   async findScenarioSetsData(): Promise<SimulationSetData[]> {
     return [];
   }

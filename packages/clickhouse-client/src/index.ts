@@ -297,12 +297,22 @@ export type {
   IdIndexRegistryStatements,
 } from "./idBound.ts";
 export { hasIdBound, ID_BOUND_MARKER, idBoundOf, IdIndexRegistry, readIdBound } from "./idBound.ts";
-export type { HeldTraceBound, TenantScopeTimeColumn } from "@langwatch/clickhouse-markers";
+export type {
+  HeldTraceBound,
+  TenantScopeTimeColumn,
+  TraceBearingTimeColumn,
+} from "@langwatch/clickhouse-markers";
 export {
+  keepingArchivedTraces,
   tenantScope,
   tenantScopeForLatestVersion,
+  tenantScopeKeepingArchivedTraces,
   tenantScopeWithConditions,
   tenantSet,
+  removedTraceKeys,
+  TRACE_REMOVAL_READ_COLUMNS,
+  TRACE_REMOVALS_TABLE,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-markers";
 export { refuseOverBudget, STATEMENT_BYTE_BUDGET } from "./statementBudget.ts";
 export {

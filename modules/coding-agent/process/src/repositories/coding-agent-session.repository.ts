@@ -65,6 +65,9 @@ export abstract class CodingAgentSessionRepository {
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession | null>;
 
+  /** Deletes the session's row and its id-index row; deleting none is not an error. */
+  abstract deleteSession(input: { tenantId: string; sessionId: string }): Promise<void>;
+
   abstract findBySessionIdWithApplied(input: {
     tenantId: string;
     sessionId: string;
