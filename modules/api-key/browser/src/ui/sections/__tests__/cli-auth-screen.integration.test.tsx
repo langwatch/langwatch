@@ -62,6 +62,7 @@ describe("given a pending device code", () => {
           credentialType: "device_session",
           management: false,
           client: null,
+          multiOrganization: false,
         },
       });
       renderWithApiKeyHost(<CliAuthScreen />, host);
@@ -192,6 +193,7 @@ describe("given the CLI asked for management access", () => {
     credentialType: "device_session" as const,
     management: true,
     client: null,
+    multiOrganization: false,
   };
 
   describe("when an organization admin approves", () => {
@@ -352,6 +354,7 @@ describe("given the CLI asked for a project API key", () => {
     credentialType: "project_api_key" as const,
     management: false,
     client: null,
+    multiOrganization: false,
   };
 
   describe("when the organization has shared projects", () => {
@@ -397,6 +400,7 @@ describe("given Laze asked to connect a project", () => {
     credentialType: "project_api_key" as const,
     management: false,
     client: "laze" as const,
+    multiOrganization: false,
   };
   const cliWording = /\bCLI\b|terminal|\.env/;
 
@@ -516,6 +520,7 @@ describe("given a second login is opened in the same tab", () => {
         credentialType: "device_session",
         management: false,
         client: null,
+        multiOrganization: false,
       },
     });
     rerender(

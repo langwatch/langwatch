@@ -116,7 +116,6 @@ export class ApiKeyLifecycleService {
 
   private readonly bindings: ApiKeyGrantsService;
   private readonly validation: ApiKeyBindingValidationService;
-
   private readonly repository: ApiKeyRepository;
   private readonly options: ApiKeyDependencies;
   private readonly grants: ApiKeyGrantPolicyService;
@@ -151,6 +150,15 @@ export class ApiKeyLifecycleService {
 
   async create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     return this.grantAndActivate(await this.writeDisabled(input));
+  }
+
+  /** A personal key its owner's live grants cap on every request, never at mint (ADR-212). */
+  async createFollowingOwner(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
+    if (!input.userId) {
+      throw new ApiKeyScopeViolationError("A key that follows its owner needs an owner");
+    }
+    const prepared = await this.prepare(input, { ownerCeilingAtCheck: true });
+    return this.grantAndActivate(await this.writeRow(prepared));
   }
 
   /** Validates and writes the key's row revoked; nothing is granted and no token is live yet. */
@@ -198,7 +206,10 @@ export class ApiKeyLifecycleService {
   }
 
   /** Parses and validates a create; the bindings and permissions it would grant. */
-  private async prepare(input: CreateApiKeyInput): Promise<PreparedKey> {
+  private async prepare(
+    input: CreateApiKeyInput,
+    { ownerCeilingAtCheck = false }: { ownerCeilingAtCheck?: boolean } = {},
+  ): Promise<PreparedKey> {
     const parsed = createApiKeyInputSchema.parse(input);
     if (!parsed.isSystemManaged && RESERVED_NAMES.has(parsed.name)) {
       throw new ApiKeyReservedNameError(parsed.name);
@@ -219,6 +230,7 @@ export class ApiKeyLifecycleService {
       organizationId: parsed.organizationId,
       bindings,
       permissions,
+      ownerCeilingAtCheck,
     });
     const effectiveBindings =
       parsed.userId || bindings.length
@@ -424,10 +436,7 @@ export class ApiKeyLifecycleService {
     }
   }
 
-  /**
-   * Retires the live keys minted under one key and answers how many it retired. Best effort, never
-   * fails the parent's revoke; `callerIsAdmin` is forced true here.
-   */
+  /** Best effort: retires the live keys minted under one key as an admin and counts them. */
   async revokeChildren({
     parentApiKeyId,
     organizationId,
@@ -450,9 +459,8 @@ export class ApiKeyLifecycleService {
       return 0;
     }
 
-    // A person's revoke of the parent is not a decision about each child, so
-    // the children record that their session went, not that someone chose
-    // them. Every other cause describes the session itself and passes down.
+    // A person's revoke of the parent is no decision about each child: the children record that
+    // their session went. Every other cause describes the session itself and passes down.
     const childCause: ApiKeyRevocationCause = cause === "user" ? "session" : cause;
 
     let revoked = 0;
@@ -480,10 +488,7 @@ export class ApiKeyLifecycleService {
   }
 
   private async getInOrganization(id: string, organizationId: string): Promise<StoredApiKey> {
-    const row = await this.repository.findByIdInOrganization({
-      id,
-      organizationId,
-    });
+    const row = await this.repository.findByIdInOrganization({ id, organizationId });
     if (!row) {
       throw new ApiKeyNotFoundError(id);
     }

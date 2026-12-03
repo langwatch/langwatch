@@ -665,6 +665,15 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
+        audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
+          await dependencies.auditLog.record({
+            userId,
+            organizationId,
+            action,
+            ...(apiKeyId ? { targetKind: "api_key", targetId: apiKeyId } : {}),
+            metadata: { ...details },
+          });
+        },
       },
       signUp: buildSignUpVerification({
         publicBaseUrl: config.publicBaseUrl,
