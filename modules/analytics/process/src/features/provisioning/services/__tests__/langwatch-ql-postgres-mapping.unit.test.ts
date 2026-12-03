@@ -528,10 +528,10 @@ describe("given a PostgreSQL-engine table is mapped", () => {
 
   describe("when a statement may name it twice at the concurrency cap", () => {
     /** @scenario "A mapped table's pool covers every concurrent statement naming it twice" */
-    it("holds the cap plus one connections and closes each on release", () => {
+    it("holds two connections per statement at the cap and closes each on release", () => {
       const cap = DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser;
 
-      expect(DEFAULT_POSTGRES_ENGINE_POOL_SIZE).toBeGreaterThanOrEqual(cap + 1);
+      expect(DEFAULT_POSTGRES_ENGINE_POOL_SIZE).toBeGreaterThanOrEqual(cap * 2);
       expect(statement()).toContain(
         `SETTINGS postgresql_connection_pool_size = ${DEFAULT_POSTGRES_ENGINE_POOL_SIZE}, ` +
           "postgresql_connection_pool_auto_close_connection = 1",

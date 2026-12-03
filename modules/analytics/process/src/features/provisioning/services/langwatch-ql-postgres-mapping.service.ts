@@ -42,12 +42,12 @@ interface LangWatchQLColumn {
 }
 
 /**
- * Connections one mapped table may hold open: one more than the identity's concurrency cap. A
- * statement naming a table twice holds two connections for its whole run, so at the cap every
- * statement can hold its first and the last still gets a second (analytics ADR-008).
+ * Connections one mapped table may hold open: two per statement the identity may run at once. A
+ * statement naming a table twice holds two connections for its whole run, so at the cap none waits
+ * on another (analytics ADR-008).
  */
 export const DEFAULT_POSTGRES_ENGINE_POOL_SIZE =
-  DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser + 1;
+  DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser * 2;
 
 /** Starts the engine-table comment that names the collection values the table was built on. */
 const CREDENTIAL_COMMENT_PREFIX = "lwql-credentials=";

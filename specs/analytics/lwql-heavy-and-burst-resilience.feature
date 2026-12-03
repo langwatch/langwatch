@@ -37,7 +37,7 @@ Feature: LangWatchQL survives heavy reads and bursts against PostgreSQL-backed t
   Scenario: A mapped table's pool covers every concurrent statement naming it twice
     Given the identity may run at most N statements at once
     When a PostgreSQL-engine table is mapped
-    Then its pool holds at least N plus one connections
+    Then its pool holds at least two connections for each of the N statements
     And it closes a connection when a statement releases it
 
   @unit

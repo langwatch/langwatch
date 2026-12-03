@@ -40,8 +40,8 @@ layout change (a content column of its own), which is a migration and a backfill
 twice holds two of its connections for its whole run. With a pool of two, four such statements at once
 each hold one and wait for another: two failed with 614 after 10 s and 20 s, the other two succeeded
 after 12 s and 24 s, once the failures freed connections. Ten plain single-reference statements at
-once, or forty queued, never failed. The 10 s is the pool's 5 s wait, tried twice. A pool of 11 with
-auto-close ran ten concurrent two-reference statements with no failure. That the failing production
+once, or forty queued, never failed. The 10 s is the pool's 5 s wait, tried twice. A pool of 20 with
+auto-close ran ten concurrent two-reference statements in 1.9 s with no queueing. That the failing production
 statement named its table twice is inferred from this reproduction, not read from its text.
 
 ## Decision
@@ -57,17 +57,19 @@ statement named its table twice is inferred from this reproduction, not read fro
    independent rows. The refused statement joins CTEs on the trace, takes quantiles and deduplicates, and
    a trace straddles any time slice. A rewriter that proves which statements slice safely and refuses the
    rest is a separate piece of work; the evidence here does not need it.
-3. **Pool of cap plus one, closed on release.** `DEFAULT_POSTGRES_ENGINE_POOL_SIZE` is
-   `maxConcurrentQueriesForUser + 1` (11): at the cap each statement can hold its first connection and the
-   last still gets a second. `postgresql_connection_pool_auto_close_connection = 1` closes a connection
-   when a statement releases it, so the larger pool holds no idle connections (measured: 11 retained
-   after a burst without it, none with it; no latency change locally). A statement naming a table three
-   times at the cap can still wait; it is bounded by the pool's wait, not by an unbounded deadlock.
+3. **Pool of two per statement at the cap, closed on release.** `DEFAULT_POSTGRES_ENGINE_POOL_SIZE` is
+   `2 x maxConcurrentQueriesForUser` (20): at the cap every statement can hold both connections of a
+   table it names twice, so none waits on another. (A first version used cap plus one, which only lets
+   one statement finish its second acquisition; the rest queue behind it, 7.3 s for ten 0.9 s statements
+   against 1.9 s at 20, and fail with 614 if the running one outlasts the pool wait.)
+   `postgresql_connection_pool_auto_close_connection = 1` closes a connection when a statement releases
+   it, so the larger pool holds no idle connections (measured: 11 retained after a burst without it, none
+   with it; no latency change locally). A statement naming a table three times at the cap can still wait.
 4. **Rolling migration.** The pool size joins the credential fingerprint, so every engine table built on
    the old pool reads as stale and the next provision converge rebuilds it (`CREATE OR REPLACE`).
 5. **The reader role's cap is the in-flight demand.** With auto-close, the demand is replicas times the
    concurrency cap times the references one statement is sized for: `2 x 10 x 8 + 3 = 163`, where the
-   old derivation (85 tables x 2 + 3) gave 173. Sizing by pools (85 x 11) would have asked for 938.
+   old derivation (85 tables x 2 + 3) gave 173. Sizing by pools (85 x 20) would have asked for 1,703.
 6. **A 614 is a retryable `lwql_source_unavailable` (503), not an unknown error.** No executor retry: a
    614 has already waited 10 s, and another attempt would double the latency of a statement the caller
    can retry as cheaply.
