@@ -37,6 +37,7 @@ function setup({
   operators = [],
   refuse,
   failFact = false,
+  failSessions = false,
   stored = profile(),
   operatorAddressesFixed = true,
 }: {
@@ -44,6 +45,7 @@ function setup({
   operators?: string[];
   refuse?: Error;
   failFact?: boolean;
+  failSessions?: boolean;
   stored?: UserProfile | null;
 } = {}) {
   const steps: unknown[][] = [];
@@ -68,6 +70,7 @@ function setup({
   const credentials = createApiFixture<AuthApi>({
     revokeAllBrowserSessions: async ({ userId }) => {
       steps.push(["auth.revokeAllBrowserSessions", userId]);
+      if (failSessions) throw new Error("session cache unavailable");
     },
     revokeCliTokens: async ({ userId }) => {
       steps.push(["auth.revokeCliTokens", userId]);
@@ -125,6 +128,23 @@ describe("AccountLifecycleService", () => {
         "user.deactivate",
         "auth.revokeAllBrowserSessions",
         "auth.revokeCliTokens",
+      ]);
+    });
+  });
+
+  describe("when a cached copy of the person's session cannot be cleared", () => {
+    /** @scenario Deactivation finishes its revocations and its fact even when a cached copy stays */
+    it("still revokes CLI tokens and records the fact, then fails so it runs again", async () => {
+      const { steps, service } = setup({ failSessions: true });
+
+      await expect(service.deactivate({ id: "user-1", actor: SYSTEM })).rejects.toThrow(
+        "session cache unavailable",
+      );
+      expect(steps.map(([step]) => step)).toEqual([
+        "user.deactivate",
+        "auth.revokeAllBrowserSessions",
+        "auth.revokeCliTokens",
+        "user.recordDeactivated",
       ]);
     });
   });

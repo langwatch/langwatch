@@ -2880,6 +2880,14 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_sign_up_challenge_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Complete the check on this page, then try again.",
+  },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>
@@ -2893,6 +2901,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",
@@ -4660,20 +4674,15 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
+  data_retention_length_above_plan_maximum: {
+    // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
+    title: "That retention length is too long for this plan",
     describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
+        ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
+        : "Pick a shorter retention length, or contact us about Enterprise.";
     },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
   },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so

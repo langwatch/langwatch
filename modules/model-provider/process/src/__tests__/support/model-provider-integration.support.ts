@@ -3,6 +3,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   ModelDefaultScope,
@@ -226,6 +227,14 @@ export const idService = PrefixedModelProviderIdService.create();
 /** No-op collaborators the write path calls but these suites never exercise. */
 export const noopConnectionRateLimiter = { assertAvailable: async () => {} };
 export const noopOnboardingDefaults = { seed: async () => {} };
+
+/** Every organisation stands and no requesting key is known (ADR-210); lineage has a suite. */
+export const lineageCollaborators = {
+  standing: createApiFixture<AuthzApi>({
+    getStanding: async () => ({ person: true, organization: true }),
+  }),
+  apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+};
 
 /**
  * A real `ModelProviderCatalog` (routing-handle rules, model metadata, static cost rates

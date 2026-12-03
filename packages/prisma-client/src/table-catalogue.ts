@@ -69,6 +69,7 @@ export const prismaTableCatalogue = {
   "InsightProjection": "InsightProjection",
   "InsightReaderProjection": "InsightReaderProjection",
   "InsightDailyScheduleProjection": "InsightDailyScheduleProjection",
+  "InsightRunInFlightProjection": "InsightRunInFlightProjection",
   "SavedView": "SavedView",
   "CustomGraph": "CustomGraph",
   "BatchEvaluation": "BatchEvaluation",
@@ -1376,6 +1377,34 @@ export const prismaModelFieldCatalogue = {
     "lastEventId",
     "projectionVersion"
   ],
+  "InsightRunInFlightProjection": [
+    "id",
+    "projectId",
+    "runId",
+    "conversationId",
+    "startedAt",
+    "lastSettledRunId",
+    "lastRunAt",
+    "lastRunOutcome",
+    "lastRunReason",
+    "lastRunFiled",
+    "lastRunRenewed",
+    "lastRunConversationId",
+    "newestRunId",
+    "newestRunSlot",
+    "newestRunSince",
+    "lastSettledRunSlot",
+    "lastSettledRunSince",
+    "lastSettledRunStartedAt",
+    "overtakenRunId",
+    "overtakenRunStartedAt",
+    "createdAt",
+    "updatedAt",
+    "occurredAt",
+    "acceptedAt",
+    "lastEventId",
+    "projectionVersion"
+  ],
   "SavedView": [
     "id",
     "projectId",
@@ -1618,6 +1647,8 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "scopes",
+    "lineageUserId",
+    "lineageApiKeyId",
     "organizationId"
   ],
   "ModelProviderScope": [
@@ -2566,6 +2597,8 @@ export const prismaModelFieldCatalogue = {
     "createdByDeviceLabel",
     "isSystemManaged",
     "createdByBrowserSessionId",
+    "lineageUserId",
+    "lineageApiKeyId",
     "createdAt",
     "updatedAt"
   ],
@@ -2740,7 +2773,9 @@ export const prismaModelFieldCatalogue = {
     "licenseTokenHash",
     "licenseInstanceId",
     "licenseExpiresAt",
-    "licenseId"
+    "licenseId",
+    "lineageUserId",
+    "lineageApiKeyId"
   ],
   "VirtualKeyScope": [
     "id",
@@ -4039,6 +4074,7 @@ export const prismaRelationCatalogue = {
   "InsightProjection": {},
   "InsightReaderProjection": {},
   "InsightDailyScheduleProjection": {},
+  "InsightRunInFlightProjection": {},
   "SavedView": {
     "project": "Project",
     "user": "User"

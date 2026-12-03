@@ -59,6 +59,8 @@ export const topicClusteringProcessStateSchema = z.object({
       startedAtMs: z.number().optional(),
       /** The run's OccurredAt upper bound; the watermark once its last page lands. */
       untilMs: z.number().optional(),
+      /** A finished page of this run recorded topics, so later pages merge instead of replace. */
+      topicsRecorded: z.boolean().optional(),
     })
     .nullable(),
   /** Traces that occurred before this were read by a finished run; incremental runs skip them. */
@@ -78,6 +80,7 @@ const topicClusteringProcessEventViewSchema = z.object({
   hasNextPage: z.boolean(),
   nextSearchAfter: topicClusteringSearchAfterSchema.nullable(),
   skippedReason: z.string().nullable().optional(),
+  topicsCount: z.number().nullable().optional(),
 });
 type TopicClusteringProcessEventView = z.infer<typeof topicClusteringProcessEventViewSchema>;
 
@@ -176,6 +179,7 @@ export function buildTopicClusteringProcessEventView(
     hasNextPage: "nextSearchAfter" in event.data && event.data.nextSearchAfter != null,
     nextSearchAfter: "nextSearchAfter" in event.data ? (event.data.nextSearchAfter ?? null) : null,
     skippedReason: "skippedReason" in event.data ? (event.data.skippedReason ?? null) : null,
+    topicsCount: "topicsCount" in event.data ? event.data.topicsCount : null,
   };
 }
 
@@ -232,6 +236,7 @@ const handleClusteringRunCompleted: EventHandler<
     return settle({ ...base, currentRun: null, clusteredThroughMs }, refMs);
   }
   const nextPage = view.page + 1;
+  const topicsRecorded = (state.currentRun?.topicsRecorded ?? false) || (view.topicsCount ?? 0) > 0;
   return settle(
     {
       ...base,
@@ -244,6 +249,7 @@ const handleClusteringRunCompleted: EventHandler<
         // stale-run deadline out and no wake could ever reclaim it.
         startedAtMs: state.currentRun?.startedAtMs ?? state.currentRun?.updatedAtMs ?? refMs,
         ...(state.currentRun?.untilMs === undefined ? {} : { untilMs: state.currentRun.untilMs }),
+        topicsRecorded,
       },
     },
     refMs,
@@ -252,6 +258,7 @@ const handleClusteringRunCompleted: EventHandler<
         runId: view.runId,
         page: nextPage,
         searchAfter: view.nextSearchAfter,
+        topicsRecorded,
         ...(state.currentRun?.untilMs === undefined
           ? {}
           : {
