@@ -43,7 +43,7 @@ LIMIT 200
 ```
 
 ```bash
-langwatch query --sql-file transcripts.sql --format jsonl --out transcripts.jsonl
+langwatch query --sql-file transcripts.sql --projects <project id> --format jsonl --out transcripts.jsonl
 ```
 
 `LIMIT 200` is the conversation cap, so a week with more conversations returns only the first 200 ids. To get the next 200, add `OFFSET 200` after the `LIMIT`, and write each page to its own file, because `--out` replaces the file. Replace `subtractDays(now(), 7)` with a fixed start time and add a fixed end time, so that conversations that arrive during the export do not shift the pages.

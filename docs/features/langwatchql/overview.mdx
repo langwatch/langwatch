@@ -42,7 +42,7 @@ You can send the same statement from REST, the CLI or MCP, and each one needs th
     ```bash
     npm install -g langwatch
     langwatch login
-    langwatch query "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
+    langwatch query --projects <project id> "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
     FROM traces
     WHERE OccurredAt >= subtractDays(now(), 1)
       AND ContainsErrorStatus
