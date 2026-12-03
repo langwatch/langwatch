@@ -7,7 +7,7 @@ import {
   piiRedactionOutcomeQuerySchema,
   type PiiRedactionOutcomeCount,
   type PiiRedactionOutcomeQuery,
-} from "@langwatch/data-privacy-contract/pii-redaction-outcomes";
+} from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 

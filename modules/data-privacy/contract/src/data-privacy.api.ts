@@ -3,14 +3,12 @@ import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
-  PiiRedactionOutcomeCount,
-  PiiRedactionOutcomeQuery,
-} from "./data-privacy.strict-redaction-outcomes.ts";
-import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";

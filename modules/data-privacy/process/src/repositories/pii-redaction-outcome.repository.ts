@@ -1,4 +1,4 @@
-import type { PiiRedactionOutcomeCount } from "@langwatch/data-privacy-contract/pii-redaction-outcomes";
+import type { PiiRedactionOutcomeCount } from "@langwatch/data-privacy-contract";
 
 /** One tallied count: one organization's Strict batches with one outcome on one UTC day. */
 export type PiiRedactionOutcomeTally = PiiRedactionOutcomeCount;

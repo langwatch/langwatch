@@ -19,10 +19,6 @@ import {
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
-import type {
-  PiiRedactionOutcomeCount,
-  PiiRedactionOutcomeQuery,
-} from "@langwatch/data-privacy-contract/pii-redaction-outcomes";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTenantId, type EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -402,9 +398,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#contentDrop.dropsAnyContent(await this.#privacy.getResolvedForProject(input));
   }
 
-  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]> {
-    return this.#outcomes.findOutcomes(input);
-  }
+  countPiiRedactionOutcomes: DataPrivacyApi["countPiiRedactionOutcomes"] = (input) =>
+    this.#outcomes.findOutcomes(input);
 
   redactLog(
     input: DataPrivacyLogRecord,

@@ -17,10 +17,6 @@
     "./pii-redaction-spend": {
       "types": "./dist/data-privacy.pii-redaction-spend.d.ts",
       "default": "./src/data-privacy.pii-redaction-spend.ts"
-    },
-    "./pii-redaction-outcomes": {
-      "types": "./dist/data-privacy.strict-redaction-outcomes.d.ts",
-      "default": "./src/data-privacy.strict-redaction-outcomes.ts"
     }
   },
   "scripts": {
