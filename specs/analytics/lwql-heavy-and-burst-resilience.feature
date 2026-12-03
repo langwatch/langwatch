@@ -24,7 +24,7 @@ Feature: LangWatchQL survives heavy reads and bursts against PostgreSQL-backed t
     Given the server refuses a statement for reading more bytes than its ceiling
     When the refusal reaches the caller
     Then the caller receives "query_scan_limit_exceeded"
-    And the remediation names the wide captured input and output columns as its first tip
+    And its first tip says to leave out the captured input and output columns when the query reads them
 
   # ---------------------------------------------------------------------------
   # Pools. Every PostgreSQL-engine table held two connections. A statement that

@@ -623,7 +623,7 @@ describe("given the server refuses a statement for reading more bytes than its c
         );
 
       expect(refusal.code).toBe("query_scan_limit_exceeded");
-      expect(refusal.tips[0]).toMatch(/captured input and output/i);
+      expect(refusal.tips[0]).toMatch(/captured input or output/i);
     });
   });
 });
