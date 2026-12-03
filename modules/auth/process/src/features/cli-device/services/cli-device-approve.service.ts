@@ -205,7 +205,7 @@ async function approve({
 }
 
 /**
- * A login across organizations (ADR-210): the parts are planned and checked now, so a refusal
+ * A login across organizations (ADR-212): the parts are planned and checked now, so a refusal
  * stamps nothing; the keys are minted at the exchange. The page's organization anchors the
  * session when the login reaches it, else the first part does.
  */

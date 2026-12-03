@@ -1,5 +1,5 @@
 /**
- * A CLI login key (ADR-210) is bound to a custom role and follows its owner's live access:
+ * A CLI login key (ADR-212) is bound to a custom role and follows its owner's live access:
  * what a command may do is the smaller of the owner's role and the login.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */

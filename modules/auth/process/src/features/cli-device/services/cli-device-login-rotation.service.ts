@@ -1,5 +1,5 @@
 /**
- * Rotating a CLI login that reaches several organizations (ADR-210).
+ * Rotating a CLI login that reaches several organizations (ADR-212).
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 
@@ -26,12 +26,12 @@ function refused(error: string, description: string, status: number): CliDeviceF
 export type CliRotatedSession = CliMintedSession &
   Readonly<{
     project?: Readonly<{ id: string; slug: string; name: string }>;
-    /** A multi-organization login's answer (ADR-210), keys minted at this rotation included. */
+    /** A multi-organization login's answer (ADR-212), keys minted at this rotation included. */
     login?: Readonly<Record<string, unknown>>;
   }>;
 
 /**
- * A multi-organization login's rotation (ADR-210): every part is re-proved on its own, so
+ * A multi-organization login's rotation (ADR-212): every part is re-proved on its own, so
  * losing one organization ends the login there only. With no part left the session ends.
  */
 export async function rotateLogin({

@@ -15,7 +15,7 @@ const deviceCodeRequestSchemaDefinition = z.object({
    * never free text, so no caller can pose as an app it is not. Project grants only.
    */
   client: z.enum(["laze"]).optional(),
-  /** The CLI keeps one key per organization, so the approval may reach all of them (ADR-210). */
+  /** The CLI keeps one key per organization, so the approval may reach all of them (ADR-212). */
   multi_organization: z.boolean().default(false),
 });
 export interface DeviceCodeRequestSchema extends Named<typeof deviceCodeRequestSchemaDefinition> {}
@@ -50,7 +50,7 @@ export const refreshRequestSchema: RefreshRequestSchema = refreshRequestSchemaDe
 
 /**
  * What a multi-organization login reaches: every organization the person belongs to (and any
- * they join later), a list of organizations, or a list of projects in any of them (ADR-210).
+ * they join later), a list of organizations, or a list of projects in any of them (ADR-212).
  */
 const cliLoginReachSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }),

@@ -174,7 +174,7 @@ export class ApiKeyCliService {
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
-    /** The owner's live grants cap the key on every request instead of at mint (ADR-210). */
+    /** The owner's live grants cap the key on every request instead of at mint (ADR-212). */
     followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }> {
     // An approval stamped before validation dropped these can still reach the exchange.

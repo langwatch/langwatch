@@ -281,10 +281,29 @@ describe("the projects collection, served by api-key", () => {
         name: "My Test Project Service Key",
         userId: null,
         createdByUserId: USER_ID,
+        requestingApiKeyId: API_KEY_ID,
         organizationId: ORGANIZATION_ID,
         permissionMode: "all",
         bindings: [{ role: "ADMIN", scopeType: "PROJECT", scopeId: "project_1" }],
       });
+    });
+
+    /** @scenario A project key provisioned through an API key descends from that key */
+    it("names the key the request came in on for lineage only, never as the grant ceiling", async () => {
+      const create = vi.fn(async () => MINTED);
+      const { send } = mount({
+        projects: { createInOrganization: vi.fn(async () => project()) },
+        apiKeys: { create },
+      });
+
+      await send("/api/projects", { method: "POST", body: BODY });
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ requestingApiKeyId: API_KEY_ID, userId: null }),
+      );
+      expect(create).not.toHaveBeenCalledWith(
+        expect.objectContaining({ callerApiKeyId: expect.anything() }),
+      );
     });
 
     it("provisions into a new team when the request names one instead of an id", async () => {

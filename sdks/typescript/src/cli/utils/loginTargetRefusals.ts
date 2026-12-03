@@ -1,6 +1,6 @@
 /**
  * The refusals of a multi-organization login: each says what went wrong and the way out, which
- * prints under the headline. Copy: the spec below, ADR-210.
+ * prints under the headline. Copy: the spec below, ADR-212.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 

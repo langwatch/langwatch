@@ -2,7 +2,7 @@
  * One CLI login across organizations: the parts it holds, one key per organization, and the
  * selection each part's key is minted with.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
- * @see dev/docs/adr/210-one-cli-login-reaches-every-organization.md
+ * @see dev/docs/adr/212-one-cli-login-reaches-every-organization.md
  */
 
 import {
@@ -34,7 +34,7 @@ export type CliLoginPart = CliLoginOrganization & Readonly<{ api_key_id: string 
 export type CliLoginRemoved = CliLoginOrganization &
   Readonly<{ reason: CliLoginRemovalReason; session_limit_days?: number }>;
 
-/** The login a session carries across rotations. Absent on a login from before ADR-210. */
+/** The login a session carries across rotations. Absent on a login from before ADR-212. */
 export type CliLogin = Readonly<{
   reach: CliLoginReach;
   /** Whether `langwatch login --management` asked for management access. */

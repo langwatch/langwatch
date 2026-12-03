@@ -1,5 +1,5 @@
 /**
- * One CLI login across organizations (ADR-210): the approval plans one part per organization,
+ * One CLI login across organizations (ADR-212): the approval plans one part per organization,
  * the exchange mints one key per part, each refresh re-proves every part and, for a login that
  * reaches all organizations, mints a key for one joined since.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
@@ -7,6 +7,7 @@
 
 import { ApiKeyScopeViolationError, type CliKeyScopeSummary } from "@langwatch/api-key-contract";
 import type { CliLoginReach } from "@langwatch/auth-contract";
+import { OrganizationSuspendedError } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -38,7 +39,7 @@ export type CliLoginMintedKey = Readonly<{
   scope: CliKeyScopeSummary;
 }>;
 
-/** The `login` field of an exchange or refresh answer (wire contract, ADR-210). */
+/** The `login` field of an exchange or refresh answer (wire contract, ADR-212). */
 export type CliLoginAnswer = Readonly<{
   reach: CliLoginReach;
   default_organization_id: string;
@@ -293,7 +294,7 @@ export class CliDeviceLoginService {
     };
   }
 
-  /** One part's key; a ceiling refusal skips the part rather than failing the whole login. */
+  /** One part's key; a ceiling refusal or a suspended organization skips only that part. */
   private async mintPart({
     userId,
     planned,
@@ -319,7 +320,8 @@ export class CliDeviceLoginService {
         followsOwner: true,
       });
     } catch (error) {
-      if (!ApiKeyScopeViolationError.is(error)) throw error;
+      if (!ApiKeyScopeViolationError.is(error) && !OrganizationSuspendedError.is(error))
+        throw error;
       logger.warn(
         { error, userId, organizationId: planned.organization_id },
         "[auth-cli] a login's key was refused in one organization; the login goes on without it",

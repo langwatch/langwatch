@@ -42,7 +42,7 @@ export class ApiKeyBindingValidationService {
     organizationId: string;
     bindings: ApiKeyScope[];
     permissions: string[] | undefined;
-    /** The owner's live grants cap the key on every request instead of here (ADR-210). */
+    /** The owner's live grants cap the key on every request instead of here (ADR-212). */
     ownerCeilingAtCheck?: boolean;
   }): Promise<void> {
     if (input.userId) {

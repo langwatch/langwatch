@@ -120,7 +120,7 @@ async function activeMemberOf({
   });
 
   // A login across organizations re-checks membership per organization when it
-  // mints, and anchors in another part when the approving one is gone (ADR-210).
+  // mints, and anchors in another part when the approving one is gone (ADR-212).
   if (record.reach && record.login_plan) return { user, organization };
 
   // Membership is re-derived HERE, not trusted from approval time: an admin

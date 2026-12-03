@@ -1,5 +1,5 @@
 /**
- * What a CLI login approval stamps (ADR-210): one planned part per organization the reach
+ * What a CLI login approval stamps (ADR-212): one planned part per organization the reach
  * names, each with the selection its key is minted with at the exchange.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */

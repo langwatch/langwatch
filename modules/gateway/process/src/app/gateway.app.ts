@@ -793,6 +793,8 @@ const virtualKeyDtos = GatewayVirtualKeyDtoService.create();
 type GatewayControlPlanePeers = Readonly<{
   /** The permission service every other surface on this process authorizes with. */
   authz: AuthzApi;
+  /** The requesting API key a new virtual key's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
   /** The project directory the tenancy graph composed. */
   projects: ProjectApi;
   /** The organization directory: existence, membership, groups and their members. */
@@ -862,6 +864,8 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: options.virtualKeyPepper }),
     ...(options.governanceSignals ? { governanceSignals: options.governanceSignals } : {}),
+    standing: peers.authz,
+    apiKeys: peers.apiKeys,
   });
   const { budgetSpend, principalSpend, openAdmissions } = repositories;
   const spendLedger = repositories.spendEvents;
@@ -1227,6 +1231,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       repositories,
       peers: {
         authz: setup.dependencies.authz,
+        apiKeys: setup.dependencies.apiKeys,
         projects: setup.dependencies.projects,
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
@@ -1318,6 +1323,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const internalProtocol = GatewayInternalProtocolService.create({
       virtualKeys: controlPlane.internalVirtualKeys,
       projects: setup.dependencies.projects,
+      standing: setup.dependencies.authz,
       jwt: secrets.jwtSecret ? GatewayJwtService.create({ secret: secrets.jwtSecret }) : void 0,
       store: repositories.internalStore,
       changes: controlPlane.internalChanges,
@@ -1594,6 +1600,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null> {
     return this.#internalProtocol.findVirtualKeyBySecret(secret);
+  }
+
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return this.#internalProtocol.getPersonStanding(input);
   }
 
   resolveLicenseToken(input: {
@@ -2986,6 +2996,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "legacyProjectKey", projectId: caller.projectId },
           actorUserId: `svc_${caller.projectId}`,
+          requestedBy: { apiKeyId: null, userId: null },
         };
       case "cliAccessToken":
         return {
@@ -2993,6 +3004,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "cliAccessToken", userId: caller.userId, projectId: caller.projectId },
           actorUserId: caller.userId,
+          requestedBy: { apiKeyId: null, userId: caller.userId },
         };
       case "apiKey":
         return {
@@ -3005,6 +3017,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
             organizationId: caller.organizationId,
           },
           actorUserId: caller.userId ?? `svc_${caller.resolvedProject?.id ?? caller.apiKeyId}`,
+          requestedBy: { apiKeyId: caller.apiKeyId, userId: caller.userId },
         };
     }
   }

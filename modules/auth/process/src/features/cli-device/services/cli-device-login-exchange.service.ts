@@ -1,5 +1,5 @@
 /**
- * Redeeming an approved device code for a login across organizations (ADR-210).
+ * Redeeming an approved device code for a login across organizations (ADR-212).
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 
@@ -61,7 +61,7 @@ async function homeOf({
 }
 
 /**
- * A login across organizations (ADR-210): one key per planned organization the person still
+ * A login across organizations (ADR-212): one key per planned organization the person still
  * belongs to, one session anchored in the home organization, and the `login` field listing
  * every key. The top-level fields stay the home organization's, for older readers.
  */

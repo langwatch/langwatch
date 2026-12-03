@@ -7,6 +7,7 @@ const organization = (id: string): ReachOrganization => ({
   name: id.toUpperCase(),
   slug: id,
   role: "MEMBER",
+  governed: true,
   projects: [],
 });
 

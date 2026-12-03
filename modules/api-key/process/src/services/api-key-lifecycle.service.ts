@@ -18,14 +18,16 @@ import {
 } from "@langwatch/api-key-contract";
 import type { AuthzGrantCaller } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { ApiKeyRepository, StoredApiKey } from "../repositories/api-key.repository.ts";
-import { createRecord } from "../rules/api-key-record.rules.ts";
+import { createRecord, type KeyLineage } from "../rules/api-key-record.rules.ts";
 import { ApiKeyBindingValidationService } from "./api-key-binding-validation.service.ts";
 import type { ApiKeyGrantPolicyService } from "./api-key-grant-policy.service.ts";
 import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
+import { ApiKeyLineageService } from "./api-key-lineage.service.ts";
 import type { ApiKeyTokenResolutionService } from "./api-key-token-resolution.service.ts";
 import type { ApiKeyDependencies } from "./api-key.service.ts";
 
@@ -70,6 +72,7 @@ type PreparedKey = {
   parsed: z.infer<typeof createApiKeyInputSchema>;
   bindings: ApiKeyScope[];
   permissions: string[] | undefined;
+  lineage: KeyLineage;
 };
 
 function disabledKey({
@@ -113,12 +116,12 @@ export class ApiKeyLifecycleService {
 
   private readonly bindings: ApiKeyGrantsService;
   private readonly validation: ApiKeyBindingValidationService;
-
   private readonly repository: ApiKeyRepository;
   private readonly options: ApiKeyDependencies;
   private readonly grants: ApiKeyGrantPolicyService;
   private readonly answers: Pick<ApiKeyTokenResolutionService, "forget">;
   private readonly released: ApiKeyGrantReleaseService;
+  private readonly lineages: ApiKeyLineageService;
 
   private constructor({
     repository,
@@ -138,13 +141,18 @@ export class ApiKeyLifecycleService {
     this.bindings = ApiKeyGrantsService.create({ authz: options.authz });
     this.released = ApiKeyGrantReleaseService.create({ grants: options.grants });
     this.validation = ApiKeyBindingValidationService.create({ grants });
+    this.lineages = ApiKeyLineageService.create({
+      repository,
+      authz: options.authz,
+      now: nowInstant,
+    });
   }
 
   async create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     return this.grantAndActivate(await this.writeDisabled(input));
   }
 
-  /** A personal key its owner's live grants cap on every request, never at mint (ADR-210). */
+  /** A personal key its owner's live grants cap on every request, never at mint (ADR-212). */
   async createFollowingOwner(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     if (!input.userId) {
       throw new ApiKeyScopeViolationError("A key that follows its owner needs an owner");
@@ -206,6 +214,7 @@ export class ApiKeyLifecycleService {
     if (!parsed.isSystemManaged && RESERVED_NAMES.has(parsed.name)) {
       throw new ApiKeyReservedNameError(parsed.name);
     }
+    await this.lineages.refuseInSuspendedOrganization(parsed);
 
     const bindings = parsed.bindings;
     const permissions = this.grants.findValidatedPermissions({
@@ -237,7 +246,8 @@ export class ApiKeyLifecycleService {
       throw new ApiKeyScopeViolationError("A personal API key needs at least one role binding");
     }
 
-    return { parsed, bindings: effectiveBindings, permissions };
+    const lineage = await this.lineages.lineageFor(parsed);
+    return { parsed, bindings: effectiveBindings, permissions, lineage };
   }
 
   private async writeRow(prepared: PreparedKey): Promise<DisabledApiKey> {
@@ -251,6 +261,7 @@ export class ApiKeyLifecycleService {
         lookupId: generated.lookupId,
         hashedSecret: generated.hashedSecret,
         grants: prepared.bindings,
+        lineage: prepared.lineage,
       }),
     );
 
@@ -388,7 +399,7 @@ export class ApiKeyLifecycleService {
     });
 
     if (input.cascadeToChildren ?? true) {
-      await this.revokeChildrenOf({
+      await this.revokeChildren({
         parentApiKeyId: input.id,
         organizationId: input.organizationId,
         callerUserId: input.callerUserId,
@@ -422,18 +433,11 @@ export class ApiKeyLifecycleService {
     return { revoked: revoked.length };
   }
 
-  /** Retires the live keys minted under one key and answers how many it retired. */
-  revokeChildren(input: {
-    parentApiKeyId: string;
-    organizationId: string;
-    callerUserId: string | null;
-    cause: ApiKeyRevocationCause;
-  }): Promise<number> {
-    return this.revokeChildrenOf(input);
-  }
-
-  /** Best effort, never fails the parent's revoke; `callerIsAdmin` is forced true here. */
-  private async revokeChildrenOf({
+  /**
+   * Retires the live keys minted under one key and answers how many it retired. Best effort, it
+   * never fails the parent's revoke; `callerIsAdmin` is forced true here.
+   */
+  async revokeChildren({
     parentApiKeyId,
     organizationId,
     callerUserId,
@@ -455,9 +459,8 @@ export class ApiKeyLifecycleService {
       return 0;
     }
 
-    // A person's revoke of the parent is not a decision about each child, so
-    // the children record that their session went, not that someone chose
-    // them. Every other cause describes the session itself and passes down.
+    // A person's revoke of the parent is no decision about each child: the children record that
+    // their session went. Every other cause describes the session itself and passes down.
     const childCause: ApiKeyRevocationCause = cause === "user" ? "session" : cause;
 
     let revoked = 0;
@@ -485,10 +488,7 @@ export class ApiKeyLifecycleService {
   }
 
   private async getInOrganization(id: string, organizationId: string): Promise<StoredApiKey> {
-    const row = await this.repository.findByIdInOrganization({
-      id,
-      organizationId,
-    });
+    const row = await this.repository.findByIdInOrganization({ id, organizationId });
     if (!row) {
       throw new ApiKeyNotFoundError(id);
     }

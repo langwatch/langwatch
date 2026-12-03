@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * One CLI login reaching every organization a person belongs to (ADR-210), over the real
+ * One CLI login reaching every organization a person belongs to (ADR-212), over the real
  * device flow and session service, with the key registry and directory held in memory.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
@@ -11,12 +11,13 @@ import {
 } from "@langwatch/api-key-contract";
 import { createRestRuntime } from "@langwatch/api/rest";
 import { cliRefreshTokenKey } from "@langwatch/auth-contract";
+import { OrganizationSuspendedError } from "@langwatch/authz-contract";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { MemorySharedCredentialStore } from "@langwatch/secrets/shared-credential";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { MemoryCliDeviceSettlementChannel } from "../../channels/memory/memory.cli-device-settlement.channel.ts";
@@ -110,6 +111,7 @@ function loginWorld() {
     ]),
     deactivated: false,
     ungoverned: new Set<string>(),
+    suspended: new Set<string>(),
     stuckKeyOrganizations: new Set<string>(),
     /** Projects he can open; SECRET is in ACME but on a team he is not in. */
     visible: new Set([SUPPORT_AGENT.id, CHECKOUT.id, BILLING.id]),
@@ -164,6 +166,9 @@ function loginWorld() {
     mintCliLoginKey: (input) => {
       if (!isMember(input.organizationId)) {
         return Promise.reject(new ApiKeyScopeViolationError("not a member"));
+      }
+      if (world.suspended.has(input.organizationId)) {
+        return Promise.reject(new OrganizationSuspendedError());
       }
       minted += 1;
       const id = `key-${minted}`;
@@ -437,15 +442,21 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
   });
 
   describe("when he is removed from the approving organization before the CLI exchanges", () => {
-    /** @scenario "Losing the approving organization before the exchange keeps the others" */
-    it("logs in to the organizations he still belongs to", async () => {
-      const world = loginWorld();
-      const grant = await startGrant(world);
+    let world: World;
+    let grant: Awaited<ReturnType<typeof startGrant>>;
+
+    beforeEach(async () => {
+      world = loginWorld();
+      grant = await startGrant(world);
       await world.api.post("/api/auth/cli/approve", {
         user_code: grant.user_code,
         organization_id: LANGWATCH.id,
         reach: { kind: "all" },
       });
+    });
+
+    /** @scenario "Losing the approving organization before the exchange keeps the others" */
+    it("logs in to the organizations he still belongs to", async () => {
       world.roles.delete(LANGWATCH.id);
 
       const exchanged = await world.api.post("/api/auth/cli/exchange", {
@@ -463,13 +474,6 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
 
     it("is refused when he belongs to none of them any more", async () => {
-      const world = loginWorld();
-      const grant = await startGrant(world);
-      await world.api.post("/api/auth/cli/approve", {
-        user_code: grant.user_code,
-        organization_id: LANGWATCH.id,
-        reach: { kind: "all" },
-      });
       world.roles.clear();
 
       const exchanged = await world.api.post("/api/auth/cli/exchange", {
@@ -604,6 +608,21 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       });
       expect(picked.status).toBe(403);
       await expect(picked.json()).resolves.toMatchObject({ error: "governance_required" });
+    });
+  });
+
+  describe("when ACME is suspended", () => {
+    /** @scenario "A suspended organization is left out of the login" */
+    it("logs in and refreshes everywhere else", async () => {
+      const world = loginWorld();
+      world.suspended.add(ACME.id);
+
+      const session = await logIn(world);
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(reached(session.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
+      expect(refreshed.status).toBe(200);
+      expect(reached(refreshed.body.login)).toEqual([LANGWATCH.id, PERSONAL.id].toSorted());
     });
   });
 

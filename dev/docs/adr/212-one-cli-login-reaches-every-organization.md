@@ -1,4 +1,4 @@
-# ADR-210: One CLI login reaches every organization
+# ADR-212: One CLI login reaches every organization
 
 **Date:** 2026-12-02
 

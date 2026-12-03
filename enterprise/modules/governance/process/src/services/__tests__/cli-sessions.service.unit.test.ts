@@ -103,7 +103,7 @@ describe("the governance CLI session inventory", () => {
     ]);
   });
 
-  describe("when the login reaches three organizations (ADR-210)", () => {
+  describe("when the login reaches three organizations (ADR-212)", () => {
     const login: CliTokenRecordEntry = {
       tokenKey: "lwcli:access:box",
       organizationId: "org-langwatch",

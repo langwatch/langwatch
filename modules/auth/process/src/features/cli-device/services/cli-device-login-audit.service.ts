@@ -1,5 +1,5 @@
 /**
- * The rows a CLI login leaves in each organization's audit log (ADR-210): the approval when the
+ * The rows a CLI login leaves in each organization's audit log (ADR-212): the approval when the
  * person approves, a started row per key the exchange or a refresh issues, an ended row at logout.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */

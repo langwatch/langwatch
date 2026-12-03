@@ -288,7 +288,7 @@ async function lookupDeviceFlow({
     management: record.management === true,
     // The known app connecting a project, which the approval page names; null for the CLI.
     client: record.client ?? null,
-    // A CLI that keeps one key per organization: the page offers every organization (ADR-210).
+    // A CLI that keeps one key per organization: the page offers every organization (ADR-212).
     multi_organization: record.multi_organization === true,
   });
 }

@@ -455,4 +455,4 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     Then it refuses with "personal_workspace_pending", a retryable 409, and issues no key
 
   # A person in several organizations: one login reaches all of them, see
-  # cli-login-organizations.feature and ADR-210.
+  # cli-login-organizations.feature and ADR-212.

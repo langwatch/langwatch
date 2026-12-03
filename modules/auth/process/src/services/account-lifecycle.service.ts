@@ -40,12 +40,23 @@ export class AccountLifecycleService {
     return new AccountLifecycleService(users, credentials, operatorAddressesFixed);
   }
 
-  /** Write, revoke, fact: a refused write revokes nothing; a failed fact leaves access ended. */
+  /**
+   * Write, revoke, fact: a refused write revokes nothing; a failed fact leaves access ended. Each
+   * step after the write is attempted whatever the one before did, then the first failure is
+   * thrown, so a cached session left behind never holds back the fact keys stop on (ADR-210).
+   */
   async deactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const user = await this.users.deactivate(input);
-    await this.credentials.revokeAllBrowserSessions({ userId: input.id });
-    await this.credentials.revokeCliTokens({ userId: input.id });
+    const [sessions] = await Promise.allSettled([
+      this.credentials.revokeAllBrowserSessions({ userId: input.id }),
+    ]);
+    const [cliTokens] = await Promise.allSettled([
+      this.credentials.revokeCliTokens({ userId: input.id }),
+    ]);
     await this.users.recordDeactivated(input);
+    for (const outcome of [sessions, cliTokens]) {
+      if (outcome.status === "rejected") throw outcome.reason;
+    }
 
     return user;
   }

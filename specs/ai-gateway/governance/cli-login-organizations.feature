@@ -7,7 +7,7 @@ Feature: One CLI login reaches every organization you can access
   One login holds one key per organization it reaches, grouped as one login (one device).
   The CLI sends the key of the organization that owns the target project. What a request
   can do is the smaller of the person's live role there and the login's own scope (the
-  owner ceiling, ADR-092 section 9). Decisions: dev/docs/adr/210-one-cli-login-reaches-every-organization.md
+  owner ceiling, ADR-092 section 9). Decisions: dev/docs/adr/212-one-cli-login-reaches-every-organization.md
 
   Background:
     Given "sam@langwatch.ai" is Admin in "LangWatch", Admin of "Sam Rivera Personal" and Member in "ACME"
@@ -281,6 +281,13 @@ Feature: One CLI login reaches every organization you can access
     When the CLI exchanges the code
     Then the login reaches the organizations he still belongs to
     And no key is minted in "LangWatch"
+
+  @integration @cli
+  Scenario: A suspended organization is left out of the login
+    Given "ACME" is suspended
+    When he runs "langwatch login" and approves without changing anything
+    Then the exchange answers keys for "LangWatch" and "Sam Rivera Personal" only
+    And a refresh of that login still succeeds
 
   @integration @cli @security
   Scenario: A refresh for another project can't widen a login narrowed to projects

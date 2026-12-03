@@ -92,6 +92,18 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
@@ -142,6 +154,13 @@ const registry = {
     tips: [
       "Ask someone with subscription:manage in the organization to set this length; it adds a storage line to the subscription",
       "Or pick 90 days or less, which the plan includes",
+    ],
+    docsPath: "/platform/data-retention",
+  },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
     ],
     docsPath: "/platform/data-retention",
   },
@@ -544,6 +563,12 @@ const registry = {
   organization_slug_taken: {
     tips: [
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
+    ],
+  },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
   workflow_result_too_large: {

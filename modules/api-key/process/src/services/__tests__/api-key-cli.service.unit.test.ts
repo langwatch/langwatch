@@ -180,7 +180,7 @@ describe("given a CLI login key mint", () => {
     });
   });
 
-  describe("when the login follows its owner (ADR-210)", () => {
+  describe("when the login follows its owner (ADR-212)", () => {
     it("mints past the creation-time ceiling and still retires the device's previous key", async () => {
       const { service, create, createFollowingOwner, revoke } = serviceWith({
         findForUser: () => Promise.resolve([OLD_KEY]),

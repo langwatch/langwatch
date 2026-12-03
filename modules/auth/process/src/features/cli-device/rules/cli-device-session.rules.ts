@@ -120,7 +120,7 @@ export interface CliDeviceCodeRecord {
    * none). Consumed by `/exchange`, which mints the user-scoped CLI key from it.
    */
   key_selection?: CliKeySelection;
-  /** The CLI keeps one key per organization, so the approval may reach many (ADR-210). */
+  /** The CLI keeps one key per organization, so the approval may reach many (ADR-212). */
   multi_organization?: boolean;
   /** For a multi-organization approval: what the person approved, and each part to mint. */
   reach?: CliLoginReach;

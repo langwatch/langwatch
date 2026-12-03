@@ -1,6 +1,6 @@
 /**
  * Where a command runs under a multi-organization login: which project, which organization, and
- * so which organization's key the request carries. Rules and copy: the spec below, ADR-210.
+ * so which organization's key the request carries. Rules and copy: the spec below, ADR-212.
  * @see specs/ai-gateway/governance/cli-login-organizations.feature
  */
 

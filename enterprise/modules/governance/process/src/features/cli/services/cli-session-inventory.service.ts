@@ -160,7 +160,7 @@ export class DefaultGovernanceCliSessionInventoryService {
     return { revokedTokens: revokedCount, revokedKeys };
   }
 
-  /** Every key of the login, one per organization it reaches (ADR-210), or its one key. */
+  /** Every key of the login, one per organization it reaches (ADR-212), or its one key. */
   private async revokeLoginKey({
     userId,
     session,

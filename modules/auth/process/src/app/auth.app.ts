@@ -116,6 +116,7 @@ import {
 import { SignInRouterShadow } from "../channels/http/http.sign-in-router-shadow.channel.ts";
 import { type SignUpAddressConfirmation } from "../channels/http/http.sign-up-confirmation.channel.ts";
 import type { PasswordResetMailChannel } from "../channels/password-reset-mail.channel.ts";
+import { turnstileSecretKey } from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import {
   type AuthLifecycleDefinition,
@@ -138,6 +139,7 @@ import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
 import { keyedIdentifierHasher } from "../rules/sign-in-identifier-hash.rules.ts";
+import { turnstileKeyCoverage } from "../rules/sign-up-challenge.rules.ts";
 import { buildSignUpVerificationUrl } from "../rules/signup-verification-link.rules.ts";
 import { resolveDialableIdentityProviderOrigins } from "../rules/trusted-origins.rules.ts";
 import { AccountLifecycleService } from "../services/account-lifecycle.service.ts";
@@ -289,6 +291,8 @@ export class AuthModule implements AuthApiContract {
     ...signInProviderSecrets,
     /** LangWatch's own sign-ups Slack webhook, shared with organization, billing and identity. */
     internalSlackSignupsWebhook,
+    /** Cloudflare Turnstile's private key: with TURNSTILE_SITE_KEY, sign-up's human check. */
+    turnstileSecretKey,
   } as const;
 
   readonly #sessions: BrowserSessionService;
@@ -361,6 +365,13 @@ export class AuthModule implements AuthApiContract {
 
   offersTwoStepVerification(): boolean {
     return this.#offersTwoStepVerification;
+  }
+
+  /** This deployment's answer to {@link AuthModule.offersSignUpChallenge}. */
+  #offersSignUpChallenge = false;
+
+  offersSignUpChallenge(): boolean {
+    return this.#offersSignUpChallenge;
   }
 
   getSignedInWith(input: { userId: string; sessionId: string }): Promise<SignedInWith> {
@@ -676,6 +687,7 @@ export class AuthModule implements AuthApiContract {
         revokeAllBrowserSessions: (input) => app.revokeAllBrowserSessions(input),
         isEmailUnconfigured: async () =>
           isEmailUnconfigured({ mail: await dependencies.notifications.getMailDelivery() }),
+        challenge: channels.signUpChallenge,
       }),
       processName,
       rateLimits: repositories.rateLimits,
@@ -745,6 +757,16 @@ export class AuthModule implements AuthApiContract {
       }),
     });
 
+    const turnstileKeys = await setup.secrets.into(turnstileSecretKey, (secretKey) =>
+      turnstileKeyCoverage({ siteKey: config.turnstileSiteKey, secretKey }),
+    );
+    if (turnstileKeys.coverage === "one") {
+      logger.warn(
+        { module: "auth", missingTurnstileKey: turnstileKeys.missing },
+        `Only one Turnstile key is set and ${turnstileKeys.missing} is missing: sign-up asks for no challenge. Set both, or neither`,
+      );
+    }
+    app.#offersSignUpChallenge = channels.signUpChallenge !== null;
     app.#offersPasskeys = config.passkeysEnabled;
     app.#passkeyAssertions = PasskeyAssertionService.create({
       passkeys: repositories.passkeys,
@@ -1203,7 +1225,7 @@ export class AuthModule implements AuthApiContract {
   }
 
   async requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
   ): Promise<SignUpVerificationRequest> {
     return this.requireSignUp().requestNewAccountVerification(input);
   }
@@ -1342,6 +1364,7 @@ function buildSignUpVerification({
   isWithinBudget,
   revokeAllBrowserSessions,
   isEmailUnconfigured,
+  challenge,
 }: {
   publicBaseUrl: string | undefined;
   mail: SignUpVerificationMailChannel;
@@ -1353,6 +1376,7 @@ function buildSignUpVerification({
   isWithinBudget: SignUpVerificationDeps["isWithinBudget"];
   revokeAllBrowserSessions: SignUpVerificationDeps["revokeAllBrowserSessions"];
   isEmailUnconfigured: SignUpVerificationDeps["isEmailUnconfigured"];
+  challenge: SignUpVerificationDeps["challenge"];
 }): SignUpVerificationService | null {
   if (!publicBaseUrl) return null;
 
@@ -1367,6 +1391,7 @@ function buildSignUpVerification({
     buildVerificationUrl: ({ token, callbackUrl }) =>
       buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
     isEmailUnconfigured,
+    challenge,
     now,
   });
 }

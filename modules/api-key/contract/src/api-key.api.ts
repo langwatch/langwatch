@@ -273,7 +273,7 @@ export interface ApiKeyApi {
     refreshWindowMs?: number;
     /**
      * The person's live grants cap the key on every request instead of at mint, so a
-     * whole-organization login key follows their access as it changes (ADR-210).
+     * whole-organization login key follows their access as it changes (ADR-212).
      */
     followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;

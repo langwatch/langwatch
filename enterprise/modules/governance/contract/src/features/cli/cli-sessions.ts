@@ -38,9 +38,9 @@ const cliSessionSchemaDefinition = z
     lastSeenMs: z.number().int().nonnegative(),
     expiresAtMs: z.number().int().nonnegative(),
     tokenKeys: z.array(z.string().min(1)),
-    /** The organizations a login reaches (ADR-210); absent on a login from before it. */
+    /** The organizations a login reaches (ADR-212); absent on a login from before it. */
     organizations: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
-    /** What the login was approved for; null on a login from before ADR-210. */
+    /** What the login was approved for; null on a login from before ADR-212. */
     reach: z.enum(["all", "organizations", "projects"]).nullable().optional(),
     /** How many projects a login narrowed to projects reaches. */
     projectCount: z.number().int().nonnegative().nullable().optional(),

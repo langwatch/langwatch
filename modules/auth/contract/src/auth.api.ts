@@ -80,7 +80,7 @@ export type CliTokenRecordEntry = Readonly<{
   organizationId: string;
   /** The login key the session minted at sign-in, where it minted one. */
   cliApiKeyId?: string | undefined;
-  /** A login across organizations (ADR-210): what it reaches and its key in each. */
+  /** A login across organizations (ADR-212): what it reaches and its key in each. */
   login?: Readonly<{
     reach: "all" | "organizations" | "projects";
     projectCount: number | null;
@@ -125,6 +125,11 @@ export interface AuthApi {
    * owned here). The account-security offer asks rather than redeclaring it.
    */
   offersTwoStepVerification(): boolean;
+  /**
+   * Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is
+   * handed the site key only when it does, so the widget never shows with nothing checking it.
+   */
+  offersSignUpChallenge(): boolean;
   /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
@@ -304,9 +309,10 @@ export interface AuthApi {
   /**
    * Mails a sign-up confirmation link, refusing an address that already has an account. Where
    * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
+   * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
    */
   requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
   ): Promise<SignUpVerificationRequest>;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;

@@ -65,9 +65,6 @@ export abstract class DataRetentionHostApi {
    */
   abstract isPlatformAdmin(): boolean;
 
-  /** Whether the organization's plan is the enterprise (or self-hosted) tier. */
-  abstract isEnterprise(): boolean;
-
   abstract route(): RetentionRouteReading;
 
   /** The whole next query string, so a screen can remove a key as well as set one. */

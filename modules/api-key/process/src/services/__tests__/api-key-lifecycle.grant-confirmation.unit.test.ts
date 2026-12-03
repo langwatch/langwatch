@@ -70,6 +70,7 @@ function makeService(
   const grantCalls: Record<string, unknown>[] = [];
   const dependencies = {
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async ({ apiKeyIds }: { apiKeyIds: string[] }) =>
         existing.grants.map((binding) => ({ ...binding, apiKeyId: apiKeyIds[0] })),
       hasPermission: async () => true,
@@ -343,7 +344,7 @@ describe("given a restricted key with no owner, creator or requesting key", () =
   });
 });
 
-describe("given a CLI login key that follows its owner (ADR-210)", () => {
+describe("given a CLI login key that follows its owner (ADR-212)", () => {
   const KEY_ID = "key_narrowed_login";
   const onlyTheKeyRefuses = async ({ principal }: { principal: Principal }) =>
     principal.type !== "apiKey";

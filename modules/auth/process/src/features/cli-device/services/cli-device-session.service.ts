@@ -344,7 +344,7 @@ export class CliDeviceSessionService {
     familyId?: string | undefined;
     /** Files the pair as a child of this family, so ending the family ends it. */
     parentFamilyId?: string | undefined;
-    /** A login across organizations, carried across rotations (ADR-210). */
+    /** A login across organizations, carried across rotations (ADR-212). */
     login?: CliLogin | undefined;
   }): Promise<CliMintedSession> {
     const accessToken = `lw_at_${randomBytes(32).toString("base64url")}`;
