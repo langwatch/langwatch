@@ -1,7 +1,9 @@
 import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { topicPipelineOverMemory } from "../../eventing/__tests__/topic-model-memory.fixture.ts";
 import { MemoryTopicClusteringClaimRepository } from "../../repositories/memory/memory.topic-clustering-claim.repository.ts";
 import { PrismaTopicClusteringRepository } from "../../repositories/prisma/prisma.topic-clustering.repository.ts";
 import { LegacyImportTopicClusteringMigration } from "../legacy-import.topic-clustering.migration.ts";
@@ -173,26 +175,30 @@ function makeMigration(prisma: PrismaClient, recordTopics = vi.fn().mockResolved
 describe("seedProjectTopicModel", () => {
   describe("given a project whose topics predate ownership and no projected model", () => {
     /** @scenario "A rebuild's later page is not released by the seed of a project's first run" */
-    it("stamps the seed with its newest topic's creation time, before any page was requested", async () => {
-      const { prisma } = guardedPrismaStub({
-        topicPages: [[]],
-        topicsByProject: {
-          p1: [
-            { ...topicRow("t1", "p1"), createdAt: new Date("2026-01-01T00:00:00Z") },
-            { ...topicRow("t2", "p1"), createdAt: new Date("2026-02-01T00:00:00Z") },
-          ],
-        },
+    it("stores the seed with its newest topic's creation time as the model's cursor", async () => {
+      const pipeline = topicPipelineOverMemory({ projectId: "p1" });
+      const legacyRow = (id: string, createdAt: string) => ({
+        id,
+        name: `topic-${id}`,
+        parentId: null,
+        embeddingsModel: "openai/text-embedding-3-small",
+        centroid: [0.1, 0.2],
+        p95Distance: 0.5,
+        automaticallyGenerated: true,
+        createdAt: Temporal.Instant.from(createdAt),
       });
-      const { migration, recordTopics } = makeMigration(prisma);
+      pipeline.holdLegacyRows([
+        legacyRow("t1", "2026-01-01T00:00:00Z"),
+        legacyRow("t2", "2026-02-01T00:00:00Z"),
+      ]);
 
-      await migration.seedProjectTopicModel("p1");
+      await expect(pipeline.deps.migration.seedProjectTopicModel("p1")).resolves.toBe("seeded");
 
-      expect(recordTopics).toHaveBeenCalledWith(
-        expect.objectContaining({
-          source: "seed",
-          occurredAt: Date.parse("2026-02-01T00:00:00Z"),
-        }),
-      );
+      await expect(pipeline.repository.findTopicModelCursor("p1")).resolves.toEqual({
+        id: expect.any(String),
+        occurredAtMs: Date.parse("2026-02-01T00:00:00Z"),
+      });
+      expect(await pipeline.storedTopicNames()).toEqual(["topic-t1", "topic-t2"]);
     });
   });
 });
