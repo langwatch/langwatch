@@ -145,6 +145,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           projectId: z.string(),
           /** How the project ran it: from a monitor, a guardrail, an experiment, or the API. */
           kinds: z.array(z.enum(["monitor", "guardrail", "experiment", "api"])),
+          /** False when 20 or more evaluators ran the type: `kinds` may then miss one. */
+          kindsComplete: z.boolean(),
           /** The project's monitors of this type, and how many of them are on. */
           monitors: z.number().int(),
           enabledMonitors: z.number().int(),

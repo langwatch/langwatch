@@ -2,10 +2,11 @@ import type { AuthApi } from "@langwatch/auth-contract";
 /** @see modules/staff-access/specs/staff-access-functions-platform.feature */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type {
-  EvaluationApi,
-  EvaluatorProjectUsage,
-  EvaluatorTypeUsage,
+import {
+  EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+  type EvaluationApi,
+  type EvaluatorProjectUsage,
+  type EvaluatorTypeUsage,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -106,7 +107,16 @@ function retentionStore({ count }: { count: number }) {
 }
 
 /** 3 projects in 2 organizations that ran one type, recording what each read named. */
-function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: boolean } = {}) {
+function typeStore({
+  evaluationTruncated = false,
+  evaluatorsPerProject = 1,
+  monitorType,
+}: {
+  evaluationTruncated?: boolean;
+  evaluatorsPerProject?: number;
+  /** The type each project's monitor runs now; no monitor when absent. */
+  monitorType?: string;
+} = {}) {
   const owners: Record<string, string> = {
     project_a1: "org_a",
     project_a2: "org_a",
@@ -117,7 +127,10 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
     runs,
     errors: 0,
     lastRunAt: Date.parse("2026-11-01T00:00:00Z"),
-    evaluators: [{ evaluatorId: `monitor_${projectId}`, guardrail: false }],
+    evaluators: Array.from({ length: evaluatorsPerProject }, (_, index) => ({
+      evaluatorId: index === 0 ? `monitor_${projectId}` : `evaluator_${index}`,
+      guardrail: false,
+    })),
   });
   const read = {
     projects: [] as string[],
@@ -169,7 +182,16 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
     monitors: createApiFixture<Pick<MonitorApi, "list">>({
       list: async ({ projectId }) => {
         read.projects.push(`monitors:${projectId}`);
-        return [];
+        if (monitorType === undefined) return [];
+        return [
+          {
+            id: `monitor_${projectId}`,
+            checkType: monitorType,
+            experimentId: null,
+            executionMode: "ON_MESSAGE",
+            enabled: true,
+          },
+        ] as never;
       },
     }),
     entitlements: createApiFixture<Pick<EntitlementApi, "getActivePlan">>({
@@ -379,6 +401,41 @@ describe("the platform ops function reads", () => {
       expect(store.read.traceReads).toEqual(
         expect.arrayContaining([["project_a1", "project_a2"], ["project_b1"]]),
       );
+    });
+  });
+
+  describe("when the monitor that ran the type has since moved to another type", () => {
+    /** @scenario "evaluators.projects_by_type keeps the kind of a monitor since moved to another type" */
+    it("reads its runs as a monitor's and counts no monitor of the type", async () => {
+      const store = typeStore({ monitorType: "langevals/exact_match" });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z", limit: 1 },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items[0]).toMatchObject({
+        kinds: ["monitor"],
+        kindsComplete: true,
+        monitors: 0,
+        enabledMonitors: 0,
+      });
+    });
+  });
+
+  describe("when a project ran the type from as many evaluators as evaluation names", () => {
+    /** @scenario "evaluators.projects_by_type says when a project's kinds may be incomplete" */
+    it("marks the row's kinds incomplete", async () => {
+      const store = typeStore({ evaluatorsPerProject: EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z", limit: 1 },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items[0]?.kindsComplete).toBe(false);
     });
   });
 

@@ -271,6 +271,7 @@ describe("the platform ops functions", () => {
             organizationId: ACME.id,
             projectId: ACME_PROJECT,
             kinds: ["guardrail", "monitor"],
+            kindsComplete: true,
             monitors: 2,
             enabledMonitors: 1,
             runs: 120,

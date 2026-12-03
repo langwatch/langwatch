@@ -5,7 +5,11 @@
  */
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { EvaluationApi, EvaluatorProjectUsage } from "@langwatch/evaluation-contract";
+import {
+  EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+  type EvaluationApi,
+  type EvaluatorProjectUsage,
+} from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -47,7 +51,7 @@ type OrganizationFacts = Readonly<{
   membersActive: number;
 }>;
 
-type TypeMonitor = MonitorKindFacts & Readonly<{ enabled: boolean }>;
+type ProjectMonitor = MonitorKindFacts & Readonly<{ enabled: boolean; ofType: boolean }>;
 
 /** Who runs one evaluator type, each project through the module that owns its facts (§3). */
 export class StaffAccessEvaluatorProjectReadsService {
@@ -96,7 +100,7 @@ export class StaffAccessEvaluatorProjectReadsService {
         organizationIds: [...new Set(identities.map((project) => project.organizationId))],
         since: window.since,
       }),
-      this.typeMonitorsOf({ projectIds: [...projects.keys()], evaluatorType: input.evaluatorType }),
+      this.monitorsOf({ projectIds: [...projects.keys()], evaluatorType: input.evaluatorType }),
     ]);
     const items = page.items.map((row) =>
       projectRowOf({
@@ -169,15 +173,15 @@ export class StaffAccessEvaluatorProjectReadsService {
     return facts;
   }
 
-  /** Each project's monitors of the evaluator type, a few projects at a time. */
-  private async typeMonitorsOf({
+  /** Each project's monitors: one since moved to another type still explains its past runs. */
+  private async monitorsOf({
     projectIds,
     evaluatorType,
   }: {
     projectIds: string[];
     evaluatorType: string;
-  }): Promise<Map<string, TypeMonitor[]>> {
-    const byProject = new Map<string, TypeMonitor[]>();
+  }): Promise<Map<string, ProjectMonitor[]>> {
+    const byProject = new Map<string, ProjectMonitor[]>();
     await pMapLimited({
       items: projectIds,
       concurrency: PROJECT_READS_IN_FLIGHT,
@@ -185,14 +189,13 @@ export class StaffAccessEvaluatorProjectReadsService {
         const monitors = await this.deps.monitors.list({ projectId });
         byProject.set(
           projectId,
-          monitors
-            .filter((monitor) => monitor.checkType === evaluatorType)
-            .map((monitor) => ({
-              id: monitor.id,
-              experimentId: monitor.experimentId ?? null,
-              executionMode: monitor.executionMode,
-              enabled: monitor.enabled,
-            })),
+          monitors.map((monitor) => ({
+            id: monitor.id,
+            experimentId: monitor.experimentId ?? null,
+            executionMode: monitor.executionMode,
+            enabled: monitor.enabled,
+            ofType: monitor.checkType === evaluatorType,
+          })),
         );
       },
     });
@@ -211,16 +214,18 @@ function projectRowOf({
   row: EvaluatorProjectUsage;
   project: { organizationId: string } | undefined;
   organizations: ReadonlyMap<string, OrganizationFacts>;
-  monitors: readonly TypeMonitor[];
+  monitors: readonly ProjectMonitor[];
   traces: { traces: number; lastTraceAt: number | null } | undefined;
 }): StaffAccessFunctionOutput<"evaluators.projects_by_type">["items"][number] {
+  const ofType = monitors.filter((monitor) => monitor.ofType);
   const organization = project ? organizations.get(project.organizationId) : undefined;
   return {
     organizationId: project?.organizationId ?? null,
     projectId: row.projectId,
     kinds: evaluatorKindsOf({ evaluators: row.evaluators, monitors }),
-    monitors: monitors.length,
-    enabledMonitors: monitors.filter((monitor) => monitor.enabled).length,
+    kindsComplete: row.evaluators.length < EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+    monitors: ofType.length,
+    enabledMonitors: ofType.filter((monitor) => monitor.enabled).length,
     runs: row.runs,
     errors: row.errors,
     lastRunAt: isoOfMs(row.lastRunAt),

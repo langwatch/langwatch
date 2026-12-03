@@ -155,6 +155,19 @@ Feature: Platform ops functions
     And it still counts all 3 projects in total
 
   @unit
+  Scenario: evaluators.projects_by_type keeps the kind of a monitor since moved to another type
+    Given a monitor ran the evaluator type in the range and now runs another type
+    When the agent calls "evaluators.projects_by_type" for the first type
+    Then the project's kinds are "monitor"
+    And it counts no monitor of the type
+
+  @unit
+  Scenario: evaluators.projects_by_type says when a project's kinds may be incomplete
+    Given a project ran the evaluator type from as many evaluators as evaluation names
+    When the agent calls "evaluators.projects_by_type"
+    Then the row is marked as having incomplete kinds
+
+  @unit
   Scenario: evaluators.projects_by_type counts traces one organization at a time
     Given 3 projects in 2 organizations ran the evaluator type
     When the agent reads them on one page
