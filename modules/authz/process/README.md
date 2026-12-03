@@ -319,6 +319,14 @@ A person and an organisation's standing, from the one standing record (ADR-210).
 getStanding(args: Queries.AuthzStandingInput): Promise<Queries.AuthzStanding>;
 ```
 
+#### `recordUserDeactivated`
+
+A deactivation, recorded in that standing record before the deactivation returns.
+
+```typescript
+recordUserDeactivated(args: Commands.AuthzUserDeactivatedInput): Promise<void>;
+```
+
 #### `revoke`
 
 ```typescript

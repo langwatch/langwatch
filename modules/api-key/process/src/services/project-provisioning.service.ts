@@ -7,6 +7,8 @@ import {
   type ProjectApi,
 } from "@langwatch/project-contract";
 
+import type { ApiKeyLineageService } from "./api-key-lineage.service.ts";
+
 /** The page a listing asks for, and the key (and its owner's role) whose reach cuts it. */
 export type VisibleProjectsQuery = Readonly<{
   apiKeyId: string;
@@ -45,6 +47,7 @@ export class ProjectProvisioningService {
     apiKeys: Pick<ApiKeyApi, "create" | "resolveVisibleProjects">;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
     projects: Pick<ProjectApi, "createInOrganization" | "listByOrganization">;
+    lineages: Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">;
   }): ProjectProvisioningService {
     return new ProjectProvisioningService(options);
   }
@@ -54,6 +57,7 @@ export class ProjectProvisioningService {
       apiKeys: Pick<ApiKeyApi, "create" | "resolveVisibleProjects">;
       organizations: Pick<OrganizationApi, "isMember" | "getMember">;
       projects: Pick<ProjectApi, "createInOrganization" | "listByOrganization">;
+      lineages: Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">;
     },
   ) {}
 
@@ -83,10 +87,14 @@ export class ProjectProvisioningService {
     return (await this.options.organizations.getMember({ organizationId, userId })).role;
   }
 
+  /** The key's create asks the same standing again; asking first leaves no project behind it. */
   async provisionProject({
     callerApiKeyId,
     ...input
   }: ProjectProvisioningRequest): Promise<ProvisionedProject> {
+    await this.options.lineages.refuseInSuspendedOrganization({
+      organizationId: input.organizationId,
+    });
     const project = await this.options.projects.createInOrganization(input);
     const created = await this.options.apiKeys.create({
       name: `${project.name} Service Key`,

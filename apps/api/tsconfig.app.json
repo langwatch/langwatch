@@ -234,6 +234,9 @@
       "path": "../../modules/account-suspension/process/tsconfig.build.json"
     },
     {
+      "path": "../../modules/user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/test-harness/tsconfig.build.json"
     },
     {

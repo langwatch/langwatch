@@ -67,13 +67,14 @@ export class PrismaAuthzUserStandingRepository extends AuthzUserStandingReposito
   }
 
   /**
-   * One statement over authz's standing table and the memberships it reads for every decision.
-   * A missing membership row leaves the person in standing; an organisation with no members stands.
+   * One statement over authz's standing table, memberships and grants (ADR-210). A person with a
+   * grant in the organisation but no membership row has left it; an organisation stands with no
+   * members only when it never had one, which a person's grant row, revoked or not, records.
    */
   async getStanding({ organizationId, userId }: AuthzStandingInput): Promise<AuthzStanding> {
     const rows = await this.database.$queryRaw`
       ${skipTenantCheck({
-        // One organisation's memberships and the platform-wide standing table (ADR-210).
+        // One organisation's memberships and grants, and the platform-wide standing table.
         SKIP_TENANT_CHECK: true,
       })}
       SELECT
@@ -86,9 +87,27 @@ export class PrismaAuthzUserStandingRepository extends AuthzUserStandingReposito
            WHERE m."organizationId" = ${organizationId}
              AND m."userId" = ${userId}
              AND m."disabledAt" IS NOT NULL
+        ) AND (
+          EXISTS (
+            SELECT 1 FROM "OrganizationUser" m
+             WHERE m."organizationId" = ${organizationId} AND m."userId" = ${userId}
+          ) OR NOT EXISTS (
+            SELECT 1 FROM "Grant" g
+             WHERE g."organizationId" = ${organizationId}
+               AND g."principalType" = 'USER'
+               AND g."principalId" = ${userId}
+               AND g."scopeType" <> 'RESOURCE'
+          )
         ) AS "person",
-        NOT EXISTS (
-          SELECT 1 FROM "OrganizationUser" m WHERE m."organizationId" = ${organizationId}
+        (
+          NOT EXISTS (
+            SELECT 1 FROM "OrganizationUser" m WHERE m."organizationId" = ${organizationId}
+          ) AND NOT EXISTS (
+            SELECT 1 FROM "Grant" g
+             WHERE g."organizationId" = ${organizationId}
+               AND g."principalType" = 'USER'
+               AND g."scopeType" <> 'RESOURCE'
+          )
         ) OR EXISTS (
           SELECT 1 FROM "OrganizationUser" m
           LEFT JOIN "AuthzUserStanding" s ON s."userId" = m."userId"

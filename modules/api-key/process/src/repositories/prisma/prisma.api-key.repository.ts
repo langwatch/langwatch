@@ -165,7 +165,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     const windowSeconds = API_KEY_SUSPENSION_PENDING_WINDOW_MS / 1000;
     const rows = await this.database.$queryRaw<(SuspensionRevokedKey & { live: boolean })[]>`
       ${skipTenantCheck({
-        // One person's own keys across their organizations, plus the organizations named.
+        // One person's keys and those descending from them, plus the organisations named.
         SKIP_TENANT_CHECK: true,
       })}
       WITH hit AS (
@@ -175,6 +175,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
            AND ("revokedAt" IS NULL
                 OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
            AND ("userId" = ${input.userId}
+                OR "lineageUserId" = ${input.userId}
                 OR "organizationId" = ANY(${[...input.organizationIds]}::text[]))
          FOR UPDATE
       )

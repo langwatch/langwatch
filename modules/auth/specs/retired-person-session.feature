@@ -63,3 +63,22 @@ Feature: A browser session answers to its person's standing on every door
     And the cache refuses to delete that person's cached sessions
     When auth receives that fact
     Then the delivery fails, so the lane delivers it again
+
+  @unit
+  Scenario: A removed member's sessions end, as a disabled member's do
+    Given organization has recorded a member as removed, by an administrator or the directory
+    When auth receives that fact
+    Then every stored session of that person and every cached copy is gone, wherever they sign in, as a disable does
+
+  @unit
+  Scenario: An erased person's cached session copies are cleared
+    Given identity has recorded a person as erased, so their stored sessions are already gone
+    When auth receives that fact
+    Then no cached copy of their sessions remains
+
+  @unit @integration
+  Scenario: Deactivation puts the person out of standing before it returns
+    Given an active person
+    When the person is deactivated
+    Then authz holds them out of standing before the deactivation returns, with the stored stamp
+    And a failure to tell authz is reported after the other steps are attempted

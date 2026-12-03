@@ -140,6 +140,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/share-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
