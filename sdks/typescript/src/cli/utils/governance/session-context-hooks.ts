@@ -279,10 +279,7 @@ function mergeHookEntries({
  * row naming `sessionStartGuidance` carries it as a second command, so removal
  * holds for both. Codex's guidance rides the AGENTS.md block instead.
  */
-function sessionContextHookEntry(
-  tool: HookedTool,
-  event: HookEvent,
-): Record<string, unknown> {
+function sessionContextHookEntry(tool: HookedTool, event: HookEvent): Record<string, unknown> {
   const commands = [sessionContextHookCommand(tool)];
   const agent: SessionContextAgent = SESSION_CONTEXT_AGENTS[tool];
   if (agent.sessionStartGuidance !== undefined && event === "SessionStart") {
