@@ -136,3 +136,9 @@ model BannedEmailDomain {
   `signup.banned_domains`, which answers the operator's user id, never an email; the door
   permission is `opsBanDomain:create`. As with a throwaway domain, an invited address and an
   address in `ADMIN_EMAILS` are still admitted on a banned domain.
+- v3 (2026-12-03), from review: an agent's approval request is checked when it is created, by
+  the same normaliser the ban uses (now in the organization contract): a name that is not a
+  domain, a bare or public suffix (`com`, `co.uk`) or a domain already banned is refused with the
+  ban's own code before anyone is asked, so no approval is spent on a ban that would be refused.
+  The request signs and the approval page shows the names as they will be stored (`*.a.example`
+  becomes `a.example`). An Ops ban refuses the same public suffixes.

@@ -1931,7 +1931,7 @@ interface Response {
 
 ### `bannedEmailDomains`
 
-Contract `../contract/src/banned-email-domains.ts:79`, router `src/transport/banned-email-domains.trpc.ts:17`.
+Contract `../contract/src/banned-email-domains.ts:124`, router `src/transport/banned-email-domains.trpc.ts:17`.
 
 | Procedure                  | Kind     | Gate                             | Input                         | Output |
 | -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
@@ -1941,9 +1941,9 @@ Contract `../contract/src/banned-email-domains.ts:79`, router `src/transport/ban
 
 ```typescript
 // bannedEmailDomains.find
-// Input: inline, ../contract/src/banned-email-domains.ts:81
+// Input: inline, ../contract/src/banned-email-domains.ts:126
 type Input = unknown;
-// Output: inline, ../contract/src/banned-email-domains.ts:82
+// Output: inline, ../contract/src/banned-email-domains.ts:127
 type Output = {
   domain: string;
   reason: string | null;
@@ -1957,12 +1957,12 @@ type Output = {
 }[];
 
 // bannedEmailDomains.ban
-// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:64
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:109
 interface Input {
   domain: string;
   reason?: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:85
+// Output: inline, ../contract/src/banned-email-domains.ts:130
 type Output = {
   domain: string;
   reason: string | null;
@@ -1976,11 +1976,11 @@ type Output = {
 }[];
 
 // bannedEmailDomains.unban
-// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:71
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:116
 interface Input {
   domain: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:88
+// Output: inline, ../contract/src/banned-email-domains.ts:133
 interface Output {
   ok: true;
 }

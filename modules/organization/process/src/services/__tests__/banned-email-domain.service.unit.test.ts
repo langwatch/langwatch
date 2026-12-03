@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationUserDirectoryRepository } from "../../repositories/memory/memory.organization-user-directory.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
+import { PrismaOrganizationUserDirectoryRepository } from "../../repositories/prisma/prisma.organization-user-directory.repository.ts";
 import { BannedEmailDomainService } from "../banned-email-domain.service.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 const AT = Temporal.Instant.from("2026-12-02T16:42:00Z");
 
@@ -116,9 +118,7 @@ describe("BannedEmailDomainService", () => {
     it("refuses before writing, so no committed ban answers with a failure", async () => {
       const failing = BannedEmailDomainService.create({
         repository,
-        users: {
-          findEmailsByIds: () => Promise.reject(new Error("directory unavailable")),
-        },
+        users: PrismaOrganizationUserDirectoryRepository.create(unreachableDatabase()),
         now: () => AT,
       });
 
@@ -128,7 +128,7 @@ describe("BannedEmailDomainService", () => {
           reason: null,
           by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
         }),
-      ).rejects.toThrow("directory unavailable");
+      ).rejects.toThrow(/Can't reach database server|connect|ECONNREFUSED/i);
       await expect(repository.findAll()).resolves.toEqual([]);
     });
   });

@@ -1,23 +1,29 @@
 /**
  * An agent bans sign-up email domains after its operator approved them with a passkey (ADR-210),
- * against Postgres when `LANGWATCH_TEST_DATABASE_URL` names one and the memory twins always.
+ * through the real organization module, on Postgres when `LANGWATCH_TEST_DATABASE_URL` names one
+ * and on the memory twins always.
  * @see modules/staff-access/specs/staff-access-ban-domain.feature
  */
 import { ClientAddress } from "@langwatch/api/policy";
 import { STAFF_ACCESS_PLATFORM_SCOPES, STAFF_ACCESS_SCOPES } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { StaffAccessDoorSession } from "@langwatch/staff-access-contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import { PostgresStaffAccessRepositories } from "../../repositories/prisma/prisma.staff-access.repositories.ts";
 import type { StaffAccessRepositories } from "../../repositories/staff-access.repositories.ts";
 import { staffAccessRest } from "../../transport/staff-access.rest.ts";
+import {
+  organizationsInMemory,
+  organizationsOver,
+} from "./support/staff-access-organization-store.ts";
 import {
   AGENT_IP,
   OLIVIA,
@@ -28,7 +34,12 @@ import {
   type StaffAccessWorld,
 } from "./support/staff-access-world.ts";
 
-type Backend = Readonly<{ name: string; repositories: () => StaffAccessRepositories }>;
+type Organizations = Readonly<{ organizations: OrganizationApi; stop: () => Promise<void> }>;
+type Backend = Readonly<{
+  name: string;
+  repositories: () => StaffAccessRepositories;
+  organizations: () => Promise<Organizations>;
+}>;
 type Agent = Awaited<ReturnType<StaffAccessWorld["enrol"]>>;
 
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
@@ -125,7 +136,24 @@ async function liveRead({
 }
 
 function scenarios(backend: Backend): void {
-  const world = () => staffAccessWorld({ repositories: backend.repositories() });
+  let booted: Organizations | null = null;
+  beforeEach(async () => {
+    booted = await backend.organizations();
+  });
+  afterEach(async () => {
+    await booted?.stop();
+  });
+  const organizations = (): OrganizationApi => {
+    if (!booted) throw new Error("the organization module is booted before each test");
+    return booted.organizations;
+  };
+  const world = () =>
+    staffAccessWorld({ repositories: backend.repositories(), bans: organizations() });
+  /** The domains these tests' operators banned; a shared database may hold others. */
+  const bannedNames = async () =>
+    (await organizations().findBannedEmailDomains())
+      .filter(({ bannedBy }) => [OLIVIA, PEDRO].includes(bannedBy.userId))
+      .map(({ domain }) => domain);
 
   describe(`on ${backend.name}`, () => {
     /** @scenario "The approval page shows the domains to ban" */
@@ -150,6 +178,46 @@ function scenarios(backend: Backend): void {
       });
     });
 
+    /** @scenario "The approval signs the domains as the ban will store them" */
+    it("signs and shows a wildcard, a capital or a trailing dot as the stored name", async () => {
+      const w = world();
+      const created = await pendingBan({
+        w,
+        agent: await w.enrol(),
+        domains: ["*.Spam-One.example.", "SPAM-ONE.EXAMPLE", "b.example"],
+      });
+
+      const page = await w.app.getApprovalRequest({
+        ...w.operator(OLIVIA),
+        requestId: created.requestId,
+      });
+
+      expect(page.bannedDomains).toEqual(["spam-one.example", "b.example"]);
+    });
+
+    /** @scenario "A request naming a domain the ban would refuse is refused before approval" */
+    it.each([
+      ["com", "banned_email_domain_bare_suffix"],
+      ["co.uk", "banned_email_domain_bare_suffix"],
+      ["spam_one.example", "banned_email_domain_invalid"],
+      ["already.example", "banned_email_domain_duplicate"],
+    ])("refuses %s with %s and asks nobody", async (domain, code) => {
+      const w = world();
+      await organizations().banEmailDomains({
+        domains: ["already.example"],
+        reason: null,
+        by: { kind: "operator", userId: PEDRO },
+      });
+      const agent = await w.enrol();
+
+      await expect(
+        codeOf(pendingBan({ w, agent, domains: ["fine.example", domain] })),
+      ).resolves.toBe(code);
+      await expect(
+        w.repositories.requests.countSince({ requesterId: agent.requester.id, since: w.state.at }),
+      ).resolves.toBe(0);
+    });
+
     /** @scenario "The approved session bans exactly the signed domains and ends" */
     it("bans a.example naming Olivia and the request, then ends the session", async () => {
       const w = world();
@@ -168,7 +236,7 @@ function scenarios(backend: Backend): void {
           staffAccessRequestId: requestId,
         },
       ]);
-      expect(w.state.bannedDomains.map(({ domain }) => domain)).toEqual(["a.example"]);
+      await expect(bannedNames()).resolves.toEqual(["a.example"]);
       const [row] = await w.repositories.requests.findById({ id: requestId });
       expect(row?.revokedAt).not.toBeNull();
       const trail = await w.repositories.events.findByRequest({ requestId });
@@ -187,7 +255,7 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.banEmailDomains({ session, body: { domains: ["a.example", "b.example"] } })),
       ).resolves.toBe("staff_ban_domain_mismatch");
-      expect(w.state.bannedDomains).toEqual([]);
+      await expect(bannedNames()).resolves.toEqual([]);
     });
 
     /** @scenario "A second write on the same session is refused as ended" */
@@ -199,7 +267,7 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.banEmailDomains({ session, body: { domains: ["a.example"] } })),
       ).resolves.toBe("staff_access_revoked");
-      expect(w.state.bannedDomains).toHaveLength(1);
+      await expect(bannedNames()).resolves.toEqual(["a.example"]);
     });
 
     /** @scenario "Only a ban-domain session reaches the ban route" */
@@ -223,19 +291,16 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.banEmailDomains({ session: read.session, body: { domains: ["a.example"] } })),
       ).resolves.toBe("not_found");
-      expect(w.state.bannedDomains).toEqual([]);
+      await expect(bannedNames()).resolves.toEqual([]);
     });
 
     /** @scenario "An approved agent reads the banned domains through an ops function" */
     it("answers the banned list to a session approved for signup.banned_domains", async () => {
       const w = world();
-      w.state.bannedDomains.push({
-        domain: "spam-one.example",
+      await organizations().banEmailDomains({
+        domains: ["spam-one.example"],
         reason: "Sign-up wave",
-        bannedBy: { userId: PEDRO, email: `${PEDRO}@langwatch.test` },
-        via: "ops",
-        staffAccessRequestId: null,
-        createdAt: w.state.at.epochMilliseconds,
+        by: { kind: "operator", userId: PEDRO },
       });
       const { session } = await liveRead({
         w,
@@ -250,14 +315,14 @@ function scenarios(backend: Backend): void {
       });
 
       expect(answer.output).toMatchObject({
-        items: [
-          {
+        items: expect.arrayContaining([
+          expect.objectContaining({
             domain: "spam-one.example",
             reason: "Sign-up wave",
             bannedByUserId: PEDRO,
             via: "ops",
-          },
-        ],
+          }),
+        ]),
       });
     });
   });
@@ -285,7 +350,11 @@ describe("an agent with no way to unban", () => {
   });
 });
 
-scenarios({ name: "memory", repositories: () => MemoryStaffAccessRepositories.create() });
+scenarios({
+  name: "memory",
+  repositories: () => MemoryStaffAccessRepositories.create(),
+  organizations: organizationsInMemory,
+});
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const connection = DB_URL
@@ -310,10 +379,11 @@ async function removeTestRows(): Promise<void> {
   await prisma.staffAccessRequest.deleteMany({ where: { ownerUserId: owners } });
   await prisma.staffAccessRequester.deleteMany({ where: { ownerUserId: owners } });
   await prisma.staffAccessChallenge.deleteMany({ where: { userId: owners } });
+  await prisma.bannedEmailDomain.deleteMany({ where: { bannedById: owners } });
 }
 
 describe.skipIf(!connection)("StaffAccessModule sign-up domain bans on Postgres", () => {
-  beforeAll(removeTestRows);
+  beforeEach(removeTestRows);
   afterAll(async () => {
     await removeTestRows();
     await connection?.client.$disconnect();
@@ -324,6 +394,10 @@ describe.skipIf(!connection)("StaffAccessModule sign-up domain bans on Postgres"
     repositories: () => {
       if (!connection) throw new Error("LANGWATCH_TEST_DATABASE_URL is required here");
       return PostgresStaffAccessRepositories.create({ prisma: connection.client });
+    },
+    organizations: () => {
+      if (!connection) throw new Error("LANGWATCH_TEST_DATABASE_URL is required here");
+      return organizationsOver({ prisma: connection.client as never });
     },
   });
 });

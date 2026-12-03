@@ -444,10 +444,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
     body,
   }: StaffAccessAgent & { body: StaffAccessRequestBody }): Promise<StaffAccessRequestCreated> {
     const requester = requesterOf(session);
+    const bannedDomains = await this.#bans.signableDomains({ domains: body.bannedDomains ?? [] });
     return this.#requests.createRequest({
       requesterId: requester.requesterId,
       ownerUserId: requester.ownerUserId,
-      body,
+      body: { ...body, bannedDomains },
       ipAddress: requester.ipAddress,
     });
   }

@@ -31,6 +31,51 @@ export interface BannedEmailDomainSchema extends Named<typeof bannedEmailDomainS
 export const bannedEmailDomainSchema: BannedEmailDomainSchema = bannedEmailDomainSchemaDefinition;
 export type BannedEmailDomain = z.infer<typeof bannedEmailDomainSchema>;
 
+const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** Common two-label public suffixes: banning one would refuse a whole country's registrations. */
+const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
+  [
+    "ac.uk co.uk gov.uk ltd.uk me.uk net.uk nhs.uk org.uk plc.uk sch.uk",
+    "asn.au com.au edu.au gov.au id.au net.au org.au",
+    "ac.nz co.nz geek.nz gen.nz govt.nz net.nz org.nz school.nz",
+    "ac.jp co.jp go.jp ne.jp or.jp ac.kr co.kr go.kr or.kr ne.kr",
+    "ac.za co.za gov.za net.za org.za ac.in co.in gov.in net.in org.in firm.in",
+    "com.ar com.br net.br org.br com.mx org.mx com.co com.pe com.ve com.uy",
+    "com.cn net.cn org.cn gov.cn com.hk org.hk com.tw org.tw com.sg edu.sg com.my",
+    "co.id or.id co.th in.th com.ph com.vn com.pk com.bd com.np com.lk",
+    "co.il org.il com.tr org.tr com.sa com.eg com.ng co.ke co.tz co.ug",
+    "com.ua org.ua com.pl net.pl org.pl co.at or.at com.gr com.cy com.mt com.es",
+  ].flatMap((group) => group.split(" ")),
+);
+
+/**
+ * The domain as stored: trimmed, lowercased, without a leading `@`, `*.` or dot or a trailing dot.
+ * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
+ * @throws {BannedEmailDomainBareSuffixError} for one label alone or a public suffix like `co.uk`
+ */
+export function normaliseBannedDomain({ raw }: { raw: string }): string {
+  const domain = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, "")
+    .replace(/^\*\./, "")
+    .replace(/^\./, "")
+    .replace(/\.$/, "");
+  const labels = domain.split(".");
+  if (
+    domain.length === 0 ||
+    domain.length > BANNED_EMAIL_DOMAIN_MAX_LENGTH ||
+    !labels.every((label) => LABEL.test(label))
+  ) {
+    throw new BannedEmailDomainInvalidError({ domain: raw.trim() });
+  }
+  if (labels.length < 2 || PUBLIC_SUFFIXES.has(domain)) {
+    throw new BannedEmailDomainBareSuffixError({ domain });
+  }
+  return domain;
+}
+
 /** A domain as typed; the service normalises it and refuses it by code when it is not one. */
 export const bannedEmailDomainInputSchema = z
   .string()

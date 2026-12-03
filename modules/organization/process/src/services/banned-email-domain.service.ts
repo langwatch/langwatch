@@ -9,6 +9,7 @@ import {
   BannedEmailDomainNotFoundError,
   type BanEmailDomainsActor,
   type BannedEmailDomain,
+  normaliseBannedDomain,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -17,7 +18,6 @@ import type {
   BannedEmailDomainRow,
 } from "../repositories/banned-email-domain.repository.ts";
 import type { OrganizationUserDirectoryRepository } from "../repositories/organization-user-directory.repository.ts";
-import { normaliseBannedDomain } from "../rules/banned-email-domain.rules.ts";
 
 type BannedEmailDomainDependencies = Readonly<{
   repository: BannedEmailDomainRepository;

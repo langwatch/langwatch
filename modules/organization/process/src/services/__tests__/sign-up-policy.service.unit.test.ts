@@ -8,12 +8,14 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { createTestLogger, type TestLogLines } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BannedEmailDomainRepository } from "../../repositories/banned-email-domain.repository.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
+import { PrismaBannedEmailDomainRepository } from "../../repositories/prisma/prisma.banned-email-domain.repository.ts";
 import { SignUpPolicyRepository } from "../../repositories/sign-up-policy.repository.ts";
 import { SignUpPolicyService, type SignUpPolicySettings } from "../sign-up-policy.service.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 class CountingRepository extends SignUpPolicyRepository {
   invited = new Set<string>();
@@ -31,38 +33,33 @@ class CountingRepository extends SignUpPolicyRepository {
   }
 }
 
-/** The memory list, counting each read and failing every read when told to. */
-class CountingBannedDomains implements Pick<BannedEmailDomainRepository, "findAnyOf"> {
-  readonly memory = MemoryBannedEmailDomainRepository.create();
-  asked: (readonly string[])[] = [];
-  failing = false;
-
-  async findAnyOf({ domains }: { domains: readonly string[] }) {
-    this.asked.push(domains);
-    if (this.failing) throw new Error("connection refused");
-    return this.memory.findAnyOf({ domains });
-  }
-
-  async ban(domain: string): Promise<void> {
-    await this.memory.createAll({
-      rows: [
-        {
-          id: `banned_${domain}`,
-          domain,
-          reason: null,
-          bannedById: "user_ops",
-          via: "ops",
-          staffAccessRequestId: null,
-          createdAt: nowInstant(),
-        },
-      ],
-    });
-  }
+/** A ban as an operator stores it, straight into the memory repository. */
+function banOn({
+  repository,
+  domain,
+}: {
+  repository: MemoryBannedEmailDomainRepository;
+  domain: string;
+}) {
+  return repository.createAll({
+    rows: [
+      {
+        id: `banned_${domain}`,
+        domain,
+        reason: null,
+        bannedById: "user_ops",
+        via: "ops",
+        staffAccessRequestId: null,
+        createdAt: nowInstant(),
+      },
+    ],
+  });
 }
 
 describe("SignUpPolicyService", () => {
   let repository: CountingRepository;
-  let banned: CountingBannedDomains;
+  let banned: MemoryBannedEmailDomainRepository;
+  let bannedSource: Pick<BannedEmailDomainRepository, "findAnyOf">;
   let log: TestLogLines;
   let settings: SignUpPolicySettings;
   let accounts: number;
@@ -74,7 +71,7 @@ describe("SignUpPolicyService", () => {
     SignUpPolicyService.create({
       settings,
       repository,
-      bannedDomains: banned,
+      bannedDomains: bannedSource,
       logger,
       authorization: createApiFixture<AuthzApi>({
         can: async ({ principal, permission, scope }) => {
@@ -97,7 +94,8 @@ describe("SignUpPolicyService", () => {
 
   beforeEach(() => {
     repository = new CountingRepository();
-    banned = new CountingBannedDomains();
+    banned = MemoryBannedEmailDomainRepository.create();
+    bannedSource = banned;
     ({ logger, lines: log } = createTestLogger());
     settings = {
       mode: "open",
@@ -339,11 +337,13 @@ describe("SignUpPolicyService", () => {
 
     /** @scenario "A new address on a permanent email domain is admitted" */
     it("admits a permanent domain after one read of the banned domains", async () => {
+      const asked = vi.spyOn(banned, "findAnyOf");
+
       await expect(
         policy().checkSignUp({ email: "sam@acme.com", hasAnyAccount: accounts > 0 }),
       ).resolves.toEqual({ allowed: true, via: "open" });
       expect(repository.reads + reads).toBe(0);
-      expect(banned.asked).toEqual([["acme.com"]]);
+      expect(asked.mock.calls).toEqual([[{ domains: ["acme.com"] }]]);
     });
 
     /** @scenario "A disposable domain is refused whatever its case and on any subdomain" */
@@ -419,7 +419,7 @@ describe("SignUpPolicyService", () => {
 
   describe("when an operator banned a domain", () => {
     beforeEach(async () => {
-      await banned.ban("spam-one.example");
+      await banOn({ repository: banned, domain: "spam-one.example" });
     });
 
     /** @scenario "A new address on a banned domain is refused as a disposable address" */
@@ -463,16 +463,17 @@ describe("SignUpPolicyService", () => {
     /** @scenario "A banned domain listed in SIGN_UP_ALLOWED_DOMAINS is admitted" */
     it("admits it when SIGN_UP_ALLOWED_DOMAINS lists it, without reading the list", async () => {
       settings = { ...settings, allowedDomains: ["spam-one.example"] };
+      const asked = vi.spyOn(banned, "findAnyOf");
 
       await expect(
         policy().checkSignUp({ email: "sam@spam-one.example", hasAnyAccount: accounts > 0 }),
       ).resolves.toEqual({ allowed: true, via: "open" });
-      expect(banned.asked).toEqual([]);
+      expect(asked).not.toHaveBeenCalled();
     });
 
     /** @scenario "An unbanned domain is admitted again" */
     it("admits it again once it is unbanned", async () => {
-      await banned.memory.deleteByDomain({ domain: "spam-one.example" });
+      await banned.deleteByDomain({ domain: "spam-one.example" });
 
       await expect(
         policy().checkSignUp({ email: "sam@spam-one.example", hasAnyAccount: accounts > 0 }),
@@ -483,17 +484,21 @@ describe("SignUpPolicyService", () => {
   describe("when sign-up is open and a permanent address signs up", () => {
     /** @scenario "Open sign-up reads the banned domains once for a permanent address" */
     it("asks the banned list once for the domain and each parent above the suffix", async () => {
+      const asked = vi.spyOn(banned, "findAnyOf");
+
       await expect(
         policy().checkSignUp({ email: "sam@eu.mail.acme.io", hasAnyAccount: accounts > 0 }),
       ).resolves.toEqual({ allowed: true, via: "open" });
-      expect(banned.asked).toEqual([["eu.mail.acme.io", "mail.acme.io", "acme.io"]]);
+      expect(asked.mock.calls).toEqual([
+        [{ domains: ["eu.mail.acme.io", "mail.acme.io", "acme.io"] }],
+      ]);
       expect(repository.reads + reads).toBe(0);
     });
   });
 
   describe("when the banned domain list cannot be read", () => {
     beforeEach(() => {
-      banned.failing = true;
+      bannedSource = PrismaBannedEmailDomainRepository.create(unreachableDatabase());
     });
 
     /** @scenario "A sign-up is refused when the banned domains cannot be read" */

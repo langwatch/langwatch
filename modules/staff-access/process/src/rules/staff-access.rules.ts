@@ -164,11 +164,6 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
 
-/** A domain as a ban-domain request signs and compares it: trimmed, lowercase, no trailing dot. */
-export function canonicalDomain(domain: string): string {
-  return domain.trim().toLowerCase().replace(/\.$/, "");
-}
-
 /** The owner's mail lines naming who a suspend request suspends and what a ban request bans. */
 export function namedTargetLines({
   subjects,
@@ -343,7 +338,7 @@ export function pendingRequestRow({
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
     subjectUserIds: [...(body.subjectUserIds ?? [])],
-    bannedDomains: (body.bannedDomains ?? []).map(canonicalDomain),
+    bannedDomains: [...(body.bannedDomains ?? [])],
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,

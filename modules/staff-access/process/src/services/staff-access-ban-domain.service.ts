@@ -8,7 +8,11 @@ import { STAFF_ACCESS_BAN_DOMAIN_SCOPE } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  BannedEmailDomainDuplicateError,
+  normaliseBannedDomain,
+  type OrganizationApi,
+} from "@langwatch/organization-contract";
 import {
   StaffAccessNotFoundError,
   StaffBanDomainMismatchError,
@@ -22,7 +26,6 @@ import type {
   StaffAccessEventRepository,
   StaffAccessRequestRepository,
 } from "../repositories/staff-access.repository.ts";
-import { canonicalDomain } from "../rules/staff-access.rules.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 
@@ -35,7 +38,7 @@ type BanDomainDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: Pick<StaffAccessEventRepository, "create" | "finish">;
   sessions: Pick<StaffAccessSessionService, "endSession">;
-  organizations: Pick<OrganizationApi, "banEmailDomains">;
+  organizations: Pick<OrganizationApi, "banEmailDomains" | "findBannedEmailDomains">;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
@@ -45,6 +48,24 @@ export class StaffAccessBanDomainService {
 
   static create(deps: BanDomainDeps): StaffAccessBanDomainService {
     return new StaffAccessBanDomainService(deps);
+  }
+
+  /**
+   * The domains an approval signs, as the ban will store them, checked before anyone is asked:
+   * an approval is never spent on a domain the ban would refuse.
+   * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
+   * @throws {BannedEmailDomainBareSuffixError} for a bare or public suffix
+   * @throws {BannedEmailDomainDuplicateError} for a domain already banned
+   */
+  async signableDomains({ domains }: { domains: readonly string[] }): Promise<string[]> {
+    const named = [...new Set(domains.map((raw) => normaliseBannedDomain({ raw })))];
+    if (named.length === 0) return named;
+    const listed = new Set(
+      (await this.deps.organizations.findBannedEmailDomains()).map(({ domain }) => domain),
+    );
+    const duplicate = named.find((domain) => listed.has(domain));
+    if (duplicate) throw new BannedEmailDomainDuplicateError({ domain: duplicate });
+    return named;
   }
 
   /**
@@ -68,7 +89,8 @@ export class StaffAccessBanDomainService {
     ) {
       throw new StaffAccessNotFoundError();
     }
-    if (!sameSet({ signed: row.bannedDomains, asked: body.domains.map(canonicalDomain) })) {
+    const asked = body.domains.map((raw) => normaliseBannedDomain({ raw }));
+    if (!sameSet({ signed: row.bannedDomains, asked })) {
       throw new StaffBanDomainMismatchError();
     }
 

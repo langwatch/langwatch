@@ -66,6 +66,19 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     And it says the agent cannot ban any other domain with this approval, nor unban
 
   @integration
+  Scenario: The approval signs the domains as the ban will store them
+    Given an agent asks to ban "*.Spam-One.example.", "SPAM-ONE.EXAMPLE" and "b.example"
+    Then the request signs "spam-one.example" and "b.example"
+    And Olivia's approval page shows those names, as they will be banned
+
+  @integration
+  Scenario: A request naming a domain the ban would refuse is refused before approval
+    Given "already.example" is banned
+    When an agent asks to ban "fine.example" with "com", "co.uk", "spam_one.example" or "already.example"
+    Then the request is refused with "banned_email_domain_bare_suffix", "banned_email_domain_invalid" or "banned_email_domain_duplicate"
+    And no approval is asked for, so none is spent on a domain that cannot be banned
+
+  @integration
   Scenario: The CLI asks one approval naming the domains and bans them
     When the agent runs "langwatch ops ban-domain a.example b.example --reason 'Sign-up wave'"
     Then it asks one "signup:ban-domain" approval naming both domains

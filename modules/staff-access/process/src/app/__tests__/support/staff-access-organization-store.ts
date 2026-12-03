@@ -1,6 +1,6 @@
 /**
- * The organization module installed for real over the Postgres test database, so a fleet scan
- * pages its ids in the database's collation and counts seats from rows (ADR-202, 2026-12-02).
+ * The organization module installed for real, over the Postgres test database (a fleet scan pages
+ * ids in its collation, ADR-202) or over its memory repositories (an agent's ban runs, ADR-210).
  */
 import { randomBytes } from "node:crypto";
 
@@ -16,6 +16,7 @@ import { createApp } from "@langwatch/process";
 import {
   aesEncryption,
   memoryObjectStorage,
+  memoryStores,
   type StoresMemberSource,
 } from "@langwatch/process-stores";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
@@ -25,7 +26,7 @@ import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doub
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 
 /** The organization module's `OrganizationApi`, booted over `prisma`; stop the runtime after. */
-export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
+export function organizationsOver({ prisma }: { prisma: PrismaClient }) {
   const members: Record<string, unknown> = {
     prisma,
     encryption: aesEncryption(randomBytes(32)),
@@ -34,11 +35,17 @@ export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
     objectStorage: memoryObjectStorage(),
     eventReadSeat: createApiFixture<EventReadSeat>({}, "eventReadSeat (unread by a scan)"),
   };
-  const stores: StoresMemberSource = {
-    tier: "live",
-    order: Object.keys(members),
-    read: (name) => members[name],
-  };
+  return organizationsOn({
+    stores: { tier: "live", order: Object.keys(members), read: (name) => members[name] },
+  });
+}
+
+/** The organization module over its memory repositories: the real services, no database. */
+export function organizationsInMemory() {
+  return organizationsOn({ stores: memoryStores() });
+}
+
+async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
   const secrets = SecretsResolver.over(SecretsChain.start({ environment: {} }));
   const runtime = await createApp({
     role: "api",
