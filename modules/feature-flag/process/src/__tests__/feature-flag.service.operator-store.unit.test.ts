@@ -211,6 +211,26 @@ describe("given a flag was renamed and an operator row exists only under its old
     });
   });
 
+  describe("when an operator switches the flag", () => {
+    /** @scenario "Switching a renamed flag keeps the rules of its old row" */
+    it("keeps the old row's rule for its project", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertRules({
+        key: OLD_KEY,
+        rules: [{ match: { projectId: PROJECT_ID }, enabled: true }],
+        seedEnabled: true,
+        lastEditedBy: "operator-1",
+      });
+
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+      await expect(
+        service.isEnabled(RENAMED, { kind: "project", projectId: "another-project" }),
+      ).resolves.toBe(false);
+    });
+  });
+
   describe("when an operator clears the flag", () => {
     /** @scenario "Clearing a renamed flag clears the row stored under its old key" */
     it("deletes the old key's row, so the flag resolves to its default", async () => {
@@ -222,6 +242,18 @@ describe("given a flag was renamed and an operator row exists only under its old
 
       await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
       expect((await repository.findAll()).map(({ key }) => key)).not.toContain(OLD_KEY);
+    });
+
+    /** @scenario "Clearing a renamed flag never brings its old value back" */
+    it("deletes the old row before the current one", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+      const deletions = vi.spyOn(repository, "deleteByKey");
+
+      await service.clearStoredFlag({ key: RENAMED, lastEditedBy: "operator-1" });
+
+      expect(deletions.mock.calls).toEqual([[OLD_KEY], [RENAMED]]);
     });
   });
 });

@@ -373,13 +373,12 @@ export class FeatureFlagService {
   private async adoptLegacyRow({ key, lastEditedBy }: FeatureFlagWrite): Promise<void> {
     const [legacyKey] = this.legacyStoredKeysOf(key);
     if (!legacyKey) return;
-    const stored = await this.repository.findAll();
-    const legacy = stored.find((row) => row.key === legacyKey);
-    if (!legacy || stored.some((row) => row.key === key)) return;
-    await this.repository.upsertRules({
+    const legacy = await this.repository.findByKey(legacyKey);
+    if (!legacy) return;
+    await this.repository.insertIfAbsent({
       key,
+      enabled: legacy.enabled,
       rules: legacy.rules,
-      seedEnabled: legacy.enabled,
       lastEditedBy,
     });
   }
@@ -495,7 +494,8 @@ export class FeatureFlagService {
   }
 
   async clearStoredFlag({ key }: FeatureFlagWrite): Promise<void> {
-    for (const storedKey of [key, ...this.legacyStoredKeysOf(key)]) {
+    // Old row first: the current one answers until it is gone, so the old value never returns.
+    for (const storedKey of [...this.legacyStoredKeysOf(key), key]) {
       await this.repository.deleteByKey(storedKey);
       await this.rows.invalidate(storedKey);
     }

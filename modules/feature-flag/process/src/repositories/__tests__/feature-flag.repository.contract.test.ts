@@ -125,6 +125,36 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a row is written only if the key has none", () => {
+    it("writes the row of a key that has none", async () => {
+      const repository = backend.repository();
+
+      await repository.insertIfAbsent({
+        key: flagA(),
+        enabled: true,
+        rules: RULES,
+        lastEditedBy: null,
+      });
+
+      await expect(repository.findByKey(flagA())).resolves.toEqual({ enabled: true, rules: RULES });
+    });
+
+    /** @scenario "Copying a renamed flag's old row keeps a row another operator just saved" */
+    it("leaves an existing row unchanged", async () => {
+      const repository = backend.repository();
+      await repository.upsertEnabled({ key: flagA(), enabled: false, lastEditedBy: "user_pat" });
+
+      await repository.insertIfAbsent({
+        key: flagA(),
+        enabled: true,
+        rules: RULES,
+        lastEditedBy: null,
+      });
+
+      await expect(repository.findByKey(flagA())).resolves.toEqual({ enabled: false, rules: [] });
+    });
+  });
+
   describe("when several rows exist", () => {
     it("lists every row ordered by key", async () => {
       const repository = backend.repository();
