@@ -203,8 +203,9 @@ Feature: The most seats an organization held at once in a month
     Scenario: A burst of key role deletions corrects an organization's seats one read at a time
       Given the organization's API key roles are deleted many at once
       When each deletion asks for the organization's seats to be corrected
-      Then one correction runs at a time for the organization
+      Then each kind of change runs one correction at a time for the organization
       And the deletions that arrive while it runs wait as one correction behind it
+      And that correction starts no sooner than the projection wait after the last of them
 
   Rule: counting opens once for every organization that existed before it
 

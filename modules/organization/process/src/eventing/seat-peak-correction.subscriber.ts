@@ -51,9 +51,9 @@ const AFTER_BINDING_PROJECTED_MS = 2_000;
 const ORGANIZATION_WIDE_DEDUP_MS = 10 * 60_000;
 
 /**
- * A burst of one organization's grant changes is corrected by one read of its seats: one lane
- * per organization runs them in turn, and every event that arrives while one runs folds into
- * the single correction waiting behind it.
+ * A burst of one organization's grant changes is corrected by one read of its seats: each kind
+ * of change runs one correction at a time per organization, every event that arrives meanwhile
+ * folds into the one waiting behind it, and each fold moves its start past the projection wait.
  */
 const organizationWide = {
   delay: AFTER_BINDING_PROJECTED_MS,
@@ -61,7 +61,7 @@ const organizationWide = {
   deduplication: {
     makeId: (event: { tenantId: string }) => `seat-peak-view-only-line:${event.tenantId}`,
     ttlMs: ORGANIZATION_WIDE_DEDUP_MS,
-    extend: false,
+    extend: true,
   },
 };
 

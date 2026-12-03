@@ -76,7 +76,7 @@ describe("organization's organization-wide seat corrections", () => {
     const other = keyRoleEvent({ organizationId: "other", roleId: "apikey-role-c" });
 
     /** @scenario "A burst of key role deletions corrects an organization's seats one read at a time" */
-    it("runs every correction of one organization in one lane, whichever role it names", () => {
+    it("runs one organization's corrections in one lane, whichever role each names", () => {
       const groupKey = options?.groupKeyFn;
 
       expect(groupKey?.(acmeRoleA)).toBeDefined();
@@ -92,6 +92,7 @@ describe("organization's organization-wide seat corrections", () => {
       expect(deduplication?.makeId(acmeRoleA)).toBe(deduplication?.makeId(acmeRoleB));
       expect(deduplication?.makeId(acmeRoleA)).not.toBe(deduplication?.makeId(other));
       expect(deduplication?.ttlMs).toBeGreaterThan(SLOW_CORRECTION_MS);
+      expect(deduplication?.extend).toBe(true);
     });
   });
 });

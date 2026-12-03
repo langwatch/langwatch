@@ -18,7 +18,7 @@ const EDITOR_ROLE = "role-editor";
 const VIEWER_ROLE = "role-viewer";
 
 /** ACME: every full seat in use, Lite seats free, a role nobody holds yet, and 2,000 key roles. */
-function acmeAtItsFullSeatCap(): InviteService {
+function acmeAtItsFullSeatCap(): { invites: InviteService; rolesAskedFor: string[][] } {
   const memory = MemoryOrganizationDatabase.create();
   const role = (id: string, kind: string, permissions: string[]) =>
     memory.customRoles.set(id, {
@@ -39,8 +39,19 @@ function acmeAtItsFullSeatCap(): InviteService {
     takeBackHeldSeat: async () => false,
     withSeatLock: ({ work }) => work({ assertHeld: async () => {} }),
   };
-  return InviteService.create({
-    invites: MemoryOrganizationInviteRepository.create({ memory }),
+  const rolesAskedFor: string[][] = [];
+  const repository = MemoryOrganizationInviteRepository.create({ memory });
+  const recording = new Proxy(repository, {
+    get: (target, property) =>
+      property === "findCustomRolePermissions"
+        ? (input: Parameters<typeof target.findCustomRolePermissions>[0]) => {
+            rolesAskedFor.push(input.customRoleIds);
+            return target.findCustomRolePermissions(input);
+          }
+        : Reflect.get(target, property),
+  });
+  const invites = InviteService.create({
+    invites: recording,
     seats,
     plans: createApiFixture<Pick<EntitlementApi, "getActivePlan">>({
       getActivePlan: async () =>
@@ -53,25 +64,29 @@ function acmeAtItsFullSeatCap(): InviteService {
     throttle: {} as never,
     baseHost: "https://app.langwatch.ai",
   });
+  return { invites, rolesAskedFor };
 }
 
 describe("given every full seat is in use and the organisation holds thousands of key roles", () => {
   describe("when an administrator invites an external person with a role that edits", () => {
     /** @scenario "Seat reads load only the custom roles members and invitations reference" */
     it("refuses, as the role the invitation names takes a full seat", async () => {
+      const { invites, rolesAskedFor } = acmeAtItsFullSeatCap();
+
       await expect(
-        acmeAtItsFullSeatCap().checkLicenseLimits({
+        invites.checkLicenseLimits({
           organizationId: ORGANIZATION_ID,
           newInvites: [{ role: "EXTERNAL", teams: [{ customRoleId: EDITOR_ROLE }] }],
         }),
       ).rejects.toMatchObject({ code: "member_seat_limit_reached" });
+      expect(rolesAskedFor).toEqual([[EDITOR_ROLE]]);
     });
   });
 
   describe("when an administrator invites an external person with a view-only role", () => {
     it("lets the invitation through on a Lite seat", async () => {
       await expect(
-        acmeAtItsFullSeatCap().checkLicenseLimits({
+        acmeAtItsFullSeatCap().invites.checkLicenseLimits({
           organizationId: ORGANIZATION_ID,
           newInvites: [{ role: "EXTERNAL", teams: [{ customRoleId: VIEWER_ROLE }] }],
         }),
