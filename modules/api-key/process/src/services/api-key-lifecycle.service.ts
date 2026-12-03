@@ -387,7 +387,7 @@ export class ApiKeyLifecycleService {
     });
 
     if (input.cascadeToChildren ?? true) {
-      await this.revokeChildrenOf({
+      await this.revokeChildren({
         parentApiKeyId: input.id,
         organizationId: input.organizationId,
         callerUserId: input.callerUserId,
@@ -424,18 +424,11 @@ export class ApiKeyLifecycleService {
     }
   }
 
-  /** Retires the live keys minted under one key and answers how many it retired. */
-  revokeChildren(input: {
-    parentApiKeyId: string;
-    organizationId: string;
-    callerUserId: string | null;
-    cause: ApiKeyRevocationCause;
-  }): Promise<number> {
-    return this.revokeChildrenOf(input);
-  }
-
-  /** Best effort, never fails the parent's revoke; `callerIsAdmin` is forced true here. */
-  private async revokeChildrenOf({
+  /**
+   * Retires the live keys minted under one key and answers how many it retired. Best effort, never
+   * fails the parent's revoke; `callerIsAdmin` is forced true here.
+   */
+  async revokeChildren({
     parentApiKeyId,
     organizationId,
     callerUserId,
