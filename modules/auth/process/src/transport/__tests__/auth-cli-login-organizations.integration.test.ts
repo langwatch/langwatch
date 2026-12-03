@@ -117,6 +117,8 @@ function loginWorld() {
     stuckKeyOrganizations: new Set<string>(),
     /** Runs inside a refresh, after its keys are minted and before its tokens are. */
     duringRefresh: () => Promise.resolve(),
+    /** Runs once inside a logout, after it read the session and before it retires a key. */
+    duringLogout: undefined as (() => Promise<void>) | undefined,
     /** Projects he can open; SECRET is in ACME but on a team he is not in. */
     visible: new Set([SUPPORT_AGENT.id, CHECKOUT.id, BILLING.id]),
     /** Organizations where he holds management permissions. */
@@ -211,12 +213,14 @@ function loginWorld() {
     findDefaultCliSelection: () => Promise.resolve({ bindings: [], permissions: [] }),
     findById: ({ id }) => Promise.resolve(world.keys.get(id) ?? null),
     extendCliLoginKeyExpiry: () => world.duringRefresh(),
-    revokeCliLoginKeyForLogout: ({ apiKeyId, organizationId }) => {
+    revokeCliLoginKeyForLogout: async ({ apiKeyId, organizationId }) => {
+      const { duringLogout } = world;
+      world.duringLogout = undefined;
+      await duringLogout?.();
       if (world.stuckKeyOrganizations.has(organizationId)) {
-        return Promise.reject(new Error("api-key unavailable"));
+        throw new Error("api-key unavailable");
       }
       revoke(apiKeyId, "session");
-      return Promise.resolve();
     },
     revokeCliSessionKey: ({ apiKeyId, cause }) => {
       revoke(apiKeyId, cause ?? "session");
@@ -386,8 +390,11 @@ async function logIn(
   return (await exchanged.json()) as SessionAnswer;
 }
 
-async function refresh(world: World, refreshToken: string) {
-  const response = await world.api.post("/api/auth/cli/refresh", { refresh_token: refreshToken });
+async function refresh(world: World, refreshToken: string, projectId?: string) {
+  const response = await world.api.post("/api/auth/cli/refresh", {
+    refresh_token: refreshToken,
+    ...(projectId ? { project_id: projectId } : {}),
+  });
   return {
     status: response.status,
     body: (await response.json()) as SessionAnswer & { error?: string; message?: string },
@@ -870,6 +877,32 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
   });
 
+  describe("when he logs out while a refresh is under way", () => {
+    /** @scenario "A logout ends what an overlapping refresh added" */
+    it("ends the pair and the key the refresh added", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.set(LATER.id, "MEMBER");
+      let refreshed = 0;
+      world.duringLogout = async () => {
+        refreshed = (await refresh(world, session.refresh_token)).status;
+      };
+
+      const out = await world.api.post("/api/auth/cli/logout", {
+        refresh_token: session.refresh_token,
+        access_token: session.access_token,
+      });
+
+      expect(out.status).toBe(200);
+      expect(refreshed).toBe(200);
+      expect(world.keys.size).toBe(4);
+      expect(world.liveKeys()).toEqual([]);
+      await expect(world.sessions.findTokenRecordsForUser({ userId: USER_ID })).resolves.toEqual(
+        [],
+      );
+    });
+  });
+
   describe("when a logout names the tokens of two logins", () => {
     it("keeps both sessions while a key of the second cannot be retired", async () => {
       const world = loginWorld();
@@ -974,6 +1007,21 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       });
 
       expect(forked.status).toBe(403);
+    });
+
+    /** @scenario "A project session ends with the login's key in its organization" */
+    it("refuses the next refresh of a project session already open, and keeps the login", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      const child = await refresh(world, session.refresh_token, BILLING.id);
+      expect(child.status).toBe(200);
+      const homeKey = world
+        .liveKeys()
+        .find(({ organizationId }) => organizationId === LANGWATCH.id);
+      homeKey!.revokedAt = new Date();
+
+      expect((await refresh(world, child.body.refresh_token)).status).toBe(401);
+      expect((await refresh(world, session.refresh_token)).status).toBe(200);
     });
   });
 

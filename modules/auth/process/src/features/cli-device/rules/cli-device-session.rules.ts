@@ -147,6 +147,8 @@ export interface CliRefreshTokenRecord {
   family_id?: string;
   /** On a forked child: the family it was forked from, whose end is its end. */
   parent_family_id?: string;
+  /** On a child of a login: the login's key there. The child ends with it and never owns it. */
+  parent_api_key_id?: string;
   /** A login across organizations: one key per organization, carried across rotations. */
   login?: CliLogin;
 }
@@ -168,6 +170,8 @@ export interface CliAccessTokenRecord {
   family_id?: string;
   /** Mirror of the refresh record's field; see there. */
   parent_family_id?: string;
+  /** Mirror of the refresh record's field; see there. */
+  parent_api_key_id?: string;
   /** Mirror of the refresh record's field; see there. */
   login?: CliLogin;
 }

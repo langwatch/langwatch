@@ -475,7 +475,7 @@ describe("resolveLoginTarget()", () => {
         }),
       });
 
-      expect(error.message).toContain("langy");
+      expect(error.code).toBe("project_not_accessible");
     });
   });
 

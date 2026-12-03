@@ -56,22 +56,36 @@ export async function refuseEndedRotation({
   }
 }
 
-/** Refuses a project session from a login whose key in that organization was revoked. */
-export async function assertHomePartHolds({
+/** The login key a project session depends on: the login's key there, or its parent login's. */
+export function findLoginKeyIds(record: CliRefreshTokenRecord): readonly string[] {
+  const parts = record.login?.parts ?? [];
+  const home = parts.filter(({ organization_id }) => organization_id === record.organization_id);
+  if (home.length > 0) return home.map((part) => part.api_key_id);
+  return record.parent_api_key_id ? [record.parent_api_key_id] : [];
+}
+
+/**
+ * Refuses a project session once the login's key in that organization was revoked: opening one
+ * from the login, and refreshing one already open, which ends it.
+ */
+export async function assertLoginKeyHolds({
   flow,
+  refreshToken,
   record,
 }: {
   flow: CliDeviceFlowCollaborators;
+  refreshToken: string;
   record: CliRefreshTokenRecord;
 }): Promise<void> {
-  const part = record.login?.parts.find(
-    ({ organization_id }) => organization_id === record.organization_id,
-  );
-  if (!part) return;
-  const key = await flow.apiKeys().findById({ id: part.api_key_id });
-  if (key === null || key.revokedAt !== null) {
+  const [id] = findLoginKeyIds(record);
+  if (!id) return;
+  const key = await flow.apiKeys().findById({ id });
+  if (key !== null && key.revokedAt === null) return;
+  if (record.login) {
     throw refused("forbidden", "Project not found or you do not have access to it", 403);
   }
+  await flow.sessions().dropRefreshToken(refreshToken);
+  throw refused("invalid_grant", "The login this session came from was revoked", 401);
 }
 
 /**

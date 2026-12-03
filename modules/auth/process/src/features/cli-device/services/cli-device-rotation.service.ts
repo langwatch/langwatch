@@ -18,7 +18,8 @@ import { loginReachesProject } from "../rules/cli-login.rules.ts";
 import type { AuthDirectoryProject } from "./cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import {
-  assertHomePartHolds,
+  assertLoginKeyHolds,
+  findLoginKeyIds,
   refuseEndedRotation,
   rotateLogin,
   type CliRotatedSession,
@@ -298,7 +299,7 @@ async function rotateClaimed({
     record,
   });
 
-  await assertHomePartHolds({ flow, record });
+  await assertLoginKeyHolds({ flow, refreshToken: refresh_token, record });
   // Checked before anything is dropped: a refusal leaves the refresh token valid. A bound
   // project is re-proved on every rotation; a locked one never moves.
   const targetRef = projectRef ?? record.project_id;
@@ -318,6 +319,7 @@ async function rotateClaimed({
       projectLocked: true,
       clientInfo: record.client_info,
       parentFamilyId: await flow.sessions().familyOf({ refreshToken: refresh_token, record }),
+      parentApiKeyId: findLoginKeyIds(record)[0],
     });
 
     await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated: child });
@@ -337,6 +339,7 @@ async function rotateClaimed({
     cliApiKeyId: record.cli_api_key_id,
     familyId: record.family_id,
     parentFamilyId: record.parent_family_id,
+    parentApiKeyId: record.parent_api_key_id,
   });
 
   await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated });

@@ -344,6 +344,13 @@ Feature: One CLI login reaches every organization you can access
     Then the logout is refused as unfinished
     And logging out again once "ACME" answers ends the login everywhere
 
+  @integration @cli @security
+  Scenario: A logout ends what an overlapping refresh added
+    Given a refresh of his login is under way and adds a key in a new organization
+    When he logs out
+    Then the login's keys are revoked everywhere, the new one included
+    And the tokens the refresh answered no longer work
+
   @unit @cli
   Scenario: Revoking from devices ends the login in every organization
     When he revokes the login "box" on the devices page
@@ -405,6 +412,13 @@ Feature: One CLI login reaches every organization you can access
     Given an admin of "LangWatch" revoked the login's key there
     When the CLI refreshes its token for a project in "LangWatch"
     Then the refresh is refused
+
+  @integration @cli @security
+  Scenario: A project session ends with the login's key in its organization
+    Given a project session was opened from his login
+    When an admin revokes the login's key in that project's organization
+    Then the next refresh of the project session is refused
+    And the login itself goes on in its other organizations
 
   @integration @cli
   Scenario: A login that reaches nothing leaves the device's earlier login alone

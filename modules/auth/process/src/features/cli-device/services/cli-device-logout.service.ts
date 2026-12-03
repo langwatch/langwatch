@@ -4,6 +4,7 @@
  */
 
 import {
+  cliAccessTokenKey,
   CliDeviceFlowRefusedError,
   CliSessionRecordNotFoundError,
   logoutRequestSchema,
@@ -19,7 +20,7 @@ const logger = createLogger("langwatch:auth-cli");
 
 type PresentedRecord = Pick<
   CliRefreshTokenRecord,
-  "user_id" | "organization_id" | "cli_api_key_id" | "login"
+  "user_id" | "organization_id" | "cli_api_key_id" | "login" | "family_id"
 >;
 
 /** One OAuth refusal, in the two-field shape RFC 8628 clients parse. */
@@ -31,32 +32,73 @@ function refused(error: string, description: string, status: number): CliDeviceF
 }
 
 /**
- * The keys of every presented session are retired before any session is dropped: if one is still
- * live, the sessions stay, so a second logout or a revoke from the devices page can finish it.
+ * Retires every key of these sessions that is not in `retired` yet, trying each one, and refuses
+ * the logout when one is still live.
  */
-async function retireKeysFirst({
+async function retireKeys({
   flow,
   logins,
   records,
+  retired,
 }: {
   flow: CliDeviceFlowCollaborators;
   logins: CliDeviceLoginService;
   records: readonly PresentedRecord[];
+  retired: Set<string>;
 }): Promise<void> {
-  const retired = new Set<string>();
   let unfinished = false;
   for (const record of records) {
+    const parts = record.login?.parts.filter((part) => !retired.has(part.api_key_id));
+    const ownKeyIds = record.cli_api_key_id ? [record.cli_api_key_id] : [];
     const keyIds =
-      record.login?.parts.map((part) => part.api_key_id) ??
-      (record.cli_api_key_id ? [record.cli_api_key_id] : []);
-    if (keyIds.every((id) => retired.has(id))) continue;
-    const ended = record.login
-      ? (await logins.endLogin({ userId: record.user_id, login: record.login })).length === 0
-      : await retireOneKey({ flow, record });
+      parts?.map((part) => part.api_key_id) ?? ownKeyIds.filter((id) => !retired.has(id));
+    if (keyIds.length === 0) continue;
+    const ended =
+      record.login && parts
+        ? (await logins.endLogin({ userId: record.user_id, login: { ...record.login, parts } }))
+            .length === 0
+        : await retireOneKey({ flow, record });
     if (ended) for (const id of keyIds) retired.add(id);
     else unfinished = true;
   }
   if (unfinished) throw logoutUnfinished();
+}
+
+/**
+ * Ends the rest of each session's family, listing again until nothing new is found. A refresh that
+ * filed its pair meanwhile is listed; a later one finds its token gone and undoes itself.
+ */
+async function endFamilies({
+  flow,
+  logins,
+  records,
+  retired,
+  kept,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
+  records: readonly PresentedRecord[];
+  retired: Set<string>;
+  /** The presented access token, which stays so a refused logout can be sent again. */
+  kept: string | undefined;
+}): Promise<void> {
+  const seen = new Set(kept ? [cliAccessTokenKey(kept)] : []);
+  for (const userId of new Set(records.map(({ user_id }) => user_id))) {
+    const own = records.filter(({ user_id }) => user_id === userId);
+    const familyIds = new Set(own.flatMap(({ family_id }) => family_id ?? []));
+    const findUnseen = async () =>
+      (await flow.sessions().findFamilyTokens({ userId, familyIds })).filter(
+        ({ tokenKey }) => !seen.has(tokenKey),
+      );
+    let found = await findUnseen();
+    while (found.length > 0) {
+      await retireKeys({ flow, logins, records: found.map(({ record }) => record), retired });
+      const tokenKeys = found.map(({ tokenKey }) => tokenKey);
+      await flow.sessions().revokeTokens({ userId, tokenKeys });
+      for (const tokenKey of tokenKeys) seen.add(tokenKey);
+      found = await findUnseen();
+    }
+  }
 }
 
 /** Retires a one-organization session's key, trying twice; false when it is still live. */
@@ -135,12 +177,14 @@ export async function logout({
   // not be told its sign-out failed. There is simply nothing to revoke.
   if (!parsed.success) return answer({ ok: true });
 
-  const tokens = {
-    refreshToken: parsed.data.refresh_token,
-    accessToken: parsed.data.access_token,
-  };
-  await retireKeysFirst({ flow, logins, records: await presentedRecords({ flow, ...tokens }) });
-  await flow.sessions().endSession(tokens);
+  const { refresh_token: refreshToken, access_token: accessToken } = parsed.data;
+  const records = await presentedRecords({ flow, refreshToken, accessToken });
+  const retired = new Set<string>();
+  // Keys before tokens: a key still live leaves the session on file, to be ended again.
+  await retireKeys({ flow, logins, records, retired });
+  await flow.sessions().endSession({ refreshToken });
+  await endFamilies({ flow, logins, records, retired, kept: accessToken });
+  await flow.sessions().endSession({ accessToken });
 
   return answer({ ok: true });
 }
