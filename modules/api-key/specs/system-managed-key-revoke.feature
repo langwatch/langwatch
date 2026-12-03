@@ -38,4 +38,5 @@ Feature: Revoking a key the platform minted for itself releases its grants
     And the live key, a key still waiting for its activation and the customer keys keep theirs
     And a page with a key whose grants could not be released fails before its checkpoint, so a retry repeats it
     And the step saves its place after each page, resumes from it, and a second run releases nothing
+    And no key waits for its role's deletion to be readable, and a page is at most 50 keys
     And a dry run releases nothing and saves no checkpoint

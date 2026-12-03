@@ -18,7 +18,8 @@ const SWEPT_KEY_NAMES: readonly string[] = [
   WORKFLOW_RUN_API_KEY_NAME,
 ];
 
-const DEFAULT_PAGE_SIZE = 500;
+/** Small, because the step saves its place once per page and a run is cut at its deadline. */
+const DEFAULT_PAGE_SIZE = 50;
 
 /**
  * How far back the hourly run looks for grants a revoke left. Seven activation windows, a week, so

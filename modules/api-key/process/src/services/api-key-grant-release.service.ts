@@ -54,7 +54,9 @@ export class ApiKeyGrantReleaseService {
       if (dryRun) continue;
       for (const key of holding) {
         try {
-          await this.release({ key, callerUserId: null });
+          // The delete is durable once sent. Waiting up to 10 s per role to read it back would
+          // make a page of keys outlast the background step's deadline.
+          await this.release({ key, callerUserId: null, awaitProjection: false });
         } catch (err) {
           logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
           failedKeyIds.push(key.id);
