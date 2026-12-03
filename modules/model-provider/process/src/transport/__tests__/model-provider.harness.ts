@@ -159,6 +159,7 @@ export function mountableModelProviderApp(options: {
           permitted: permits(permission, scope),
           organizationRole: null,
         }),
+        getStanding: async () => ({ person: true, organization: true }),
       }),
     },
     infrastructure: {

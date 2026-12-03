@@ -1,0 +1,65 @@
+Feature: A browser session answers to its person's standing on every door
+  A session is held to one session check, on the app's own door and on Better Auth's
+  endpoints alike. Every deactivation and suspension path ends the person's sessions and
+  clears the cached copies; a copy it cannot clear is reported, so the path runs again.
+  Decision: dev/docs/adr/210-credentials-record-their-lineage-and-stop-with-their-person.md
+
+  @unit @integration
+  Scenario: A deactivated person's session reads as nobody while its row still exists
+    Given a person with a stored browser session
+    And the person has been deactivated
+    When the session is read on the app's door
+    Then it resolves nobody
+
+  @unit @integration
+  Scenario: A Better Auth endpoint is not handed a session the session check refuses
+    Given Better Auth still holds a copy of a session
+    And the session check refuses that session
+    When the browser calls a Better Auth endpoint such as linking a social account
+    Then Better Auth receives the request without the session cookie
+
+  @unit
+  Scenario: A Better Auth endpoint keeps a session the session check accepts
+    Given a live session the session check accepts
+    When the browser calls a Better Auth endpoint
+    Then Better Auth receives the session cookie unchanged
+
+  @unit
+  Scenario: A session check that cannot answer leaves the session off Better Auth's request
+    Given the session check fails while reading a presented session
+    When the browser calls a Better Auth endpoint
+    Then Better Auth receives the request without the session cookie
+    And a sign-in on that request still reaches Better Auth
+
+  @unit
+  Scenario: Signing out through Better Auth keeps the cookie so its copies go
+    Given the session check refuses a session Better Auth still holds
+    When the browser signs out through Better Auth
+    Then Better Auth receives the session cookie, so it deletes its own copies
+
+  @unit
+  Scenario: Ending all of a person's sessions reports a cached copy it could not clear
+    Given a person with stored sessions and cached copies
+    When all their sessions are ended and the cache refuses the delete
+    Then the stored sessions are gone
+    And the call fails, so whoever asked runs it again
+
+  @unit @integration
+  Scenario: Ending all of a person's sessions clears every cached copy
+    Given a person with stored sessions and cached copies
+    When all their sessions are ended
+    Then no cached copy of their sessions remains
+
+  @unit
+  Scenario: Deactivation finishes its revocations and its fact even when a cached copy stays
+    Given a person whose cached session copies cannot be cleared
+    When the person is deactivated
+    Then their CLI tokens are revoked and the deactivation is recorded
+    And the deactivation fails, so it runs again
+
+  @unit
+  Scenario: A disabled membership's session revocation runs again until the copies are gone
+    Given organization has recorded a member as disabled
+    And the cache refuses to delete that person's cached sessions
+    When auth receives that fact
+    Then the delivery fails, so the lane delivers it again

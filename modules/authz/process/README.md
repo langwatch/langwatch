@@ -311,6 +311,14 @@ The caller's session version (ADR-170): 0 until first bumped; throws when unread
 getSessionVersion(input: { userId: string }): Promise<number>;
 ```
 
+#### `getStanding`
+
+A person and an organisation's standing, from the one standing record (ADR-210).
+
+```typescript
+getStanding(args: Queries.AuthzStandingInput): Promise<Queries.AuthzStanding>;
+```
+
 #### `revoke`
 
 ```typescript

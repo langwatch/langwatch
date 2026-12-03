@@ -987,6 +987,34 @@ export interface LwqlPrismaRows {
     readonly lastEventId: "String";
     readonly projectionVersion: "String";
   };
+  readonly InsightRunInFlightProjection: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly runId: "String?";
+    readonly conversationId: "String?";
+    readonly startedAt: "Float?";
+    readonly lastSettledRunId: "String?";
+    readonly lastRunAt: "Float?";
+    readonly lastRunOutcome: "String?";
+    readonly lastRunReason: "String?";
+    readonly lastRunFiled: "Int?";
+    readonly lastRunRenewed: "Int?";
+    readonly lastRunConversationId: "String?";
+    readonly newestRunId: "String?";
+    readonly newestRunSlot: "Float?";
+    readonly newestRunSince: "Float?";
+    readonly lastSettledRunSlot: "Float?";
+    readonly lastSettledRunSince: "Float?";
+    readonly lastSettledRunStartedAt: "Float?";
+    readonly overtakenRunId: "String?";
+    readonly overtakenRunStartedAt: "Float?";
+    readonly createdAt: "Float";
+    readonly updatedAt: "Float";
+    readonly occurredAt: "Float";
+    readonly acceptedAt: "Float";
+    readonly lastEventId: "String";
+    readonly projectionVersion: "String";
+  };
   readonly SavedView: {
     readonly id: "String";
     readonly projectId: "String";
@@ -1203,6 +1231,8 @@ export interface LwqlPrismaRows {
     readonly disabledAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly organizationId: "String";
   };
   readonly ModelProviderScope: {
@@ -2041,6 +2071,8 @@ export interface LwqlPrismaRows {
     readonly createdByDeviceLabel: "String?";
     readonly isSystemManaged: "Boolean";
     readonly createdByBrowserSessionId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -2212,6 +2244,8 @@ export interface LwqlPrismaRows {
     readonly licenseInstanceId: "String?";
     readonly licenseExpiresAt: "DateTime?";
     readonly licenseId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
   };
   readonly VirtualKeyScope: {
     readonly id: "String";
@@ -3102,6 +3136,7 @@ export interface LwqlPrismaRows {
     readonly counterpartOrganizationName: "String?";
     readonly copyGrant: "String[]";
     readonly subjectUserIds: "String[]";
+    readonly bannedDomains: "String[]";
     readonly reason: "String";
     readonly codeChallenge: "String";
     readonly machine: "String";
@@ -3229,5 +3264,14 @@ export interface LwqlPrismaRows {
     readonly liftedByUserId: "String?";
     readonly liftReason: "String?";
     readonly liftAttemptId: "String?";
+  };
+  readonly BannedEmailDomain: {
+    readonly id: "String";
+    readonly domain: "String";
+    readonly reason: "String?";
+    readonly bannedById: "String";
+    readonly via: "String";
+    readonly staffAccessRequestId: "String?";
+    readonly createdAt: "DateTime";
   };
 }

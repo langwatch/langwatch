@@ -2683,6 +2683,33 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  banned_email_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
+  },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
+  banned_email_domain_bare_suffix: {
+    title: "That is a bare suffix",
+    describe: () =>
+      "Banning one label alone would refuse a whole top-level domain. Enter a domain such as spam-domain.example.",
+  },
+  banned_email_domain_duplicate: {
+    title: "That domain is already banned",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  banned_email_domain_not_found: {
+    title: "That domain is not banned",
+    describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_ban_domain_mismatch: {
+    title: "This approval bans other domains",
+    describe: () =>
+      "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>
@@ -2901,6 +2928,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",

@@ -531,3 +531,29 @@ describe("given a request that is no longer pending", () => {
     });
   });
 });
+
+describe("given a pending ban-domain request naming two domains", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["signup:ban-domain"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      bannedDomains: ["a.example", "b.example"],
+      reason: "Sign-up wave",
+    });
+  });
+
+  /** @scenario "The approval page shows the domains to ban" */
+  it("lists both domains and says the approval bans nothing else and never unbans", () => {
+    renderPage();
+
+    expect(
+      screen.getAllByTestId("staff-access-banned-domain").map((node) => node.textContent),
+    ).toEqual(["a.example", "b.example"]);
+    expect(screen.getByTestId("staff-access-reason")).toHaveTextContent("Sign-up wave");
+    expect(screen.getByTestId("staff-access-banned-domains-limit")).toHaveTextContent(
+      "cannot ban any other domain with this approval, and cannot unban",
+    );
+  });
+});

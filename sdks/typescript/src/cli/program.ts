@@ -6518,6 +6518,44 @@ function registerOpsCommands(program: Command): void {
         opsSuspendCommand({ userIds, reason: options.reason });
     }),
   );
+
+  emitsResult(
+    opsCmd
+      .command("ban-domain <domains...>")
+      .description(
+        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them",
+      )
+      .option("--reason <text>", "Why; shown to the approver and recorded with each ban")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return (domains: string[], options: { reason?: string }) =>
+        opsBanDomainCommand({ domains, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("banned-domains")
+      .description(
+        "List the banned sign-up email domains (needs a session approved for signup.banned_domains)",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBannedDomainsCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsBannedDomainsCommand();
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("unban-domain <domain>")
+      .description("Not available to agents: a person unbans from the Ops screen"),
+    run(async () => {
+      const { opsUnbanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsUnbanDomainCommand();
+    }),
+  );
 }
 
 function registerPromptTags(promptCmd: Command): void {

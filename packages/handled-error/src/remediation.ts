@@ -565,6 +565,12 @@ const registry = {
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
     ],
   },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
+    ],
+  },
   workflow_result_too_large: {
     tips: [
       "The workflow ran, but its result is over the 6 MB one synchronous answer can carry",
@@ -1555,6 +1561,26 @@ const registry = {
   },
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
+  },
+  banned_email_domain_invalid: {
+    tips: ["Enter only the domain, such as spam-domain.example"],
+  },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
+  banned_email_domain_bare_suffix: {
+    tips: ["Enter a domain with at least two labels, such as spam-domain.example"],
+  },
+  banned_email_domain_duplicate: {
+    tips: ["The domain and its subdomains are already refused at sign-up"],
+  },
+  banned_email_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_ban_domain_mismatch: {
+    tips: ["Request a new approval naming these domains"],
   },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],

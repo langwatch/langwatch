@@ -1,6 +1,7 @@
 import {
   ApiKeyAlreadyRevokedError,
   CLI_LOGIN_KEY_NAME_PREFIX,
+  HIDDEN_SYSTEM_KEY_NAMES,
   isSystemApiKey,
   type ApiKeyRevocationCause,
 } from "@langwatch/api-key-contract";
@@ -16,7 +17,9 @@ import type {
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
+  ExpiredKeySweepInput,
   KeyLiveness,
+  RevokedSystemKeyPage,
   SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
@@ -272,11 +275,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     );
   }
 
-  async revokeExpiredByName(input: {
-    name: string;
-    now: Instant;
-    systemManagedOnly?: boolean;
-  }): Promise<number> {
+  async revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]> {
     const now = toDate(input.now);
     const elapsed = this.#database
       .keys()
@@ -289,9 +288,36 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
-    return elapsed.length;
+    return elapsed.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
+  }
+
+  async findRevokedSystemKeysAfter(input: RevokedSystemKeyPage): Promise<SuspensionRevokedKey[]> {
+    const afterId = input.afterId;
+    const now = toDate(input.now).getTime();
+    const since = input.revokedSince ? toDate(input.revokedSince).getTime() : 0;
+    const stillPending = (key: ApiKeyRow) =>
+      key.revocationCause === null &&
+      key.revokedAt !== null &&
+      key.revokedAt.getTime() > now - API_KEY_PENDING_WINDOW_MS &&
+      (key.expiresAt === null || key.expiresAt.getTime() > now);
+    return this.#database
+      .keys()
+      .filter(
+        (key) =>
+          input.names.includes(key.name) &&
+          key.revokedAt !== null &&
+          key.revokedAt.getTime() >= since &&
+          (key.isSystemManaged === true || HIDDEN_SYSTEM_KEY_NAMES.includes(key.name)) &&
+          (afterId === null || key.id > afterId) &&
+          !stillPending(key),
+      )
+      .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
+      .slice(0, input.limit)
+      .map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async findLiveChildren(input: {

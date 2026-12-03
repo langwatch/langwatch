@@ -1,3 +1,4 @@
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { Authorization } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -32,6 +33,7 @@ import {
   type ModelProviderStoredCredentialProbeRequest,
   type ModelProviderDeleteRequest,
   type ModelProviderTestConnectionRequest,
+  type ModelProviderRequester,
   type ModelProviderWriteRequest,
   type ModelCost,
   type ModelCostEstimateInput,
@@ -239,6 +241,8 @@ export class ModelProviderModule implements ModelProviderApi {
     managed: ManagedProviderApi,
     secrets: SecretApi,
     featureFlags: FeatureFlagApi,
+    /** The requesting key a new provider's person is read from (ADR-210). */
+    apiKeys: ApiKeyApi,
   };
   static readonly config = modelProviderConfig;
   /**
@@ -483,6 +487,7 @@ export class ModelProviderModule implements ModelProviderApi {
       projects: dependencies.projects,
       organizations: dependencies.organizations,
       authorization: dependencies.permissions,
+      apiKeys: dependencies.apiKeys,
       credentialPolicy: ModelProviderKeysService.create(),
       catalog: infrastructure.catalog,
       translation: infrastructure.translation,
@@ -683,7 +688,9 @@ export class ModelProviderModule implements ModelProviderApi {
    * the key was already held to `project:update` on its one project. The provider
    * string names that project's own row, as main's did.
    */
-  async upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProviderSave> {
+  async upsertUnattributed(
+    input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
+  ): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsertByProviderKey(input);
     this.#refreshServedModels(saved);
     return saved;

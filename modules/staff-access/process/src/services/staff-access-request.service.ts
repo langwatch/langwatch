@@ -50,6 +50,8 @@ import {
   isoText,
   later,
   organizationNameMatches,
+  namedTargetLines,
+  organizationLines,
   pendingRequestRow,
   pkceChallengeOf,
   STAFF_ACCESS_RATE_WINDOW_MS,
@@ -172,12 +174,10 @@ export class StaffAccessRequestService {
       subject: "Your agent is waiting for your approval",
       lines: [
         { label: "Approve at", value: approvalUrl },
-        { label: "Organization", value: organization?.name ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
-        ...(subjects.length > 0
-          ? [{ label: "Accounts to suspend", value: subjects.join(", ") }]
-          : []),
+        ...namedTargetLines({ subjects }),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },
@@ -294,7 +294,7 @@ export class StaffAccessRequestService {
       actingUserId: userId,
       subject: "An operator approved staff access",
       lines: [
-        { label: "Organization", value: row.organizationName ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(row.functions.length > 0
           ? [{ label: "Functions", value: row.functions.join(", ") }]
@@ -375,7 +375,7 @@ export class StaffAccessRequestService {
       actingUserId: row.ownerUserId,
       subject: "An agent started a staff access session",
       lines: [
-        { label: "Organization", value: row.organizationName ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         { label: "Machine", value: row.machine },
         { label: "Address", value: ipAddress },

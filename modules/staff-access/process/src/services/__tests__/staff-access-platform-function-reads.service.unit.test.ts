@@ -32,6 +32,7 @@ function readsOver({
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
     evaluations: evaluations ?? platformPeers.evaluatorUsage(state),
+    organizations: createApiFixture({}),
   }).reads;
 }
 
@@ -75,6 +76,7 @@ function retentionStore({ count }: { count: number }) {
       },
     }),
     evaluations: createApiFixture({}),
+    organizations: createApiFixture({}),
   }).reads;
   return {
     reads,

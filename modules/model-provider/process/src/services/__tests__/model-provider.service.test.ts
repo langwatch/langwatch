@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ModelCostNotFoundError,
@@ -567,8 +568,12 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    getStanding: async () => ({ person: true, organization: true }),
   });
 }
+
+/** No requesting key is known: these suites create rows as a signed-in person. */
+const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
@@ -875,6 +880,7 @@ function service(
     costs: new Costs(),
     catalog,
     authorization: authorizationApi(authorization),
+    apiKeys: noApiKeys,
     translation: new Translator(),
     connectionPing: MemoryModelProviderConnectionPingChannel.create(),
     codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1424,6 +1430,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation,
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1460,6 +1467,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: managed,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -2030,6 +2038,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -2082,6 +2091,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
