@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { LwqlPushedKeyMapReadBackLimitError } from "../../langwatch-ql-pushed-key-map.repository.ts";
+import {
+  LWQL_FOREIGN_TENANT_PAGE_SIZE,
+  LwqlPushedKeyMapReadBackLimitError,
+} from "../../langwatch-ql-pushed-key-map.repository.ts";
 import { MemoryLwqlPushedKeyMapRepository } from "../memory.langwatch-ql-pushed-key-map.repository.ts";
 
 const DATABASE = "customer_db";
@@ -73,6 +76,31 @@ describe("the memory pushed key map", () => {
         repository.findForeignTenantIds({ tenantIds: ["A"], database: DATABASE }),
       ).resolves.toEqual(["other-org-project"]);
       expect(repository.heldRows()).toHaveLength(2);
+    });
+  });
+
+  describe("when the foreign tenants outnumber one page", () => {
+    /** @scenario "A foreign project is found however many of the organisation's own archived projects the key map holds" */
+    it("returns them in id order a page at a time, and the page after the last id holds the rest", async () => {
+      const archived = Array.from({ length: LWQL_FOREIGN_TENANT_PAGE_SIZE + 1 }, (_, index) => ({
+        TenantId: `archived_${String(index).padStart(5, "0")}`,
+        KeyHash: "old",
+      }));
+      const repository = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [{ TenantId: "zz_foreign", KeyHash: "x" }, ...archived],
+      });
+
+      const first = await repository.findForeignTenantIds({ tenantIds: ["A"], database: DATABASE });
+      const second = await repository.findForeignTenantIds({
+        tenantIds: ["A"],
+        database: DATABASE,
+        afterTenantId: first.at(-1) ?? "",
+      });
+
+      expect(first).toEqual(
+        archived.slice(0, LWQL_FOREIGN_TENANT_PAGE_SIZE).map((r) => r.TenantId),
+      );
+      expect(second).toEqual([archived[LWQL_FOREIGN_TENANT_PAGE_SIZE]?.TenantId, "zz_foreign"]);
     });
   });
 });

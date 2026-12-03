@@ -1,7 +1,7 @@
 import { lwqlPushedReadBackMaxRows } from "../../rules/lwql-pushed-key-map.rules.ts";
 import type { LwqlKeyMapInsertRow } from "../langwatch-ql-provisioning.repository.ts";
 import {
-  LWQL_FOREIGN_TENANT_READ_LIMIT,
+  LWQL_FOREIGN_TENANT_PAGE_SIZE,
   LwqlPushedKeyMapReadBackLimitError,
   LwqlPushedKeyMapRepository,
 } from "../langwatch-ql-pushed-key-map.repository.ts";
@@ -50,13 +50,18 @@ export class MemoryLwqlPushedKeyMapRepository extends LwqlPushedKeyMapRepository
 
   findForeignTenantIds({
     tenantIds,
+    afterTenantId = "",
   }: {
     tenantIds: readonly string[];
     database: string;
+    afterTenantId?: string;
   }): Promise<string[]> {
     const own = new Set(tenantIds);
-    const foreign = new Set(this.table.map((row) => row.TenantId).filter((id) => !own.has(id)));
-    return Promise.resolve([...foreign].slice(0, LWQL_FOREIGN_TENANT_READ_LIMIT));
+    const foreign = new Set(
+      this.table.map((row) => row.TenantId).filter((id) => !own.has(id) && id > afterTenantId),
+    );
+    const ordered = [...foreign].toSorted((a, b) => (a < b ? -1 : 1));
+    return Promise.resolve(ordered.slice(0, LWQL_FOREIGN_TENANT_PAGE_SIZE));
   }
 
   /** What the table holds now, for a suite to assert on. */

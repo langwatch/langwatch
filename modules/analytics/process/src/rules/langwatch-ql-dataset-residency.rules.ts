@@ -19,13 +19,12 @@ export function detectPostgresResidentDataset({
   views: readonly LangWatchQLViewDefinition[];
   database: string;
 }): string | undefined {
+  // Lowercased as the walk lowercases the policy's database, so `Analytics` still matches.
+  const defaultDatabase = database.trim().toLowerCase();
   const resident = new Map(
     views
       .filter((view) => view.postgres !== undefined)
-      .map((view) => [
-        qualifyTableName({ table: view.name, defaultDatabase: database }),
-        view.name,
-      ]),
+      .map((view) => [qualifyTableName({ table: view.name, defaultDatabase }), view.name]),
   );
   const named = tables.find((table) => resident.has(table));
   return named === undefined ? undefined : (resident.get(named) ?? named);

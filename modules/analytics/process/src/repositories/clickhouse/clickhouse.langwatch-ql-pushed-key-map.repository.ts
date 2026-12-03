@@ -6,7 +6,7 @@ import type {
   LwqlKeyMapInsertRow,
 } from "../langwatch-ql-provisioning.repository.ts";
 import {
-  LWQL_FOREIGN_TENANT_READ_LIMIT,
+  LWQL_FOREIGN_TENANT_PAGE_SIZE,
   LwqlPushedKeyMapReadBackLimitError,
   LwqlPushedKeyMapRepository,
 } from "../langwatch-ql-pushed-key-map.repository.ts";
@@ -72,17 +72,20 @@ export class LwqlPushedKeyMapClickHouseRepository extends LwqlPushedKeyMapReposi
   async findForeignTenantIds({
     tenantIds,
     database,
+    afterTenantId = "",
   }: {
     tenantIds: readonly string[];
     database: string;
+    afterTenantId?: string;
   }): Promise<string[]> {
     const found = await this.readAcrossTenants({
       // Finds other tenants' rows on the customer's server, so it cannot be tenant-scoped.
       SKIP_TENANT_CHECK: true,
       sql:
         `SELECT DISTINCT TenantId FROM ${database}.${PUSHED_KEY_MAP_TABLE} ` +
-        "WHERE TenantId NOT IN {tenantIds:Array(String)} LIMIT {limit:UInt64}",
-      params: { tenantIds, limit: LWQL_FOREIGN_TENANT_READ_LIMIT },
+        "WHERE TenantId NOT IN {tenantIds:Array(String)} AND TenantId > {afterTenantId:String} " +
+        "ORDER BY TenantId LIMIT {limit:UInt64}",
+      params: { tenantIds, afterTenantId, limit: LWQL_FOREIGN_TENANT_PAGE_SIZE },
     });
     return found.flatMap((row) => (typeof row.TenantId === "string" ? [row.TenantId] : []));
   }

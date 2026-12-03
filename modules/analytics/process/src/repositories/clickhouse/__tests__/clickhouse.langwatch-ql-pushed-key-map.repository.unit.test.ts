@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ClickHouseAdminStatements } from "../../langwatch-ql-provisioning.repository.ts";
-import { LwqlPushedKeyMapReadBackLimitError } from "../../langwatch-ql-pushed-key-map.repository.ts";
+import {
+  LWQL_FOREIGN_TENANT_PAGE_SIZE,
+  LwqlPushedKeyMapReadBackLimitError,
+} from "../../langwatch-ql-pushed-key-map.repository.ts";
 import { LwqlPushedKeyMapClickHouseRepository } from "../clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 
 function repositoryOver(answer: Record<string, unknown>[] = []) {
@@ -35,7 +38,7 @@ describe("the pushed key map over ClickHouse statements", () => {
       }
     });
 
-    it("caps the read-back one past twice the tenants and the foreign read at 101", async () => {
+    it("caps the read-back one past twice the tenants", async () => {
       const { rows, repository } = repositoryOver();
 
       await repository.findPresentRows({
@@ -43,10 +46,27 @@ describe("the pushed key map over ClickHouse statements", () => {
         tenantIds: ["a", "b"],
         database: "db",
       });
-      await repository.findForeignTenantIds({ tenantIds: ["a"], database: "db" });
 
       expect(rows.mock.calls[0]?.[1]?.limit).toBe(5);
-      expect(rows.mock.calls[1]?.[1]?.limit).toBe(101);
+    });
+
+    /** @scenario "A foreign project is found however many of the organisation's own archived projects the key map holds" */
+    it("reads foreign tenants a page at a time in id order, after the bound cursor", async () => {
+      const { rows, repository } = repositoryOver();
+
+      await repository.findForeignTenantIds({ tenantIds: ["a"], database: "db" });
+      await repository.findForeignTenantIds({
+        tenantIds: ["a"],
+        database: "db",
+        afterTenantId: "x') OR 1=1 --",
+      });
+
+      const [first, second] = rows.mock.calls;
+      expect(first?.[0]).toContain("TenantId > {afterTenantId:String}");
+      expect(first?.[0]).toContain("ORDER BY TenantId");
+      expect(first?.[1]).toMatchObject({ afterTenantId: "", limit: LWQL_FOREIGN_TENANT_PAGE_SIZE });
+      expect(second?.[0]).not.toContain("OR 1=1");
+      expect(second?.[1]?.afterTenantId).toBe("x') OR 1=1 --");
     });
 
     it("fails by name when the server returns more than twice the tenants", async () => {

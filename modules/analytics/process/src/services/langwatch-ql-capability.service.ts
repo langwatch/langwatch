@@ -12,6 +12,7 @@ import {
   type LangWatchQLCapabilityDomain,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import { lwqlOrganizationKeyHash } from "../rules/lwql-pushed-key-map.rules.ts";
 
 /**
  * The most projects one tenant capability may carry, 65 bytes each in the statement's own SETTINGS
@@ -19,9 +20,6 @@ import {
  * set. Only a pushed run's project ids ride in the URL, as the key-map check's parameter.
  */
 export const LWQL_TENANT_CAPABILITY_MAX_PROJECTS = LWQL_MAX_NAMED_PROJECTS;
-
-/** Versions the organisation-bound hash, so a later binding cannot collide with this one. */
-const ORGANISATION_BOUND_PREFIX = "lwql:org:v1:";
 
 /** Derives the tenant capability a LangWatchQL query is executed under. */
 export class LangWatchQLCapabilityService {
@@ -61,7 +59,7 @@ export class LangWatchQLCapabilityService {
       throw new Error("LangWatchQL tenant capability requires a non-empty secret");
     }
 
-    return keyMapToken(`${ORGANISATION_BOUND_PREFIX}${organizationId}:${secret}`);
+    return lwqlOrganizationKeyHash({ organizationId, lwqlKey: secret });
   }
 
   /**

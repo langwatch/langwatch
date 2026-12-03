@@ -319,6 +319,13 @@ Feature: LangWatchQL never answers across a tenant or an instance
     When A is reconciled
     Then both A's and B's runs are refused lwql_unavailable with a message containing "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse holds a project of another organisation. Contact LangWatch support.", and no row is deleted
 
+  @unit @integration
+  Scenario: A foreign project is found however many of the organisation's own archived projects the key map holds
+    Given organisation A's server holds rows for more of A's archived projects than one page of the foreign read
+    And one row naming organisation B's project, whose id sorts after every one of them
+    When A is reconciled
+    Then the reconcile reads every page, A is marked so its runs are refused lwql_unavailable, and no row is deleted
+
   @unit
   Scenario: Clearing a conflict holds only once the foreign row is gone
     Given organisation A is refused for a row naming organisation B's project on A's server
@@ -350,6 +357,11 @@ Feature: LangWatchQL never answers across a tenant or an instance
   Scenario: The key-map check is added in one place, and only for a pushed placement
     When withTenantCapability builds a run for a pushed, a postgres-mode and a shared placement
     Then only the pushed run carries the cross-join check, lwql_guard_count is bound to the number of hashes in the capability and the project ids as an array parameter, and no other code builds it
+
+  @unit
+  Scenario: A caller's parameter named like the key-map check's is refused on a pushed placement
+    When a pushed run's statement declares, or its caller supplies, lwql_guard_count or lwql_guard_projects
+    Then it is refused lwql_invalid_query before any SQL runs, never answered with the check's value in its place
 
   @unit
   Scenario: A caller's own throwIf is refused by the validator

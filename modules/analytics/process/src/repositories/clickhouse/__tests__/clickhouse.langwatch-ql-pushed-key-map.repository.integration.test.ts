@@ -6,7 +6,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { startMigratedClickHouse } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import type { ClickHouseAdminStatements } from "../../langwatch-ql-provisioning.repository.ts";
-import { LwqlPushedKeyMapReadBackLimitError } from "../../langwatch-ql-pushed-key-map.repository.ts";
+import {
+  LWQL_FOREIGN_TENANT_PAGE_SIZE,
+  LwqlPushedKeyMapReadBackLimitError,
+} from "../../langwatch-ql-pushed-key-map.repository.ts";
 import { LwqlPushedKeyMapClickHouseRepository } from "../clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 
 const enabled = Boolean(
@@ -111,6 +114,33 @@ describe.skipIf(!enabled)("LwqlPushedKeyMapClickHouseRepository against ClickHou
       expect(foreign).toContain("foreign-x");
       expect(foreign).not.toContain("own-a");
       await expect(present(["foreign-x"])).resolves.toHaveLength(1);
+    });
+  });
+
+  describe("when the organisation's own archived tenants outnumber one foreign page", () => {
+    /** @scenario "A foreign project is found however many of the organisation's own archived projects the key map holds" */
+    it("pages in id order, so the foreign tenant sorting after them all is on a later page", async () => {
+      const archived = Array.from({ length: LWQL_FOREIGN_TENANT_PAGE_SIZE + 1 }, (_, index) => ({
+        TenantId: `arch_${String(index).padStart(5, "0")}`,
+        KeyHash: "old",
+      }));
+      await repository.insertRows({
+        rows: [...archived, { TenantId: "zz_foreign", KeyHash: "hz" }],
+        database,
+      });
+
+      const first = await repository.findForeignTenantIds({ tenantIds: ["own-live"], database });
+      const second = await repository.findForeignTenantIds({
+        tenantIds: ["own-live"],
+        database,
+        afterTenantId: first.at(-1) ?? "",
+      });
+
+      expect(first).toEqual(
+        archived.slice(0, LWQL_FOREIGN_TENANT_PAGE_SIZE).map((r) => r.TenantId),
+      );
+      expect(second).toContain(archived[LWQL_FOREIGN_TENANT_PAGE_SIZE]?.TenantId);
+      expect(second).toContain("zz_foreign");
     });
   });
 

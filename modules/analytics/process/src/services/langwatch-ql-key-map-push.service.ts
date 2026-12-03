@@ -1,7 +1,8 @@
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi, ProjectLwqlKey } from "@langwatch/project-contract";
 
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
+import { LWQL_FOREIGN_TENANT_PAGE_SIZE } from "../repositories/langwatch-ql-pushed-key-map.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import type { LwqlKeyMapModeResult } from "../rules/lwql-private-key-map-mode.rules.ts";
 import { planLwqlPushedKeyMap } from "../rules/lwql-pushed-key-map.rules.ts";
@@ -10,12 +11,24 @@ import type {
   LwqlPushTargets,
 } from "./langwatch-ql-key-map-push-targets.service.ts";
 
-const logger = createLogger("langwatch:lwql-key-map-push");
-
-/** Projects read per keyset page; the project read stops on the first short one. */
 /** A guard against a paging bug, far above any real project count. */
 const MAX_KEY_PAGES = 10_000;
+/** Projects read per keyset page; the project read stops on the first short one. */
 const KEY_PAGE_SIZE = 500;
+/**
+ * A guard against a paging bug: past it the push fails rather than treat a partial read as whole.
+ */
+const MAX_FOREIGN_TENANT_PAGES = 10_000;
+
+type PushLogger = Pick<Logger, "info" | "warn">;
+
+interface LwqlKeyMapPushDeps {
+  projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">;
+  targets: LwqlPushTargets;
+  conflicts: Pick<LwqlKeyMapConflictRepository, "mark">;
+  keyMapModeOf: (input: { organizationId: string }) => LwqlKeyMapModeResult;
+  logger?: PushLogger;
+}
 
 /** What one push did, for the caller's log and a test to assert on. */
 export type LwqlKeyMapPushOutcome =
@@ -40,21 +53,15 @@ export class LwqlKeyMapSplitRouteError extends Error {
  */
 export class LwqlKeyMapPushService {
   private constructor(
-    private readonly deps: {
-      projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">;
-      targets: LwqlPushTargets;
-      conflicts: Pick<LwqlKeyMapConflictRepository, "mark">;
-      keyMapModeOf: (input: { organizationId: string }) => LwqlKeyMapModeResult;
-    },
+    private readonly deps: LwqlKeyMapPushDeps,
+    private readonly logger: PushLogger,
   ) {}
 
-  static create(deps: {
-    projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">;
-    targets: LwqlPushTargets;
-    conflicts: Pick<LwqlKeyMapConflictRepository, "mark">;
-    keyMapModeOf: (input: { organizationId: string }) => LwqlKeyMapModeResult;
-  }): LwqlKeyMapPushService {
-    return new LwqlKeyMapPushService(deps);
+  static create(deps: LwqlKeyMapPushDeps): LwqlKeyMapPushService {
+    return new LwqlKeyMapPushService(
+      deps,
+      deps.logger ?? createLogger("langwatch:lwql-key-map-push"),
+    );
   }
 
   /**
@@ -75,7 +82,7 @@ export class LwqlKeyMapPushService {
     } catch (error) {
       if (onFailure === "throw") throw error;
       // The summary, never the error: a client error can carry the route URL.
-      logger.warn(
+      this.logger.warn(
         { organizationId, error: clickHouseErrorSummary(error) },
         "LangWatchQL key map push failed; the next periodic push retries it",
       );
@@ -92,7 +99,7 @@ export class LwqlKeyMapPushService {
     const connection = await this.openRouted({ organizationId, projects });
     if (connection === null) {
       if (projects.length === 0) return { kind: "skipped" };
-      logger.warn({ organizationId }, "pushed key map mode, but no project of it has a route");
+      this.logger.warn({ organizationId }, "pushed key map mode, but no project of it has a route");
       return { kind: "no_route" };
     }
 
@@ -100,11 +107,15 @@ export class LwqlKeyMapPushService {
       const { repository, database, server } = connection;
       const tenantIds = projects.map((project) => project.id);
       const presentRows = await repository.findPresentRows({ organizationId, tenantIds, database });
-      const serverTenantIds = await repository.findForeignTenantIds({ tenantIds, database });
+      const serverTenantIds = await this.findAllForeignTenantIds({
+        organizationId,
+        connection,
+        tenantIds,
+      });
       const plan = planLwqlPushedKeyMap({ organizationId, projects, presentRows, serverTenantIds });
       await repository.insertRows({ rows: plan.rowsToInsert, database });
       if (plan.skippedProjectIds.length > 0) {
-        logger.info(
+        this.logger.info(
           { organizationId, skippedProjectIds: plan.skippedProjectIds },
           "LangWatchQL key map push skipped projects with no key",
         );
@@ -177,6 +188,35 @@ export class LwqlKeyMapPushService {
   }
 
   /**
+   * Every foreign tenant on the server, page by page: a capped read could be filled by the
+   * organisation's own archived projects and hide another organisation's.
+   */
+  private async findAllForeignTenantIds({
+    organizationId,
+    connection: { repository, database },
+    tenantIds,
+  }: {
+    organizationId: string;
+    connection: LwqlPushConnection;
+    tenantIds: readonly string[];
+  }): Promise<string[]> {
+    const all: string[] = [];
+    let afterTenantId: string | undefined;
+    for (let pageNumber = 0; pageNumber < MAX_FOREIGN_TENANT_PAGES; pageNumber++) {
+      const page = await repository.findForeignTenantIds({
+        tenantIds,
+        database,
+        ...(afterTenantId === undefined ? {} : { afterTenantId }),
+      });
+      all.push(...page);
+      const last = page.at(-1);
+      if (page.length < LWQL_FOREIGN_TENANT_PAGE_SIZE || last === undefined) return all;
+      afterTenantId = last;
+    }
+    throw new Error(`Organisation ${organizationId}'s server holds too many foreign tenants`);
+  }
+
+  /**
    * Marks the pushed organisation for every foreign project it finds. The other organisation is
    * marked only on the same server and database: elsewhere its data is untouched, and a hostile
    * admin must not refuse it by naming its project.
@@ -203,7 +243,7 @@ export class LwqlKeyMapPushService {
       seenOthers.add(other);
       if ((await this.deps.targets.findServers({ projectId })).includes(server)) marked.add(other);
       else {
-        logger.info(
+        this.logger.info(
           { organizationId, otherOrganizationId: other },
           "key map holds a project of an organisation placed elsewhere; only this one is marked",
         );

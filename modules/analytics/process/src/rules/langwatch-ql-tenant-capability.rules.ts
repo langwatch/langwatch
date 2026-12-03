@@ -21,6 +21,31 @@ export const LWQL_KEY_MAP_INCOMPLETE = "lwql_key_map_incomplete";
 export const LWQL_GUARD_PROJECTS_PARAMETER = "lwql_guard_projects";
 export const LWQL_GUARD_COUNT_PARAMETER = "lwql_guard_count";
 
+/** Whether a caller's statement claims one of the check's own parameter names. */
+export type CallerKeyMapGuardParameterCheck =
+  | { readonly kind: "clean" }
+  | { readonly kind: "claims"; readonly name: string };
+
+/**
+ * The check's parameter a caller's statement declares or supplies: the check binds those names
+ * itself, so a caller's value would be replaced without a word.
+ */
+export function checkCallerKeyMapGuardParameter({
+  sql,
+  parameters,
+}: {
+  sql: string;
+  parameters?: Readonly<Record<string, unknown>> | undefined;
+}): CallerKeyMapGuardParameterCheck {
+  for (const name of [LWQL_GUARD_PROJECTS_PARAMETER, LWQL_GUARD_COUNT_PARAMETER]) {
+    const supplied = parameters !== undefined && Object.hasOwn(parameters, name);
+    if (supplied || new RegExp(`\\{\\s*${name}\\s*:`).test(sql)) {
+      return { kind: "claims", name };
+    }
+  }
+  return { kind: "clean" };
+}
+
 /** A pushed placement's key-map check: the server's database, and the projects it must cover. */
 export interface LangWatchQLKeyMapGuard {
   readonly database: string;

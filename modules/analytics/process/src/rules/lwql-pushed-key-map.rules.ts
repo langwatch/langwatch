@@ -25,7 +25,13 @@ export interface LwqlPushedKeyMapPlan {
   readonly foreignTenantIds: string[];
 }
 
-/** A hash bound to the organisation, so one key resolves nowhere beyond it. */
+/** Versions the organisation-bound hash, so a later binding cannot collide with this one. */
+const ORGANISATION_BOUND_PREFIX = "lwql:org:v1:";
+
+/**
+ * A hash bound to the organisation, so one key resolves nowhere beyond it. The one source of the
+ * hash: the push writes it and the executor's capability sends it, so the two always match.
+ */
 export function lwqlOrganizationKeyHash({
   organizationId,
   lwqlKey,
@@ -33,7 +39,9 @@ export function lwqlOrganizationKeyHash({
   organizationId: string;
   lwqlKey: string;
 }): string {
-  return createHash("sha256").update(`lwql:org:v1:${organizationId}:${lwqlKey}`).digest("hex");
+  return createHash("sha256")
+    .update(`${ORGANISATION_BOUND_PREFIX}${organizationId}:${lwqlKey}`)
+    .digest("hex");
 }
 
 /** Pure: inserts only the missing pairs; an old row under another hash is left for the admin. */

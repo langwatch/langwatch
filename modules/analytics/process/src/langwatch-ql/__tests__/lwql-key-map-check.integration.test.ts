@@ -45,6 +45,8 @@ import {
 } from "../../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
 import { LWQL_CONNECTION_DEFAULTS } from "../../services/langwatch-ql-connection.service.ts";
+import { LwqlRoutedPushTargetsService } from "../../services/langwatch-ql-key-map-push-targets.service.ts";
+import { LwqlKeyMapPushService } from "../../services/langwatch-ql-key-map-push.service.ts";
 import { LangWatchQLPlacementGateService } from "../../services/langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPrivateAccessModelProbeService } from "../../services/langwatch-ql-private-access-model-probe.service.ts";
 import { LWQL_CLICKHOUSE_TEST_IMAGE } from "./lwql-clickhouse-harness.ts";
@@ -257,6 +259,21 @@ const tenantsIn = (result: LangWatchQLExecutionResult) =>
   [...new Set(result.rows.map((row) => String(row.TenantId)))].toSorted((a, b) =>
     a.localeCompare(b),
   );
+
+type Closer = () => Promise<unknown>;
+
+/** Runs a fixture's closers newest first, every one even when another fails or setup stopped. */
+async function closeAll(closers: readonly Closer[]): Promise<void> {
+  const failures: unknown[] = [];
+  for (const close of closers.toReversed()) {
+    try {
+      await close();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, "fixture teardown failed");
+}
 
 describe("given a pushed organisation's own ClickHouse with no path to PostgreSQL", () => {
   const servers: Server[] = [];
@@ -804,6 +821,7 @@ function gatedServiceOver({
 describe("given a pushed organisation whose own server has no path to PostgreSQL", () => {
   const ORG_DASH = "org-dashboards";
   const PASSWORD = "lwql-dashboards-reader-password-0123456789";
+  const closers: Closer[] = [];
   let shared: Server;
   let own: Server;
   let router: ReturnType<typeof routerTo>;
@@ -818,7 +836,9 @@ describe("given a pushed organisation whose own server has no path to PostgreSQL
     if (!sharedEndpoint || !ownEndpoint)
       throw new Error("no ClickHouse endpoints were provisioned");
     shared = serverOf(sharedEndpoint);
+    closers.push(() => shared.admin.close());
     own = serverOf(ownEndpoint);
+    closers.push(() => own.admin.close());
     for (const server of [shared, own]) {
       await provision({
         server,
@@ -835,12 +855,10 @@ describe("given a pushed organisation whose own server has no path to PostgreSQL
       readerPassword: PASSWORD,
       mode: () => PUSHED_MODE,
     });
+    closers.push(() => router.close());
   }, 300_000);
 
-  afterAll(async () => {
-    await router.close();
-    await Promise.all([shared.admin.close(), own.admin.close()]);
-  });
+  afterAll(() => closeAll(closers));
 
   describe("when a member opens a dashboard over traces", () => {
     /** @scenario "A pushed organisation's dashboards answer from its own server" */
@@ -861,6 +879,7 @@ describe("given a pushed organisation whose own server has no path to PostgreSQL
 describe("given a customer-run server holding a pushed key map, on a release that reads the mode", () => {
   const ORG_SWITCH = "org-switched-back";
   const PASSWORD = "lwql-switch-reader-password-0123456789ab";
+  const closers: Closer[] = [];
   let server: Server;
   let current: LwqlKeyMapModeResult = PUSHED_MODE;
   let gated: ReturnType<typeof gatedServiceOver>;
@@ -874,6 +893,7 @@ describe("given a customer-run server holding a pushed key map, on a release tha
     });
     if (!endpoint) throw new Error("no ClickHouse endpoint was provisioned");
     server = serverOf(endpoint);
+    closers.push(() => server.admin.close());
     await provision({
       server,
       readers: [privateReaderOn({ organizationId: ORG_SWITCH, password: PASSWORD })],
@@ -886,12 +906,10 @@ describe("given a customer-run server holding a pushed key map, on a release tha
       readerPassword: PASSWORD,
       mode: () => current,
     });
+    closers.push(() => gated.router.close());
   }, 300_000);
 
-  afterAll(async () => {
-    await gated.router.close();
-    await server.admin.close();
-  });
+  afterAll(() => closeAll(closers));
 
   describe("when the organisation's variable is unset and a run executes", () => {
     /** @scenario "Switching a customer-run server back to postgres refuses rather than answering empty" */
@@ -922,6 +940,8 @@ describe("given a customer-run server holding a pushed key map, on a release tha
 
 describe("given a pushed organisation whose mode is unset and whose reader password variable is removed", () => {
   const ORG_ROLLBACK = "org-rolled-back";
+  const DERIVED_PASSWORD = "password-derived-from-the-key-pepper-0123456789";
+  const closers: Closer[] = [];
   let server: Server;
   let gated: ReturnType<typeof gatedServiceOver>;
 
@@ -934,6 +954,7 @@ describe("given a pushed organisation whose mode is unset and whose reader passw
     });
     if (!endpoint) throw new Error("no ClickHouse endpoint was provisioned");
     server = serverOf(endpoint);
+    closers.push(() => server.admin.close());
     // The server holds only the organisation's own password; the older release derives another.
     await provision({
       server,
@@ -949,21 +970,32 @@ describe("given a pushed organisation whose mode is unset and whose reader passw
     gated = gatedServiceOver({
       server,
       organizationId: ORG_ROLLBACK,
-      readerPassword: "password-derived-from-the-key-pepper-0123456789",
+      readerPassword: DERIVED_PASSWORD,
       mode: () => POSTGRES_MODE,
     });
+    closers.push(() => gated.router.close());
   }, 300_000);
 
-  afterAll(async () => {
-    await gated.router.close();
-    await server.admin.close();
-  });
+  afterAll(() => closeAll(closers));
 
   describe("when a release that predates the mode runs a query for it", () => {
     /** @scenario "An older release after the runbook's rollback step refuses rather than answering empty" */
     it("cannot sign in as the reader and is refused lwql_not_provisioned", async () => {
+      const login = createClient({
+        url: server.origin,
+        username: privateReaderNameOf({ organizationId: ORG_ROLLBACK }).username,
+        password: DERIVED_PASSWORD,
+        database: server.database,
+        log: { level: ClickHouseLogLevel.OFF },
+      });
+      const signIn = await refusalOf(login.query({ query: "SELECT 1" })).finally(() =>
+        login.close(),
+      );
+
       const refusal = await refusalOf(gated.countA());
 
+      // 516 is ClickHouse's AUTHENTICATION_FAILED: the refusal comes from the login, not a key row.
+      expect(signIn?.code).toBe("516");
       expect(refusal?.code).toBe("lwql_not_provisioned");
     });
   });
@@ -975,19 +1007,27 @@ describe.runIf(replicaUrls.length === 2)(
     const ORG_REPLICAS = "org-replicated";
     const PASSWORD = "lwql-replicas-reader-password-0123456789";
     const database = `test_lwql_route_r1_${process.pid}`;
+    const closers: Closer[] = [];
     let r1: Server;
     let router: ReturnType<typeof routerTo>;
 
     beforeAll(async () => {
       const root = createClient({ url: replicaUrls[0] });
       // r2 never joins the database: nothing on it can answer, as with a stopped replica.
-      await root.command({
-        query:
-          `CREATE DATABASE IF NOT EXISTS ${database} ENGINE = Replicated(` +
-          `'/lwql-test/${database}-${Date.now()}', 's1', 'r1')`,
-      });
-      await root.close();
+      try {
+        await root.command({
+          query:
+            `CREATE DATABASE IF NOT EXISTS ${database} ENGINE = Replicated(` +
+            `'/lwql-test/${database}-${Date.now()}', 's1', 'r1')`,
+        });
+      } finally {
+        await root.close();
+      }
       r1 = serverOf({ url: replicaUrls[0]!, database });
+      closers.push(
+        () => r1.admin.close(),
+        () => r1.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` }),
+      );
       await provision({
         server: r1,
         readers: [privateReaderOn({ organizationId: ORG_REPLICAS, password: PASSWORD })],
@@ -1002,36 +1042,51 @@ describe.runIf(replicaUrls.length === 2)(
         readerPassword: PASSWORD,
         mode: () => PUSHED_MODE,
       });
+      closers.push(() => router.close());
     }, 300_000);
 
-    afterAll(async () => {
-      await router.close();
-      await r1.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
-      await r1.admin.close();
-    });
+    afterAll(() => closeAll(closers));
 
     describe("when the organisation is reconciled and a run executes through the route", () => {
       /** @scenario "A reconcile completes and runs answer with the replica the route does not name down" */
       it("completes the reconcile on r1 and answers the run from r1", async () => {
-        const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
-          url: replicaUrls[0],
+        const routeUrl = new URL(replicaUrls[0]!);
+        routeUrl.pathname = `/${database}`;
+        const reconcile = LwqlKeyMapPushService.create({
+          projects: createApiFixture<
+            Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">
+          >({
+            findLwqlKeysByOrganization: async () => [A],
+            findOrganizationId: async () => ORG_REPLICAS,
+          }),
+          targets: LwqlRoutedPushTargetsService.create({
+            route: () =>
+              Promise.resolve<TenantRoute>({
+                kind: "private",
+                organizationId: ORG_REPLICAS,
+                url: routeUrl.toString(),
+              }),
+            openRepository: ({ url }) => {
+              const { statements, close } =
+                ClickHouseLangWatchQLProvisioningRepository.openStatements({ url });
+              return {
+                repository: LwqlPushedKeyMapClickHouseRepository.create({ statements }),
+                close,
+              };
+            },
+          }),
+          conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+          keyMapModeOf: () => PUSHED_MODE,
         });
-        try {
-          await LwqlPushedKeyMapClickHouseRepository.create({ statements }).insertRows({
-            database,
-            rows: [{ KeyHash: boundHash(ORG_REPLICAS, A), TenantId: A.id }],
-          });
-        } finally {
-          await close();
-        }
-        const service = createLangWatchQLService({ executor: router, database });
 
-        const result = await service.execute({
+        const outcome = await reconcile.push({ organizationId: ORG_REPLICAS, onFailure: "throw" });
+        const result = await createLangWatchQLService({ executor: router, database }).execute({
           project: A,
           protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
           sql: COUNT_TRACES,
         });
 
+        expect(outcome).toMatchObject({ kind: "pushed", inserted: 1, conflicts: 0 });
         expect(result.rows.map((row) => Number(row.n))).toEqual([5]);
       });
     });

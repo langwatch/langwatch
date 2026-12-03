@@ -360,20 +360,19 @@ describe("given a server converged in postgres mode, then switched to pushed", (
   let engineBeforeSwitch: string | undefined;
 
   beforeAll(async () => {
-    [harness, scope] = await Promise.all([
-      startLangWatchQLClickHouse({
-        suite: "provision_pushed_switch",
-        facts: "migrated",
-        extraConfigFiles: [
-          {
-            name: "lwql-provision-pushed-switch-suite.xml",
-            target: "/etc/clickhouse-server/config.d/zz-lwql-provision-pushed-switch-suite.xml",
-            contents: "<clickhouse></clickhouse>\n",
-          },
-        ],
-      }),
-      startScopeHarness(),
-    ]);
+    // One at a time, so a failed start still leaves teardown the handle that did start.
+    harness = await startLangWatchQLClickHouse({
+      suite: "provision_pushed_switch",
+      facts: "migrated",
+      extraConfigFiles: [
+        {
+          name: "lwql-provision-pushed-switch-suite.xml",
+          target: "/etc/clickhouse-server/config.d/zz-lwql-provision-pushed-switch-suite.xml",
+          contents: "<clickhouse></clickhouse>\n",
+        },
+      ],
+    });
+    scope = await startScopeHarness();
     database = harness.factDatabase;
     await scope.applyAll(provisioning.postgresProjectKeysStatements({ schema: SCHEMA }));
     await dropReader({ harness, reader });

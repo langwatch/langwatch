@@ -1,6 +1,7 @@
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
@@ -91,7 +92,7 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
       where: { organizationId: { in: [ids.organization, ids.other] } },
     });
     await prisma.organization.deleteMany({ where: { id: { in: [ids.organization, ids.other] } } });
-    await prisma.$disconnect();
+    await PrismaShutdownService.create().shutdown(connection);
   });
 
   /** In Postgres's id order: its collation, not JavaScript's code-unit sort, orders mixed case. */

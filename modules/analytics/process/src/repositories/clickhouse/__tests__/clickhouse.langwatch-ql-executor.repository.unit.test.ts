@@ -618,7 +618,7 @@ describe("given a run on a pushed placement", () => {
 
       await executor.execute({
         sql: "SELECT TraceId FROM traces WHERE TraceId = {trace:String}",
-        parameters: { trace: "t-1", lwql_guard_count: 99 },
+        parameters: { trace: "t-1" },
         projectIds: PROJECT_IDS,
         tenantCapability: TENANT_A_CAPABILITY,
         keyMapGuard: { projectIds: PROJECT_IDS },
@@ -631,12 +631,35 @@ describe("given a run on a pushed placement", () => {
       expect(request.query).toContain("CROSS JOIN (");
       expect(request.query).toContain("FROM analytics.lwql_project_keys");
       expect(request.query.match(/\bSETTINGS\b/g)).toHaveLength(1);
-      // The check's own count wins over a caller's value of the same name.
       expect(request.query_params).toEqual({
         trace: "t-1",
         lwql_guard_projects: PROJECT_IDS,
         lwql_guard_count: 1,
       });
+    });
+
+    /** @scenario "A caller's parameter named like the key-map check's is refused on a pushed placement" */
+    it.each([
+      ["supplies lwql_guard_count", "SELECT {n:UInt32}", { n: 1, lwql_guard_count: 99 }],
+      ["declares lwql_guard_projects", "SELECT { lwql_guard_projects :Array(String)}", undefined],
+    ])("refuses a caller that %s, before any SQL runs", async (_case, sql, parameters) => {
+      queryMock.mockReset();
+
+      const thrown = await executor
+        .execute({
+          sql,
+          ...(parameters === undefined ? {} : { parameters }),
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: { code?: string }) => error,
+        );
+
+      expect(thrown).toMatchObject({ code: "lwql_invalid_query" });
+      expect(queryMock).not.toHaveBeenCalled();
     });
   });
 

@@ -22,6 +22,7 @@ import { nowInstant } from "@langwatch/time";
 import { lwqlAppFunctionNames } from "../../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import { bindLangWatchQLInstantParameters } from "../../rules/langwatch-ql-instant-parameters.rules.ts";
 import {
+  checkCallerKeyMapGuardParameter,
   withoutTenantCapability,
   withTenantCapability,
 } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
@@ -246,6 +247,16 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     projectIds,
     keyMapGuard,
   }: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    const guardCheck = keyMapGuard
+      ? checkCallerKeyMapGuardParameter({ sql, parameters })
+      : ({ kind: "clean" } as const);
+    if (guardCheck.kind === "claims") {
+      throw new LangWatchQLInvalidQueryError({
+        reasons: [
+          new Error(`Parameter ${guardCheck.name} is reserved for LangWatchQL's key-map check`),
+        ],
+      });
+    }
     const { sql: statement, parameters: checkParameters } = withTenantCapability({
       sql,
       setting: this.connection.tenantSetting,
@@ -260,7 +271,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
           }
         : {}),
     });
-    // The check's own values win over a caller's of the same name.
+    // A caller's guard name is refused above; the check's own values still win as a backstop.
     const bound = parameters || keyMapGuard ? { ...parameters, ...checkParameters } : undefined;
     const startedAt = nowInstant().epochMilliseconds;
 

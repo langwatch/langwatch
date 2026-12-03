@@ -5,42 +5,23 @@
  */
 import { createHash } from "node:crypto";
 
-import type * as Observability from "@langwatch/observability";
+import type { TenantRoute } from "@langwatch/clickhouse-client";
 import type { ProjectApi } from "@langwatch/project-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { LWQL_FOREIGN_TENANT_PAGE_SIZE } from "../../repositories/langwatch-ql-pushed-key-map.repository.ts";
 import { MemoryLwqlKeyMapConflictRepository } from "../../repositories/memory/memory.langwatch-ql-key-map-conflict.repository.ts";
 import { MemoryLwqlPushedKeyMapRepository } from "../../repositories/memory/memory.langwatch-ql-pushed-key-map.repository.ts";
 import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { lwqlOrganizationKeyHash } from "../../rules/lwql-pushed-key-map.rules.ts";
-import type {
-  LwqlPushConnection,
-  LwqlPushTargets,
-} from "../langwatch-ql-key-map-push-targets.service.ts";
+import { LwqlRoutedPushTargetsService } from "../langwatch-ql-key-map-push-targets.service.ts";
 import { LwqlKeyMapPushService } from "../langwatch-ql-key-map-push.service.ts";
 
-const logCalls = vi.hoisted(() => [] as { level: string; fields: unknown }[]);
-vi.mock("@langwatch/observability", async (importActual) => {
-  const actual = await importActual<typeof Observability>();
-  const at =
-    (level: string) =>
-    (...args: unknown[]) => {
-      logCalls.push({ level, fields: args.length > 1 ? args[0] : undefined });
-    };
-  return {
-    ...actual,
-    createLogger: () => ({
-      info: at("info"),
-      warn: at("warn"),
-      error: at("error"),
-      debug: at("debug"),
-    }),
-  };
-});
-
-const DATABASE = "customer_db";
 const PUSHED: LwqlKeyMapModeResult = { kind: "mode", mode: "pushed" };
+const SERVER_A = "https://a.example/customer_db";
+const SERVER_B = "https://b.example/customer_db";
 
 interface FakeProject {
   id: string;
@@ -66,27 +47,32 @@ function projectsOf(projects: readonly FakeProject[], archived: readonly FakePro
   });
 }
 
-/** Each organisation's server is a memory table; `findServers` names where a project is placed. */
+/**
+ * The production targets over a route table: `routes` places a project on a server URL, and
+ * `tables` is the key map each server holds. A routed server with no table refuses the login.
+ */
 function targetsOf({
-  tables,
-  servers,
+  routes,
+  tables = new Map(),
 }: {
-  tables: ReadonlyMap<string, MemoryLwqlPushedKeyMapRepository>;
-  servers: ReadonlyMap<string, string>;
-}): LwqlPushTargets {
-  return {
-    findConnections: async ({ projectId }): Promise<LwqlPushConnection[]> => {
-      const server = servers.get(projectId);
-      const repository = tables.get(projectId);
-      if (server === undefined || repository === undefined) return [];
-      return [{ repository, database: DATABASE, server, release: async () => undefined }];
+  routes: ReadonlyMap<string, string>;
+  tables?: ReadonlyMap<string, MemoryLwqlPushedKeyMapRepository>;
+}) {
+  return LwqlRoutedPushTargetsService.create({
+    route: async ({ tenantIds: [projectId = ""] }): Promise<TenantRoute> => {
+      const url = routes.get(projectId);
+      return url === undefined ? { kind: "shared" } : { kind: "private", organizationId: "o", url };
     },
-    findServers: async ({ projectId }) => {
-      const server = servers.get(projectId);
-      return server === undefined ? [] : [server];
+    openRepository: ({ url }) => {
+      const repository = tables.get(url);
+      if (repository === undefined) throw new Error("login refused");
+      return { repository, close: async () => undefined };
     },
-  };
+  });
 }
+
+const routedTo = (server: string, projectIds: readonly string[]) =>
+  new Map(projectIds.map((id) => [id, server]));
 
 const hashOf = ({ organizationId, lwqlKey }: { organizationId: string; lwqlKey: string }) =>
   lwqlOrganizationKeyHash({ organizationId, lwqlKey });
@@ -112,8 +98,8 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
         targets: targetsOf({
-          tables: new Map([["p00000", table]]),
-          servers: new Map([["p00000", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p00000"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -140,8 +126,8 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
         targets: targetsOf({
-          tables: new Map([["p1", table]]),
-          servers: new Map([["p1", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p1"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -161,8 +147,8 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
         targets: targetsOf({
-          tables: new Map([["p1", table]]),
-          servers: new Map([["p1", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p1"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => ({ kind: "mode", mode: "postgres" }),
@@ -183,8 +169,8 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
         targets: targetsOf({
-          tables: new Map([["p1", table]]),
-          servers: new Map([["p1", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p1"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -214,11 +200,11 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
         targets: targetsOf({
-          tables: new Map([["pa", table]]),
-          servers: new Map([
-            ["pa", "https://a.example/db"],
+          routes: new Map([
+            ["pa", SERVER_A],
             ["pb", serverOfB],
           ]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts,
         keyMapModeOf: ({ organizationId }) =>
@@ -230,7 +216,7 @@ describe("LwqlKeyMapPushService", () => {
 
     /** @scenario "A row naming another organisation's project refuses only the organisation being pushed" */
     it("when B is placed on another server, then only A is marked and no row is deleted", async () => {
-      const { table, conflicts } = await pushA({ serverOfB: "https://b.example/db" });
+      const { table, conflicts } = await pushA({ serverOfB: SERVER_B });
 
       await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a"]);
       expect(table.heldRows()).toContainEqual({ TenantId: "pb", KeyHash: "b-hash" });
@@ -238,7 +224,7 @@ describe("LwqlKeyMapPushService", () => {
 
     /** @scenario "A row naming a project of an organisation placed on the same server and database refuses both" */
     it("when B is placed on the same server and database, then both are marked and no row is deleted", async () => {
-      const { table, conflicts } = await pushA({ serverOfB: "https://a.example/db" });
+      const { table, conflicts } = await pushA({ serverOfB: SERVER_A });
 
       await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a", "org-b"]);
       expect(table.heldRows()).toContainEqual({ TenantId: "pb", KeyHash: "b-hash" });
@@ -257,8 +243,8 @@ describe("LwqlKeyMapPushService", () => {
           [{ id: "p_archived", organizationId: "org-a", lwqlKey: "gone" }],
         ),
         targets: targetsOf({
-          tables: new Map([["pa", table]]),
-          servers: new Map([["pa", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["pa"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts,
         keyMapModeOf: () => PUSHED,
@@ -270,17 +256,53 @@ describe("LwqlKeyMapPushService", () => {
     });
   });
 
+  describe("given more of A's own archived projects on its server than one foreign page", () => {
+    /** @scenario "A foreign project is found however many of the organisation's own archived projects the key map holds" */
+    it("when A is pushed, then the foreign project sorting after them all still marks A", async () => {
+      const archived = Array.from({ length: LWQL_FOREIGN_TENANT_PAGE_SIZE + 1 }, (_, index) => ({
+        id: `pa_archived_${String(index).padStart(5, "0")}`,
+        organizationId: "org-a",
+        lwqlKey: "gone",
+      }));
+      const rows = [
+        ...archived.map(({ id }) => ({ TenantId: id, KeyHash: "old" })),
+        { TenantId: "zz_pb", KeyHash: "b-hash" },
+      ];
+      const table = MemoryLwqlPushedKeyMapRepository.create({ rows });
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      const service = LwqlKeyMapPushService.create({
+        projects: projectsOf(
+          [
+            { id: "pa", organizationId: "org-a", lwqlKey: "ka" },
+            { id: "zz_pb", organizationId: "org-b", lwqlKey: "kb" },
+          ],
+          archived,
+        ),
+        targets: targetsOf({
+          routes: new Map([
+            ["pa", SERVER_A],
+            ["zz_pb", SERVER_B],
+          ]),
+          tables: new Map([[SERVER_A, table]]),
+        }),
+        conflicts,
+        keyMapModeOf: ({ organizationId }) =>
+          organizationId === "org-a" ? PUSHED : { kind: "mode", mode: "postgres" },
+      });
+
+      const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
+
+      expect(outcome).toMatchObject({ kind: "pushed", conflicts: 1 });
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a"]);
+      expect(table.heldRows()).toHaveLength(rows.length + 1);
+    });
+  });
+
   describe("given the admin login is refused", () => {
-    const refusing: LwqlPushTargets = {
-      findConnections: async () => {
-        throw new Error("login refused");
-      },
-      findServers: async () => [],
-    };
     const create = () =>
       LwqlKeyMapPushService.create({
         projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey: "k1" }]),
-        targets: refusing,
+        targets: targetsOf({ routes: routedTo(SERVER_A, ["p1"]) }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
       });
@@ -295,26 +317,18 @@ describe("LwqlKeyMapPushService", () => {
     /** @scenario "An event-driven reconcile that fails throws for retry; a periodic one warns" */
     it("when the push is periodic, then it returns failed and the next organisation still completes", async () => {
       const table = MemoryLwqlPushedKeyMapRepository.create();
-      const projects = projectsOf([
-        { id: "p1", organizationId: "org-a", lwqlKey: "k1" },
-        { id: "p2", organizationId: "org-b", lwqlKey: "k2" },
-      ]);
       const service = LwqlKeyMapPushService.create({
-        projects,
-        targets: {
-          findConnections: async ({ projectId }) => {
-            if (projectId === "p1") throw new Error("login refused");
-            return [
-              {
-                repository: table,
-                database: DATABASE,
-                server: "https://b.example/db",
-                release: async () => undefined,
-              },
-            ];
-          },
-          findServers: async () => [],
-        },
+        projects: projectsOf([
+          { id: "p1", organizationId: "org-a", lwqlKey: "k1" },
+          { id: "p2", organizationId: "org-b", lwqlKey: "k2" },
+        ]),
+        targets: targetsOf({
+          routes: new Map([
+            ["p1", SERVER_A],
+            ["p2", SERVER_B],
+          ]),
+          tables: new Map([[SERVER_B, table]]),
+        }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
       });
@@ -341,8 +355,8 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
         targets: targetsOf({
-          tables: new Map([["p2", table]]),
-          servers: new Map([["p2", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p2"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -357,20 +371,21 @@ describe("LwqlKeyMapPushService", () => {
     });
 
     it("when no project is routed, then it reports no_route and warns once with the organisation id", async () => {
-      logCalls.length = 0;
+      const { logger, lines } = createTestLogger();
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
-        targets: targetsOf({ tables: new Map(), servers: new Map() }),
+        targets: targetsOf({ routes: new Map() }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
+        logger,
       });
 
       const outcome = await service.push({ organizationId: "org-a", onFailure: "throw" });
 
       expect(outcome).toEqual({ kind: "no_route" });
-      expect(logCalls.filter((call) => call.level === "warn")).toEqual([
-        { level: "warn", fields: { organizationId: "org-a" } },
-      ]);
+      const warnings = lines.filter((line) => line.level === 40);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatchObject({ organizationId: "org-a" });
     });
   });
 
@@ -383,13 +398,13 @@ describe("LwqlKeyMapPushService", () => {
           { id: "p2", organizationId: "org-a", lwqlKey: "k2" },
         ]),
         targets: targetsOf({
-          tables: new Map([
-            ["p1", table],
-            ["p2", table],
+          routes: new Map([
+            ["p1", SERVER_A],
+            ["p2", SERVER_B],
           ]),
-          servers: new Map([
-            ["p1", "https://one.example/db"],
-            ["p2", "https://two.example/db"],
+          tables: new Map([
+            [SERVER_A, table],
+            [SERVER_B, table],
           ]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
@@ -445,8 +460,11 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects,
         targets: targetsOf({
-          tables: new Map(everyProject.map(({ id }) => [id, table])),
-          servers: new Map(everyProject.map(({ id }) => [id, "https://a.example/db"])),
+          routes: routedTo(
+            SERVER_A,
+            everyProject.map(({ id }) => id),
+          ),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -463,17 +481,18 @@ describe("LwqlKeyMapPushService", () => {
   describe("given one project with a key", () => {
     /** @scenario "A pushed row carries a project id and an organisation-bound hash only" */
     it("when it is pushed, then the row holds TenantId and the bound hash only, and nothing logged holds the key", async () => {
-      logCalls.length = 0;
+      const { logger, lines } = createTestLogger();
       const lwqlKey = "secret-lwql-key";
       const table = MemoryLwqlPushedKeyMapRepository.create();
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf([{ id: "p1", organizationId: "org-a", lwqlKey }]),
         targets: targetsOf({
-          tables: new Map([["p1", table]]),
-          servers: new Map([["p1", "https://a.example/db"]]),
+          routes: routedTo(SERVER_A, ["p1"]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
+        logger,
       });
 
       await service.push({ organizationId: "org-a", onFailure: "throw" });
@@ -487,7 +506,7 @@ describe("LwqlKeyMapPushService", () => {
       ]);
       expect(row?.KeyHash).toBe(sha256(`lwql:org:v1:org-a:${lwqlKey}`));
       expect(row?.KeyHash).not.toBe(sha256(lwqlKey));
-      const logged = JSON.stringify(logCalls);
+      const logged = JSON.stringify(lines);
       expect(logged).not.toContain(lwqlKey);
       expect(logged).not.toMatch(/[0-9a-f]{64}/);
     });
@@ -505,8 +524,11 @@ describe("LwqlKeyMapPushService", () => {
       const service = LwqlKeyMapPushService.create({
         projects: projectsOf(projects),
         targets: targetsOf({
-          tables: new Map(projects.map(({ id }) => [id, table])),
-          servers: new Map(projects.map(({ id }) => [id, "https://a.example/db"])),
+          routes: routedTo(
+            SERVER_A,
+            projects.map(({ id }) => id),
+          ),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts: MemoryLwqlKeyMapConflictRepository.create(),
         keyMapModeOf: () => PUSHED,
@@ -540,11 +562,11 @@ describe("LwqlKeyMapPushService", () => {
           { id: "pb", organizationId: "org-b", lwqlKey: "kb" },
         ]),
         targets: targetsOf({
-          tables: new Map([["pa", table]]),
-          servers: new Map([
-            ["pa", "https://a.example/db"],
-            ["pb", "https://b.example/db"],
+          routes: new Map([
+            ["pa", SERVER_A],
+            ["pb", SERVER_B],
           ]),
+          tables: new Map([[SERVER_A, table]]),
         }),
         conflicts,
         keyMapModeOf: () => PUSHED,

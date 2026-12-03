@@ -1,7 +1,7 @@
 import type { LwqlKeyMapInsertRow } from "./langwatch-ql-provisioning.repository.ts";
 
-/** How many foreign tenants one read returns: one past the 100 a caller reports. */
-export const LWQL_FOREIGN_TENANT_READ_LIMIT = 101;
+/** How many foreign tenants one page of the foreign read returns. */
+export const LWQL_FOREIGN_TENANT_PAGE_SIZE = 1_000;
 
 /** The server holds far more rows for the organisation's tenants than a healthy map does. */
 export class LwqlPushedKeyMapReadBackLimitError extends Error {
@@ -33,9 +33,13 @@ export abstract class LwqlPushedKeyMapRepository {
     tenantIds: readonly string[];
     database: string;
   }): Promise<LwqlKeyMapInsertRow[]>;
-  /** Tenants the server holds rows for outside the given ones, at most the read limit. */
+  /**
+   * One page of the tenants the server holds rows for outside the given ones, in id order and
+   * after `afterTenantId` when given; a page shorter than the page size is the last.
+   */
   abstract findForeignTenantIds(input: {
     tenantIds: readonly string[];
     database: string;
+    afterTenantId?: string;
   }): Promise<string[]>;
 }
