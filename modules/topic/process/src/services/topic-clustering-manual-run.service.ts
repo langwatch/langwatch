@@ -19,21 +19,23 @@ export class TopicClusteringManualRunService {
   async run({ projectId }: { projectId: string }): Promise<void> {
     // One stable run identity for the whole walk, so re-recorded pages dedupe
     // instead of appending a fresh topics_recorded chain on every re-run.
-    const runStartedAtMs = nowInstant().epochMilliseconds;
-    const runId = `manual-task-${runStartedAtMs}`;
+    const runId = `manual-task-${nowInstant().epochMilliseconds}`;
     let page = 1;
     let topicsRecorded = false;
+    let recordedSinceMs: number | undefined;
     let searchAfter: TopicClusteringPageOutcome["nextSearchAfter"];
     do {
+      const requestedAtMs = nowInstant().epochMilliseconds;
       const outcome = await this.runner.runClusteringPage({
         projectId,
         searchAfter: searchAfter ?? null,
         runId,
         page,
         topicsRecorded,
-        runStartedAtMs,
+        ...(recordedSinceMs === undefined ? {} : { recordedSinceMs }),
       });
       topicsRecorded ||= outcome.topicsCount > 0;
+      if (outcome.topicsCount + outcome.subtopicsCount > 0) recordedSinceMs = requestedAtMs;
       logger.info(
         {
           mode: outcome.mode,

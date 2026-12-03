@@ -44,8 +44,6 @@ export const TOPIC_CLUSTERING_REQUEST_DEADLINE_MS = Math.floor(
 /** How long a page waits for its run's recorded topics to be stored; well inside its lease. */
 export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 60_000;
 const RUN_MODEL_POLL_MS = 1_000;
-/** The run starts on one worker and records on another; a record this much early still counts. */
-const RUN_START_CLOCK_SKEW_MS = 5_000;
 
 const PAYLOAD_KIND = {
   batch: "topic_clustering_batch",
@@ -61,8 +59,8 @@ interface ClusteringRunContext {
   page: number;
   /** An earlier page of this run recorded topics; absent on a page that predates the marker. */
   topicsRecorded?: boolean;
-  /** When the run started; topics stored since then are the ones its earlier pages recorded. */
-  runStartedAtMs?: number;
+  /** When the latest page of this run that recorded topics was requested; its record is later. */
+  recordedSinceMs?: number;
 }
 
 interface ClusteringStoreSummary {
@@ -125,7 +123,7 @@ export class TopicClusteringRunner implements TopicClusteringRun {
     page: number;
     window?: TopicClusteringRunWindow | null;
     topicsRecorded?: boolean;
-    runStartedAtMs?: number;
+    recordedSinceMs?: number;
   }): Promise<TopicClusteringPageOutcome> {
     return clusterTopicsForProject(this.deps, {
       projectId: params.projectId,
@@ -134,7 +132,9 @@ export class TopicClusteringRunner implements TopicClusteringRun {
         runId: params.runId,
         page: params.page,
         ...(params.topicsRecorded === undefined ? {} : { topicsRecorded: params.topicsRecorded }),
-        ...(params.runStartedAtMs === undefined ? {} : { runStartedAtMs: params.runStartedAtMs }),
+        ...(params.recordedSinceMs === undefined
+          ? {}
+          : { recordedSinceMs: params.recordedSinceMs }),
       },
       ...(params.window ? { window: params.window } : {}),
     });
@@ -357,12 +357,12 @@ async function findPageTopics({
   projectId: string;
   runContext: ClusteringRunContext | undefined;
 }): Promise<{ topics: TopicClusteringTopicIndexRow[]; extendsRunModel: boolean }> {
-  const runStartedAtMs = runContext?.topicsRecorded ? runContext.runStartedAtMs : undefined;
-  if (runStartedAtMs === undefined) {
+  const recordedSinceMs = runContext?.recordedSinceMs;
+  if (recordedSinceMs === undefined) {
     return { topics: await deps.repository.findTopicIndexRows(projectId), extendsRunModel: false };
   }
   return {
-    topics: await findTopicsWithRunModel({ deps, projectId, runStartedAtMs }),
+    topics: await findTopicsWithRunModel({ deps, projectId, recordedSinceMs }),
     extendsRunModel: true,
   };
 }
@@ -371,19 +371,18 @@ async function findPageTopics({
 async function findTopicsWithRunModel({
   deps,
   projectId,
-  runStartedAtMs,
+  recordedSinceMs,
 }: {
   deps: TopicClusteringRunnerDeps;
   projectId: string;
-  runStartedAtMs: number;
+  recordedSinceMs: number;
 }): Promise<TopicClusteringTopicIndexRow[]> {
   const polls = Math.ceil(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS / RUN_MODEL_POLL_MS);
-  const recordedSince = runStartedAtMs - RUN_START_CLOCK_SKEW_MS;
   for (let poll = 0; poll <= polls; poll++) {
     if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
     // The store moves its cursor after every topic row, so a folded record means a whole model.
     const cursor = await deps.repository.findTopicModelCursor(projectId);
-    if (cursor && cursor.occurredAtMs >= recordedSince) {
+    if (cursor && cursor.occurredAtMs >= recordedSinceMs) {
       return deps.repository.findTopicIndexRows(projectId);
     }
   }

@@ -92,7 +92,7 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
   Scenario: A rebuild's later page waits for the run's topics to be stored
     Given a batch run whose earlier page recorded topics that are not stored yet
     When a later page of the same run starts
-    Then it checks the stored topics again, for up to a minute, until the store has finished saving a record this run made
+    Then it checks the stored topics again, for up to a minute, until the store has finished saving a record made after the latest recording page was requested
     And when that never happens it fails without clustering or recording anything, so the page is retried
 
   @unit

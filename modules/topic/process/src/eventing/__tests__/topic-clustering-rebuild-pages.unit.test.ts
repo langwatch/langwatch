@@ -12,6 +12,7 @@ import { fakeRunnerDeps, tracePage } from "./topic-clustering-runner.fixture.ts"
 
 type StoredTopic = { id: string; name: string; parentId: string | null; createdAtMs: number };
 
+/** When page 1 was requested; every record a page makes is stamped after its request. */
 const RUN_STARTED_AT_MS = Date.UTC(2026, 11, 3, 10, 0);
 
 /** Deps whose topic model folds from recordTopics, as the projection does once it catches up. */
@@ -97,7 +98,7 @@ describe("a batch rebuild that walks several pages", () => {
 
     const first = await clusterTopicsForProject(deps, {
       projectId: "proj-1",
-      runContext: { runId: "run-1", page: 1, runStartedAtMs: RUN_STARTED_AT_MS },
+      runContext: { runId: "run-1", page: 1 },
     });
     const second = await clusterTopicsForProject(deps, {
       projectId: "proj-1",
@@ -106,7 +107,7 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: first.topicsCount > 0,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       },
     });
 
@@ -153,7 +154,7 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: true,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       },
     });
     await vi.advanceTimersByTimeAsync(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS);
@@ -182,7 +183,7 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: true,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       },
     });
     const failure = page.then(
@@ -221,7 +222,7 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: true,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       },
     }).then(
       () => null,
@@ -260,7 +261,7 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: true,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       },
     });
     await vi.advanceTimersByTimeAsync(5_000);
@@ -275,7 +276,51 @@ describe("a batch rebuild that walks several pages", () => {
     );
   });
 
-  describe("when the run's start reaches the runner from its callers", () => {
+  /** @scenario "An incremental run's later page waits for the topics its earlier page created" */
+  it("makes page 3 wait for page 2's record, not only page 1's", async () => {
+    vi.useFakeTimers();
+    const { deps, model, cursor } = depsOverAStoredModel({ assigned: 5_000 });
+    const pageTwoRequestedAtMs = RUN_STARTED_AT_MS + 60_000;
+    model.set("billing-1", {
+      id: "billing-1",
+      name: "Billing",
+      parentId: null,
+      createdAtMs: RUN_STARTED_AT_MS + 1_000,
+    });
+    cursor.occurredAtMs = RUN_STARTED_AT_MS + 1_000;
+    setTimeout(() => {
+      model.set("refunds-2", {
+        id: "refunds-2",
+        name: "Refunds",
+        parentId: null,
+        createdAtMs: pageTwoRequestedAtMs + 5_000,
+      });
+      cursor.occurredAtMs = pageTwoRequestedAtMs + 5_000;
+    }, 3_500);
+
+    const page = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: [1, "trace-1"],
+      runContext: {
+        runId: "run-1",
+        page: 3,
+        topicsRecorded: true,
+        recordedSinceMs: pageTwoRequestedAtMs,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(page).resolves.toMatchObject({ mode: "incremental" });
+    expect(deps.evaluations.requestTopicClustering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({
+          topics: expect.arrayContaining([expect.objectContaining({ id: "refunds-2" })]),
+        }),
+      }),
+    );
+  });
+
+  describe("when the recording page's request time reaches the runner from its callers", () => {
     /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
     it("the runner forwards it, so a later page clusters into the run's topics", async () => {
       const { deps } = depsOverAStoredModel({ assigned: 1_100 });
@@ -286,7 +331,6 @@ describe("a batch rebuild that walks several pages", () => {
         searchAfter: null,
         runId: "run-1",
         page: 1,
-        runStartedAtMs: RUN_STARTED_AT_MS,
       });
       const second = await runner.runClusteringPage({
         projectId: "proj-1",
@@ -294,14 +338,14 @@ describe("a batch rebuild that walks several pages", () => {
         runId: "run-1",
         page: 2,
         topicsRecorded: true,
-        runStartedAtMs: RUN_STARTED_AT_MS,
+        recordedSinceMs: RUN_STARTED_AT_MS,
       });
 
       expect(second.mode).toBe("incremental");
     });
 
     /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
-    it("the manual run hands every page the same start", async () => {
+    it("the manual run hands a later page when the recording page was requested", async () => {
       const runClusteringPage = vi
         .fn()
         .mockResolvedValueOnce({
@@ -323,8 +367,8 @@ describe("a batch rebuild that walks several pages", () => {
       });
 
       const [first, second] = runClusteringPage.mock.calls.map(([params]) => params);
-      expect(first.runStartedAtMs).toEqual(expect.any(Number));
-      expect(second).toMatchObject({ topicsRecorded: true, runStartedAtMs: first.runStartedAtMs });
+      expect(first).not.toHaveProperty("recordedSinceMs");
+      expect(second).toMatchObject({ topicsRecorded: true, recordedSinceMs: expect.any(Number) });
     });
   });
 });

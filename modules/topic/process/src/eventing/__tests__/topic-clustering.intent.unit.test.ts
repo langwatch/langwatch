@@ -159,7 +159,7 @@ describe("createTopicClusteringRunHandler", () => {
 
   describe("when a later page of a run that recorded topics is dispatched", () => {
     /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
-    it("hands the run's start and recorded marker to the runner", async () => {
+    it("hands the recording page's request time and recorded marker to the runner", async () => {
       const runClusteringPage = vi.fn().mockResolvedValue({
         mode: "incremental",
         tracesProcessed: 1,
@@ -171,7 +171,7 @@ describe("createTopicClusteringRunHandler", () => {
       );
 
       await run(
-        makePayload({ page: 2, topicsRecorded: true, runStartedAtMs: 1_700_000_000_000 }),
+        makePayload({ page: 2, topicsRecorded: true, recordedSinceMs: 1_700_000_000_000 }),
         makeContext(),
       );
 
@@ -179,7 +179,7 @@ describe("createTopicClusteringRunHandler", () => {
         expect.objectContaining({
           page: 2,
           topicsRecorded: true,
-          runStartedAtMs: 1_700_000_000_000,
+          recordedSinceMs: 1_700_000_000_000,
         }),
       );
     });

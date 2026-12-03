@@ -193,8 +193,8 @@ export const topicClusteringRunIntentSchema = z.object({
   window: topicClusteringRunWindowSchema.nullable().optional(),
   /** An earlier page of this run recorded topics; absent on an intent from before the marker. */
   topicsRecorded: z.boolean().optional(),
-  /** When the run started, so a later page knows its run's recorded topics once they are stored. */
-  runStartedAtMs: z.number().optional(),
+  /** When the latest page of this run that recorded topics was requested; its record came later. */
+  recordedSinceMs: z.number().optional(),
 });
 export type TopicClusteringRunIntent = z.infer<typeof topicClusteringRunIntentSchema>;
 
@@ -255,7 +255,7 @@ export interface TopicClusteringRun {
     page: number;
     window?: TopicClusteringRunWindow | null;
     topicsRecorded?: boolean;
-    runStartedAtMs?: number;
+    recordedSinceMs?: number;
   }): Promise<TopicClusteringPageOutcome>;
 }
 
@@ -457,7 +457,7 @@ function clusteringPageOf({
     page: payload.page,
     ...(payload.window ? { window: payload.window } : {}),
     ...(payload.topicsRecorded === undefined ? {} : { topicsRecorded: payload.topicsRecorded }),
-    ...(payload.runStartedAtMs === undefined ? {} : { runStartedAtMs: payload.runStartedAtMs }),
+    ...(payload.recordedSinceMs === undefined ? {} : { recordedSinceMs: payload.recordedSinceMs }),
   };
 }
 
