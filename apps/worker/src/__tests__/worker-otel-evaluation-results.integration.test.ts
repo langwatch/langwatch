@@ -16,10 +16,19 @@ import { ProjectApi } from "@langwatch/project-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-live.fixture.ts";
+import {
+  bootIsolatedLiveWorker,
+  liveStoresConfigured,
+  type LiveWorker,
+} from "./worker-live.fixture.ts";
 
-/** Its own Redis database keeps this worker's jobs from every other test process. */
+/** No other suite names this Redis database. */
 const REDIS_DB_INDEX = "11";
+/** The boot migrates an empty Postgres database and an empty ClickHouse one. */
+const BOOT_TIMEOUT_MS = 1_200_000;
+/** Long enough for a busy machine; a passing read returns as soon as it matches. */
+const POLL = { timeout: 180_000, interval: 500 };
+const TEST_TIMEOUT_MS = 400_000;
 
 const EVENT_NAME = "gen_ai.evaluation.result";
 
@@ -102,14 +111,16 @@ function jsonLogs(target: Target): Uint8Array {
   );
 }
 
-describe.skipIf(!liveStoresConfigured)("given a project sends evaluations over OTLP", () => {
+const live = { skip: !liveStoresConfigured, timeout: TEST_TIMEOUT_MS };
+
+describe("given a project sends evaluations over OTLP", live, () => {
   let worker: LiveWorker;
   let projectId: string;
   let organizationId: string;
   let teamId: string;
 
   beforeAll(async () => {
-    worker = await bootLiveWorker({ environment: { REDIS_DB_INDEX } });
+    worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
     const { organization, team } = await worker.application
       .service(OrganizationApi)
       .createForProvisioning({ name: `OTel Evaluations ${generate("test").toString()}` });
@@ -126,7 +137,7 @@ describe.skipIf(!liveStoresConfigured)("given a project sends evaluations over O
     organizationId = organization.id;
     teamId = team.id;
     projectId = project.id;
-  });
+  }, BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
     await worker?.close();
@@ -197,16 +208,14 @@ describe.skipIf(!liveStoresConfigured)("given a project sends evaluations over O
         { outcome: "collected", acceptedLogRecords: 1, rejectedLogRecords: 0 },
         { outcome: "collected", acceptedLogRecords: 1, rejectedLogRecords: 0 },
       ]);
-      await expect
-        .poll(() => runsOf(target), { timeout: 60_000, interval: 500 })
-        .toMatchObject([EXPECTED_RUN]);
+      await expect.poll(() => runsOf(target), POLL).toMatchObject([EXPECTED_RUN]);
       await expect
         .poll(
           () =>
             worker.application
               .service(TraceApi)
               .readTraceLogRecords({ projectId, traceId: target.traceId }),
-          { timeout: 60_000, interval: 500 },
+          POLL,
         )
         .toHaveLength(1);
     });
@@ -221,9 +230,7 @@ describe.skipIf(!liveStoresConfigured)("given a project sends evaluations over O
         { name: EVENT_NAME, timeUnixNano: `${Date.now()}000000`, attributes: RESULT_ATTRIBUTES },
       ]);
 
-      await expect
-        .poll(() => runsOf(target), { timeout: 60_000, interval: 500 })
-        .toMatchObject([EXPECTED_RUN]);
+      await expect.poll(() => runsOf(target), POLL).toMatchObject([EXPECTED_RUN]);
     });
   });
 });
