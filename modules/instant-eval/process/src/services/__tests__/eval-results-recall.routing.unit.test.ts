@@ -1,27 +1,29 @@
 /**
  * A query's route is decided before recall and keys it, so LangWatch's routed and unrouted judges
  * never recall each other's verdicts; a monitor's kept rows key on the judge that answered them.
- * Through the real query judging, rows and recall services over the in-process store.
+ * Through the real services over memory stores and channels; other modules' APIs are fixtures.
  * @see modules/instant-eval/specs/instant-eval-results.feature
  */
 import type { LangWatchQLJudgementCall } from "@langwatch/analytics-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
+  INSTANT_EVALS_SEARCH_ROUTER_FLAG,
   instantEvalJudgeModelOf,
   type InstantEvalMonitorJudgment,
 } from "@langwatch/instant-eval-contract";
 import {
-  INSTANT_EVAL_CLASSIFIER_LIMITS,
   INSTANT_EVAL_JUDGE_MODEL_ID,
   INSTANT_EVAL_PRICING,
-  type InstantEvalJudgement,
+  type InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import type {
-  InstantEvalClassifyRequest,
-  InstantEvalJudgeChannel,
-} from "../../channels/instant-eval-judging.channel.ts";
+import { DeterministicInstantEvalJudgeChannel } from "../../channels/memory/memory.instant-eval-judging.channel.ts";
 import type {
   EvalResultRecord,
   EvalResultsRecallQuery,
@@ -29,13 +31,20 @@ import type {
   RecalledEvalResult,
 } from "../../repositories/eval-results.repository.ts";
 import { MemoryEvalResultsRepository } from "../../repositories/memory/memory.eval-results.repository.ts";
+import { MemoryInstantEvalBudgetReservationsRepository } from "../../repositories/memory/memory.instant-eval-budget-reservations.repository.ts";
 import { evalResultsJudgeModelOf } from "../../rules/eval-results-key.rules.ts";
 import { EvalResultsMonitorService } from "../eval-results-monitor.service.ts";
 import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
+import { InstantEvalDecisionModelJudgeService } from "../instant-eval-decision-model-judge.service.ts";
+import { InstantEvalFreeBudgetService } from "../instant-eval-free-budget.service.ts";
+import { InstantEvalGatewayBudgetService } from "../instant-eval-gateway-budget.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
+import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
+import { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.service.ts";
 
 const PROJECT_ID = "project-1";
+const ORGANIZATION_ID = "organization-1";
 const AT = Temporal.Instant.from("2026-12-02T10:00:00Z");
 const UNROUTED = INSTANT_EVAL_JUDGE_MODEL_ID;
 const ROUTED_SEARCH = `${INSTANT_EVAL_JUDGE_MODEL_ID}/routed?job=search`;
@@ -54,25 +63,6 @@ const TRACE_ROWS = [
   { TraceId: "trace-1", OccurredAt: "2026-12-02 09:00:00.000", annoyed: "where is my order?" },
 ];
 
-/** Answers every question with one probability, and keeps what it was sent. */
-class ScriptedJudge implements InstantEvalJudgeChannel {
-  readonly limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
-  readonly pricing = INSTANT_EVAL_PRICING;
-  readonly requests: InstantEvalClassifyRequest[] = [];
-
-  async classify(request: InstantEvalClassifyRequest): Promise<InstantEvalJudgement> {
-    this.requests.push(request);
-    return {
-      verdicts: request.questions.map((question) => ({
-        questionId: question.id,
-        probability: 0.8,
-      })),
-      inputTokens: 100,
-      isTextTruncated: false,
-    };
-  }
-}
-
 /** The in-process store, logging the judge model every recall read asks for. */
 class LoggedResults implements Pick<EvalResultsRepository, "insert" | "findLatestJudged"> {
   readonly store = MemoryEvalResultsRepository.create();
@@ -90,14 +80,64 @@ class LoggedResults implements Pick<EvalResultsRepository, "insert" | "findLates
 }
 
 /**
- * One project on LangWatch's judge whose search router flag a test flips, judging queries through
- * the real services; recall's judge model is composed as the app composes it.
+ * One free project on LangWatch's judge whose search router flag a test flips, judging queries
+ * through the real services over memory stores; other modules' APIs are fixtures, and recall's
+ * judge model is composed as the app composes it.
  */
 function routedProject() {
   const events: string[] = [];
   const state = { isSearchRouted: false };
   const kept = new LoggedResults(events);
-  const judge = new ScriptedJudge();
+  const flags = createApiFixture<FeatureFlagApi>(
+    {
+      isEnabled: async (flagKey) => {
+        if (flagKey !== INSTANT_EVALS_SEARCH_ROUTER_FLAG) {
+          throw new Error(`${flagKey} is not read by a query's judging`);
+        }
+        events.push("search router flag read");
+        return state.isSearchRouted;
+      },
+    },
+    "FeatureFlagApi",
+  );
+  const projects = createApiFixture<ProjectApi>(
+    {
+      findOrganizationId: async () => ORGANIZATION_ID,
+      listIdsByOrganization: async () => [PROJECT_ID],
+    },
+    "ProjectApi",
+  );
+  // Nothing spent yet and no gateway budget set, so every hold fits.
+  const gateway = createApiFixture<GatewayApi>(
+    {
+      sumSpendNanoUsdByRequestType: async () => 0,
+      checkBudget: async () => ({
+        decision: "allow",
+        warnings: [],
+        blockReason: null,
+        blockedBy: [],
+        scopes: [],
+      }),
+    },
+    "GatewayApi",
+  );
+  const judges = createApiFixture<InstantEvalJudgeApi>(
+    {
+      recordSpend: async () => undefined,
+      queryHoldPricing: async () => INSTANT_EVAL_PRICING,
+    },
+    "InstantEvalJudgeApi",
+  );
+  const decisionModels = createApiFixture<ModelProviderApi>(
+    { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    "ModelProviderApi",
+  );
+  const hosted = DeterministicInstantEvalJudgeChannel.create();
+  const judge = InstantEvalDecisionModelJudgeService.create({
+    hosted,
+    own: judges,
+    decisionModels,
+  });
   const results = EvalResultsRecallService.create({
     results: kept,
     peers: {
@@ -105,9 +145,12 @@ function routedProject() {
         events.push("kept-results flag read");
         return true;
       },
-      judgeModelOf: async ({ route }) =>
+      judgeModelOf: async ({ projectId, route }) =>
         evalResultsJudgeModelOf(
-          instantEvalJudgeModelOf({ resolution: { kind: "langwatch" }, route }),
+          instantEvalJudgeModelOf({
+            resolution: await decisionModels.resolveDecisionModel({ projectId }),
+            route,
+          }),
         ),
       retentionDaysOf: async () => 30,
     },
@@ -115,24 +158,39 @@ function routedProject() {
   });
   const service = InstantEvalQueryJudgingService.create({
     rows: InstantEvalJudgeRowsService.create({ judge, results }),
-    budget: { reserve: async () => undefined, release: async () => undefined },
-    gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
-    spend: { recordSpend: async () => undefined },
-    holdPricing: async () => INSTANT_EVAL_PRICING,
-    queryTokenBudget: 4_000_000,
-    searchRouting: {
-      isRouted: async () => {
-        events.push("search router flag read");
-        return state.isSearchRouted;
+    budget: InstantEvalFreeBudgetService.create({
+      peers: {
+        findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
+        listProjectIds: ({ organizationId }) => projects.listIdsByOrganization({ organizationId }),
+        isFreePlan: async () => true,
+        sumSpendNanoUsdByRequestType: (input) => gateway.sumSpendNanoUsdByRequestType(input),
+        isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
-    },
-    ownModels: { isOwnDecisionModel: async () => false },
+      reservations: MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT }),
+      now: () => AT,
+    }),
+    gatewayBudget: InstantEvalGatewayBudgetService.create({
+      peers: {
+        findSpendAttribution: async () => ({ organizationId: ORGANIZATION_ID, teamId: "team-1" }),
+        checkBudget: (input) => gateway.checkBudget(input),
+      },
+    }),
+    spend: InstantEvalJudgedSpendService.create({
+      peers: {
+        findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
+        judges,
+      },
+    }),
+    holdPricing: () => judges.queryHoldPricing(),
+    queryTokenBudget: 4_000_000,
+    searchRouting: InstantEvalSearchRoutingService.create({ flags, projects }),
+    ownModels: judge,
     now: () => AT,
   });
   const ask = () =>
     service.judgeQuery({ projectId: PROJECT_ID, judgements: [ANNOYED_CALL], rows: TRACE_ROWS });
 
-  return { state, events, kept, judge, ask };
+  return { state, events, kept, judge: hosted, ask };
 }
 
 describe("a query on LangWatch's judge, with results kept", () => {
@@ -149,11 +207,13 @@ describe("a query on LangWatch's judge, with results kept", () => {
         expect(project.judge.requests).toHaveLength(2);
         expect(project.judge.requests[0]).not.toHaveProperty("route");
         expect(project.judge.requests[1]?.route).toEqual({ job: "search" });
-        expect(routed.rows[0]?.annoyed).toBe(0.8);
         expect(project.kept.store.findAll().map((row) => row.JudgeModel)).toEqual([
           UNROUTED,
           ROUTED_SEARCH,
         ]);
+        const [, routedRow] = project.kept.store.findAll();
+        expect(routedRow?.Probability).toEqual(expect.any(Number));
+        expect(routed.rows[0]?.annoyed).toBe(routedRow?.Probability);
 
         project.state.isSearchRouted = false;
         await project.ask();
