@@ -111,8 +111,12 @@ function loginWorld() {
     ]),
     deactivated: false,
     ungoverned: new Set<string>(),
+    /** Organizations where a rule turns governance off for the acme.test email domain. */
+    ungovernedForAcmeEmails: new Set<string>(),
     suspended: new Set<string>(),
     stuckKeyOrganizations: new Set<string>(),
+    /** Runs inside a refresh, after its keys are minted and before its tokens are. */
+    duringRefresh: () => Promise.resolve(),
     /** Projects he can open; SECRET is in ACME but on a team he is not in. */
     visible: new Set([SUPPORT_AGENT.id, CHECKOUT.id, BILLING.id]),
     /** Organizations where he holds management permissions. */
@@ -206,7 +210,7 @@ function loginWorld() {
     },
     findDefaultCliSelection: () => Promise.resolve({ bindings: [], permissions: [] }),
     findById: ({ id }) => Promise.resolve(world.keys.get(id) ?? null),
-    extendCliLoginKeyExpiry: () => Promise.resolve(),
+    extendCliLoginKeyExpiry: () => world.duringRefresh(),
     revokeCliLoginKeyForLogout: ({ apiKeyId, organizationId }) => {
       if (world.stuckKeyOrganizations.has(organizationId)) {
         return Promise.reject(new Error("api-key unavailable"));
@@ -258,7 +262,12 @@ function loginWorld() {
       createApiFixture<FeatureFlagPeer>({
         isEnabled: (_flag, target) =>
           Promise.resolve(
-            !(target?.kind === "organization" && world.ungoverned.has(target.organizationId)),
+            !(
+              target?.kind === "organization" &&
+              (world.ungoverned.has(target.organizationId) ||
+                (world.ungovernedForAcmeEmails.has(target.organizationId) &&
+                  target.userEmail?.endsWith("@acme.test")))
+            ),
           ),
       }),
     publicBaseUrl: () => "https://app.test",
@@ -280,7 +289,7 @@ function loginWorld() {
   };
   const liveKeys = () => [...world.keys.values()].filter((key) => key.revokedAt === null);
 
-  return Object.assign(world, { door, store, liveKeys, api: mount(door) });
+  return Object.assign(world, { door, store, sessions, liveKeys, api: mount(door) });
 }
 
 type World = ReturnType<typeof loginWorld>;
@@ -486,6 +495,31 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
   });
 
+  describe("when a new login on the same device reaches nothing by the time it is exchanged", () => {
+    /** @scenario "A login that reaches nothing leaves the device's earlier login alone" */
+    it("keeps the keys of the login already there", async () => {
+      const world = loginWorld();
+      await logIn(world, {
+        reach: { kind: "organizations", organization_ids: [LANGWATCH.id] },
+      });
+      const grant = await startGrant(world);
+      await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ACME.id,
+        reach: { kind: "organizations", organization_ids: [ACME.id] },
+      });
+      world.roles.delete(ACME.id);
+
+      const exchanged = await world.api.post("/api/auth/cli/exchange", {
+        device_code: grant.device_code,
+        client_info: { hostname: "box", device_label: "box" },
+      });
+
+      expect(exchanged.status).toBe(410);
+      expect(world.liveKeys().map(({ organizationId }) => organizationId)).toEqual([LANGWATCH.id]);
+    });
+  });
+
   describe("when a new CLI starts the login", () => {
     /** @scenario "The approval page says what the login will reach" */
     it("tells the approval page the login can reach more than one organization", async () => {
@@ -686,6 +720,17 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       expect(reached(refreshed.body.login)).not.toContain(LATER.id);
     });
 
+    it("mints nothing where a rule on his email domain turns governance off", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.ungovernedForAcmeEmails.add(LATER.id);
+      world.roles.set(LATER.id, "MEMBER");
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(reached(refreshed.body.login)).not.toContain(LATER.id);
+    });
+
     /** @scenario "An organization joined later is not reached by a narrowed login" */
     /** @scenario "A token refresh never adds reach to a narrowed login" */
     it("a narrowed login stays as approved", async () => {
@@ -825,6 +870,73 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
   });
 
+  describe("when a logout names the tokens of two logins", () => {
+    it("keeps both sessions while a key of the second cannot be retired", async () => {
+      const world = loginWorld();
+      const first = await logIn(world, {
+        reach: { kind: "organizations", organization_ids: [LANGWATCH.id] },
+      });
+      const second = await logIn(world, {
+        reach: { kind: "organizations", organization_ids: [ACME.id] },
+      });
+      world.stuckKeyOrganizations.add(ACME.id);
+      const tokens = { refresh_token: first.refresh_token, access_token: second.access_token };
+
+      const stuck = await world.api.post("/api/auth/cli/logout", tokens);
+      expect(stuck.status).toBe(503);
+
+      world.stuckKeyOrganizations.clear();
+      const retried = await world.api.post("/api/auth/cli/logout", tokens);
+      expect(retried.status).toBe(200);
+      expect(world.liveKeys()).toEqual([]);
+    });
+  });
+
+  describe("when an expired login is refreshed and a key cannot be retired", () => {
+    /** @scenario "An expired login is kept until every key is retired" */
+    it("answers 503 and keeps the record, and the next refresh ends it", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      const key = cliRefreshTokenKey(session.refresh_token);
+      const record = JSON.parse(await world.store.get(key)) as Record<string, unknown>;
+      await world.store.set({
+        key,
+        value: JSON.stringify({ ...record, expires_at: Date.now() - 1 }),
+        ttlSeconds: 60,
+      });
+      world.stuckKeyOrganizations.add(ACME.id);
+
+      expect((await refresh(world, session.refresh_token)).status).toBe(503);
+
+      world.stuckKeyOrganizations.clear();
+      expect((await refresh(world, session.refresh_token)).status).toBe(401);
+      expect(world.liveKeys()).toEqual([]);
+    });
+  });
+
+  describe("when the login is revoked from devices while a refresh is under way", () => {
+    /** @scenario "A refresh that outlasts a revoke from devices undoes itself" */
+    it("refuses the refresh and leaves no token and no key it minted", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      world.roles.set(LATER.id, "MEMBER");
+      const loginKeys = world.liveKeys();
+      world.duringRefresh = async () => {
+        for (const key of loginKeys) key.revokedAt = new Date();
+        await world.sessions.revokeTokens({ userId: USER_ID });
+      };
+
+      const refreshed = await refresh(world, session.refresh_token);
+
+      expect(refreshed.status).toBe(401);
+      expect(world.keys.size).toBe(4);
+      expect(world.liveKeys()).toEqual([]);
+      await expect(world.sessions.findTokenRecordsForUser({ userId: USER_ID })).resolves.toEqual(
+        [],
+      );
+    });
+  });
+
   describe("when an ACME admin revokes his ACME key", () => {
     /** @scenario "An organization admin revokes only their part" */
     it("drops ACME at the next refresh, never mints it again, and keeps the rest", async () => {
@@ -846,6 +958,25 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
   });
 
+  describe("when an admin revokes the key of the project's organization", () => {
+    /** @scenario "A project session cannot be opened from a revoked part" */
+    it("refuses a refresh that names the project", async () => {
+      const world = loginWorld();
+      const session = await logIn(world);
+      const homeKey = world
+        .liveKeys()
+        .find(({ organizationId }) => organizationId === LANGWATCH.id);
+      homeKey!.revokedAt = new Date();
+
+      const forked = await world.api.post("/api/auth/cli/refresh", {
+        refresh_token: session.refresh_token,
+        project_id: BILLING.id,
+      });
+
+      expect(forked.status).toBe(403);
+    });
+  });
+
   describe("when ACME limits sessions to one day", () => {
     /** @scenario "Each organization's session limit applies to its part" */
     it("ends the ACME part once its limit passes, the others go on", async () => {
@@ -862,6 +993,32 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       expect(refreshed.body.login?.removed).toEqual([
         expect.objectContaining({ id: ACME.id, reason: "expired", session_limit_days: 1 }),
       ]);
+    });
+  });
+
+  describe("when the CLI sent no device details and ACME limits sessions to one day", () => {
+    it("counts the limit from the login, not from the last refresh", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const world = loginWorld();
+      world.maxSessionDays.set(ACME.id, 1);
+      const grant = await startGrant(world);
+      await world.api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: LANGWATCH.id,
+        reach: { kind: "all" },
+      });
+      const exchanged = await world.api.post("/api/auth/cli/exchange", {
+        device_code: grant.device_code,
+      });
+      const session = (await exchanged.json()) as SessionAnswer;
+
+      vi.setSystemTime(Date.now() + 0.75 * DAY_MS);
+      const first = await refresh(world, session.refresh_token);
+      expect(reached(first.body.login)).toContain(ACME.id);
+      vi.setSystemTime(Date.now() + 0.75 * DAY_MS);
+      const second = await refresh(world, first.body.refresh_token);
+
+      expect(reached(second.body.login)).not.toContain(ACME.id);
     });
   });
 

@@ -17,7 +17,12 @@ import {
 import { loginReachesProject } from "../rules/cli-login.rules.ts";
 import type { AuthDirectoryProject } from "./cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
-import { rotateLogin, type CliRotatedSession } from "./cli-device-login-rotation.service.ts";
+import {
+  assertHomePartHolds,
+  refuseEndedRotation,
+  rotateLogin,
+  type CliRotatedSession,
+} from "./cli-device-login-rotation.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import type { CliRotationOutcome } from "./cli-device-rotation-replay.service.ts";
 import { type CliRefreshTokenRecord, type CliMintedSession } from "./cli-device-session.service.ts";
@@ -293,6 +298,7 @@ async function rotateClaimed({
     record,
   });
 
+  await assertHomePartHolds({ flow, record });
   // Checked before anything is dropped: a refusal leaves the refresh token valid. A bound
   // project is re-proved on every rotation; a locked one never moves.
   const targetRef = projectRef ?? record.project_id;
@@ -314,6 +320,8 @@ async function rotateClaimed({
       parentFamilyId: await flow.sessions().familyOf({ refreshToken: refresh_token, record }),
     });
 
+    await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated: child });
+
     // Never shared: the parent stays live, so its retry simply forks again.
     return { forked: { ...child, project } };
   }
@@ -331,6 +339,7 @@ async function rotateClaimed({
     parentFamilyId: record.parent_family_id,
   });
 
+  await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated });
   await extendKeyExpiry({ flow, record, sessionAnchorMs, maxDurationDays });
 
   // Shared before the drop, so a retry never finds the token gone and its pair not yet held.

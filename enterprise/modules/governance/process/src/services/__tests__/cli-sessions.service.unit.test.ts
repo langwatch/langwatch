@@ -244,6 +244,21 @@ describe("the governance CLI session inventory", () => {
     expect(revoked.revokedTokens).toBe(3);
   });
 
+  /** @scenario "A refresh during a revoke from devices is revoked too" */
+  it("revokes a key and token a refresh minted while every session was being revoked", async () => {
+    const { service, findCliTokenRecordsForUser, loginKeyRevoke } = inventory();
+    const minted = { ...records[0]!, tokenKey: "lwcli:refresh:late", cliApiKeyId: "ak_late" };
+    findCliTokenRecordsForUser.mockResolvedValueOnce(records).mockResolvedValue([minted]);
+
+    const revoked = await service.revokeAllSessions({ userId: "user" });
+
+    expect(loginKeyRevoke.mock.calls.map(([input]) => input.apiKeyId)).toEqual([
+      "ak_login",
+      "ak_late",
+    ]);
+    expect(revoked.revokedTokens).toBe(3);
+  });
+
   /** @scenario "A failed revoke from devices keeps the device listed to try again" */
   it("keeps the session's tokens when its login key cannot be retired, so a retry can finish", async () => {
     const { service, revokeCliTokens } = inventory(async () => {
@@ -256,14 +271,17 @@ describe("the governance CLI session inventory", () => {
     expect(revokeCliTokens).not.toHaveBeenCalled();
   });
 
-  it("revokes every session: each login key, then all of the person's tokens", async () => {
+  it("revokes every session: each login key, then its tokens", async () => {
     const { service, revokeCliTokens } = inventory();
 
     await expect(service.revokeAllSessions({ userId: "user" })).resolves.toEqual({
-      revokedTokens: 0,
+      revokedTokens: 2,
       revokedKeys: 3,
     });
-    expect(revokeCliTokens).toHaveBeenCalledWith({ userId: "user" });
+    expect(revokeCliTokens).toHaveBeenCalledWith({
+      userId: "user",
+      tokenKeys: ["lwcli:access:a", "lwcli:refresh:r"],
+    });
   });
 
   describe("when jane holds a laptop and a desktop session and revokes every device", () => {
@@ -288,12 +306,15 @@ describe("the governance CLI session inventory", () => {
       );
 
       await expect(service.revokeAllSessions({ userId: "jane" })).resolves.toEqual({
-        revokedTokens: 0,
+        revokedTokens: 2,
         revokedKeys: 4,
       });
 
       expect(retired.toSorted()).toEqual(["login_desktop", "login_laptop"]);
-      expect(revokeCliTokens).toHaveBeenCalledWith({ userId: "jane" });
+      expect(revokeCliTokens).toHaveBeenCalledWith({
+        userId: "jane",
+        tokenKeys: ["lwcli:access:desktop", "lwcli:access:laptop"],
+      });
     });
   });
 });

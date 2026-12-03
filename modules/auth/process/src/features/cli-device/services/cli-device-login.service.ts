@@ -144,7 +144,8 @@ export class CliDeviceLoginService {
       minted.push({ organizationId: planned.organization_id, token: key.token, scope: key.scope });
     }
 
-    await this.retireDeviceKeysOutside({ userId, deviceLabel, keep: parts });
+    // A login that reaches nothing replaces nothing.
+    if (parts.length > 0) await this.retireDeviceKeysOutside({ userId, deviceLabel, keep: parts });
     const login: CliLogin = { reach, management, device_label: deviceLabel, parts, removed: [] };
     for (const part of parts) {
       await this.audits.keyRow({ userId, part, action: "auth.cli_login.started", deviceLabel });

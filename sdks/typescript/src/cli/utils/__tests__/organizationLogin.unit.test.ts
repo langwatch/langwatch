@@ -315,6 +315,28 @@ describe("storing the login", () => {
     expect(cfg.personal_project).toBeUndefined();
   });
 
+  /** @scenario "The home organization's AI tool keys end with it" */
+  it("drops the old home's AI tool keys and policies when the home organization changes", () => {
+    const cfg = freshCfg();
+    storeExchangeLogin({ cfg, login: exchangeLogin, previousUserId: "user_sam" });
+    cfg.default_personal_vk = { id: "vk", secret: "vk-lw-old", prefix: "vk-lw" };
+    cfg.default_personal_ingest_keys = { claude_code: { id: "ik", secret: "ik-lw-old" } };
+    cfg.tool_policies = {};
+
+    mergeRefreshLogin({
+      cfg,
+      login: {
+        default_organization_id: ACME.id,
+        organizations: [{ id: ACME.id, name: "ACME", slug: "acme" }],
+        removed: [{ id: LANGWATCH.id, reason: "revoked" }],
+      },
+    });
+
+    expect(cfg.default_personal_vk).toBeUndefined();
+    expect(cfg.default_personal_ingest_keys).toBeUndefined();
+    expect(cfg.tool_policies).toBeUndefined();
+  });
+
   it("survives a round trip through the config file", () => {
     const temp = useTempConfig();
     try {

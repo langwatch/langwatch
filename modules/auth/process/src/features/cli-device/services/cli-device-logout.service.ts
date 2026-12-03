@@ -13,8 +13,14 @@ import { createLogger } from "@langwatch/observability";
 import { posted, answer, type CliDeviceFlowAnswer } from "../rules/cli-device-flow.rules.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
+import type { CliRefreshTokenRecord } from "./cli-device-session.service.ts";
 
 const logger = createLogger("langwatch:auth-cli");
+
+type PresentedRecord = Pick<
+  CliRefreshTokenRecord,
+  "user_id" | "organization_id" | "cli_api_key_id" | "login"
+>;
 
 /** One OAuth refusal, in the two-field shape RFC 8628 clients parse. */
 function refused(error: string, description: string, status: number): CliDeviceFlowRefusedError {
@@ -25,46 +31,61 @@ function refused(error: string, description: string, status: number): CliDeviceF
 }
 
 /**
- * The session's keys are retired before the session is dropped: if one is still live, the
- * session stays, so a second logout or a revoke from the devices page can finish it.
+ * The keys of every presented session are retired before any session is dropped: if one is still
+ * live, the sessions stay, so a second logout or a revoke from the devices page can finish it.
  */
 async function retireKeysFirst({
   flow,
   logins,
-  refreshToken,
-  accessToken,
+  records,
 }: {
   flow: CliDeviceFlowCollaborators;
   logins: CliDeviceLoginService;
-  refreshToken: string | undefined;
-  accessToken: string | undefined;
-}): Promise<Set<string>> {
-  const record = await presentedRecord({ flow, refreshToken, accessToken });
-  if (!record) return new Set();
-  if (record.login) {
-    const failed = await logins.endLogin({ userId: record.user_id, login: record.login });
-    if (failed.length > 0) throw logoutUnfinished();
-    return new Set(record.login.parts.map((part) => part.api_key_id));
+  records: readonly PresentedRecord[];
+}): Promise<void> {
+  const retired = new Set<string>();
+  let unfinished = false;
+  for (const record of records) {
+    const keyIds =
+      record.login?.parts.map((part) => part.api_key_id) ??
+      (record.cli_api_key_id ? [record.cli_api_key_id] : []);
+    if (keyIds.every((id) => retired.has(id))) continue;
+    const ended = record.login
+      ? (await logins.endLogin({ userId: record.user_id, login: record.login })).length === 0
+      : await retireOneKey({ flow, record });
+    if (ended) for (const id of keyIds) retired.add(id);
+    else unfinished = true;
   }
+  if (unfinished) throw logoutUnfinished();
+}
+
+/** Retires a one-organization session's key, trying twice; false when it is still live. */
+async function retireOneKey({
+  flow,
+  record,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  record: PresentedRecord;
+}): Promise<boolean> {
   const apiKeyId = record.cli_api_key_id;
-  if (!apiKeyId) return new Set();
+  if (!apiKeyId) return true;
   const retire = () =>
     flow.apiKeys().revokeCliLoginKeyForLogout({
       apiKeyId,
       userId: record.user_id,
       organizationId: record.organization_id,
     });
-  await retire()
-    .catch(retire)
-    .catch((error: unknown) => {
-      logger.warn({ error, apiKeyId }, "[auth-cli] failed to revoke the CLI key on logout");
-      throw logoutUnfinished();
-    });
-  return new Set([apiKeyId]);
+  try {
+    await retire().catch(retire);
+    return true;
+  } catch (error) {
+    logger.warn({ error, apiKeyId }, "[auth-cli] failed to revoke the CLI key on logout");
+    return false;
+  }
 }
 
-/** The session record a logout names, by refresh token, else by access token; null if gone. */
-async function presentedRecord({
+/** The session records a logout names, by refresh and by access token; one gone is left out. */
+async function presentedRecords({
   flow,
   refreshToken,
   accessToken,
@@ -72,7 +93,7 @@ async function presentedRecord({
   flow: CliDeviceFlowCollaborators;
   refreshToken: string | undefined;
   accessToken: string | undefined;
-}) {
+}): Promise<PresentedRecord[]> {
   const gone = (error: unknown) => {
     if (error instanceof CliSessionRecordNotFoundError) return null;
     if (error instanceof CliDeviceFlowRefusedError) return null;
@@ -81,8 +102,10 @@ async function presentedRecord({
   const byRefresh = refreshToken
     ? await flow.sessions().getRefreshToken(refreshToken).catch(gone)
     : null;
-  if (byRefresh) return byRefresh;
-  return accessToken ? flow.sessions().getAccessToken(`Bearer ${accessToken}`).catch(gone) : null;
+  const byAccess = accessToken
+    ? await flow.sessions().getAccessToken(`Bearer ${accessToken}`).catch(gone)
+    : null;
+  return [byRefresh, byAccess].filter((record) => record !== null);
 }
 
 function logoutUnfinished(): CliDeviceFlowRefusedError {
@@ -94,8 +117,8 @@ function logoutUnfinished(): CliDeviceFlowRefusedError {
 }
 
 /**
- * Ends a device session, idempotently. The presented session's keys go first, and one still live
- * refuses the logout; keys of other records the tokens reach are retired best effort.
+ * Ends the device sessions the tokens name, idempotently. Their keys go first, and one still live
+ * refuses the logout.
  */
 export async function logout({
   flow,
@@ -112,44 +135,12 @@ export async function logout({
   // not be told its sign-out failed. There is simply nothing to revoke.
   if (!parsed.success) return answer({ ok: true });
 
-  const seen = await retireKeysFirst({
-    flow,
-    logins,
+  const tokens = {
     refreshToken: parsed.data.refresh_token,
     accessToken: parsed.data.access_token,
-  });
-  const records = await flow.sessions().endSession({
-    refreshToken: parsed.data.refresh_token,
-    accessToken: parsed.data.access_token,
-  });
-
-  for (const record of records) {
-    if (record.login) {
-      const ended = record.login.parts.map((part) => part.api_key_id);
-      if (ended.every((id) => seen.has(id))) continue;
-      for (const id of ended) seen.add(id);
-      await logins.endLogin({ userId: record.user_id, login: record.login });
-      continue;
-    }
-    const apiKeyId = record.cli_api_key_id;
-
-    if (!apiKeyId || seen.has(apiKeyId)) continue;
-
-    seen.add(apiKeyId);
-
-    try {
-      await flow.apiKeys().revokeCliLoginKeyForLogout({
-        apiKeyId,
-        userId: record.user_id,
-        organizationId: record.organization_id,
-      });
-    } catch (err) {
-      logger.warn(
-        { err, apiKeyId, userId: record.user_id },
-        "[auth-cli] failed to revoke the CLI key on logout",
-      );
-    }
-  }
+  };
+  await retireKeysFirst({ flow, logins, records: await presentedRecords({ flow, ...tokens }) });
+  await flow.sessions().endSession(tokens);
 
   return answer({ ok: true });
 }

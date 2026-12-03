@@ -140,6 +140,12 @@ Feature: One CLI login reaches every organization you can access
     And it suggests "--project langwatch/sam"
 
   @unit @cli
+  Scenario: A slug renamed since the last listing no longer selects the project
+    Given "langwatch/langy" was renamed after the CLI last listed the projects
+    When he runs a command with --project "langy"
+    Then it fails instead of running in the renamed project
+
+  @unit @cli
   Scenario: A project list that could not be loaded is never read as empty
     Given the projects in "ACME" could not be listed
     When he runs a command with --project "support-agent"
@@ -386,6 +392,41 @@ Feature: One CLI login reaches every organization you can access
     Given the CLI refreshes its token while he revokes the login from the devices page
     When the revoke finishes
     Then the token that refresh minted is revoked as well
+
+  @integration @security
+  Scenario: An expired login is kept until every key is retired
+    Given his login has expired and its key in "ACME" cannot be retired right now
+    When the CLI refreshes its token
+    Then it is told to try again and the login stays on file
+    And the next refresh retires the key and ends the login
+
+  @integration @security
+  Scenario: A project session cannot be opened from a revoked part
+    Given an admin of "LangWatch" revoked the login's key there
+    When the CLI refreshes its token for a project in "LangWatch"
+    Then the refresh is refused
+
+  @integration @cli
+  Scenario: A login that reaches nothing leaves the device's earlier login alone
+    Given his device is logged in to "LangWatch"
+    And he approved a new login on it for "ACME" only, and was then removed from "ACME"
+    When the CLI exchanges the new code
+    Then the exchange is refused
+    And the key in "LangWatch" still works
+
+  @unit @cli
+  Scenario: The home organization's AI tool keys end with it
+    Given the login's home organization changes from "LangWatch" to "ACME"
+    When the CLI stores the refresh
+    Then it drops the personal keys and tool policies it held for "LangWatch"
+
+  @integration @security
+  Scenario: A refresh that outlasts a revoke from devices undoes itself
+    Given a refresh has minted a key for an organization he joined since
+    And the login is revoked from the devices page before the refresh files its tokens
+    When the refresh finishes
+    Then it is refused
+    And the key and tokens it minted are revoked
 
   @unit @security
   Scenario: A failed revoke from devices keeps the device listed to try again

@@ -17,6 +17,20 @@ type CliTokenAuth = Pick<AuthApi, "findCliTokenRecordsForUser" | "revokeCliToken
 type CliLoginKeys = Pick<ApiKeyApi, "revokeCliSessionKey">;
 type CliLoginAudit = Pick<AuditLogApi, "record">;
 type SessionRevocation = { revokedTokens: number; revokedKeys: number };
+type LoginKey = { organizationId: string; apiKeyId: string };
+type SessionToRetire = {
+  session: CliSession;
+  keys: readonly LoginKey[];
+  tokenKeys: readonly string[];
+};
+
+/** Every key of the login, one per organization it reaches (ADR-212), or its one key. */
+function keysOf(session: CliSession): readonly LoginKey[] {
+  if (session.loginKeys) return session.loginKeys;
+  return session.cliApiKeyId
+    ? [{ organizationId: session.organizationId, apiKeyId: session.cliApiKeyId }]
+    : [];
+}
 
 export class DefaultGovernanceCliSessionInventoryService {
   private constructor(
@@ -90,98 +104,88 @@ export class DefaultGovernanceCliSessionInventoryService {
 
   async revokeSession(input: RevokeCliSessionInput): Promise<SessionRevocation> {
     const parsed = revokeCliSessionInputSchema.parse(input);
-    const sessions = await this.listForUser({ userId: parsed.userId });
-    const target = sessions.find(
-      ({ sessionStartedAtMs }) => sessionStartedAtMs === parsed.sessionStartedAtMs,
-    );
-    if (!target) return { revokedTokens: 0, revokedKeys: 0 };
-
-    const revokedKeys = await this.revokeLoginKey({ userId: parsed.userId, session: target });
-    const { revokedCount } = await this.auth.revokeCliTokens({
+    return this.retireSessions({
       userId: parsed.userId,
-      tokenKeys: target.tokenKeys,
+      includes: ({ sessionStartedAtMs }) => sessionStartedAtMs === parsed.sessionStartedAtMs,
     });
-    const late = await this.revokeLateRefresh({ userId: parsed.userId, revoked: target });
-    return {
-      revokedTokens: revokedCount + late.revokedTokens,
-      revokedKeys: revokedKeys + late.revokedKeys,
-    };
+  }
+
+  /** Every CLI session the person holds: each login key, then its tokens. */
+  async revokeAllSessions(input: CliUserInput): Promise<SessionRevocation> {
+    const parsed = cliUserInputSchema.parse(input);
+    return this.retireSessions({ userId: parsed.userId, includes: () => true });
   }
 
   /**
-   * A refresh that landed while the session was being revoked minted tokens, and maybe a key,
-   * the first listing did not hold: a second pass over the same session retires those too.
+   * Retires keys, then tokens, and lists again until nothing new is found: a refresh that filed
+   * its pair meanwhile is caught by the next listing. One that files it later finds the token it
+   * redeemed gone and undoes itself (auth's `refuseEndedRotation`).
    */
-  private async revokeLateRefresh({
+  private async retireSessions({
     userId,
-    revoked,
+    includes,
   }: {
     userId: string;
-    revoked: CliSession;
+    includes: (session: CliSession) => boolean;
   }): Promise<SessionRevocation> {
-    const again = (await this.listForUser({ userId })).find(
-      ({ sessionStartedAtMs }) => sessionStartedAtMs === revoked.sessionStartedAtMs,
-    );
-    const tokenKeys = (again?.tokenKeys ?? []).filter((key) => !revoked.tokenKeys.includes(key));
-    const keyIds = new Set((revoked.loginKeys ?? []).map(({ apiKeyId }) => apiKeyId));
-    keyIds.add(revoked.cliApiKeyId ?? "");
-    const loginKeys = (again?.loginKeys ?? []).filter(({ apiKeyId }) => !keyIds.has(apiKeyId));
-    if (!again || (tokenKeys.length === 0 && loginKeys.length === 0)) {
-      return { revokedTokens: 0, revokedKeys: 0 };
-    }
-    const revokedKeys = await this.revokeLoginKey({
-      userId,
-      session: { ...again, loginKeys, cliApiKeyId: null },
-    });
-    const { revokedCount } =
-      tokenKeys.length > 0
-        ? await this.auth.revokeCliTokens({ userId, tokenKeys })
-        : { revokedCount: 0 };
-    return { revokedTokens: revokedCount, revokedKeys };
-  }
-
-  /** Every CLI session the person holds: each login key, then every token. */
-  async revokeAllSessions(input: CliUserInput): Promise<SessionRevocation> {
-    const parsed = cliUserInputSchema.parse(input);
-    let revokedKeys = 0;
-    const failedOrganizationIds: string[] = [];
-    for (const session of await this.listForUser({ userId: parsed.userId })) {
-      try {
-        revokedKeys += await this.revokeLoginKey({ userId: parsed.userId, session });
-      } catch (error) {
-        if (!(error instanceof CliSessionRevokeIncompleteError)) throw error;
-        failedOrganizationIds.push(...error.meta.failedOrganizationIds);
+    const done = new Set<string>();
+    const total: SessionRevocation = { revokedTokens: 0, revokedKeys: 0 };
+    let found = await this.findUnretired({ userId, includes, done });
+    while (found.length > 0) {
+      total.revokedKeys += await this.revokeLoginKeys({ userId, found });
+      const tokenKeys = found.flatMap((entry) => entry.tokenKeys);
+      if (tokenKeys.length > 0) {
+        const { revokedCount } = await this.auth.revokeCliTokens({ userId, tokenKeys });
+        total.revokedTokens += revokedCount;
       }
+      for (const id of found.flatMap(({ keys }) => keys.map(({ apiKeyId }) => apiKeyId))) {
+        done.add(id);
+      }
+      for (const tokenKey of tokenKeys) done.add(tokenKey);
+      found = await this.findUnretired({ userId, includes, done });
     }
-    if (failedOrganizationIds.length > 0) {
-      throw new CliSessionRevokeIncompleteError({ failedOrganizationIds });
-    }
-    const { revokedCount } = await this.auth.revokeCliTokens({ userId: parsed.userId });
-    return { revokedTokens: revokedCount, revokedKeys };
+    return total;
   }
 
-  /** Every key of the login, one per organization it reaches (ADR-212), or its one key. */
-  private async revokeLoginKey({
+  /** The sessions still holding a key or token not in `done`, with only those left. */
+  private async findUnretired({
     userId,
-    session,
+    includes,
+    done,
   }: {
     userId: string;
-    session: CliSession;
+    includes: (session: CliSession) => boolean;
+    done: ReadonlySet<string>;
+  }): Promise<SessionToRetire[]> {
+    return (await this.listForUser({ userId }))
+      .filter(includes)
+      .map((session) => ({
+        session,
+        keys: keysOf(session).filter(({ apiKeyId }) => !done.has(apiKeyId)),
+        tokenKeys: session.tokenKeys.filter((tokenKey) => !done.has(tokenKey)),
+      }))
+      .filter(({ keys, tokenKeys }) => keys.length + tokenKeys.length > 0);
+  }
+
+  /** Tries every key of every session; one left live is reported once all were tried. */
+  private async revokeLoginKeys({
+    userId,
+    found,
+  }: {
+    userId: string;
+    found: readonly SessionToRetire[];
   }): Promise<number> {
-    const keys =
-      session.loginKeys ??
-      (session.cliApiKeyId
-        ? [{ organizationId: session.organizationId, apiKeyId: session.cliApiKeyId }]
-        : []);
     let revoked = 0;
     const failedOrganizationIds: string[] = [];
-    for (const key of keys) {
-      const count = await this.revokeOneKey({ userId, ...key });
-      if (count === null) failedOrganizationIds.push(key.organizationId);
-      else if (count > 0) {
-        await this.auditRevoke({ userId, deviceLabel: session.deviceLabel, ...key });
+    for (const { session, keys } of found) {
+      for (const key of keys) {
+        const count = await this.revokeOneKey({ userId, ...key });
+        if (count === null) failedOrganizationIds.push(key.organizationId);
+        else if (count > 0) {
+          await this.auditRevoke({ userId, deviceLabel: session.deviceLabel, ...key });
+        }
+        revoked += count ?? 0;
       }
-      revoked += count ?? 0;
     }
     if (failedOrganizationIds.length > 0) {
       throw new CliSessionRevokeIncompleteError({ failedOrganizationIds });

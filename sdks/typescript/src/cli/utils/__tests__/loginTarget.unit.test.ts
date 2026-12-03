@@ -416,7 +416,7 @@ describe("resolveLoginTarget()", () => {
   });
 
   describe("when a cached slug gained a twin in another organization", () => {
-    it("lists the other organizations once and refuses the now ambiguous slug", async () => {
+    it("lists every organization once and refuses the now ambiguous slug", async () => {
       const lister = fixtureLister({
         [LANGWATCH.id]: LANGWATCH.projects!,
         [PERSONAL.id]: PERSONAL.projects!,
@@ -432,7 +432,7 @@ describe("resolveLoginTarget()", () => {
 
       expect(error.code).toBe("project_ambiguous");
       expect(error.message).toContain("langwatch/langy, acme/langy");
-      expect([...lister.calls].toSorted()).toEqual([ACME.id, PERSONAL.id].toSorted());
+      expect([...lister.calls].toSorted()).toEqual([ACME.id, LANGWATCH.id, PERSONAL.id].toSorted());
     });
 
     it("refuses the slug when another organization cannot be listed again, even with a cached index", async () => {
@@ -458,6 +458,24 @@ describe("resolveLoginTarget()", () => {
 
       expect(target.project?.id).toBe(PROJECTS.langy.id);
       expect(lister.calls).toEqual([]);
+    });
+  });
+
+  describe("when a cached project's slug was renamed since", () => {
+    /** @scenario "A slug renamed since the last listing no longer selects the project" */
+    it("refuses the old slug instead of answering the renamed project", async () => {
+      const error = await refusal({
+        cfg: multiOrgConfig(),
+        project: "langy",
+        scope: "project",
+        listProjects: fixtureLister({
+          [LANGWATCH.id]: [{ ...PROJECTS.langy, slug: "langy-renamed" }],
+          [PERSONAL.id]: PERSONAL.projects!,
+          [ACME.id]: ACME.projects!,
+        }),
+      });
+
+      expect(error.message).toContain("langy");
     });
   });
 

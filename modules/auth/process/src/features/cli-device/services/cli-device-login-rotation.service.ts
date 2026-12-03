@@ -31,6 +31,50 @@ export type CliRotatedSession = CliMintedSession &
   }>;
 
 /**
+ * Refuses a rotation whose session was revoked or logged out while it ran. Called once the new
+ * pair is filed: a revoke either lists that pair, or dropped the redeemed token before this read.
+ */
+export async function refuseEndedRotation({
+  flow,
+  refreshToken,
+  rotated,
+  undoKeys = () => Promise.resolve([]),
+}: {
+  flow: CliDeviceFlowCollaborators;
+  refreshToken: string;
+  rotated: CliMintedSession;
+  /** Retires the keys this rotation minted; answers the organizations where one is still live. */
+  undoKeys?: () => Promise<readonly string[]>;
+}): Promise<void> {
+  try {
+    await flow.sessions().getRefreshToken(refreshToken);
+  } catch (error) {
+    if (!(error instanceof CliDeviceFlowRefusedError)) throw error;
+    // A key still live keeps its pair on file, so the devices page lists it to revoke again.
+    if ((await undoKeys()).length === 0) await flow.sessions().endSession(rotated);
+    throw error;
+  }
+}
+
+/** Refuses a project session from a login whose key in that organization was revoked. */
+export async function assertHomePartHolds({
+  flow,
+  record,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  record: CliRefreshTokenRecord;
+}): Promise<void> {
+  const part = record.login?.parts.find(
+    ({ organization_id }) => organization_id === record.organization_id,
+  );
+  if (!part) return;
+  const key = await flow.apiKeys().findById({ id: part.api_key_id });
+  if (key === null || key.revokedAt !== null) {
+    throw refused("forbidden", "Project not found or you do not have access to it", 403);
+  }
+}
+
+/**
  * A multi-organization login's rotation (ADR-212): every part is re-proved on its own, so
  * losing one organization ends the login there only. With no part left the session ends.
  */
@@ -50,8 +94,12 @@ export async function rotateLogin({
   remember: (rotated: CliRotatedSession) => Promise<void>;
 }): Promise<CliRotationOutcome> {
   if (nowInstant().epochMilliseconds > record.expires_at) {
+    const failed = await logins.endLogin({ userId: record.user_id, login });
+    if (failed.length > 0) {
+      // The record stays, so the next refresh or a revoke from devices retires what is left.
+      throw refused("temporarily_unavailable", "Could not end the expired login. Try again.", 503);
+    }
     await flow.sessions().dropRefreshToken(refreshToken);
-    await logins.endLogin({ userId: record.user_id, login });
     throw refused("invalid_grant", "Refresh token has expired", 401);
   }
 
@@ -77,6 +125,20 @@ export async function rotateLogin({
     familyId: record.family_id,
     parentFamilyId: record.parent_family_id,
     login: admitted.login,
+  });
+  const mintedIn = new Set(admitted.minted.map(({ organizationId }) => organizationId));
+  await refuseEndedRotation({
+    flow,
+    refreshToken,
+    rotated,
+    undoKeys: () =>
+      logins.endLogin({
+        userId: record.user_id,
+        login: {
+          ...admitted.login,
+          parts: admitted.login.parts.filter((part) => mintedIn.has(part.organization_id)),
+        },
+      }),
   });
   const answered: CliRotatedSession = {
     ...rotated,

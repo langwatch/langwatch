@@ -116,8 +116,8 @@ const locateQualified = async ({
 };
 
 /**
- * An id or a bare slug. A cached id is unique and answers at once; a slug is unique only once
- * every other organization is listed again (one listing each), as one may have gained the slug.
+ * An id or a bare slug. A cached id is unique and answers at once; a slug is trusted only once
+ * every organization is listed again (one listing each), as slugs are gained and renamed.
  */
 const locateUnqualified = async ({
   cfg,
@@ -126,10 +126,7 @@ const locateUnqualified = async ({
 }: LocateArgs): Promise<LocatedProject> => {
   const byId = indexedProjects(cfg).filter(({ project }) => project.id === wanted);
   if (byId.length === 1) return byId[0]!;
-  const cached = findEverywhere(cfg, wanted);
-  if (cached.length > 1) throw ambiguousProjectError({ wanted, matches: cached });
-  const holder = cached[0]?.organization.id;
-  const failed = await refreshProjectIndex({ cfg, listProjects, only: (org) => org.id !== holder });
+  const failed = await refreshProjectIndex({ cfg, listProjects });
 
   const matches = findEverywhere(cfg, wanted);
   if (matches.length > 1) throw ambiguousProjectError({ wanted, matches });

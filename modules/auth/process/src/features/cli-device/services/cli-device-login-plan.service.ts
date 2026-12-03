@@ -200,9 +200,15 @@ export class CliDeviceLoginPlanService {
     if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
       return false;
     }
+    const person = await this.flow.directory().getPerson(userId);
     return this.flow
       .featureFlags()
-      .isEnabled(GOVERNANCE_RELEASE_FLAG, { kind: "organization", userId, organizationId })
+      .isEnabled(GOVERNANCE_RELEASE_FLAG, {
+        kind: "organization",
+        userId,
+        userEmail: person.email ?? undefined,
+        organizationId,
+      })
       .catch(() => true);
   }
 

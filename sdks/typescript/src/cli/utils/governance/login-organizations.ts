@@ -102,7 +102,13 @@ const mirrorHome = (cfg: GovernanceConfig, homeId: string | undefined): void => 
     delete cfg.cli_api_key;
     delete cfg.cli_api_key_scope;
   }
-  if (homeChanged) delete cfg.personal_project;
+  if (homeChanged) {
+    // AI tools run as the home organization: its keys and tool policies end with it.
+    delete cfg.personal_project;
+    delete cfg.default_personal_vk;
+    delete cfg.default_personal_ingest_keys;
+    delete cfg.tool_policies;
+  }
   if (home.personal_project && cfg.personal_project?.id !== home.personal_project.id) {
     cfg.personal_project = { ...home.personal_project };
   }

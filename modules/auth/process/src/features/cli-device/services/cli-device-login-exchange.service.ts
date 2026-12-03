@@ -104,10 +104,19 @@ export async function loginSessionAnswer({
     organization: homeOrganization,
   });
 
+  // Every answer that can fail is read before the code is spent, so a retry can still redeem it.
+  const loginAnswer = await logins.answerFor({
+    userId: user.id,
+    login,
+    homeOrganizationId: homeOrganization.id,
+    minted,
+    personalProject: personalProject.personal_project,
+  });
+
   const session = await flow.sessions().mintSession({
     userId: user.id,
     organizationId: homeOrganization.id,
-    clientInfo: clientInfo ? { ...clientInfo, session_started_at: sessionStartedAtMs } : undefined,
+    clientInfo: { ...clientInfo, session_started_at: sessionStartedAtMs },
     cliApiKeyId: home.api_key_id,
     login,
   });
@@ -128,13 +137,7 @@ export async function loginSessionAnswer({
     },
     ...personalProject,
     ...homeKeyFields(minted.find((key) => key.organizationId === homeOrganization.id)),
-    login: await logins.answerFor({
-      userId: user.id,
-      login,
-      homeOrganizationId: homeOrganization.id,
-      minted,
-      personalProject: personalProject.personal_project,
-    }),
+    login: loginAnswer,
     endpoint,
   });
 }
