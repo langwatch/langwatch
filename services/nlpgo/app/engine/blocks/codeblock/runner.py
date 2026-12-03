@@ -346,7 +346,7 @@ def confine_network() -> None:
         raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) failed")
 
 
-def route_network_through(channel: str) -> None:
+def route_network_through(channel: str, token: str) -> None:
     """Make the socket module reach out through nlpgo's egress proxy.
 
     The kernel refuses real IP sockets (see confine_network); this keeps the
@@ -395,7 +395,7 @@ def route_network_through(channel: str) -> None:
             try:
                 super().connect(address)
                 name = f"[{host}]" if ":" in str(host) else host
-                self.sendall(f"{name}:{port}\n".encode())
+                self.sendall(f"{token} {name}:{port}\n".encode())
                 reply = b""
                 while not reply.endswith(b"\n"):
                     chunk = self.recv(1)
@@ -521,7 +521,7 @@ def main() -> int:
     egress = payload.get("egress_socket")
     if egress:
         try:
-            route_network_through(egress)
+            route_network_through(egress, payload.get("egress_token") or "")
             confine_network()
         except OSError as e:
             sys.stderr.write(f"runner: cannot restrict this run's network: {e}\n")

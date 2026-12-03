@@ -21,7 +21,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/httpblock"
@@ -31,12 +30,10 @@ import (
 // refused without being read to its end.
 const egressLineLimit = 512
 
-// egressDrainGrace is how long a target may keep answering after the runner
-// has stopped sending, so a run that ended does not hold a descriptor open.
-const egressDrainGrace = 10 * time.Second
-
 // Each proxied connection holds two descriptors in the engine, which every run
 // shares, so one run may hold egressPerRunLimit and all runs egressTotalLimit.
+// A run is known by a token the engine hands it in its payload, which nothing
+// the run does can change, and its connections close when it ends.
 const (
 	egressPerRunLimit = 256
 	egressTotalLimit  = 2048
@@ -51,8 +48,14 @@ type egressProxy struct {
 	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	mu    sync.Mutex
-	open  map[int]int // by the peer's process group, which is its run's
+	runs  map[string]*egressRun
 	total int
+}
+
+// egressRun is one execution's open connections, both ends of each.
+type egressRun struct {
+	conns map[net.Conn]struct{}
+	count int
 }
 
 // egressPolicy is the destination policy of a code block: globally routable
@@ -108,7 +111,7 @@ func newEgressProxy(opts Options) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts), open: map[int]int{}}
+	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts), runs: map[string]*egressRun{}}
 	go proxy.serve()
 	return proxy, nil
 }
@@ -140,40 +143,62 @@ func (p *egressProxy) serve() {
 	}
 }
 
-// admit counts a connection against its run and the engine, or refuses it.
-func (p *egressProxy) admit(conn *net.UnixConn) (release func(), ok bool) {
-	group := -1
-	if pid, found := peerPid(conn); found {
-		if pgid, err := syscall.Getpgid(pid); err == nil {
-			group = pgid
-		}
+// openRun registers an execution and returns its token and the call that
+// ends it, closing every connection it still holds.
+func (p *egressProxy) openRun() (token string, end func(), err error) {
+	if p == nil {
+		return "", func() {}, nil
+	}
+	if token, err = newRunToken(); err != nil {
+		return "", nil, err
 	}
 	p.mu.Lock()
+	p.runs[token] = &egressRun{conns: map[net.Conn]struct{}{}}
+	p.mu.Unlock()
+	return token, func() {
+		p.mu.Lock()
+		run := p.runs[token]
+		delete(p.runs, token)
+		open := make([]net.Conn, 0, len(run.conns))
+		for conn := range run.conns {
+			open = append(open, conn)
+		}
+		p.mu.Unlock()
+		for _, conn := range open {
+			_ = conn.Close()
+		}
+	}, nil
+}
+
+// admit counts a connection against its run and the engine, or refuses it:
+// an unknown token, a run at its share, or an engine at its limit.
+func (p *egressProxy) admit(token string, conns ...net.Conn) (release func(), ok bool) {
+	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.total >= egressTotalLimit || p.open[group] >= egressPerRunLimit {
+	run := p.runs[token]
+	if run == nil || run.count >= egressPerRunLimit || p.total >= egressTotalLimit {
 		return nil, false
 	}
 	p.total++
-	p.open[group]++
+	run.count++
+	for _, conn := range conns {
+		run.conns[conn] = struct{}{}
+	}
 	return func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.total--
-		if p.open[group]--; p.open[group] == 0 {
-			delete(p.open, group)
+		run.count--
+		for _, conn := range conns {
+			delete(run.conns, conn)
 		}
 	}, true
 }
 
-// handle reads one "host:port" line, answers OK or ERR, and joins the two ends.
+// handle reads one "token host:port" line, answers OK or ERR, and joins the
+// two ends until either side or the run ends.
 func (p *egressProxy) handle(conn *net.UnixConn) {
 	defer func() { _ = conn.Close() }()
-	release, admitted := p.admit(conn)
-	if !admitted {
-		_, _ = conn.Write([]byte("ERR busy\n"))
-		return
-	}
-	defer release()
 	_ = conn.SetReadDeadline(time.Now().Add(egressRequestBudget))
 	reader := bufio.NewReaderSize(conn, egressLineLimit)
 	line, err := reader.ReadSlice('\n')
@@ -181,7 +206,14 @@ func (p *egressProxy) handle(conn *net.UnixConn) {
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	target, err := p.dial(context.Background(), "tcp", strings.TrimSpace(string(line)))
+	token, address, _ := strings.Cut(strings.TrimSpace(string(line)), " ")
+	release, admitted := p.admit(token, conn)
+	if !admitted {
+		_, _ = conn.Write([]byte("ERR busy\n"))
+		return
+	}
+	defer release()
+	target, err := p.dial(context.Background(), "tcp", address)
 	if err != nil {
 		reply := "ERR unreachable\n"
 		if errors.Is(err, httpblock.ErrSSRFBlocked) {
@@ -191,19 +223,30 @@ func (p *egressProxy) handle(conn *net.UnixConn) {
 		return
 	}
 	defer func() { _ = target.Close() }()
+	if !p.hold(token, target) {
+		return
+	}
 	if _, err := conn.Write([]byte("OK\n")); err != nil {
 		return
 	}
 	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(target, reader)
-		closeWrite(target)
-		_ = target.SetReadDeadline(time.Now().Add(egressDrainGrace))
-		done <- struct{}{}
-	}()
+	go func() { _, _ = io.Copy(target, reader); closeWrite(target); done <- struct{}{} }()
 	go func() { _, _ = io.Copy(conn, target); _ = conn.CloseWrite(); done <- struct{}{} }()
 	<-done
 	<-done
+}
+
+// hold adds a dialed target to its run, so the run's end closes it; false
+// when the run ended while the dial was in flight.
+func (p *egressProxy) hold(token string, target net.Conn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	run := p.runs[token]
+	if run == nil {
+		return false
+	}
+	run.conns[target] = struct{}{}
+	return true
 }
 
 func closeWrite(c net.Conn) {

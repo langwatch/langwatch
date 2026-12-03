@@ -515,6 +515,15 @@ func (e *Executor) egressSocket() string {
 	return e.egress.socketName()
 }
 
+// egressRun registers the execution with the proxy when the runner will route
+// through it; its token travels in the payload, never in the environment.
+func (e *Executor) egressRun() (string, func(), error) {
+	if !e.confined {
+		return "", func() {}, nil
+	}
+	return e.egress.openRun()
+}
+
 // childEnv builds the environment handed to the user-code subprocess from
 // the configured allowlist. It always returns a non-nil slice — even when
 // no allowlisted variable is present — so the caller can assign it to
@@ -619,6 +628,12 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
+	egressToken, endEgress, err := e.egressRun()
+	if err != nil {
+		return nil, err
+	}
+	defer endEgress()
+
 	// Everything the run needs that is worth hiding goes here rather than into
 	// the environment or the command line, both of which another process
 	// running as the same user can read out of /proc: the project's secrets
@@ -636,6 +651,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		"nonce":                 nonce,
 		"confine_process_group": e.teardown == teardownConfined,
 		"egress_socket":         e.egressSocket(),
+		"egress_token":          egressToken,
 		"env":                   runnerEnv(sandboxCredential(req.SandboxAPIKey, e.opts.SandboxEndpoint), runDir, token),
 	})
 	if err != nil {

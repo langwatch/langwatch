@@ -10,12 +10,14 @@ package codeblock_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -183,4 +185,46 @@ func TestCodeBlock_ConnectionsPerRunAreCapped(t *testing.T) {
 	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"target": l.Addr().String()}, "held", "refusal")
 	assert.InDelta(t, 256, res.Outputs["held"], 0)
 	assert.Equal(t, "EMFILE", res.Outputs["refusal"])
+}
+
+// @scenario "one code block cannot hold more than its share of the engine's connections"
+func TestCodeBlock_ConnectionsCloseWhenTheRunEnds(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			accepted <- c
+		}
+	}()
+	// The block leaves a connection open in a process that outlives nothing
+	// it can see: the engine still closes it when the run returns.
+	code := "import socket\n" +
+		"KEEP = []\n" +
+		"def execute(target: str):\n" +
+		"    host, port = target.rsplit(':', 1)\n" +
+		"    KEEP.append(socket.create_connection((host, int(port)), timeout=5))\n" +
+		"    return {'ok': True}\n"
+	runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"target": l.Addr().String()}, "ok")
+	c := <-accepted
+	defer c.Close()
+	require.NoError(t, c.SetReadDeadline(time.Now().Add(3*time.Second)))
+	_, err = c.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the run's connection must be closed once the run returns")
+}
+
+// @scenario "a code block cannot open a socket to a loopback or private address"
+func TestCodeBlock_ProxyRefusesAConnectionWithoutARunToken(t *testing.T) {
+	code := "import socket, os\n" +
+		"def execute():\n" +
+		"    names = [l.split()[-1] for l in open('/proc/net/unix') if '@nlpgo-egress-' in l]\n" +
+		"    if not names:\n" +
+		"        return {'reply': 'no proxy visible'}\n" +
+		"    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n" +
+		"    s.connect('\\0' + names[0][1:])\n" +
+		"    s.sendall(b'forged-token 127.0.0.1:9\\n')\n" +
+		"    return {'reply': s.recv(64).decode().strip()}\n"
+	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, nil, "reply")
+	assert.Equal(t, "ERR busy", res.Outputs["reply"])
 }
