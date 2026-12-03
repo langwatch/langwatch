@@ -376,15 +376,18 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
     def __evaluate_entry_bound(self, entry, retries, restore_tqdm):
         try:
             retryer = Retrying(
-                # A 400 from the model provider is deterministic: a content
-                # policy block, a bad parameter, an oversized prompt. Retrying
-                # it only burns time and can push a single evaluation past the
-                # caller's request timeout, which turns a clear "content policy
-                # violation" into an opaque timeout. Fail fast and return the
-                # real error instead.
-                # A refused destination is refused again on every attempt.
+                # A deterministic provider answer is the same on every attempt:
+                # a 400 content, policy or parameter failure, a 401 or 403
+                # credential refusal, a 404 missing model, or a refused
+                # destination. Retrying only burns time and delays the real error.
                 retry=retry_if_not_exception_type(
-                    (litellm.BadRequestError, EgressDestinationRefusedError)
+                    (
+                        litellm.BadRequestError,
+                        litellm.AuthenticationError,
+                        litellm.PermissionDeniedError,
+                        litellm.NotFoundError,
+                        EgressDestinationRefusedError,
+                    )
                 ),
                 stop=stop_retrying(retries),
                 wait=wait_random_exponential(

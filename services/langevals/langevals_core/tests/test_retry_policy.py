@@ -1,15 +1,16 @@
 """Unit tests for the retry policy in `BaseEvaluator._evaluate_entry`.
 
-A deterministic 400 from the provider (a content-policy block, a bad
-parameter) must not be retried: retrying only burns time and can push a single
-evaluation past the caller's request timeout, turning a clear error into an
-opaque one. A transient error (a 5xx, a rate limit) must still be retried.
+A deterministic provider answer (a content-policy block, a bad parameter, an
+authentication or permission refusal, or a missing model) must not be retried:
+retrying only burns time and delays the clear error the caller needs. A
+transient error (a 5xx, a rate limit) must still be retried.
 
 The fake evaluator counts calls through a module-level list, so every
 assertion is about how many attempts `_evaluate_entry` makes. No API keys and
 no network.
 """
 
+import httpx
 import litellm
 import pytest
 from pydantic import Field
@@ -98,12 +99,75 @@ def test_bad_request_is_not_retried():
     assert result.status == "error"
 
 
+# @scenario "An invalid provider key is not retried"
+def test_authentication_error_is_not_retried():
+    calls: list = []
+    evaluator = make_evaluator(
+        litellm.AuthenticationError(
+            message="invalid key", model="azure/gpt-5.6-terra", llm_provider="azure"
+        ),
+        calls,
+    )
+
+    result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
+
+    assert len(calls) == 1
+    assert result.status == "error"
+    assert result.error_type == "AuthenticationError"
+
+
+# @scenario "A forbidden provider call is not retried"
+def test_permission_denied_error_is_not_retried():
+    calls: list = []
+    response = httpx.Response(
+        403, request=httpx.Request("POST", "https://provider.example")
+    )
+    evaluator = make_evaluator(
+        litellm.PermissionDeniedError(
+            message="forbidden",
+            model="azure/gpt-5.6-terra",
+            llm_provider="azure",
+            response=response,
+        ),
+        calls,
+    )
+
+    result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
+
+    assert len(calls) == 1
+    assert result.status == "error"
+    assert result.error_type == "PermissionDeniedError"
+
+
+# @scenario "A missing model is not retried"
+def test_not_found_error_is_not_retried():
+    calls: list = []
+    evaluator = make_evaluator(
+        litellm.NotFoundError(
+            message="missing model", model="azure/gpt-5.6-terra", llm_provider="azure"
+        ),
+        calls,
+    )
+
+    result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
+
+    assert len(calls) == 1
+    assert result.status == "error"
+    assert result.error_type == "NotFoundError"
+
+
+# @scenario "A transient provider failure is still retried"
 def test_transient_error_is_still_retried():
     calls: list = []
-    evaluator = make_evaluator(RuntimeError("transient blip"), calls)
+    evaluator = make_evaluator(
+        litellm.RateLimitError(
+            message="slow down", model="azure/gpt-5.6-terra", llm_provider="azure"
+        ),
+        calls,
+    )
 
     result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
 
     assert len(calls) == 3
     assert result.status == "error"
-    assert result.error_type == "RuntimeError"
+    assert result.error_type == "RateLimitError"
